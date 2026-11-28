@@ -10684,6 +10684,58 @@ def check_startup_runtime_compatibility():
 
 
 
+
+def check_stocktake_stock_guard():
+    """D-120/A lexical boundaries only; NOT C#/provider/trigger runtime or whole StockTake proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Stock-take A ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    migration = (DOTNET / 'Area11.Core/Data/Migrations/038_stock_take_stock_guard.sql').read_text()
+    need(migration, ['CREATE TABLE stock_take_stock_revisions', 'CREATE TABLE stock_take_product_revisions',
+        'SELECT id, 0 FROM batches;', 'SELECT id, 0 FROM products;',
+        'CREATE TRIGGER stock_take_product_revision_insert AFTER INSERT ON products',
+        'CREATE TRIGGER stock_take_revision_insert AFTER INSERT ON batches',
+        'CREATE TRIGGER stock_take_revision_update AFTER UPDATE OF qty_base, product_id, active ON batches',
+        'NEW.qty_base IS NOT OLD.qty_base', 'NEW.product_id IS NOT OLD.product_id', 'NEW.active IS NOT OLD.active',
+        'CREATE TRIGGER stock_take_revision_delete AFTER DELETE ON batches',
+        'ON CONFLICT(batch_id) DO UPDATE SET revision = revision + 1;',
+        'ON CONFLICT(product_id) DO UPDATE SET revision = revision + 1;',
+        'VALUES(OLD.product_id, 1)', 'SELECT NEW.product_id, 1 WHERE NEW.product_id IS NOT OLD.product_id',
+        'ALTER TABLE stock_take_items ADD COLUMN stock_guard TEXT;'], 'persistent stock evidence (not request identity)')
+    if migration.count('ON CONFLICT(product_id) DO UPDATE SET revision = revision + 1;') != 5:
+        FAILURES.append('Stock-take A product revisions must cover product insert/batch insert/update old+new/delete')
+    if migration.count('ON CONFLICT(batch_id) DO UPDATE SET revision = revision + 1;') != 3:
+        FAILURES.append('Stock-take A batch revisions must cover insert/update/delete')
+    for forbidden in ('UPDATE stock_take_items', 'DEFAULT', 'DELETE FROM', 'UPDATE batches SET', 'UPDATE products SET'):
+        if forbidden in migration: FAILURES.append('Stock-take A migration cannot invent baselines/change business stock: ' + forbidden)
+    need(service, ['foreach (var row in frozen) CaptureStockGuard(connection, row.Id, row.ProductId, row.BatchId);',
+        'var foundLineId = (int)_db.NextId(connection);', 'CaptureStockGuard(connection, foundLineId, productId, null);',
+        'i.stock_guard AS stockGuard', 'public string? StockGuard { get; set; }',
+        'foreach (var line in lines)\n            RequireFrozenStock(connection, line);',
+        'SELECT COUNT(1) FROM batches b LEFT JOIN stock_take_stock_revisions r ON r.batch_id=b.id',
+        'AND r.batch_id IS NULL;', 'if (missing != 0) throw new ValidationException(StockChangedMessage);',
+        'SELECT COUNT(1) FROM stock_take_product_revisions WHERE product_id=@productId;',
+        'SELECT product_id,revision FROM stock_take_product_revisions WHERE product_id=@id;',
+        'SELECT b.id,b.product_id,b.qty_base,b.active,r.revision',
+        'WHERE b.id=@id ORDER BY b.id;', 'WHERE b.product_id=@id ORDER BY b.id;',
+        'if (string.IsNullOrWhiteSpace(line.StockGuard)',
+        '!string.Equals(line.StockGuard, StockGuard(connection, line.ProductId, line.BatchId), StringComparison.Ordinal)',
+        'throw new ValidationException(StockChangedMessage);', 'Nothing was applied.', 'open a NEW session and count again.',
+        'Refresh or editing counts cannot repair the old stock baseline.',
+        'var diff = counted - line.SystemQtyBase;', 'Calc.Round(diff * line.CostPaisa)'], 'frozen/preflight/no-rebase contract')
+    apply = service.split('    private ServiceResult<StockTakeResult> ApplyInside(', 1)[1].split('    public ServiceResult Cancel(', 1)[0]
+    positions = [apply.find(t) for t in ['if (!session.IsOpen)', 'if (lines.Count == 0)',
+        'RequireFrozenStock(connection, line);', 'var stamp = Clock.Now();', 'INSERT INTO batches', 'UPDATE batches SET qty_base']]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Stock-take A must preflight entire set before ANY stock write')
+    if service.count('CaptureStockGuard(connection,') != 2: FAILURES.append('Stock-take A capture allowed only at Open/AddFound;not Count/Refresh/Apply')
+    need(service, ['}, outcome);', 'NoCommitConfirmed = outcome.NoCommitConfirmed'], 'existing Apply outcome')
+    guard = service.split('    private string StockGuard(', 1)[1].split('    private sealed class StockGuardRow', 1)[0]
+    for forbidden in ('cost_paisa', 'retail_paisa', 'Clock.Now(', 'GetString(', 'UPDATE ', 'INSERT ', 'Math.Abs('):
+        if forbidden in guard: FAILURES.append('Stock-take A comparison cannot rebase/retime/tolerate/value-couple: ' + forbidden)
+    REPORT.append('D-120/A stock-take:append-only migration38 stock revisions+nullable old-sheet baseline;atomic capture Open/AddFound,whole-counted-set preflight before Apply writes,no count/refresh rebase;30 additive C# cases UNRUN,not whole StockTake/Windows/provider/durable request identity proof')
+
+
 def check_session_telemetry_outcomes():
     """Lexical tripwires only; not C#/provider COMMIT, WPF, PC identity, or delivery proof."""
     def need(text, tokens, label):
@@ -10889,6 +10941,7 @@ def main() -> int:
     check_startup_recovery_outcomes()
     check_startup_runtime_compatibility()
     check_session_telemetry_outcomes()
+    check_stocktake_stock_guard()
     check_csharp_grammar()
 
     if not quiet:

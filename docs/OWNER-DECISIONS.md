@@ -1,5 +1,8 @@
 # AREA11 — مالک کے فیصلے (ایک ہی فائل میں تمام معلومات)
 
+> **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
+
+
 > **⏳ موجودہ5.1 — v0.148.0 Harebell:** مالککاD-119/Cفیصلہ:startupmodeکیcurrentreadخرابہوتوعارضیmanual+warning،محفوظmode/الگFocusGuardنہیںبدلتے؛loginownedkioskواپس،currentclose/verifiedShift۔ CompatibilitySetModeمیںcheckeddispatch/exactDBreceipt/retainedguard؛legacybridgeمیںno-guessed-restore،partialWindowsنتیجہاورDB-onlyno-changewording۔ ✅138static/45source-negative scripts/65نئیlexicalmutationsمحدود؛⏳47نئےC#cases/3717suiteاوراصلWindows/provider/WPFباقی۔ مالککا3418PASSثابت،pendingنہیں۔ [PT-87/حدود](STARTUP-RUNTIME-COMPATIBILITY-URDU.md)؛legacyboolexactness/installer/telemetry/StockTake/guideUIعملیجانچکھلی،6شروعنہیں۔ نیچےپرانےcountsتاریخیہیں۔
 
 
@@ -11,6 +14,14 @@
 > **⏳ تازہ اصل build blocker — v0.134.1 Borage source fix:** مالک کےv0.134.0WindowsrunمیںCorecompileFAIL،1CS0411/3warnings،36.79s؛tests/appنہیںچلے۔ Product.UpdateکےobservedTxمیںexplicitobject?اورno-op/finalreturnnullکی3محدوداصلاحات؛[اصلثبوت/وجہ/حدود](WINDOWS-V1340-BUILD-FAILURE-URDU.md)۔126static/3نئیlexicalregressionsمحدود؛3347C#suiteاوراصلWindowsrerunابھیباقی۔ CustomFieldimplementationpaused؛پہلےیہblocker،پھر1تا5باقی؛6/installerنہیں۔ نیچےv0.134.0/docs-onlyاورپرانےنتائجتاریخیہیں۔
 
 > **⏳ D-117 — موجودہ مکمل حالت پہلے یہاں پڑھیں:** [ہوا/باقی کام،دیر اور عارضی اندازہ](COMPLETE-STATUS-AND-DECISIONS-URDU.md)؛[تمام117 فیصلے + پانچ بنیادی اصول](DECISION-REGISTER-INDEX-URDU.md)؛[اگلا CustomField Update جائزہ شروع](CUSTOM-FIELD-NEXT-SCOPE-URDU.md)۔ Code v0.134.0/3347suiteUNRUN؛اس documentation turn میں production code نہیں بدلا۔ نیچے پرانے checkpoint کے نتائج اور “شروع نہیں” والے جملے اپنے وقت کے تاریخی ہیں،موجودہ منظوری/نتیجہ نہیں؛پہلے1تا5 بند،پھر6۔
+
+<a id="decision-d-120"></a>
+
+## D-120 — StockTake کے دوران متعلقہ اسٹاک بدلے تو Apply روکیں (A)
+
+2026-11-10؛PT-89کےA/Bسوالپرمالککاواضحجواب **a** یعنی **A**ہے۔ محفوظگنتیکےبعدخرید/فروختیامتعلقہstockchangeکاپتہچلےتوپوراApplystockلکھنےسےپہلےروکیں؛پرانیsheet/countsحوالےکیلئےمحفوظرہیں،وجہکےساتھcancel،نیاStockTakeسیشناوردوبارہجسمانیگنتی/جائزہ۔ RefreshیادوبارہCountپرانیstockbaselineخاموشیسےتازہنہیںکرتے۔ Bکاcurrentstockپرabsolutecountکیازتازہتصدیقیoverwrite/الگvarianceطریقہمنتخبنہیںہوا۔
+
+یہstockconcurrencyکااصولہے؛frozenbook/cost،finite/non-negative/wholecount،Owner-only/once-onlyApply،uncountedکوzeroنہکرنااورGINTIکےاصولبرقرار۔ Stockrevisionmetadataحصہ5میںبدلاہواstockپکڑنےکیلئےہے،durablerun/requestidentityیاحصہ6نہیں؛دکانکیساریتجارتخودکاربندنہیںکرتا۔ پہلےسےکھلیlegacyشیٹکیbaselineثابتنہہوتواسےبھیApplyنہیں،cancel/new/recount۔ [PT-90/محدودنفاذاورجانچ](STOCKTAKE-STOCK-GUARD-URDU.md)؛[PT-89/اصلخطرہوسوال](STOCKTAKE-CONCURRENCY-SCOPE-URDU.md)۔ اصلWindows/provider/WPFاورStockTakeکےدوسرےstaleeditراستےباقی؛installer/6شروعنہیں۔
 
 <a id="decision-d-119"></a>
 

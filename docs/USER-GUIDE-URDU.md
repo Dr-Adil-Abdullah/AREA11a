@@ -1,5 +1,8 @@
 # Area11 — مکمل اردو استعمال نامہ
 
+> **⏳ StockTake — v0.150.0/D-120/A:** گنتیکےدورانمتعلقہstockبدلےتوApplyپورارکےگا۔ پرانیsheetحوالےکیلئےرہےگی؛وجہلکھکرCancel،نیاsessionاوردوبارہگنتی۔ Refresh/Countدوبارہکرنےسےپرانےسیشنکیstockbaselineتازہنہیںہوتی۔ اپڈیٹسےپہلےکیopenشیٹکیbaselineنہہوتوبھییہیراستہ؛صرفانہماککےساتھدکانبندکرکےگنتی،کاروبارخودکارlockنہیںہوتا۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛اصلWindows/provider/WPFجانچباقی۔
+
+
 > **⏳ Session history — v0.149.0:** login/shellمیںSession historywarningآئےتوتاریخنامکملیاunverifiedہے؛اسےکامیابrecordنہسمجھیں۔ مالکapp logدیکھے؛باربارstartup/exit/awayeventنہدہرائے۔ Sharedmarkerمیںآخریoperatorکانامآنااسیperson/PCکےزبردستیبندکرنےکاثبوتنہیں؛دوسراcounterابھیچلرہاہوسکتاہے۔ DBخرابیپرstampsرکسکتےہیں؛بعدکیheartbeatکھویاeventمرمتنہیںکرتی۔ Screenlock/Startupکےالگاصولبرقرار۔ [PT-88/حدود](SESSION-TELEMETRY-OUTCOME-URDU.md)؛اصلWindows/WPFجانچباقی۔
 
 

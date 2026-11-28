@@ -1,5 +1,8 @@
 # PT-89 — Settings کی باقی حد اور StockTake کا ابتدائی جائزہ
 
+> **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
+
+
 **⏳ 2026-11-10؛ موجودہ ایپ v0.149.0 Gentian۔ یہ صرف جائزے/دستاویزات کا checkpoint ہے، نئی build نہیں۔** تازہ `next` سے باقی Settings راستوں کی حد اور StockTake کا محدود جائزہ شروع ہوا۔ اس مرحلے پر production code، مالی formula، migrations، اصل tests، version، رنگ یا runner نہیں بدلے۔ StockTake کی اصلاح ابھی شامل نہیں؛ Apply کے ایک اہم طریقۂ کار پر مالک کا جواب درکار ہے۔
 
 ## ⏳ سب سے اہم مسئلہ — گنتی کے دوران اصل اسٹاک بدلنا
@@ -85,3 +88,7 @@ Stock95/105 کو Python نے fixture میں براہ راست رکھا؛ اسے 
 ## ⏳ اگلا قدم
 
 پہلے اوپر **A/B** کا جواب؛ اسے اگلے حقیقی Owner decision کے طور پر درج کریں، پھر اسی محدود StockTake اصلاح کا واضح source/test/UI دائرہ بنائیں۔ جواب سے پہلے live stock arithmetic یا عالمی business lock نہ لگائیں۔ باقی1تا5 کی اصل ضروری تصدیق، guide UI اور Settings runtime bookkeeping ابھی کھلے ہیں۔ **❌ حصہ6/durable identity/installer شروع نہیں۔**
+
+## ⏳ سوال کا بعد کا اصل جواب
+
+مالکنے **a** یعنیAمنتخبکیا؛[D-120](OWNER-DECISIONS.md#decision-d-120)درج،[PT-90](STOCKTAKE-STOCK-GUARD-URDU.md)میںصرفApplystock-changeguardکیsourceپیشرفت۔ اوپرکاجوابباقی/کوڈبےتبدیلیمتناسیپہلےPT-89documentationcheckpointکاتاریخیحوالہہے،موجودہحیثیتنہیں۔ Bمنتخبنہیں،A/Bدوبارہنہپوچھیں؛باقیStockTakeاورWindowsجانچاببھیکھلے۔

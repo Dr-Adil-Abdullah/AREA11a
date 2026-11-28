@@ -1,5 +1,8 @@
 # مالک کے تمام درج شدہ فیصلے — مکمل index
 
+> **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
+
+
 > **⏳ موجودہ5.1 — v0.148.0 Harebell:** مالککاD-119/Cفیصلہ:startupmodeکیcurrentreadخرابہوتوعارضیmanual+warning،محفوظmode/الگFocusGuardنہیںبدلتے؛loginownedkioskواپس،currentclose/verifiedShift۔ CompatibilitySetModeمیںcheckeddispatch/exactDBreceipt/retainedguard؛legacybridgeمیںno-guessed-restore،partialWindowsنتیجہاورDB-onlyno-changewording۔ ✅138static/45source-negative scripts/65نئیlexicalmutationsمحدود؛⏳47نئےC#cases/3717suiteاوراصلWindows/provider/WPFباقی۔ مالککا3418PASSثابت،pendingنہیں۔ [PT-87/حدود](STARTUP-RUNTIME-COMPATIBILITY-URDU.md)؛legacyboolexactness/installer/telemetry/StockTake/guideUIعملیجانچکھلی،6شروعنہیں۔ نیچےپرانےcountsتاریخیہیں۔
 
 
@@ -14,12 +17,13 @@
 
 ## 1.1 — فہرست کی حد اور نسبت
 
-✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118اورD-119 کے بعد119 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
+✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119اورD-120 کے بعد120 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
 
 ⏳ “ڈارک اسٹریم” کے نام سے الگ مستند author mapping یا الگ فراہم کردہ گفتگو دستیاب نہیں؛کسی شخص/ایجنٹ کی نسبت ایجاد نہیں کی۔ یہ تمام **دستیاب درج شدہ** فیصلوں کی فہرست ہے،کسی غیرموصولہ بیرونی chat کا دعویٰ نہیں۔ Unnumbered checkpoint notes اصل فائل میں تاریخی ترتیب سے محفوظ ہیں؛انہیں حذف نہیں کیا۔
 
 ## 1.2 — تازہ فیصلہ اور supersession پہلے
 
+- D-120 StockTakeمیںمتعلقہstockبدلےتوپوراApplyروکیں،cancel/new/recount(A)؛نہخاموشrebaseنہBoverwrite۔
 - D-119 Startupmodeکیunknownreadپرmanual+warning(C)؛D-118/AصرفالگFocusGuardکےلیےبرقرار۔
 - D-118 FocusGuardکیreadغیرمصدقہہوتوآخریverifiedOn/Off،ابتدائیunknownپرOnاورwarning؛runtimefallback،نہWindowslockسند۔
 - D-110 نے D-109 کی management-only پسند بدلی:Profit/Cost الگ ticks اور مشترک main switch۔
@@ -165,3 +169,4 @@
 |D-117|مکمل1.1 طرز اردو تفصیل،دستیاب فیصلوں کی یکجا فہرست اور GitHub اپڈیٹ|[محفوظ entry](OWNER-DECISIONS.md#decision-d-117)|
 |D-118|Focus Guard کی غیر مصدقہ read پر آخری تصدیق شدہ حالت (A)،ابتدائیunknownپرعارضیOnاورwarning|[محفوظ entry](OWNER-DECISIONS.md#decision-d-118)|
 |D-119|Startup mode کی غیر مصدقہ read پر عارضی manual اور warning (C)،الگFocusGuardبرقرار|[محفوظ entry](OWNER-DECISIONS.md#decision-d-119)|
+|D-120|StockTakeمیںمتعلقہstockchangeپرApplyروکیں،پرانیsheetمحفوظ،cancel/new/recount(A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-120)|

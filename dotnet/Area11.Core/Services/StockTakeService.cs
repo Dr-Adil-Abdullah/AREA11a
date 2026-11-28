@@ -24,7 +24,9 @@ namespace Area11.Core.Services;
 /// `GINTI-ST-0001` at Apply, so the stock exists from that day on and the count is complete.
 ///
 /// Negative book stock is corrected like any other number: the non-negative physical count wins
-/// (D-93). This absolute-count door is deliberately separate from ordinary stock decrements.
+/// (D-93). D-120/A refuses the whole Apply if any counted stock changed since its snapshot;
+/// cancel/open a new session and recount, never silently rebase. Revisions are stock evidence,
+/// not durable operation identity. Ordinary stock decrements and frozen valuation are unchanged.
 /// </summary>
 public sealed class StockTakeService
 {
@@ -132,6 +134,11 @@ ORDER BY p.name COLLATE NOCASE, b.expiry_date;",
                     : "No live stock in that scope. Choose another room or category.");
         }
 
+        // Capture inside the same write transaction as the frozen book; never at Count/Apply.
+        var frozen = _db.Query<StockGuardRow>(connection,
+            "SELECT id, product_id AS productId, batch_id AS batchId FROM stock_take_items WHERE stock_take_id=@sessionId;", new { sessionId });
+        foreach (var row in frozen) CaptureStockGuard(connection, row.Id, row.ProductId, row.BatchId);
+
         _db.Execute(connection, "UPDATE stock_takes SET items_count = @count WHERE id = @id;",
             new { count, id = sessionId });
 
@@ -182,6 +189,9 @@ WHERE stock_take_id = @sessionId AND product_id = @productId AND batch_id IS NUL
 INSERT INTO stock_take_items(stock_take_id, product_id, batch_id, system_qty_base, system_cost_paisa, created_at)
 VALUES(@sessionId, @productId, NULL, 0, (SELECT cost_paisa FROM products WHERE id = @productId), @at);",
                     new { sessionId, productId, at = Clock.Now() });
+
+                var foundLineId = (int)_db.NextId(connection);
+                CaptureStockGuard(connection, foundLineId, productId, null);
 
                 _db.Execute(connection, @"
 UPDATE stock_takes SET items_count = (SELECT COUNT(1) FROM stock_take_items WHERE stock_take_id = @sessionId)
@@ -372,7 +382,7 @@ WHERE id = @id;", new { id = lineId });
         var lines = _db.Query<ApplyRow>(connection, @"
 SELECT i.id, i.product_id AS productId, i.batch_id AS batchId, i.system_qty_base AS systemQtyBase,
        i.counted_qty_base AS countedQtyBase, i.system_cost_paisa AS costPaisa,
-       i.diff_qty_base AS diffQtyBase, i.value_paisa AS valuePaisa,
+       i.diff_qty_base AS diffQtyBase, i.value_paisa AS valuePaisa, i.stock_guard AS stockGuard,
        p.name AS productName, p.base_unit AS baseUnit
 FROM stock_take_items i
 JOIN products p ON p.id = i.product_id
@@ -383,6 +393,11 @@ ORDER BY i.id;", new { sessionId });
         {
             throw new ValidationException("Nothing has been counted yet, so there is nothing to apply.");
         }
+
+        // D-120/A: preflight the ENTIRE counted set before any batch/movement/status/audit write.
+        // Stock may move on other counters; BEGIN IMMEDIATE holds the compare through commit.
+        foreach (var line in lines)
+            RequireFrozenStock(connection, line);
 
         var stamp = Clock.Now();
         var shortPaisa = 0L;
@@ -767,6 +782,58 @@ LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
 
     // ------------------------------------------------------------------ helpers
 
+    private const string StockChangedMessage = "Stock changed or its frozen baseline could not be verified. Nothing was applied. Keep this sheet for reference, cancel this stock-take, open a NEW session and count again. Refresh or editing counts cannot repair the old stock baseline.";
+
+    // Only Open/AddFound call this. Count/Clear/Refresh/Apply never rebase an old sheet.
+    private void CaptureStockGuard(SqliteConnection connection, int lineId, int productId, int? batchId)
+    {
+        var guard = StockGuard(connection, productId, batchId);
+        if (_db.Execute(connection, "UPDATE stock_take_items SET stock_guard=@guard WHERE id=@lineId;",
+            new { guard, lineId }) != 1)
+            throw new ValidationException("The frozen stock baseline could not be stored. Open the stock-take again.");
+    }
+
+    private string StockGuard(SqliteConnection connection, int productId, int? batchId)
+    {
+        // Revision evidence is required, not an optional/default-zero fallback. Cost/price edits
+        // deliberately do not invalidate frozen valuation. Found rows cover the product's batches.
+        var missing = _db.QuerySingle<long>(connection, @"
+SELECT COUNT(1) FROM batches b LEFT JOIN stock_take_stock_revisions r ON r.batch_id=b.id
+WHERE ((@batchId IS NOT NULL AND b.id=@batchId) OR (@batchId IS NULL AND b.product_id=@productId))
+  AND r.batch_id IS NULL;", new { productId, batchId });
+        if (missing != 0) throw new ValidationException(StockChangedMessage);
+        if (!batchId.HasValue && _db.QuerySingle<long>(connection,
+            "SELECT COUNT(1) FROM stock_take_product_revisions WHERE product_id=@productId;", new { productId }) != 1)
+            throw new ValidationException(StockChangedMessage);
+        // Fingerprint's parameters support id/entity; productId is used only when no batch exists.
+        var scopeId = batchId ?? productId;
+        return batchId.HasValue
+            ? _db.Fingerprint(connection, @"
+SELECT b.id,b.product_id,b.qty_base,b.active,r.revision
+FROM batches b JOIN stock_take_stock_revisions r ON r.batch_id=b.id
+WHERE b.id=@id ORDER BY b.id;", scopeId)
+            : _db.Fingerprint(connection,
+                "SELECT product_id,revision FROM stock_take_product_revisions WHERE product_id=@id;", productId)
+                + "|" + _db.Fingerprint(connection, @"
+SELECT b.id,b.product_id,b.qty_base,b.active,r.revision
+FROM batches b JOIN stock_take_stock_revisions r ON r.batch_id=b.id
+WHERE b.product_id=@id ORDER BY b.id;", scopeId);
+    }
+
+    private void RequireFrozenStock(SqliteConnection connection, ApplyRow line)
+    {
+        if (string.IsNullOrWhiteSpace(line.StockGuard)
+            || !string.Equals(line.StockGuard, StockGuard(connection, line.ProductId, line.BatchId), StringComparison.Ordinal))
+            throw new ValidationException(StockChangedMessage);
+    }
+
+    private sealed class StockGuardRow
+    {
+        public int Id { get; set; }
+        public int ProductId { get; set; }
+        public int? BatchId { get; set; }
+    }
+
     // Internal raw sheet/session reads stay separate from public projections: never feed
     // hidden money into Count/Apply or overwrite the frozen historical cost.
     private List<StockTakeLine> ReadSheet(SqliteConnection connection, int sessionId, bool differencesOnly)
@@ -871,6 +938,8 @@ WHERE t.id = @id;", new { id });
         public double SystemQtyBase { get; set; }
 
         public double? CountedQtyBase { get; set; }
+
+        public string? StockGuard { get; set; }
 
         public long CostPaisa { get; set; }
 

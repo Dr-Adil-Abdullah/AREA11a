@@ -3623,7 +3623,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Frozen values، permission اور conflict کی شرائط برقرار؛ باقی StockTake concurrency کام کو گائیڈ سے حل شدہ نہ سمجھیں۔",
+          "text": "v0.150.0/D-120/A: متعلقہ counted stock سیشن کے دوران بدل جائے تو پورا Apply پہلے رکتا ہے؛ پرانی sheet محفوظ رکھیں، وجہ کے ساتھ Cancel، نیا session اور دوبارہ گنتی۔ Refresh یا Count دوبارہ کرنے سے پرانی stock baseline تازہ نہیں ہوتی۔ اپڈیٹ سے پہلے کھلی sheet کی baseline نامعلوم ہو تو بھی یہی راستہ۔ دکان کا کاروبار خودکار lock نہیں ہوتا۔ Frozen cost/permission برقرار؛ باقی StockTake stale Count/Clear اور concurrency کام ابھی باقی ہیں۔",
           "rows": []
         },
         {
@@ -3639,7 +3639,8 @@
       ],
       "sources": [
         "dotnet/Area11.Desktop/Views/StockTakeView.xaml",
-        "docs/USER-GUIDE-URDU.md#lesson-21"
+        "docs/USER-GUIDE-URDU.md#lesson-21",
+        "docs/STOCKTAKE-STOCK-GUARD-URDU.md"
       ]
     },
     {

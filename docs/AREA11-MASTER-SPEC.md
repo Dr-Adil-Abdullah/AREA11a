@@ -1276,6 +1276,9 @@ Full permission matrix: Section 7.4.
 
 19.2.4 A session can be applied **only once**.
 
+19.2.5 **D-120/A (10 Nov 2026):** If any counted stock changed after its frozen baseline (a found row starts at AddFound), refuse the **whole Apply before any stock write**. Preserve the old sheet; cancel with a reason, open a NEW session and physically count again. Never silently rebase through Count/Clear/Refresh. Unverifiable legacy open-sheet baselines also require cancel/new/recount. Stock revision evidence must catch quantity/active/ownership changes returning to the same value; price-only changes keep the original frozen-cost rule. This does not lock all shop trading or authorize alternative B (overwrite current stock with a freshly confirmed count/separate live variance), and is not durable operation identity/portion6. See [implementation and remaining limits](STOCKTAKE-STOCK-GUARD-URDU.md).
+
+
 ---
 
 ## 20. ALERTS PAGE, REORDER AND WHATSAPP (`/alerts`) `[Spec §6.2, §11.2, §15.2]`
