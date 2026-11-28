@@ -1,5 +1,8 @@
 # HANDOFF - read this first
 
+> **⏳ PT-93 — صرف Open/AddFound/Cancel کا جائزہ:** اپنے observed outcomes/UI guard،returned session/line کے بجائے عمومی reload اور Cancel کے displayed-count intent میں خلا درج؛16 محدود Python SQL plans،اصلاح یا C# execution نہیں۔ [خطرات/اگلا محدود منصوبہ](docs/STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)۔ Code/tests/migrations/version/runners اصل؛v0.151.0/3818 suite UNRUN،مالک کا3418PASS ثابت۔ اگلی اجازت پر ان تین راستوں کی bounded implementation؛باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
+
+
 > **⏳ PT-92 — v0.151.0 Campanula:** Count/Clear کے loaded row/pack/unit revisions،write-Tx current authorization/CAS،observed outcome/exact receipt اور Desktop pinned-input/shared guard سورس میں؛73 نئی lexical mutations/44 نئے Python plans محدود ثبوت۔ ⏳40 نئے C# cases/3818 suite/Windows UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)۔ Legacy sessions-disabled unversioned API اور باقی StockTake/Settings/guideUI کھلے؛D-120/A برقرار،6/installer نہیں۔ نیچے PT-91 کا صرف review والا نوٹ تاریخی ہے۔
 
 
@@ -450,7 +453,7 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 
 ## 4. Next tasks, in order
 
-**⏳ موجودہ اگلا کام:** Count/Clear کی PT-92 محدود source implementation ہو چکی؛نئی اجازت پر StockTake Open/AddFound/Cancel کے observed outcomes/current displayed session-intent کا bounded review۔ Apply کے displayed-sheet/count-intent اور broader read/reset failure،SettingsBackup/Sync bookkeeping،guideUI اور اصل Windows/provider باقی۔ [PT-92/حدود/تین checkpoints](docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)؛40 نئے C#cases/3818 suite UNRUN،مالک کا3418PASS ثابت۔ Legacy sessions-disabled unversioned Count/Clear route کو stale-edit proof نہیں کہیں۔ D-120/A برقرار،دوبارہ A/B نہیں؛6/durable identity/installer نہیں۔
+**⏳ موجودہ اگلا کام:** PT-93 میں StockTake Open/AddFound/Cancel کا bounded review ہوا،production code نہیں بدلا۔ نئی اجازت پر انہی تینوں کے observed outcomes،current write-Tx authorization،displayed session/product/count-set intent comparison،exact immutable receipt اورshared retained Desktop guard/handoff کی محدود implementation۔ Open کےreturnedIDکوCurrent کےnewestIDسےنہبدلیں؛AddFoundکیalreadyrowاورCancelکیclosedstateکوپہلیدرخواستکیsuccessreceiptنہمانیں۔ [PT-93/منصوبہ/حدود](docs/STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)؛v0.151.0/3818suiteUNRUN،3418PASSثابت۔ Applydisplayed-sheetintent،read/reset/foundeligibility/legacy،SettingsBackup/Sync،guideUIاورWindowsباقی؛D-120/Aبرقرار،multiple-open policy نہ بدلیں؛6/durableidentity/installerنہیں۔
 
 Do them one at a time; each one ends with a commit (see `AGENTS.md` §6).
 

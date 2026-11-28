@@ -55,3 +55,7 @@ Count-edit revision اورD-120stockrevision **دو مختلف چیزیں** ہی
 ## ✅ پرانا کام محفوظ رکھنے کی جانچ
 
 پچھلے `e98fde1` کے تمام963trackedpaths برقرار؛172پرانےC#testfilesاور38پرانیمigrationsلفظبہلفظاصل۔ Count/ClearکےاصلUPDATE،conversion/frozenvaluationاورRefreshTotalsاصل؛صرفپہلےauthorization/CAS،بعدreceiptاورobservedoutcomeاضافی۔ Open/AddFound/ApplyCore/Cancel/Current/History/document/foundsearchاورD-120stockguardhelpersاصل؛باقیCoreمالیحساب/DB/Tx/Startup/Focusنہیںبدلے۔ Runnerمیںصرفversion/name/3818count؛95guide topics/R3metadata،120numbereddecisionsاورتمامپرانیrelease rowsاصل۔ نئیbrandCampanula/#405F8Eکاwhitecontrast6.47:1؛theme/iconرنگہمآہنگ۔ Checklistکے57partialstatusesاصل؛rulesmatrixمیںdocumentationtraceاضافی،StockTakeکوپورامکملmarkنہیںکیا۔
+
+## ⏳ بعد کا PT-93 جائزہ
+
+[Open/AddFound/Cancel کا محدود جائزہ](STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md) درج؛اصلاح نہیں۔ اب اگلا کام نئی اجازت پر انہی کے observed outcomes/current intent/receipt اور UI guard کی bounded implementation ہے؛اوپر اگلاreview والا جملہ PT-92 کے وقت کی حد ہے۔ Count/Clear اورD-120 کیپچھلیمحدودsourceحفاظتاصل،پوریStockTake/Windowsاببھیباقی۔

@@ -1,5 +1,8 @@
 # مکمل نمبر وار حالت،فیصلے،باقی کام اور اگلا قدم
 
+> **⏳ PT-93 — صرف Open/AddFound/Cancel کا جائزہ:** اپنے observed outcomes/UI guard،returned session/line کے بجائے عمومی reload اور Cancel کے displayed-count intent میں خلا درج؛16 محدود Python SQL plans،اصلاح یا C# execution نہیں۔ [خطرات/اگلا محدود منصوبہ](STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)۔ Code/tests/migrations/version/runners اصل؛v0.151.0/3818 suite UNRUN،مالک کا3418PASS ثابت۔ اگلی اجازت پر ان تین راستوں کی bounded implementation؛باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
+
+
 > **⏳ PT-92 — v0.151.0 Campanula:** Count/Clear کے loaded row/pack/unit revisions،write-Tx current authorization/CAS،observed outcome/exact receipt اور Desktop pinned-input/shared guard سورس میں؛73 نئی lexical mutations/44 نئے Python plans محدود ثبوت۔ ⏳40 نئے C# cases/3818 suite/Windows UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)۔ Legacy sessions-disabled unversioned API اور باقی StockTake/Settings/guideUI کھلے؛D-120/A برقرار،6/installer نہیں۔ نیچے PT-91 کا صرف review والا نوٹ تاریخی ہے۔
 
 
