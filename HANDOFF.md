@@ -1,5 +1,8 @@
 # HANDOFF - read this first
 
+> **⏳ PT-91 — صرف Count/Clear کا جائزہ:** پرانی اسکرین سے نئی گنتی یا note مٹنے،pack بدلنے اور timestamp اکیلا کافی نہ ہونے کی 12 محدود synthetic SQL مثالیں/controls؛یہ اصلاح یا C# نتیجہ نہیں۔ [جائزہ اور اگلا محدود منصوبہ](docs/STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)۔ ایپ v0.150.0/3778 suite UNRUN برقرار؛مالک کا3418PASS ثابت۔ اس حصے میں code/tests/migrations/version/runners نہیں بدلے؛اگلی اجازت پر checked Count/Clear،باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
+
+
 > **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](docs/STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
 
 
@@ -444,7 +447,7 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 
 ## 4. Next tasks, in order
 
-**⏳ موجودہ اگلا کام:** مالککاD-120/AدرجاورمحدودApplystockguardسورسمیںہے؛اگلیاجازتپرStockTakeCount/Clearکےcoherentloadedline/pack/unit/sessionbaseline،currentwrite-Txauthorization،observedoutcomeاورUIretainedguardکابoundedreview۔ AddFound/Open/Cancelکےباقیoutcomes،Applydisplayedsheet/resetreadfailure،SettingsBackup/SyncbookkeepingاورguideUI/اصلWindowsبھیباقی۔ [PT-90/حدود](docs/STOCKTAKE-STOCK-GUARD-URDU.md)؛30نئےC#cases/3778suiteUNRUN،3418PASSثابت؛6/durableidentity/installerنہیں۔ A/Bدوبارہنہپوچھیں؛مالکنےAمنتخبکیا۔
+**⏳ موجودہ اگلا کام:** PT-91 میں StockTake Count/Clear کا bounded review ہوا،اصلاح نہیں۔ نئی اجازت پر coherent loaded line/session/pack/unit-policy baseline،count-change revision/ABA evidence،current write-Tx authorization،checked Count/Clear کے observed outcomes/exact receipt اور pinned-input shared retained UI guard کی محدود implementation۔ Legacy public callers کی حد صاف رکھیں،اصل tests/migrations نہیں بدلنے؛version/color/docs ساتھ۔ [PT-91/خطرے اور test matrix](docs/STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)؛[D-120/A کی پچھلی محدود حفاظت](docs/STOCKTAKE-STOCK-GUARD-URDU.md) برقرار،دوبارہ A/B نہیں۔ Open/AddFound/Cancel/Apply-displayed intent/read-reset،باقی Settings/guideUI اور اصل Windows/provider بھی کھلے۔ v0.150.0/3778suite UNRUN،3418PASS ثابت؛6/durable identity/installer نہیں۔
 
 Do them one at a time; each one ends with a commit (see `AGENTS.md` §6).
 

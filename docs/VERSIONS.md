@@ -1,5 +1,8 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **⏳ 2026-11-10 / PT-91 documentation-only:** [Count/Clear جائزہ](STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)،نئی app release نہیں؛v0.150.0 Hyacinth،رنگ،icon،3778 suite اور runners اصل۔ Production code یا test نہیں بدلے۔
+
+
 > **Why the colour changes.** The owner tests every build on his own computer, and several copies of
 > the folder exist (downloads, extracts, clones). A colour on the sign-in screen answers one question
 > instantly: *"am I looking at the new one?"* So **every code change ships with a new colour**.

@@ -49,3 +49,7 @@ Count/Clearکیstalerowoverwrites،pack/unitchange،Open/AddFound/Cancelکےبا
 نئیاجازتپرStockTakeCount/Clearکےcoherentloadedrow/pack/unit/sessionbaseline،currentwrite-Txauthorization،observedoutcomeاورsharedretainedUIguardکاreview۔ پھرOpen/AddFound/Cancel/Applydisplayedintentاورread/resetfailureکیباقیحد؛SettingsBackup/Syncruntimebookkeeping،guideUIاور1تا5کیضروریWindows/providerWPFتصدیق۔ **❌ حصہ6/durableoperationidentity/installerشروعنہیں۔** D-120/Aمنتخبہوچکا،دوبارہA/Bنہپوچھیں۔
 
 ✅ آخریbaselineaudit:پچھلےf0cbb87کےتمام957trackedpathsبرقرار؛171پرانےC#testfilesاور37پرانیمigrationsلفظبہلفظاصل۔ Count/Clear/CancelاورApplyکاپراناstock/movement/valuationحصہاصل؛صرفcapture/read/preflight/helpersاضافی۔ باقیCore/DB/Tx/financialservices/Startup/FocusاورDesktopview/viewmodelcodeاصل؛version/theme/icon/runner/guideہدفکےمطابق۔ D-01تاD-120کی120numberedindexrowsموجود؛D-00بنیادیاصولالگاصل۔ Checklistکے57partialstatusesنہیںبدلے،rulesmatrixمیںصرفdocumentationtrace۔
+
+## ⏳ بعد کا PT-91 جائزہ
+
+[Count/Clear کا محدود جائزہ مکمل ہوا،اصلاح نہیں](STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)۔ اگلا کام نئی اجازت پر checked Count/Clear کی محدود implementation؛اوپر اگلاreview والا جملہ PT-90 کے وقت کی حد ہے۔ Stock-change A برقرار؛stale-count اور باقی StockTake ابھی کھلے۔
