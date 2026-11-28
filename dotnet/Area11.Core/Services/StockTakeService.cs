@@ -212,22 +212,25 @@ WHERE id = @sessionId;", new { sessionId });
     }
 
     /// <summary>Writes one counted number. Nothing in stock changes yet - Apply does that.</summary>
-    public ServiceResult Count(User? user, int lineId, double qtyEntered, string? unit, string? note)
+    public ServiceResult Count(User? user, int lineId, double qtyEntered, string? unit, string? note, EditVersion? expected = null)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.StockTake))
         {
-            return ServiceResult.Fail("You do not have permission to run a stock-take.");
+            return CountEditFailure(outcome, "You do not have permission to run a stock-take.");
         }
 
         if (!double.IsFinite(qtyEntered) || qtyEntered < 0)
         {
-            return ServiceResult.Fail("A physical count must be a real number of zero or more.");
+            return CountEditFailure(outcome, "A physical count must be a real number of zero or more.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var writer = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                RequireCountEdit(connection, lineId, expected);
                 var line = _db.QuerySingle<LineDbRow>(connection, @"
 SELECT i.id, i.stock_take_id AS sessionId, i.product_id AS productId, i.system_qty_base AS systemQtyBase,
        i.system_cost_paisa AS costPaisa, t.status,
@@ -276,32 +279,35 @@ WHERE id = @id;",
                     });
 
                 RefreshTotals(connection, line.SessionId);
-                return ServiceResult.Success();
-            });
+                return new ServiceResult { Ok = true, StockTakeCountEdit = CaptureCountEdit(connection, lineId, writer) };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return CountEditFailure(outcome, exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The count of line " + lineId + " could not be saved.", exception);
-            return ServiceResult.Fail("The count could not be saved.");
+            return CountEditFailure(outcome, "The count could not be saved.");
         }
     }
 
     /// <summary>Clears a count that was typed on the wrong row (the line stays, the number goes).</summary>
-    public ServiceResult ClearCount(User? user, int lineId)
+    public ServiceResult ClearCount(User? user, int lineId, EditVersion? expected = null)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.StockTake))
         {
-            return ServiceResult.Fail("You do not have permission to run a stock-take.");
+            return CountEditFailure(outcome, "You do not have permission to run a stock-take.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var writer = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                RequireCountEdit(connection, lineId, expected);
                 var sessionId = _db.QuerySingle<int?>(connection,
                     "SELECT i.stock_take_id FROM stock_take_items i JOIN stock_takes t ON t.id = i.stock_take_id "
                     + "WHERE i.id = @id AND t.status = 'open';", new { id = lineId })
@@ -314,17 +320,17 @@ SET counted_qty_base = NULL, diff_qty_base = NULL, value_paisa = NULL,
 WHERE id = @id;", new { id = lineId });
 
                 RefreshTotals(connection, sessionId);
-                return ServiceResult.Success();
-            });
+                return new ServiceResult { Ok = true, StockTakeCountEdit = CaptureCountEdit(connection, lineId, writer) };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return CountEditFailure(outcome, exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The count of line " + lineId + " could not be cleared.", exception);
-            return ServiceResult.Fail("The count could not be cleared.");
+            return CountEditFailure(outcome, "The count could not be cleared.");
         }
     }
 
@@ -639,13 +645,23 @@ ORDER BY t.id DESC;");
     {
         try
         {
-            using var connection = _db.Open();
-
-            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
-            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
-            var lines = ReadSheet(connection, sessionId, differencesOnly);
-            ProjectLines(lines, canSeeCost);
-            return lines;
+            return _db.Snapshot(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var lines = ReadSheet(connection, sessionId, differencesOnly);
+                var editSession = LoadSession(connection, sessionId);
+                if (editSession?.IsOpen == true)
+                {
+                    // Preserve historical rows for put-away products, but never give them a live editor.
+                    var activeProducts = _db.Query<int>(connection, "SELECT id FROM products WHERE active=1;").ToHashSet();
+                    foreach (var line in lines)
+                        if (activeProducts.Contains(line.ProductId))
+                            line.CountEdit = CaptureCountEdit(connection, line.Id, reader, line, editSession);
+                }
+                ProjectLines(lines, canSeeCost);
+                return lines;
+            });
         }
         catch (ValidationException) { return new List<StockTakeLine>(); }
         catch (Exception exception)
@@ -791,6 +807,94 @@ LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
         if (_db.Execute(connection, "UPDATE stock_take_items SET stock_guard=@guard WHERE id=@lineId;",
             new { guard, lineId }) != 1)
             throw new ValidationException("The frozen stock baseline could not be stored. Open the stock-take again.");
+    }
+
+    /// <summary>Checked UI entry: never manufacture a fresh baseline at Save/Clear time.</summary>
+    public ServiceResult CountChecked(User? user, int lineId, double qtyEntered, string? unit, string? note, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult { Error = CountEditChanged, NoCommitConfirmed = true };
+        return Count(user, lineId, qtyEntered, unit, note, expected);
+    }
+
+    public ServiceResult ClearCountChecked(User? user, int lineId, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult { Error = CountEditChanged, NoCommitConfirmed = true };
+        return ClearCount(user, lineId, expected);
+    }
+
+    /// <summary>Explicit authorized review. Failure is not an empty/not-counted row.</summary>
+    public ServiceResult<StockTakeCountEditForm> LoadCountEdit(User? user, int lineId)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                return ServiceResult<StockTakeCountEditForm>.Success(CaptureCountEdit(connection, lineId, reader));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<StockTakeCountEditForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The count editor could not be loaded.", exception);
+            return ServiceResult<StockTakeCountEditForm>.Fail("The count editor could not be loaded. Keep your input and try an explicit review.");
+        }
+    }
+
+    private const string CountEditChanged = "The count or its unit context changed. Keep your input; review the latest row before a new attempt.";
+    private static ServiceResult CountEditFailure(TransactionOutcome outcome, string error) => new()
+    {
+        Error = outcome.NoCommitConfirmed ? error : "The count change is unconfirmed. Do not retry; verify the sheet before reopening this page.",
+        NoCommitConfirmed = outcome.NoCommitConfirmed
+    };
+
+    private void RequireCountEdit(SqliteConnection connection, int lineId, EditVersion? expected)
+    {
+        _db.RequireWriteTransaction(connection);
+        // Old automation/test hosts retain their unversioned API. Authenticated Desktop never does.
+        if (expected is null && !_db.Sessions.Enabled) return;
+        if (expected is null || !ReferenceEquals(expected.Database, _db) || expected.Scope != "stock_take_count"
+            || expected.Id != lineId || expected.Fingerprint != CountEditFingerprint(connection, lineId))
+            throw new ValidationException(CountEditChanged);
+    }
+
+    private string CountEditFingerprint(SqliteConnection connection, int lineId)
+    {
+        var evidence = _db.QuerySingle<int>(connection, @"
+SELECT COUNT(*) FROM stock_take_items i
+JOIN products p ON p.id=i.product_id
+JOIN stock_take_pack_revisions r ON r.product_id=p.id
+JOIN stock_take_unit_revision u ON u.id=1
+WHERE i.id=@id;", new { id = lineId });
+        if (evidence != 1) throw new ValidationException(CountEditChanged);
+        return _db.Fingerprint(connection, @"
+SELECT i.*,t.id,t.status,t.code,t.room,t.category_id,
+       p.name,p.box_strips,p.strip_tablets,p.base_unit,p.active,r.revision,u.revision
+FROM stock_take_items i JOIN stock_takes t ON t.id=i.stock_take_id
+JOIN products p ON p.id=i.product_id
+JOIN stock_take_pack_revisions r ON r.product_id=p.id
+JOIN stock_take_unit_revision u ON u.id=1
+WHERE i.id=@id;", lineId)
+            + "|" + _db.Fingerprint(connection, "SELECT id,name,active,whole_only FROM units ORDER BY id;", lineId);
+    }
+
+    private StockTakeCountEditForm CaptureCountEdit(SqliteConnection connection, int lineId, User reader, StockTakeLine? loaded = null, StockTakeSession? loadedSession = null)
+    {
+        var context = _db.QuerySingle<LineDbRow>(connection, @"
+SELECT i.id,i.stock_take_id AS sessionId,i.product_id AS productId,
+       t.status,p.box_strips AS boxStrips,p.strip_tablets AS stripTablets,p.base_unit AS baseUnit
+FROM stock_take_items i JOIN stock_takes t ON t.id=i.stock_take_id
+JOIN products p ON p.id=i.product_id WHERE i.id=@id AND p.active=1;", new { id = lineId })
+            ?? throw new ValidationException("That medicine is not on an active sheet any more.");
+        if (context.Status != "open") throw new ValidationException("This stock-take is locked. Review history instead.");
+        var version = new EditVersion(_db, "stock_take_count", lineId, CountEditFingerprint(connection, lineId));
+        var line = loaded ?? ReadSheet(connection, context.SessionId).Single(row => row.Id == lineId);
+        var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+        ProjectLines(new List<StockTakeLine> { line }, canSeeCost);
+        var session = loadedSession ?? LoadSession(connection, context.SessionId)!;
+        ProjectSession(session, canSeeCost);
+        return new StockTakeCountEditForm(line, context.SessionId, context.BoxStrips, context.StripTablets,
+            context.BaseUnit, UnitPolicy.RequiresWhole(_db, connection, context.BaseUnit), version, session);
     }
 
     private string StockGuard(SqliteConnection connection, int productId, int? batchId)

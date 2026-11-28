@@ -9485,10 +9485,10 @@ def check_expense_stock_fault_boundaries():
         if page=='Expenses' and 'if (!DocEditor.LoadedSuccessfully) throw' not in vm: FAILURES.append('P38 editor reset result must be checked')
         if page=='StockTake':
             body=vm.split('private void ApplyOnce()',1)[-1].split('private void Cancel()',1)[0]
-            order=['_posting.AcknowledgeCommit();','_session = null;','_selectedLine = null;','RaiseSession();','Load();','_posting.CompleteReset();']
+            order=['_posting.AcknowledgeCommit();','_session = null;','_selectedLine = null;','Lines.Clear();','RaiseSession();','_posting.CompleteReset();']
             ix=[body.find(t) for t in order]
             if -1 in ix or ix!=sorted(ix): FAILURES.append('P38 stale applied session must be consumed before refresh')
-            if vm.count('if (_postingInProgress || !_posting.Ready)')!=5: FAILURES.append('P38 pending Apply blocks count/open/cancel/found')
+            if vm.count('if (_postingInProgress || !_posting.Ready)')<5: FAILURES.append('P38 pending Apply blocks count/open/cancel/found')
     tests=(DOTNET/'Area11.Tests/ExpenseStockPostingFaultTests.cs').read_text()
     for token in ('StatementFaultRestoresWholeSnapshotThenOneRetryReconciles','Assert.True(failure.NoCommitConfirmed);',
                   'Assert.Equal(before, f.Snapshot());','SecondStockTakeLineFaultRollsBackFirstThenApplyRemainsTerminal',
@@ -10685,6 +10685,73 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_count_edit():
+    """Lexical tripwires only, not compiler/provider/WPF or whole StockTake certification."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake count-edit ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    migration = (DOTNET / 'Area11.Core/Data/Migrations/039_stock_take_count_edit.sql').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeCountEditForm.cs').read_text()
+    need(migration, ['ADD COLUMN count_revision INTEGER NOT NULL DEFAULT 0;',
+        'CREATE TRIGGER stock_take_count_revision AFTER UPDATE OF',
+        'counted_qty_base,unit_entered,qty_entered,diff_qty_base,value_paisa,counted_by,counted_at,note',
+        'SET count_revision=count_revision+1 WHERE id=NEW.id;',
+        'CREATE TABLE stock_take_pack_revisions', 'SELECT id,0 FROM products;',
+        'CREATE TRIGGER stock_take_pack_insert', 'CREATE TRIGGER stock_take_pack_update', 'CREATE TRIGGER stock_take_pack_delete',
+        'NEW.box_strips IS NOT OLD.box_strips', 'NEW.strip_tablets IS NOT OLD.strip_tablets',
+        'NEW.base_unit IS NOT OLD.base_unit', 'NEW.active IS NOT OLD.active',
+        'CREATE TABLE stock_take_unit_revision', 'CREATE TRIGGER stock_take_unit_insert',
+        'CREATE TRIGGER stock_take_unit_update', 'CREATE TRIGGER stock_take_unit_delete',
+        'NEW.whole_only IS NOT OLD.whole_only', 'NEW.name IS NOT OLD.name'], 'monotonic evidence')
+    need(service, ['public ServiceResult CountChecked(', 'public ServiceResult ClearCountChecked(',
+        'if (expected is null) return new ServiceResult { Error = CountEditChanged, NoCommitConfirmed = true };',
+        'public ServiceResult<StockTakeCountEditForm> LoadCountEdit(',
+        'return _db.Snapshot(connection =>' , 'line.CountEdit = CaptureCountEdit(connection, line.Id, reader, line, editSession);',
+        'var outcome = new TransactionOutcome();', 'RequireCountEdit(connection, lineId, expected);',
+        'StockTakeCountEdit = CaptureCountEdit(connection, lineId, writer)',
+        '_db.RequireWriteTransaction(connection);', 'expected is null && !_db.Sessions.Enabled',
+        '!ReferenceEquals(expected.Database, _db)', 'expected.Scope != "stock_take_count"',
+        'expected.Id != lineId', 'expected.Fingerprint != CountEditFingerprint(connection, lineId)',
+        'if (evidence != 1) throw new ValidationException(CountEditChanged);',
+        'SELECT i.*,t.id,t.status,t.code,t.room,t.category_id,',
+        'p.name,p.box_strips,p.strip_tablets,p.base_unit,p.active,r.revision,u.revision',
+        'SELECT id,name,active,whole_only FROM units ORDER BY id;',
+        'ProjectLines(new List<StockTakeLine> { line }, canSeeCost);',
+        'context.BaseUnit, UnitPolicy.RequiresWhole(_db, connection, context.BaseUnit), version, session);',
+        'Error = outcome.NoCommitConfirmed ? error', 'NoCommitConfirmed = outcome.NoCommitConfirmed'], 'checked read/write/receipt')
+    for start, end in [('public ServiceResult Count(', 'public ServiceResult ClearCount('),
+                       ('public ServiceResult ClearCount(', 'public ServiceResult<StockTakeResult> Apply(')]:
+        part = service.split(start, 1)[1].split(end, 1)[0]
+        tokens = ['_db.Tx<ServiceResult>', 'SnapshotReadAccess.Require', 'RequireCountEdit(connection',
+                  'UPDATE stock_take_items', 'RefreshTotals(connection', 'StockTakeCountEdit = CaptureCountEdit', '}, outcome);']
+        ix = [part.find(t) for t in tokens]
+        if min(ix) < 0 or ix != sorted(ix): FAILURES.append('StockTake count-edit Tx/auth/CAS/write/receipt order ' + start)
+    need(model, ['public sealed class StockTakeCountEditForm', 'public int LineId { get; }',
+        'public int SessionId { get; }', 'public EditVersion EditVersion { get; }',
+        'public string PackLabel => Packs.Label', 'internal StockTakeCountEditForm('], 'immutable public context')
+    need(vm, ['private StockTakeCountEditForm? _countIntent;',
+        'private void Count() => RunPosting(() => EditCount(false));',
+        'private void ClearCount() => RunPosting(() => EditCount(true));',
+        'var form = _countIntent ?? selected?.CountEdit;', 'selected.Id != form.LineId', '_session?.Id != form.SessionId',
+        'var typedQty = QtyText;', 'var typedUnit = Unit;', 'var typedNote = LineNote;',
+        'StockTake.ClearCountChecked(_user, form.LineId, form.EditVersion)',
+        'StockTake.CountChecked(_user, form.LineId, qty, typedUnit, typedNote, form.EditVersion)',
+        'if (CountPageBlocked()) return;', 'private void ReviewCount()', 'private void DiscardCount()',
+        'StockTake.LoadCountEdit(_user, id.Value)', 'saved.LineId != form.LineId || saved.SessionId != form.SessionId',
+        'row.CountEdit = saved;', '_countIntent = loaded.Value;', 'Your typed count has not moved to another row.',
+        'SAVED. The earlier change could not finish.', 'The earlier change is unconfirmed.'], 'pinned shared guard/review')
+    edit = vm.split('private void EditCount(bool clear)', 1)[1].split('private void ReviewCount()', 1)[0]
+    order = ['_posting.ObserveFailure(result);', '_posting.AcknowledgeCommit();', 'result.StockTakeCountEdit',
+             '_qtyText = string.Empty;', '_countIntent = null;', 'AdoptCountEdit(saved);', '_posting.CompleteReset();']
+    ix = [edit.find(t) for t in order]
+    if min(ix) < 0 or ix != sorted(ix): FAILURES.append('StockTake count-edit ack/receipt/consume/callback/reset ordering')
+    if 'ReloadSheet();' in edit or 'Load();' in edit: FAILURES.append('Count-edit success must use exact receipt, not failure-as-empty refresh')
+    if 'StockTake.Count(_user' in vm or 'StockTake.ClearCount(_user' in vm: FAILURES.append('Desktop must use checked Count/Clear')
+    REPORT.append('StockTake Count/Clear:coherent local revision/pack/policy baseline,current writer Tx CAS,observed exact receipt,pinned shared guard/review;40 additive C# cases UNRUN;legacy disabled-host API/other StockTake/Windows still open')
+
+
 def check_stocktake_stock_guard():
     """D-120/A lexical boundaries only; NOT C#/provider/trigger runtime or whole StockTake proof."""
     def need(text, tokens, label):
@@ -10942,6 +11009,7 @@ def main() -> int:
     check_startup_runtime_compatibility()
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
+    check_stocktake_count_edit()
     check_csharp_grammar()
 
     if not quiet:

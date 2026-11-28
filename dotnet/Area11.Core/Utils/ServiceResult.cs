@@ -27,6 +27,9 @@ public class ServiceResult
     [System.Text.Json.Serialization.JsonIgnore]
     public Area11.Core.Models.CustomDefinitionEditForm? CustomDefinitionEdit { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.StockTakeCountEditForm? StockTakeCountEdit { get; init; }
+
     public bool Ok { get; init; }
 
     public string? Error { get; init; }

@@ -1,5 +1,8 @@
 # HANDOFF - read this first
 
+> **⏳ PT-92 — v0.151.0 Campanula:** Count/Clear کے loaded row/pack/unit revisions،write-Tx current authorization/CAS،observed outcome/exact receipt اور Desktop pinned-input/shared guard سورس میں؛73 نئی lexical mutations/44 نئے Python plans محدود ثبوت۔ ⏳40 نئے C# cases/3818 suite/Windows UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)۔ Legacy sessions-disabled unversioned API اور باقی StockTake/Settings/guideUI کھلے؛D-120/A برقرار،6/installer نہیں۔ نیچے PT-91 کا صرف review والا نوٹ تاریخی ہے۔
+
+
 > **⏳ PT-91 — صرف Count/Clear کا جائزہ:** پرانی اسکرین سے نئی گنتی یا note مٹنے،pack بدلنے اور timestamp اکیلا کافی نہ ہونے کی 12 محدود synthetic SQL مثالیں/controls؛یہ اصلاح یا C# نتیجہ نہیں۔ [جائزہ اور اگلا محدود منصوبہ](docs/STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)۔ ایپ v0.150.0/3778 suite UNRUN برقرار؛مالک کا3418PASS ثابت۔ اس حصے میں code/tests/migrations/version/runners نہیں بدلے؛اگلی اجازت پر checked Count/Clear،باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
 
 
@@ -447,7 +450,7 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 
 ## 4. Next tasks, in order
 
-**⏳ موجودہ اگلا کام:** PT-91 میں StockTake Count/Clear کا bounded review ہوا،اصلاح نہیں۔ نئی اجازت پر coherent loaded line/session/pack/unit-policy baseline،count-change revision/ABA evidence،current write-Tx authorization،checked Count/Clear کے observed outcomes/exact receipt اور pinned-input shared retained UI guard کی محدود implementation۔ Legacy public callers کی حد صاف رکھیں،اصل tests/migrations نہیں بدلنے؛version/color/docs ساتھ۔ [PT-91/خطرے اور test matrix](docs/STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)؛[D-120/A کی پچھلی محدود حفاظت](docs/STOCKTAKE-STOCK-GUARD-URDU.md) برقرار،دوبارہ A/B نہیں۔ Open/AddFound/Cancel/Apply-displayed intent/read-reset،باقی Settings/guideUI اور اصل Windows/provider بھی کھلے۔ v0.150.0/3778suite UNRUN،3418PASS ثابت؛6/durable identity/installer نہیں۔
+**⏳ موجودہ اگلا کام:** Count/Clear کی PT-92 محدود source implementation ہو چکی؛نئی اجازت پر StockTake Open/AddFound/Cancel کے observed outcomes/current displayed session-intent کا bounded review۔ Apply کے displayed-sheet/count-intent اور broader read/reset failure،SettingsBackup/Sync bookkeeping،guideUI اور اصل Windows/provider باقی۔ [PT-92/حدود/تین checkpoints](docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)؛40 نئے C#cases/3818 suite UNRUN،مالک کا3418PASS ثابت۔ Legacy sessions-disabled unversioned Count/Clear route کو stale-edit proof نہیں کہیں۔ D-120/A برقرار،دوبارہ A/B نہیں؛6/durable identity/installer نہیں۔
 
 Do them one at a time; each one ends with a commit (see `AGENTS.md` §6).
 

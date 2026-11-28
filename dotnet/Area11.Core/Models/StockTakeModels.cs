@@ -7,6 +7,9 @@ public sealed class StockTakeLine
 {
     public int Id { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StockTakeCountEditForm? CountEdit { get; set; }
+
     public int ProductId { get; set; }
 
     public string ProductName { get; set; } = string.Empty;

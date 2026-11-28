@@ -73,3 +73,7 @@
 ## ✅ اس documentation checkpoint کی محدود تصدیق
 
 140 repository/static checks پاس؛rules matrix up-to-date؛Progress کے بعد checklist دوبارہ بنائی،اس کے دونوں outputs بے تبدیلی۔ تمام 962 پچھلے tracked paths برقرار؛714 dotnet/tools/runner files کا Git مواد اصل (21 پرانے Windows scripts میں checkout کے CRLF کو LF سے ملا کر)؛38 migrations،172 پرانی C# test files،BuildInfo/theme/icon،suite3778 اور guide/decisions/checklist/matrix اصل۔ Source grammar/reference check اصل C# compilation نہیں۔ کوئی نئی source-negative یا پوری SQL suite rerun اس docs-only حصے کے نام پر claim نہیں؛PT-90 کے نتائج اپنی سابقہ حد میں ہیں۔
+
+## ⏳ بعد کی منظور شدہ محدود implementation
+
+مالک کے `nextg` پر [PT-92](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md) میں checked Count/Clear کی محدود source اصلاح شامل ہوئی؛یہ PT-91 کا جائزہ اپنی تاریخ پر اصل ہے۔ اب v0.151.0/3818suiteUNRUN؛مکملStockTake/Windowsاورlegacyحدابھیباقی۔

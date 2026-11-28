@@ -3630,6 +3630,11 @@
           "kind": "paragraph",
           "text": "Cost hidden ہونے پر مقدار پڑھیں، valuation صفر مت فرض کریں۔",
           "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "v0.151.0: Save/Clear پر نئی گنتی یا pack/unit context بدل جائے تو رکیں۔ Review this row (keep input) سے اسی row کا تازہ count/pack دیکھ کر نیا ارادہ کریں؛Discard typed input only صرف local input چھوڑتا ہے،محفوظ count نہیں۔ Unconfirmed یا SAVED cleanup failure پر دوبارہ نہ لکھیں؛پہلے sheet/history verify کریں۔ یہ checked Desktop کی محدود source حفاظت ہے،legacy automation یا پوری StockTake/Windows تکمیل نہیں۔",
+          "rows": []
         }
       ],
       "links": [
@@ -3640,7 +3645,8 @@
       "sources": [
         "dotnet/Area11.Desktop/Views/StockTakeView.xaml",
         "docs/USER-GUIDE-URDU.md#lesson-21",
-        "docs/STOCKTAKE-STOCK-GUARD-URDU.md"
+        "docs/STOCKTAKE-STOCK-GUARD-URDU.md",
+        "docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md"
       ]
     },
     {

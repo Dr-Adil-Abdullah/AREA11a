@@ -1,5 +1,8 @@
 > **⏳ موجودہ5.1 — v0.145.0 Valerian:** MainSettingsSaveکاpersistentoutcomeguard،ack/returnedreceiptکےبعدcredential+confirmationconsumeقبلcallbacks؛pinnedstartup/focusintent،الگcommitsکیpartialSAVEDحیثیت،نامعلوم/ادھوریsequenceپرRefresh/Resetسےreplayنہیںاورstickyhint۔ ✅135static/42source-negative scripts/53نئیlexicalmutations،پرانے24PythonSettingsSQLplansمحدود؛⏳25نئےC#cases/3612suiteاوراصلWindows/provider/WPFباقی۔ مالککا3418PASSثابتہے،pendingنہیں۔ [PT-84/تفصیل](MAIN-SETTINGS-SAVE-OUTCOME-URDU.md)؛FocusGuardکاتفصیلیreview/legacyStartup/StockTake/guideUIعملیجانچکھلی،6/installerنہیں۔ نیچےپرانےcountsتاریخیہیں۔
 
+> **⏳ PT-92 — v0.151.0 Campanula:** Count/Clear کے loaded row/pack/unit revisions،write-Tx current authorization/CAS،observed outcome/exact receipt اور Desktop pinned-input/shared guard سورس میں؛73 نئی lexical mutations/44 نئے Python plans محدود ثبوت۔ ⏳40 نئے C# cases/3818 suite/Windows UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)۔ Legacy sessions-disabled unversioned API اور باقی StockTake/Settings/guideUI کھلے؛D-120/A برقرار،6/installer نہیں۔ نیچے PT-91 کا صرف review والا نوٹ تاریخی ہے۔
+
+
 > **⏳ PT-91 — صرف Count/Clear کا جائزہ:** پرانی اسکرین سے نئی گنتی یا note مٹنے،pack بدلنے اور timestamp اکیلا کافی نہ ہونے کی 12 محدود synthetic SQL مثالیں/controls؛یہ اصلاح یا C# نتیجہ نہیں۔ [جائزہ اور اگلا محدود منصوبہ](STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)۔ ایپ v0.150.0/3778 suite UNRUN برقرار؛مالک کا3418PASS ثابت۔ اس حصے میں code/tests/migrations/version/runners نہیں بدلے؛اگلی اجازت پر checked Count/Clear،باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
 
 

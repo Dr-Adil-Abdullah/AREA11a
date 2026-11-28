@@ -53,3 +53,5 @@ Count/Clearکیstalerowoverwrites،pack/unitchange،Open/AddFound/Cancelکےبا
 ## ⏳ بعد کا PT-91 جائزہ
 
 [Count/Clear کا محدود جائزہ مکمل ہوا،اصلاح نہیں](STOCKTAKE-COUNT-CLEAR-REVIEW-URDU.md)۔ اگلا کام نئی اجازت پر checked Count/Clear کی محدود implementation؛اوپر اگلاreview والا جملہ PT-90 کے وقت کی حد ہے۔ Stock-change A برقرار؛stale-count اور باقی StockTake ابھی کھلے۔
+
+**⏳ بعد کا PT-92:** [Count/Clear کی محدود source اصلاح](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md) شامل؛D-120/A stock baseline اور Apply Core اصل۔ PT-90 کے Count/Clear ابھی نہیں والے جملے اپنے checkpoint کی حد ہیں؛پوریStockTake/Windowsاببھیباقی۔

@@ -28,6 +28,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
     private readonly PostingAttemptGuard _posting = new();
     private bool _postingInProgress;
+    private StockTakeCountEditForm? _countIntent;
 
     private string _room = string.Empty;
     private string _openNote = string.Empty;
@@ -51,6 +52,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         OpenCommand = new RelayCommand(OpenSession);
         CountCommand = new RelayCommand(Count);
         ClearCommand = new RelayCommand(ClearCount);
+        ReviewCountCommand = new RelayCommand(ReviewCount);
+        DiscardCountCommand = new RelayCommand(DiscardCount);
         ApplyCommand = new RelayCommand(Apply);
         CancelCommand = new RelayCommand(Cancel);
         RefreshCommand = new RelayCommand(Load);
@@ -74,6 +77,9 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public RelayCommand CountCommand { get; }
 
     public RelayCommand ClearCommand { get; }
+
+    public RelayCommand ReviewCountCommand { get; }
+    public RelayCommand DiscardCountCommand { get; }
 
     public RelayCommand ApplyCommand { get; }
 
@@ -109,19 +115,34 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public string QtyText
     {
         get => _qtyText;
-        set => SetProperty(ref _qtyText, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            if (_qtyText != value && !string.IsNullOrEmpty(value)) _countIntent ??= _selectedLine?.CountEdit;
+            SetProperty(ref _qtyText, value);
+        }
     }
 
     public string Unit
     {
         get => _unit;
-        set => SetProperty(ref _unit, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            if (_unit != value && !string.IsNullOrEmpty(value)) _countIntent ??= _selectedLine?.CountEdit;
+            SetProperty(ref _unit, value);
+        }
     }
 
     public string LineNote
     {
         get => _lineNote;
-        set => SetProperty(ref _lineNote, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            if (_lineNote != value && !string.IsNullOrEmpty(value)) _countIntent ??= _selectedLine?.CountEdit;
+            SetProperty(ref _lineNote, value);
+        }
     }
 
     public string CancelReason
@@ -147,6 +168,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         get => _differencesOnly;
         set
         {
+            if (CountPageBlocked()) return;
             if (SetProperty(ref _differencesOnly, value))
             {
                 ReloadSheet();
@@ -159,9 +181,16 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         get => _selectedLine;
         set
         {
+            if (_postingInProgress || !_posting.Ready || (_countIntent is not null && value?.Id != _countIntent.LineId))
+            {
+                OnPropertyChanged(nameof(SelectedLine));
+                return;
+            }
             if (SetProperty(ref _selectedLine, value))
             {
                 OnPropertyChanged(nameof(SelectedCaption));
+                OnPropertyChanged(nameof(ReviewedCountCaption));
+                OnPropertyChanged(nameof(CountedAtLabel));
             }
         }
     }
@@ -169,7 +198,14 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public string SelectedCaption => _selectedLine is null
         ? "Pick a row on the sheet first."
         : _selectedLine.ProductName + " · " + _selectedLine.WhereLabel
-          + " · book " + _selectedLine.BookLabel;
+          + " · book " + _selectedLine.BookLabel
+          + " · " + (_selectedLine.CountEdit?.PackLabel ?? "Review row before counting")
+          + (_selectedLine.CountEdit?.WholeOnly == true ? " · whole units only" : string.Empty);
+
+    public string ReviewedCountCaption => _selectedLine?.CountEdit is { } edit
+        ? "Stored count: " + (edit.CountedQtyBase.HasValue ? Qty.Format(edit.CountedQtyBase.Value) : "not counted")
+          + " · Stored note: " + (edit.Note ?? "none")
+        : "Review this row before editing.";
 
     public string SessionCaption => _session is null
         ? "No stock-take yet."
@@ -197,6 +233,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        if (CountPageBlocked()) return;
         var current = _services.StockTake.Current(_user);
 
         // Keep the same session on screen when it is still the open one.
@@ -217,6 +254,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void ReloadSheet()
     {
+        if (CountPageBlocked()) return;
         Lines.Clear();
 
         if (_session is null)
@@ -263,6 +301,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void PrintSheet()
     {
+        if (CountPageBlocked()) return;
         if (_session is null)
         {
             SetStatus("Open a stock-take session first.", true);
@@ -289,15 +328,13 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(IsOpen));
         OnPropertyChanged(nameof(SelectedCaption));
         OnPropertyChanged(nameof(CountedAtLabel));
+        OnPropertyChanged(nameof(ReviewedCountCaption));
     }
 
     private void OpenSession()
     {
-        if (_postingInProgress || !_posting.Ready)
-        {
-            SetStatus("Verify the earlier Apply result in history before changing this stock-take; reopen the page after verification.", true);
-            return;
-        }
+        if (CountPageBlocked()) return;
+
         var result = _services.StockTake.Open(_user, Room, null, OpenNote);
 
         if (!result.Ok)
@@ -313,71 +350,145 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         SetStatus(opened.Code + " opened - " + opened.TotalLines + " batch(es) frozen. Count the shelves.", false);
     }
 
-    private void Count()
+    private bool CountPageBlocked()
     {
+        if (_postingInProgress && _posting.Ready)
+        {
+            SetStatus("The current row action is still finishing. Keep your input.", true);
+            return true;
+        }
         if (_postingInProgress || !_posting.Ready)
         {
-            SetStatus("Verify the earlier Apply result in history before changing this stock-take; reopen the page after verification.", true);
-            return;
+            SetStatus(_posting.WasAcknowledged
+                ? "SAVED. The earlier change could not finish. Verify the sheet/history before reopening; do not repeat it."
+                : "The earlier change is unconfirmed. Verify the sheet/history before reopening; do not retry.", true);
+            return true;
         }
-        if (_selectedLine is null)
+        if (_countIntent is not null)
         {
-            SetStatus("Pick a row on the sheet first.", true);
+            SetStatus("Your count is pinned to this row. Save/Clear it or use Review this row; Refresh will not silently rebase it.", true);
+            return true;
+        }
+        return false;
+    }
+
+    private void Count() => RunPosting(() => EditCount(false));
+    private void ClearCount() => RunPosting(() => EditCount(true));
+
+    private void EditCount(bool clear)
+    {
+        var selected = _selectedLine;
+        var form = _countIntent ?? selected?.CountEdit;
+        if (selected is null || form is null || selected.Id != form.LineId || _session?.Id != form.SessionId)
+        {
+            SetStatus("Select and review an open row before changing its count.", true);
             return;
         }
-
-        if (!Qty.TryParse(QtyText, out var qty) || qty < 0)
+        var typedQty = QtyText;
+        var typedUnit = Unit;
+        var typedNote = LineNote;
+        double qty = 0;
+        if (!clear && (!Qty.TryParse(typedQty, out qty) || qty < 0))
         {
             SetStatus("Type the number you counted (0 is allowed, letters are not).", true);
             return;
         }
-
-        var result = _services.StockTake.Count(_user, _selectedLine.Id, qty, Unit, LineNote);
-
+        _countIntent = form;
+        var result = clear
+            ? _services.StockTake.ClearCountChecked(_user, form.LineId, form.EditVersion)
+            : _services.StockTake.CountChecked(_user, form.LineId, qty, typedUnit, typedNote, form.EditVersion);
         if (!result.Ok)
         {
-            SetStatus(result.Error ?? "The count could not be saved.", true);
+            _posting.ObserveFailure(result);
+            SetStatus(result.Error ?? "The count result is unconfirmed. Verify before retrying.", true);
             return;
         }
-
-        var caption = _selectedLine.ProductName;
-
-        QtyText = string.Empty;
-        LineNote = string.Empty;
-        ReloadSheet();
-        SetStatus(caption + " counted.", false);
+        _posting.AcknowledgeCommit();
+        var saved = result.StockTakeCountEdit ?? throw new InvalidOperationException("Acknowledged count has no exact receipt.");
+        if (saved.LineId != form.LineId || saved.SessionId != form.SessionId)
+            throw new InvalidOperationException("Acknowledged count receipt does not match pinned intent.");
+        // Consume only after acknowledgement, before any property/collection callback can fail.
+        _qtyText = string.Empty;
+        _lineNote = string.Empty;
+        _countIntent = null;
+        AdoptCountEdit(saved);
+        OnPropertyChanged(nameof(QtyText));
+        OnPropertyChanged(nameof(LineNote));
+        SetStatus(clear ? "SAVED. Count cleared - not counted, not zero." : "SAVED. " + saved.ProductName + " counted.", false);
+        _posting.CompleteReset();
     }
 
-    private void ClearCount()
+    private void ReviewCount() => RunCountReview(ReviewCountCore);
+
+    private void ReviewCountCore()
     {
-        if (_postingInProgress || !_posting.Ready)
+        var id = _countIntent?.LineId ?? _selectedLine?.Id;
+        if (!id.HasValue) { SetStatus("Pick a row first.", true); return; }
+        var loaded = _services.StockTake.LoadCountEdit(_user, id.Value);
+        if (!loaded.Ok || loaded.Value is null)
         {
-            SetStatus("Verify the earlier Apply result in history before changing this stock-take; reopen the page after verification.", true);
+            SetStatus(loaded.Error ?? "The latest row could not be reviewed. Your input is retained.", true);
             return;
         }
-        if (_selectedLine is null)
+        // Explicit review alone may replace the baseline. Keep the typed count on this SAME row.
+        _countIntent = loaded.Value;
+        AdoptCountEdit(loaded.Value);
+        SetStatus("Latest row loaded. Typed input kept on this row. Check count and pack above before a NEW Save/Clear attempt.", true);
+    }
+
+    private void DiscardCount() => RunCountReview(DiscardCountCore);
+
+    private void DiscardCountCore()
+    {
+        _countIntent = null;
+        _qtyText = string.Empty;
+        _lineNote = string.Empty;
+        OnPropertyChanged(nameof(QtyText));
+        OnPropertyChanged(nameof(LineNote));
+        SetStatus("Typed count discarded locally. Stored counts are unchanged. Refresh for the latest sheet.", false);
+    }
+
+    private void RunCountReview(Action action)
+    {
+        if (_postingInProgress || !_posting.Ready) { CountPageBlocked(); return; }
+        _postingInProgress = true;
+        try { action(); }
+        catch (Exception exception)
         {
-            SetStatus("Pick a row first.", true);
-            return;
+            _services.Log.Error("The local count review could not finish.", exception);
+            SetStatus("The row review could not finish. No count was posted by this review; keep your input and review again.", true);
         }
+        finally { _postingInProgress = false; }
+    }
 
-        var result = _services.StockTake.ClearCount(_user, _selectedLine.Id);
-
-        if (!result.Ok)
-        {
-            SetStatus(result.Error ?? "The count could not be cleared.", true);
-            return;
-        }
-
-        QtyText = string.Empty;
-        ReloadSheet();
-        SetStatus("Count cleared - the row is back to 'not counted'.", false);
+    private void AdoptCountEdit(StockTakeCountEditForm saved)
+    {
+        var row = Lines.Single(line => line.Id == saved.LineId);
+        if (_session?.Id != saved.SessionId) throw new InvalidOperationException("Count receipt is for another session.");
+        row.ProductName = saved.ProductName;
+        row.CountedQtyBase = saved.CountedQtyBase; row.QtyEntered = saved.QtyEntered;
+        row.UnitEntered = saved.UnitEntered; row.Note = saved.Note; row.CountedAt = saved.CountedAt;
+        row.CountedBy = saved.CountedBy; row.DiffQtyBase = saved.DiffQtyBase;
+        row.ValuePaisa = saved.ValuePaisa; row.CostKnown = saved.CostKnown; row.CountEdit = saved;
+        _session.CountedLines = saved.CountedLines; _session.TotalLines = saved.TotalLines;
+        _session.DiffCount = saved.DiffCount; _session.CostKnown = saved.CostKnown;
+        _session.ShortPaisa = saved.ShortPaisa; _session.ExtraPaisa = saved.ExtraPaisa;
+        var index = Lines.IndexOf(row);
+        Lines[index] = row;
+        _selectedLine = row;
+        OnPropertyChanged(nameof(SelectedLine));
+        RaiseSession();
     }
 
     private void Apply() => RunPosting(ApplyOnce);
 
     private void ApplyOnce()
     {
+        if (_countIntent is not null)
+        {
+            SetStatus("Finish the pinned count first. Your typed count has not moved to another row.", true);
+            return;
+        }
         if (_session is null)
         {
             SetStatus("There is no stock-take to apply.", true);
@@ -398,11 +509,15 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         var applied = result.Value;
         _session = null;
         _selectedLine = null;
-        QtyText = string.Empty;
-        LineNote = string.Empty;
+        _qtyText = string.Empty;
+        _lineNote = string.Empty;
+        OnPropertyChanged(nameof(QtyText));
+        OnPropertyChanged(nameof(LineNote));
         OpenNote = string.Empty;
+        Lines.Clear();
+        Found.Clear();
+        History.Clear();
         RaiseSession();
-        Load();
         _posting.CompleteReset();
         var message = "SAVED. " + applied.Code + " applied: " + applied.DiffCount + " difference(s), short "
                       + applied.ShortLabel + ", extra " + applied.ExtraLabel + ".";
@@ -420,11 +535,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void Cancel()
     {
-        if (_postingInProgress || !_posting.Ready)
-        {
-            SetStatus("Verify the earlier Apply result in history before changing this stock-take; reopen the page after verification.", true);
-            return;
-        }
+        if (CountPageBlocked()) return;
         if (_session is null)
         {
             SetStatus("There is no stock-take to cancel.", true);
@@ -446,6 +557,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void SearchFound()
     {
+        if (CountPageBlocked()) return;
         Found.Clear();
 
         if (_session is null)
@@ -467,11 +579,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void AddFound()
     {
-        if (_postingInProgress || !_posting.Ready)
-        {
-            SetStatus("Verify the earlier Apply result in history before changing this stock-take; reopen the page after verification.", true);
-            return;
-        }
+        if (CountPageBlocked()) return;
         if (_session is null || FoundProduct is null)
         {
             SetStatus("Pick a medicine from the list first.", true);
