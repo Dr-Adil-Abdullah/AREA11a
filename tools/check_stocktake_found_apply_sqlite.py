@@ -17,7 +17,8 @@ count=s.split('public ServiceResult Count(',1)[1].split('public ServiceResult Cl
 op=s.split('private ServiceResult<StockTakeSession> OpenInside(',1)[1].split('public ServiceResult AddFound(',1)[0]
 helper=s.split('private List<Product> ReadFoundProducts(',1)[1].split('// ------------------------------------------------------------------ helpers',1)[0]
 guard=s.split('private void RequireUnbatchedFound(',1)[1].split('private sealed class StockGuardRow',1)[0]
-q=dict(conflict=quoted(guard,'SELECT EXISTS'),open=quoted(op,'INSERT INTO stock_takes'),freeze=quoted(op,'INSERT INTO stock_take_items'),open_total=quoted(op,'UPDATE stock_takes'),
+scope=s.split('private void RequireCurrentScope(',1)[1].split('private sealed class StockGuardRow',1)[0]
+q=dict(scope=quoted(scope,'SELECT COUNT(*) FROM products p'),conflict=quoted(guard,'SELECT EXISTS'),open=quoted(op,'INSERT INTO stock_takes'),freeze=quoted(op,'INSERT INTO stock_take_items'),open_total=quoted(op,'UPDATE stock_takes'),
  oldadd=quoted(old,'INSERT INTO stock_take_items'),oldtotal=quoted(old,'UPDATE stock_takes'),eligible=quoted(helper,'SELECT p.id'),
  capture=quoted(s,'UPDATE stock_take_items SET stock_guard='),count=quoted(count,'UPDATE stock_take_items'),
  rows=quoted(ap,'SELECT i.id'),found=quoted(ap,'INSERT INTO batches'),update=quoted(ap,'UPDATE batches SET qty_base'),movement=quoted(ap,'INSERT INTO stock_movements'),status=quoted(ap,'UPDATE stock_takes'),skipped=quoted(ap,'SELECT COUNT(1)'),
@@ -91,6 +92,7 @@ with tempfile.TemporaryDirectory(prefix='area11-legacy-found-review-') as folder
    for r in rows:assert r['stockGuard'] and r['stockGuard']==stock(r['productId'],r['batchId']),'D120 stock changed'
    for r in rows:
     if r['batchId'] is None:assert db.execute(q['conflict'],dict(productId=r['productId'])).fetchone()[0]==0,'Found batch conflict'
+   for r in rows:assert db.execute(q['scope'],dict(sessionId=1,productId=r['productId'])).fetchone()[0]==1,'current scope conflict'
    short=extra=diffs=new=0
    for r in rows:
     n=r['countedQtyBase'];assert n>=0 and n==int(n),'integer-only review fixture'
@@ -111,6 +113,7 @@ with tempfile.TemporaryDirectory(prefix='area11-legacy-found-review-') as folder
    db.execute('SAVEPOINT scenario');expected,i=seed(label);before=state()
    fails={'later delivery':'D120 stock changed','pre038 null guard':'D120 stock changed','malformed guard':'D120 stock changed','missing stock evidence':'stock evidence','stale reviewed count':'intent changed'}
    for bad in ('old active positive','old active zero','old inactive positive','old inactive zero','old active negative','old inactive negative','old ordinary duplicate','old counted zero','fresh review still invalid','legacy unversioned invalid'):fails[bad]='Found batch conflict'
+   for bad in ('scope outside before Add','scope moved after Add','product inactive after count'):fails[bad]='current scope conflict'
    if label in fails:
     try:post(None if label=='legacy unversioned invalid' else expected);raise RuntimeError('unexpected post '+label)
     except AssertionError as e:assert str(e)==fails[label],(label,str(e))

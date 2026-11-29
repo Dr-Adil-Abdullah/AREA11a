@@ -429,6 +429,10 @@ ORDER BY i.id;", new { sessionId });
         foreach (var line in lines)
             RequireUnbatchedFound(connection, line);
 
+        // D-122/A: current product membership is required for EVERY counted row, including zero.
+        foreach (var line in lines)
+            RequireCurrentScope(connection, sessionId, line);
+
         var stamp = Clock.Now();
         var shortPaisa = 0L;
         var extraPaisa = 0L;
@@ -1237,6 +1241,22 @@ WHERE b.product_id=@id ORDER BY b.id;", scopeId);
             "SELECT EXISTS(SELECT 1 FROM batches WHERE product_id=@productId);", new { productId = line.ProductId }) != 0)
             throw new ValidationException(line.ProductName
                 + ": this counted Found row already has a batch record (including inactive or zero). Nothing was applied. Keep this sheet; cancel it, open a NEW session and physically recount.");
+    }
+
+    /// <summary>Current eligibility, not a new frozen baseline or the Found Add predicate.
+    /// Validate the whole counted set before posting, for ordinary and Found rows alike.</summary>
+    private void RequireCurrentScope(SqliteConnection connection, int sessionId, ApplyRow line)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (_db.QuerySingle<long>(connection, @"
+SELECT COUNT(*) FROM products p
+JOIN stock_takes t ON t.id=@sessionId
+WHERE p.id=@productId AND p.active=1
+  AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)
+  AND (t.category_id IS NULL OR p.category_id=t.category_id);",
+            new { sessionId, productId = line.ProductId }) != 1)
+            throw new ValidationException(line.ProductName
+                + ": this counted medicine is inactive or outside this session's room/category scope. Nothing was applied. Keep this sheet; cancel it, open a NEW session and physically recount.");
     }
 
     private sealed class StockGuardRow

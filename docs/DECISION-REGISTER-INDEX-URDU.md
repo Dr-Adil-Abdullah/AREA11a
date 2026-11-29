@@ -1,5 +1,7 @@
 # مالک کے تمام درج شدہ فیصلے — مکمل index
 
+> **⏳ PT-102 — v0.156.0 Zinnia / D-122-A:** مالک نے A منتخب کیا؛ہر counted ordinary/Found دوا کے لیے current active/stored scope کی whole-set Apply preflight،zero شامل،uncounted/history/math اصل۔ ✅146 static،23 نئی lexical mutations اور166 نئے Python plans صرف محدود ثبوت؛⏳36 نئے public C# cases/4007 suite/Windows UNRUN،3418 PASS تاریخی ثابت۔ [نفاذ/فیصلہ/ثبوت/باقی](STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)؛D-120/A،D-121/A،39 migrations برقرار؛اگلی اجازت پر باقی StockTake sheet/history read/refusal-reset review،6/installer نہیں۔ نیچے PT-101 کا جوابباقی اور اسguardکاunimplemented ہونا اب تاریخی ہے۔
+
 > **⏳ PT-101 — صرف scope/active lifecycle جائزہ:** ✅96محدودcurrentSQLplans؛room/categoryبدلنےسےoldApplytokenنہیںبدلتا،productinactiveپرoldtokenرکتامگرفریشreviewکےبعدApplyممکن۔ [اصلحد/ثبوت/ایکA-Bسوال](STOCKTAKE-SCOPE-ACTIVE-LIFECYCLE-REVIEW-URDU.md)؛D-122ابھیمنتخبنہیں،Aکیcurrentcountedmembershipشرطصرفتجویز۔ Code/version/tests/39migrationsاصل؛v0.155.0/3971C#/WindowsUNRUN،3418PASSتاریخیثابت۔ اگلاعملجواباورنئیاجازتکےبعد؛D-120/AاورD-121/Aبرقرار،6/installerنہیں۔
 
 > **⏳ PT-100 — v0.155.0 Aster:** savedcountedFoundکیany-batch(inactive/zeroبھی)preflight،اصلD-120کےبعداورپہلیpostingwriteسےپہلےsharedApplyمیں؛zeroشامل،uncounted/history/مالیحساباصل۔ ✅145static،19نئیlexicalmutations/56نئےPythonplansمحدود؛⏳28نئےC#cases/3971suite/WindowsWPFUNRUN،3418PASSتاریخیثابت۔ [نفاذ/ثبوت/حدود](STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md)۔ D-120/A/D-121/A/39migrationsبرقرار؛اگلیاجازتپرscope/active-lifecyclereview،باقی1تا5کھلے،نیاD-122یا6/installerنہیں۔ نیچےPT-99کاunimplementedguardابصرفتاریخیجائزہہے۔
@@ -23,11 +25,13 @@
 
 ## 1.1 — فہرست کی حد اور نسبت
 
-✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119،D-120 اورD-121 کے بعد121 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
+✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119،D-120،D-121 اورD-122 کے بعد122 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
 
 ⏳ “ڈارک اسٹریم” کے نام سے الگ مستند author mapping یا الگ فراہم کردہ گفتگو دستیاب نہیں؛کسی شخص/ایجنٹ کی نسبت ایجاد نہیں کی۔ یہ تمام **دستیاب درج شدہ** فیصلوں کی فہرست ہے،کسی غیرموصولہ بیرونی chat کا دعویٰ نہیں۔ Unnumbered checkpoint notes اصل فائل میں تاریخی ترتیب سے محفوظ ہیں؛انہیں حذف نہیں کیا۔
 
 ## 1.2 — تازہ فیصلہ اور supersession پہلے
+
+- D-122/A: ہر counted ordinary/Found دوا Apply کے وقت active اور stored room/category میں؛صفر گنتی بھی،ورنہ whole-set refusal قبلstockwrite،uncounted skip۔
 
 - D-121/A: Found صرف بالکل no-batch record؛inactive/zero history بھی منع،stored scope/any-sheet exclusion،checked search failure الگ۔
 
@@ -179,3 +183,4 @@
 |D-119|Startup mode کی غیر مصدقہ read پر عارضی manual اور warning (C)،الگFocusGuardبرقرار|[محفوظ entry](OWNER-DECISIONS.md#decision-d-119)|
 |D-120|StockTakeمیںمتعلقہstockchangeپرApplyروکیں،پرانیsheetمحفوظ،cancel/new/recount(A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-120)|
 |D-121|StockTake Found میں بالکل کوئی batch record نہ ہو،inactive/zero بھی منع (A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-121)|
+|D-122|ہر counted دوا Apply کے وقت active اور محفوظ room/category میں ہو،ورنہ پوری Apply روکیں (A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-122)|

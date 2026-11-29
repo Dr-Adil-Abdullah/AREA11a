@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-102 — v0.156.0 Zinnia / D-122-A:** مالک نے A منتخب کیا؛ہر counted ordinary/Found دوا کے لیے current active/stored scope کی whole-set Apply preflight،zero شامل،uncounted/history/math اصل۔ ✅146 static،23 نئی lexical mutations اور166 نئے Python plans صرف محدود ثبوت؛⏳36 نئے public C# cases/4007 suite/Windows UNRUN،3418 PASS تاریخی ثابت۔ [نفاذ/فیصلہ/ثبوت/باقی](docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)؛D-120/A،D-121/A،39 migrations برقرار؛اگلی اجازت پر باقی StockTake sheet/history read/refusal-reset review،6/installer نہیں۔ نیچے PT-101 کا جوابباقی اور اسguardکاunimplemented ہونا اب تاریخی ہے۔
+
 > **⏳ PT-101 — صرف scope/active lifecycle جائزہ:** ✅96محدودcurrentSQLplans؛room/categoryبدلنےسےoldApplytokenنہیںبدلتا،productinactiveپرoldtokenرکتامگرفریشreviewکےبعدApplyممکن۔ [اصلحد/ثبوت/ایکA-Bسوال](docs/STOCKTAKE-SCOPE-ACTIVE-LIFECYCLE-REVIEW-URDU.md)؛D-122ابھیمنتخبنہیں،Aکیcurrentcountedmembershipشرطصرفتجویز۔ Code/version/tests/39migrationsاصل؛v0.155.0/3971C#/WindowsUNRUN،3418PASSتاریخیثابت۔ اگلاعملجواباورنئیاجازتکےبعد؛D-120/AاورD-121/Aبرقرار،6/installerنہیں۔
 
 > **⏳ PT-100 — v0.155.0 Aster:** savedcountedFoundکیany-batch(inactive/zeroبھی)preflight،اصلD-120کےبعداورپہلیpostingwriteسےپہلےsharedApplyمیں؛zeroشامل،uncounted/history/مالیحساباصل۔ ✅145static،19نئیlexicalmutations/56نئےPythonplansمحدود؛⏳28نئےC#cases/3971suite/WindowsWPFUNRUN،3418PASSتاریخیثابت۔ [نفاذ/ثبوت/حدود](docs/STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md)۔ D-120/A/D-121/A/39migrationsبرقرار؛اگلیاجازتپرscope/active-lifecyclereview،باقی1تا5کھلے،نیاD-122یا6/installerنہیں۔ نیچےPT-99کاunimplementedguardابصرفتاریخیجائزہہے۔
@@ -471,6 +473,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**PT-102 موجودہ اگلا قدم:** D-122/A درج اور bounded counted-membership source preflight نافذ؛4007 C#/Windows ابھی UNRUN۔ اگلی اجازت پر صرف باقی StockTake public sheet/history read اور refusal/reset راستوں کا bounded review،نہ نئی policy/code خود سے۔ [PT-102/حدود](docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)؛D-120/A،D-121/A،D-122/A دوبارہ نہیں پوچھنے۔ نیچے PT-101/پرانے immediate سوالات تاریخی ہیں۔
 
 **PT-101 موجودہ اگلاقدم:** scope/active-lifecycleکاreviewمکمل،[ایکA/Bجوابباقی](docs/STOCKTAKE-SCOPE-ACTIVE-LIFECYCLE-REVIEW-URDU.md#5-ایک-نیا-blocking-سوال--d-122-ابھی-منتخب-نہیں)؛D-122خودسےمنتخبنہیںکرنا۔ جواباورنئیاجازتکےبعدہیboundedimplementation۔ نیچےPT-100کیreviewnexttaskابتاریخیہے۔
 

@@ -1,5 +1,7 @@
 # PT-100 — محفوظ counted Found rows کی Apply preflight
 
+> **PT-102 follow-up:** مالک نے **D-122/A** منتخب کیا؛اب ہر counted ordinary/Found row کی current active/stored-scope Apply assertion source میں نافذ،zero شامل،uncounted skip۔ [نفاذ/36 C# cases UNRUN/باقی](STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)۔ نیچے scope guard کا نہ ہونا یا جواب باقی ہونا اپنے سابقہ checkpoint کی حالت ہے،موجودہ نہیں؛تاریخی evidence اپنی source SHA کے ساتھ برقرار ہے۔
+
 **⏳ v0.155.0 Aster،2026-11-10؛حصہ5 کے اندر محدود implementation۔** مالک کے `next` سے [PT-99 کے محدود منصوبے](STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md) پر عمل؛یہ نیا D-122،دوبارہA/Bسوال،یاپوریStockTake/Windowsتکمیل نہیں۔ D-120/A اورD-121/A برقرار۔
 
 ## سورس میں کیا بدلا

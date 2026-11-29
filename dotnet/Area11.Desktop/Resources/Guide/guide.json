@@ -1,5 +1,5 @@
 {
-  "version": "R5",
+  "version": "R6",
   "date": "2026-11-10",
   "topics": [
     {
@@ -3502,6 +3502,11 @@
         {
           "kind": "paragraph",
           "text": "v0.155.0: Apply سے پہلے پوری counted sheet کی جانچ ہوتی ہے۔ گنی ہوئی Found دوا کا کوئی بھی batch record موجود ہو،inactive یا zero بھی،تو پورا Apply کسی stock write سے پہلے رکے گا؛counted zero بھی اس جانچ میں ہے۔ پرانی sheet رکھیں،وجہ کے ساتھ Cancel،نیا session اور physical recount۔ Uncounted row ابھی بھی skip ہے،خود zero نہیں؛درست no-batch Found کو GINTI مل سکتا ہے۔ Scope/active lifecycle اوراصل Windows جانچ کی باقی حدود الگ ہیں۔",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "v0.156.0 / D-122/A: اب ہر گنی ہوئی دوا،ordinary یا Found،Apply کے وقت active اور اسی session کے محفوظ room/category میں ہونی چاہیے؛ورنہ پوری Apply پہلی stock write سے پہلے رکے گی۔ صفر گنتی بھی شامل ہے،غیر گنی ہوئی row خود zero نہیں بنتی۔ Fresh Refresh اس غلط اہلیت کو درست نہیں کرتا؛پرانی sheet محفوظ رکھیں،Cancel،نیا session اور physical recount کریں۔ پچھلے پیراگراف کی scope/active source حد اس guard سے بند ہوئی،مگر اصل Windows/WPF جانچ ابھی باقی ہے؛پرانی stock baseline کبھی خود تازہ نہیں ہوتی۔",
           "rows": []
         }
       ],

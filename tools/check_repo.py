@@ -10685,6 +10685,54 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_scope_apply():
+    """D-122/A source/order tripwires; not C#/provider/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake scope Apply ' + label + ' missing ' + token)
+    service=(DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    body=service.split('private ServiceResult<StockTakeResult> ApplyInside(',1)[1].split('public ServiceResult Cancel(',1)[0]
+    helper=service.split('private void RequireCurrentScope(',1)[1].split('private sealed class StockGuardRow',1)[0]
+    need(body, ['WHERE i.stock_take_id = @sessionId AND i.counted_qty_base IS NOT NULL',
+        'foreach (var line in lines)\n            RequireCurrentScope(connection, sessionId, line);'], 'whole counted set')
+    need(helper, ['_db.RequireWriteTransaction(connection);', '_db.QuerySingle<long>(connection, @"',
+        'SELECT COUNT(*) FROM products p', 'JOIN stock_takes t ON t.id=@sessionId',
+        'WHERE p.id=@productId AND p.active=1',
+        "AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)",
+        'AND (t.category_id IS NULL OR p.category_id=t.category_id);',
+        'new { sessionId, productId = line.ProductId }) != 1)',
+        'throw new ValidationException(line.ProductName',
+        "this counted medicine is inactive or outside this session's room/category scope. Nothing was applied.",
+        'cancel it, open a NEW session and physically recount.'], 'current stored membership')
+    order=['if (!session.IsOpen)', 'WHERE i.stock_take_id', 'RequireFrozenStock(connection, line);',
+        'RequireUnbatchedFound(connection, line);', 'RequireCurrentScope(connection, sessionId, line);',
+        'var stamp = Clock.Now();', 'if (counted <= 0)', 'INSERT INTO batches', 'UPDATE batches SET qty_base',
+        'INSERT INTO stock_movements', 'UPDATE stock_takes', '_audit.Record(connection']
+    pos=[body.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake scope whole-set preflight must precede ALL posting writes and zero skip after D120/D121')
+    if service.count('RequireCurrentScope(connection, sessionId, line);')!=1:
+        FAILURES.append('StockTake scope preflight only once in shared counted-set path')
+    if any(x in helper for x in ('BatchId.HasValue', 'CountedQtyBase', 'ReadFoundProducts', 'UPDATE ', 'INSERT ', 'CaptureStockGuard')):
+        FAILURES.append('StockTake scope assertion cannot skip ordinary/zero, reuse own-row Add predicate, or write/rebaseline')
+    need(service, ['return Apply(user, sessionId, note, expected);',
+        'var result = ApplyInside(connection, user, sessionId, note);'], 'shared public paths')
+    tests=(DOTNET / 'Area11.Tests/StockTakeScopeApplyTests.cs').read_text()
+    for name in ('EveryCountedRowIncludingZeroRefusesFreshCheckedAndLegacyWithoutWrites',
+                 'OldReviewCannotBypassCurrentMembershipAndActiveKeepsOriginalCasPriority',
+                 'UncountedInvalidRowRemainsSkippedNotCountedZero',
+                 'NullStoredDimensionIsWildcardNotAnInventedGlobalScope',
+                 'RestoredMembershipAndFreshReviewMayApplyWithoutRebasingStock',
+                 'AuthenticatedOwnerFreshReviewStillRequiresMembership',
+                 'LaterBadRowIsRejectedBeforeAnyOrdinaryStockWrite',
+                 'D120StillRefusesChangedStockEvenAfterMembershipRestored',
+                 'ValidMembershipDeferredCommitFaultKeepsUnknownClassification',
+                 'AppliedHistoryRemainsReadableAfterProductLeavesScope'):
+        if name not in tests: FAILURES.append('StockTake scope public regression missing '+name)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=36:
+        FAILURES.append('StockTake scope expected 36 additive public C# cases UNRUN')
+    REPORT.append('D-122/A:entire counted set requires current active/stored scope including zero,ordinary+Found;after D120/D121,before writes;36 C# cases UNRUN,not lifecycle-history/Windows/full StockTake proof')
+
+
 def check_stocktake_found_apply_preflight():
     """D-121/A saved-row lexical/order tripwires only; NOT service/provider/WPF execution."""
     def need(text, tokens, label):
@@ -11267,6 +11315,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_scope_apply()
     check_stocktake_found_apply_preflight()
     check_stocktake_found_eligibility()
     check_stocktake_apply_intent()

@@ -1283,6 +1283,8 @@ Full permission matrix: Section 7.4.
 
 19.2.7 **D-121/A saved-row Apply enforcement (10 Nov 2026):** After the unchanged D-120 whole-counted-set stock preflight, validate every counted NULL-batch Found row against the absence of **any** batch record for its product, including inactive/zero. Refuse the whole Apply before any posting write; counted zero is included, uncounted rows remain skipped. Both checked and legacy Apply routes share this assertion. Preserve old sheet/counts for cancel/new/recount; do not rewrite applied GINTI history or rebaseline old stock guards. Scope/active-lifecycle policy is separate remaining review. [Implementation and limits](STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md).
 
+19.2.8 **D-122/A current counted membership (10 Nov 2026):** After unchanged D-120/D-121 whole-set preflights, every counted ordinary/Found row must have a currently active product within this session's stored room/category scope. Counted zero is included; uncounted stays skipped. Refuse the whole Apply before any posting write, with old sheet/counts retained for Cancel/new/physical recount. NULL scope dimensions remain wildcards; exact category ID, not tag/child search. Checked and legacy Apply share the assertion; fresh review cannot bless invalid membership. This is current-state eligibility, not permanent classification-change history or a stock-guard rebaseline. Applied history remains readable. [Implementation/limits](STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md).
+
 ---
 
 ## 20. ALERTS PAGE, REORDER AND WHATSAPP (`/alerts`) `[Spec §6.2, §11.2, §15.2]`

@@ -1,5 +1,7 @@
 # PT-101 — StockTake scope/active lifecycle کا محدود جائزہ
 
+> **PT-102 follow-up:** مالک نے **D-122/A** منتخب کیا؛اب ہر counted ordinary/Found row کی current active/stored-scope Apply assertion source میں نافذ،zero شامل،uncounted skip۔ [نفاذ/36 C# cases UNRUN/باقی](STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)۔ نیچے scope guard کا نہ ہونا یا جواب باقی ہونا اپنے سابقہ checkpoint کی حالت ہے،موجودہ نہیں؛تاریخی evidence اپنی source SHA کے ساتھ برقرار ہے۔
+
 **2026-11-10؛review-only،v0.155.0 Aster/3971 suite برقرار۔** `next` سےصرفPT-100کےبعدوالاboundedreviewمنظور؛اسحصےمیںproductioncode،tests،migrations،version،runnersیاUIنہیںبدلے۔ نیچےموجودہسورس/SQLکےنتائجہیں،نئیbusinesspolicyیاWindowsPASSنہیں۔
 
 ## 1. اصل فرق: ابتدا کی اہلیت بمقابلہ بعد کی تبدیلی
