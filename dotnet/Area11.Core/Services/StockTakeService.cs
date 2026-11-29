@@ -58,30 +58,32 @@ public sealed class StockTakeService
     /// <summary>Opens a session and freezes the book for its scope (19.2.1).</summary>
     public ServiceResult<StockTakeSession> Open(User? user, string? room = null, int? categoryId = null, string? note = null)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.StockTake))
         {
-            return ServiceResult<StockTakeSession>.Fail("You do not have permission to run a stock-take.");
+            return SessionOpenFailure(outcome, "You do not have permission to run a stock-take.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult<StockTakeSession>>(connection =>
             {
                 var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
                 var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
                 var result = OpenInside(connection, user!, room, categoryId, note);
                 ProjectSession(result.Value, canSeeCost);
-                return result;
-            });
+                return new ServiceResult<StockTakeSession> { Ok = true, Value = result.Value,
+                    StockTakeSessionEdit = CaptureSessionEdit(connection, result.Value!.Id, reader) };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<StockTakeSession>.Fail(exception.Message);
+            return SessionOpenFailure(outcome, exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The stock-take session could not be opened.", exception);
-            return ServiceResult<StockTakeSession>.Fail("The stock-take could not be opened.");
+            return SessionOpenFailure(outcome, "The stock-take could not be opened.");
         }
     }
 
@@ -152,17 +154,20 @@ ORDER BY p.name COLLATE NOCASE, b.expiry_date;",
     /// Adds a medicine the book has never seen (found on the shelf, no batch at all). It is counted
     /// later like any other line and becomes a `GINTI-ST-xxxx` batch at Apply (19.2.3).
     /// </summary>
-    public ServiceResult AddFound(User? user, int sessionId, int productId)
+    public ServiceResult AddFound(User? user, int sessionId, int productId, EditVersion? expected = null)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.StockTake))
         {
-            return ServiceResult.Fail("You do not have permission to run a stock-take.");
+            return SessionMutationFailure(outcome, "You do not have permission to run a stock-take.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var writer = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                RequireFoundEdit(connection, sessionId, productId, expected);
                 var session = LoadSession(connection, sessionId)
                     ?? throw new ValidationException("That stock-take was not found.");
 
@@ -197,17 +202,18 @@ VALUES(@sessionId, @productId, NULL, 0, (SELECT cost_paisa FROM products WHERE i
 UPDATE stock_takes SET items_count = (SELECT COUNT(1) FROM stock_take_items WHERE stock_take_id = @sessionId)
 WHERE id = @sessionId;", new { sessionId });
 
-                return ServiceResult.Success();
-            });
+                return new ServiceResult { Ok = true,
+                    StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, writer, foundLineId) };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return SessionMutationFailure(outcome, exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("A found medicine could not be added to the stock-take.", exception);
-            return ServiceResult.Fail("The medicine could not be added to the sheet.");
+            return SessionMutationFailure(outcome, "The medicine could not be added to the sheet.");
         }
     }
 
@@ -535,23 +541,26 @@ WHERE id = @id;",
     }
 
     /// <summary>Cancels an open session. Nothing in stock changes; a reason is compulsory.</summary>
-    public ServiceResult Cancel(User? user, int sessionId, string? reason)
+    public ServiceResult Cancel(User? user, int sessionId, string? reason, EditVersion? expected = null)
     {
+        var outcome = new TransactionOutcome();
         if (user is null || !user.CanManage)
         {
-            return ServiceResult.Fail("Only the owner or a manager can cancel a stock-take.");
+            return SessionMutationFailure(outcome, "Only the owner or a manager can cancel a stock-take.");
         }
 
         var clean = (reason ?? string.Empty).Trim();
         if (clean.Length < MinimumReasonLength)
         {
-            return ServiceResult.Fail("Write a reason of at least " + MinimumReasonLength + " characters for cancelling.");
+            return SessionMutationFailure(outcome, "Write a reason of at least " + MinimumReasonLength + " characters for cancelling.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var manager = RequireSessionManager(connection, user);
+                RequireSessionEdit(connection, sessionId, expected);
                 var session = LoadSession(connection, sessionId)
                     ?? throw new ValidationException("That stock-take was not found.");
 
@@ -563,20 +572,21 @@ WHERE id = @id;",
                 _db.Execute(connection, "UPDATE stock_takes SET status = 'cancelled', note = @note WHERE id = @id;",
                     new { note = "Cancelled: " + clean, id = sessionId });
 
-                _audit.Record(connection, user, "StockTake", "stock_take_cancel", "stock_takes", session.Code,
+                _audit.Record(connection, manager, "StockTake", "stock_take_cancel", "stock_takes", session.Code,
                     oldValue: "open", newValue: "cancelled: " + clean);
 
-                return ServiceResult.Success();
-            });
+                return new ServiceResult { Ok = true,
+                    StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, manager, managementOnly: true) };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return SessionMutationFailure(outcome, exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("Stock-take " + sessionId + " could not be cancelled.", exception);
-            return ServiceResult.Fail("The stock-take could not be cancelled.");
+            return SessionMutationFailure(outcome, "The stock-take could not be cancelled.");
         }
     }
 
@@ -764,7 +774,8 @@ ORDER BY t.id DESC;");
 
         try
         {
-            using var connection = _db.Open();
+            return _db.Snapshot(connection =>
+            {
 
             var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
             var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
@@ -781,12 +792,14 @@ ORDER BY p.name COLLATE NOCASE
 LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
             foreach (var product in products)
             {
+                product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));
                 product.CostKnown = canSeeCost;
                 if (!canSeeCost) product.CostPaisa = 0;
                 product.MarginKnown = false;
                 product.MarginPercent = 0;
             }
             return products;
+            });
         }
         catch (ValidationException) { return new List<Product>(); }
         catch (Exception exception)
@@ -807,6 +820,140 @@ LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
         if (_db.Execute(connection, "UPDATE stock_take_items SET stock_guard=@guard WHERE id=@lineId;",
             new { guard, lineId }) != 1)
             throw new ValidationException("The frozen stock baseline could not be stored. Open the stock-take again.");
+    }
+
+    /// <summary>Open has a new, pinned scope, not an existing edit baseline. The returned ID is authoritative.</summary>
+    public ServiceResult<StockTakeSession> OpenChecked(User? user, string? room = null, int? categoryId = null, string? note = null) =>
+        Open(user, room, categoryId, note);
+
+    public ServiceResult AddFoundChecked(User? user, int sessionId, int productId, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult { Error = SessionEditChanged, NoCommitConfirmed = true };
+        return AddFound(user, sessionId, productId, expected);
+    }
+
+    public ServiceResult CancelChecked(User? user, int sessionId, string? reason, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult { Error = SessionEditChanged, NoCommitConfirmed = true };
+        return Cancel(user, sessionId, reason, expected);
+    }
+
+    /// <summary>One coherent authorized sheet, not Current/newest-session navigation.</summary>
+    public ServiceResult<StockTakeSessionEditForm> LoadSessionEdit(User? user, int sessionId)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                return ServiceResult<StockTakeSessionEditForm>.Success(CaptureSessionEdit(connection, sessionId, reader));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<StockTakeSessionEditForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The stock-take review could not be loaded.", exception);
+            return ServiceResult<StockTakeSessionEditForm>.Fail("The stock-take review could not be loaded. Keep your input and verify before writing.");
+        }
+    }
+
+    /// <summary>Management-only cancellation does not acquire a new StockTake module requirement.
+    /// A manager without that module gets only masked closed/review metadata, no sheet or money.</summary>
+    public ServiceResult<StockTakeSessionEditForm> LoadCancelEdit(User? user, int sessionId)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var manager = RequireSessionManager(connection, user);
+                return ServiceResult<StockTakeSessionEditForm>.Success(CaptureSessionEdit(connection, sessionId, manager, managementOnly: true));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<StockTakeSessionEditForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The cancellation review could not be loaded.", exception);
+            return ServiceResult<StockTakeSessionEditForm>.Fail("The cancellation review could not be loaded. Verify the session before cancelling.");
+        }
+    }
+
+    private const string SessionEditChanged = "The reviewed stock-take or medicine changed. Keep your input; explicitly review the session/search again before a NEW attempt.";
+    private static ServiceResult SessionMutationFailure(TransactionOutcome outcome, string error) => new()
+    {
+        Error = outcome.NoCommitConfirmed ? error : "The stock-take change is unconfirmed. Do not repeat it; verify the sheet/history before reopening.",
+        NoCommitConfirmed = outcome.NoCommitConfirmed
+    };
+    private static ServiceResult<StockTakeSession> SessionOpenFailure(TransactionOutcome outcome, string error) => new()
+    {
+        Error = outcome.NoCommitConfirmed ? error : "Opening the stock-take is unconfirmed. Do not open another copy; verify history before reopening.",
+        NoCommitConfirmed = outcome.NoCommitConfirmed
+    };
+
+    private User RequireSessionManager(SqliteConnection connection, User? actor)
+    {
+        _db.Sessions.Require(actor);
+        if (actor is not { Active: true, CanManage: true } || actor.Id <= 0)
+            throw new ValidationException("Only the active owner or manager can cancel a stock-take.");
+        var current = _db.QuerySingle<User>(connection,
+            "SELECT id,name,role,active FROM users WHERE id=@id;", new { id = actor.Id });
+        if (current is not { Active: true, CanManage: true } || current.Kind != actor.Kind)
+            throw new ValidationException("The management account changed. Sign in again before cancelling.");
+        _db.Sessions.Carry(actor, current);
+        return current;
+    }
+
+    private string SessionEditFingerprint(SqliteConnection connection, int sessionId) =>
+        _db.Fingerprint(connection, "SELECT * FROM stock_takes WHERE id=@id;", sessionId)
+        + "|" + _db.Fingerprint(connection, "SELECT * FROM stock_take_items WHERE stock_take_id=@id ORDER BY id;", sessionId);
+
+    private string FoundEditFingerprint(SqliteConnection connection, int sessionId, int productId)
+    {
+        if (_db.QuerySingle<int>(connection, @"
+SELECT COUNT(*) FROM products p JOIN stock_take_pack_revisions r ON r.product_id=p.id
+WHERE p.id=@id AND p.active=1;", new { id = productId }) != 1)
+            throw new ValidationException(SessionEditChanged);
+        return sessionId.ToString(CultureInfo.InvariantCulture) + "|" + SessionEditFingerprint(connection, sessionId)
+            + "|" + _db.Fingerprint(connection, @"
+SELECT p.id,p.name,p.active,p.base_unit,p.box_strips,p.strip_tablets,p.cost_paisa,r.revision
+FROM products p JOIN stock_take_pack_revisions r ON r.product_id=p.id WHERE p.id=@id;", productId)
+            + "|" + StockGuard(connection, productId, null);
+    }
+
+    private void RequireSessionEdit(SqliteConnection connection, int sessionId, EditVersion? expected)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (expected is null && !_db.Sessions.Enabled) return; // Legacy unversioned automation, not Desktop protection.
+        if (expected is null || !ReferenceEquals(expected.Database, _db) || expected.Scope != "stock_take_session"
+            || expected.Id != sessionId || expected.Fingerprint != SessionEditFingerprint(connection, sessionId))
+            throw new ValidationException(SessionEditChanged);
+    }
+    private void RequireFoundEdit(SqliteConnection connection, int sessionId, int productId, EditVersion? expected)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (expected is null && !_db.Sessions.Enabled) return;
+        if (expected is null || !ReferenceEquals(expected.Database, _db) || expected.Scope != "stock_take_found"
+            || expected.Id != productId || expected.Fingerprint != FoundEditFingerprint(connection, sessionId, productId))
+            throw new ValidationException(SessionEditChanged);
+    }
+
+    private StockTakeSessionEditForm CaptureSessionEdit(SqliteConnection connection, int sessionId, User reader, int? savedLineId = null, bool managementOnly = false)
+    {
+        var session = LoadSession(connection, sessionId) ?? throw new ValidationException("That stock-take was not found.");
+        var version = new EditVersion(_db, "stock_take_session", sessionId, SessionEditFingerprint(connection, sessionId));
+        var canRead = _permissions.Can(reader, Modules.StockTake);
+        if (!canRead && !managementOnly) throw new ValidationException("The stock-take read permission could not be verified.");
+        var canSeeCost = canRead && CostPolicy.CanSee(_permissions, _settings, reader);
+        var lines = canRead ? ReadSheet(connection, sessionId, false) : new List<StockTakeLine>();
+        if (session.IsOpen)
+        {
+            var active = _db.Query<int>(connection, "SELECT id FROM products WHERE active=1;").ToHashSet();
+            foreach (var line in lines)
+                if (active.Contains(line.ProductId))
+                    line.CountEdit = CaptureCountEdit(connection, line.Id, reader, line, session);
+        }
+        ProjectLines(lines, canSeeCost);
+        ProjectSession(session, canSeeCost);
+        return new StockTakeSessionEditForm(session, lines, version, savedLineId);
     }
 
     /// <summary>Checked UI entry: never manufacture a fresh baseline at Save/Clear time.</summary>

@@ -30,6 +30,9 @@ public class ServiceResult
     [System.Text.Json.Serialization.JsonIgnore]
     public Area11.Core.Models.StockTakeCountEditForm? StockTakeCountEdit { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.StockTakeSessionEditForm? StockTakeSessionEdit { get; init; }
+
     public bool Ok { get; init; }
 
     public string? Error { get; init; }

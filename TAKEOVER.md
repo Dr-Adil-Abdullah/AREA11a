@@ -1,5 +1,8 @@
 # TAKEOVER — the complete brief for a new agent
 
+> **⏳ PT-94 — v0.152.0 Periwinkle:** Open/AddFound/Cancel کے current writer checks،observed outcome،session/found CAS اور exact defensive receipt/shared Desktop guard سورس میں؛✅142 static،63 نئی lexical mutations اور44 نئے Python SQL plans صرف محدود ثبوت۔ ⏳40 نئے public C# cases/3858 suite اور Windows/WPF UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](docs/STOCKTAKE-SESSION-MUTATION-OUTCOME-URDU.md)۔ D-120/A/39 migrations برقرار؛Apply displayed intent،broader read/reset،باقی Settings/guideUI کھلے،6/installer نہیں۔ نیچے PT-93 صرف تاریخی جائزہ ہے۔
+
+
 > **⏳ PT-93 — صرف Open/AddFound/Cancel کا جائزہ:** اپنے observed outcomes/UI guard،returned session/line کے بجائے عمومی reload اور Cancel کے displayed-count intent میں خلا درج؛16 محدود Python SQL plans،اصلاح یا C# execution نہیں۔ [خطرات/اگلا محدود منصوبہ](docs/STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)۔ Code/tests/migrations/version/runners اصل؛v0.151.0/3818 suite UNRUN،مالک کا3418PASS ثابت۔ اگلی اجازت پر ان تین راستوں کی bounded implementation؛باقی StockTake/1تا5/Windows کھلے،6/installer نہیں۔
 
 

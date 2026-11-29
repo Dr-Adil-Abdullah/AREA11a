@@ -29,6 +29,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private readonly PostingAttemptGuard _posting = new();
     private bool _postingInProgress;
     private StockTakeCountEditForm? _countIntent;
+    private StockTakeSessionEditForm? _sessionEdit;
 
     private string _room = string.Empty;
     private string _openNote = string.Empty;
@@ -36,6 +37,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private string _unit = "unit";
     private string _lineNote = string.Empty;
     private string _cancelReason = string.Empty;
+    private int? _cancelIntentSessionId;
     private string _foundText = string.Empty;
     private string _statusText = "Open a stock-take to freeze the book, then count the shelves.";
     private bool _isStatusError;
@@ -103,13 +105,21 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public string Room
     {
         get => _room;
-        set => SetProperty(ref _room, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            SetProperty(ref _room, value);
+        }
     }
 
     public string OpenNote
     {
         get => _openNote;
-        set => SetProperty(ref _openNote, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            SetProperty(ref _openNote, value);
+        }
     }
 
     public string QtyText
@@ -148,19 +158,33 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public string CancelReason
     {
         get => _cancelReason;
-        set => SetProperty(ref _cancelReason, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            if (_cancelReason != value)
+                _cancelIntentSessionId = string.IsNullOrWhiteSpace(value) ? null : _cancelIntentSessionId ?? _session?.Id;
+            SetProperty(ref _cancelReason, value);
+        }
     }
 
     public string FoundText
     {
         get => _foundText;
-        set => SetProperty(ref _foundText, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            SetProperty(ref _foundText, value);
+        }
     }
 
     public Product? FoundProduct
     {
         get => _foundProduct;
-        set => SetProperty(ref _foundProduct, value);
+        set
+        {
+            if (_postingInProgress || !_posting.Ready) return;
+            SetProperty(ref _foundProduct, value);
+        }
     }
 
     public bool DifferencesOnly
@@ -234,64 +258,98 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public void Load()
     {
         if (CountPageBlocked()) return;
-        var current = _services.StockTake.Current(_user);
-
-        // Keep the same session on screen when it is still the open one.
-        _session = current;
-
-        History.Clear();
-        foreach (var row in _services.StockTake.History(_user))
+        _postingInProgress = true;
+        try
         {
-            History.Add(row);
+            var current = _services.StockTake.Current(_user);
+            // An entered cancellation reason stays tied to the session it was typed against.
+            var id = _cancelIntentSessionId ?? current?.Id;
+            if (!id.HasValue) { InvalidateSessionView(); return; }
+            var loaded = _services.StockTake.LoadSessionEdit(_user, id.Value);
+            if (!loaded.Ok || loaded.Value is null)
+            {
+                InvalidateSessionView();
+                SetStatus(loaded.Error ?? "The session could not be verified. Input kept; no new baseline is available.", true);
+                return;
+            }
+            var history = _services.StockTake.History(_user);
+            History.Clear();
+            foreach (var row in history) History.Add(row);
+            _foundProduct = null;
+            Found.Clear();
+            AdoptSessionEdit(loaded.Value);
+            OnPropertyChanged(nameof(FoundProduct));
         }
-
-        _session = History.FirstOrDefault(row => row.Id == current?.Id);
-        Found.Clear();
-        FoundProduct = null;
-        ReloadSheet();
-        RaiseSession();
+        catch (Exception exception)
+        {
+            _sessionEdit = null;
+            _services.Log.Error("The stock-take review could not finish.", exception);
+            SetStatus("The review could not finish. Keep your input and verify before changing the session.", true);
+        }
+        finally { _postingInProgress = false; }
     }
 
     private void ReloadSheet()
     {
         if (CountPageBlocked()) return;
+        if (_session is null) { InvalidateSessionView(); return; }
+        _postingInProgress = true;
+        try
+        {
+            var loaded = _services.StockTake.LoadSessionEdit(_user, _session.Id);
+            if (!loaded.Ok || loaded.Value is null)
+            {
+                InvalidateSessionView();
+                SetStatus(loaded.Error ?? "The sheet could not be verified. Keep your input.", true);
+                return;
+            }
+            AdoptSessionEdit(loaded.Value, _selectedLine?.Id);
+        }
+        catch (Exception exception)
+        {
+            _sessionEdit = null;
+            _services.Log.Error("The sheet review could not finish.", exception);
+            SetStatus("The sheet review could not finish. Verify before changing this session.", true);
+        }
+        finally { _postingInProgress = false; }
+    }
+
+    private void InvalidateSessionView()
+    {
+        _sessionEdit = null;
+        _session = null;
+        _selectedLine = null;
         Lines.Clear();
+        Found.Clear();
+        _foundProduct = null;
+        OnPropertyChanged(nameof(SelectedLine));
+        OnPropertyChanged(nameof(FoundProduct));
+        RaiseSession();
+    }
 
-        if (_session is null)
+    private void AdoptSessionEdit(StockTakeSessionEditForm saved, int? selectedLineId = null)
+    {
+        var session = saved.Session;
+        var rows = saved.Lines;
+        var selected = selectedLineId ?? saved.SavedLineId;
+        _session = session;
+        _sessionEdit = saved;
+        // Photos are display-only enrichment, never proof of this write or part of its CAS.
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Product, rows.Select(row => row.ProductId));
+        _selectedLine = null;
+        Lines.Clear();
+        foreach (var row in rows)
         {
-            SelectedLine = null;
-            return;
+            row.PhotoPath = covers.TryGetValue(row.ProductId, out var path) ? path : null;
+            if (!DifferencesOnly || row.Id == selected || row.HasDifference
+                || (!row.IsCounted && Math.Abs(row.SystemQtyBase) > 0.0005)) Lines.Add(row);
         }
-
-        var sessionId = _session.Id;
-        var sheet = _services.StockTake.Sheet(_user, sessionId, DifferencesOnly);
-
-        // Portion 17: one cover query for the whole sheet, then each line takes its own.
-        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Product,
-            sheet.Select(line => line.ProductId));
-
-        foreach (var line in sheet)
-        {
-            line.PhotoPath = covers.TryGetValue(line.ProductId, out var path) ? path : null;
-            Lines.Add(line);
-        }
-
-        // The service has the freshest totals; re-read the session so the labels move with the count.
-        var latestHistory = _services.StockTake.History(_user);
-        History.Clear();
-        foreach (var row in latestHistory) History.Add(row);
-        _session = latestHistory.FirstOrDefault(row => row.Id == sessionId);
-        if (_session is null)
-        {
-            Lines.Clear();
-            Found.Clear();
-            FoundProduct = null;
-        }
-
-        SelectedLine = Lines.FirstOrDefault(line => !line.IsCounted)
-            ?? Lines.FirstOrDefault(line => line.Id == SelectedLine?.Id)
-            ?? Lines.FirstOrDefault();
-
+        _selectedLine = Lines.FirstOrDefault(row => row.Id == selected)
+            ?? Lines.FirstOrDefault(row => !row.IsCounted) ?? Lines.FirstOrDefault();
+        var old = History.FirstOrDefault(row => row.Id == session.Id);
+        if (old is null) History.Insert(0, session);
+        else History[History.IndexOf(old)] = session;
+        OnPropertyChanged(nameof(SelectedLine));
         RaiseSession();
     }
 
@@ -331,23 +389,42 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(ReviewedCountCaption));
     }
 
-    private void OpenSession()
+    private void OpenSession() => RunPosting(OpenSessionOnce);
+
+    private void OpenSessionOnce()
     {
-        if (CountPageBlocked()) return;
-
-        var result = _services.StockTake.Open(_user, Room, null, OpenNote);
-
+        if (PinnedCountBlocksSession()) return;
+        var room = Room;
+        var note = OpenNote;
+        var result = _services.StockTake.OpenChecked(_user, room, null, note);
         if (!result.Ok)
         {
-            SetStatus(result.Error ?? "The stock-take could not be opened.", true);
+            _posting.ObserveFailure(result);
+            SetStatus(result.Error ?? "The opening result is unconfirmed. Verify history before repeating it.", true);
             return;
         }
+        _posting.AcknowledgeCommit();
+        var saved = result.StockTakeSessionEdit ?? throw new InvalidOperationException("Acknowledged Open has no receipt.");
+        if (result.Value is null || saved.SessionId != result.Value.Id)
+            throw new InvalidOperationException("Open receipt has the wrong session.");
+        _sessionEdit = saved; // Retain the acknowledged receipt before consuming input/callbacks.
+        _room = string.Empty;
+        _openNote = string.Empty;
+        _foundProduct = null;
+        AdoptSessionEdit(saved);
+        Found.Clear();
+        OnPropertyChanged(nameof(Room));
+        OnPropertyChanged(nameof(OpenNote));
+        OnPropertyChanged(nameof(FoundProduct));
+        SetStatus("SAVED. " + saved.Session.Code + " opened. Count the shelves; this is the returned session.", false);
+        _posting.CompleteReset();
+    }
 
-        var opened = result.Value!;
-        Room = string.Empty;
-        OpenNote = string.Empty;
-        Load();
-        SetStatus(opened.Code + " opened - " + opened.TotalLines + " batch(es) frozen. Count the shelves.", false);
+    private bool PinnedCountBlocksSession()
+    {
+        if (_countIntent is null) return false;
+        SetStatus("Finish the pinned count first. Your typed count has not moved to another row.", true);
+        return true;
     }
 
     private bool CountPageBlocked()
@@ -513,7 +590,9 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _lineNote = string.Empty;
         OnPropertyChanged(nameof(QtyText));
         OnPropertyChanged(nameof(LineNote));
-        OpenNote = string.Empty;
+        _openNote = string.Empty;
+        _sessionEdit = null;
+        OnPropertyChanged(nameof(OpenNote));
         Lines.Clear();
         Found.Clear();
         History.Clear();
@@ -533,26 +612,40 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     }
 
-    private void Cancel()
+    private void Cancel() => RunPosting(CancelOnce);
+
+    private void CancelOnce()
     {
-        if (CountPageBlocked()) return;
-        if (_session is null)
+        if (PinnedCountBlocksSession()) return;
+        var form = _sessionEdit;
+        var reason = CancelReason;
+        if (form is null || _session?.Id != form.SessionId
+            || (_cancelIntentSessionId.HasValue && _cancelIntentSessionId != form.SessionId))
         {
-            SetStatus("There is no stock-take to cancel.", true);
+            SetStatus("Refresh and review the session before cancelling. Your reason is kept.", true);
             return;
         }
-
-        var result = _services.StockTake.Cancel(_user, _session.Id, CancelReason);
-
+        var result = _services.StockTake.CancelChecked(_user, form.SessionId, reason, form.EditVersion);
         if (!result.Ok)
         {
-            SetStatus(result.Error ?? "The stock-take could not be cancelled.", true);
+            _posting.ObserveFailure(result);
+            SetStatus(result.Error ?? "The cancellation result is unconfirmed. Verify history before retrying.", true);
             return;
         }
-
-        CancelReason = string.Empty;
-        Load();
-        SetStatus("The stock-take was cancelled. Nothing in stock changed.", false);
+        _posting.AcknowledgeCommit();
+        var saved = result.StockTakeSessionEdit ?? throw new InvalidOperationException("Acknowledged Cancel has no receipt.");
+        if (saved.SessionId != form.SessionId || saved.Session.Status != "cancelled")
+            throw new InvalidOperationException("Cancel receipt does not match the pinned session.");
+        _sessionEdit = saved;
+        _cancelIntentSessionId = null;
+        _cancelReason = string.Empty;
+        _foundProduct = null;
+        AdoptSessionEdit(saved);
+        Found.Clear();
+        OnPropertyChanged(nameof(CancelReason));
+        OnPropertyChanged(nameof(FoundProduct));
+        SetStatus("SAVED. " + saved.Session.Code + " cancelled. Nothing in stock changed. Counts remain in this closed sheet.", false);
+        _posting.CompleteReset();
     }
 
     private void SearchFound()
@@ -577,32 +670,41 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
             : Found.Count + " medicine(s) not on the sheet - pick one and press Add.", false);
     }
 
-    private void AddFound()
+    private void AddFound() => RunPosting(AddFoundOnce);
+
+    private void AddFoundOnce()
     {
-        if (CountPageBlocked()) return;
-        if (_session is null || FoundProduct is null)
+        if (PinnedCountBlocksSession()) return;
+        var sessionId = _session?.Id;
+        var selected = FoundProduct;
+        if (!sessionId.HasValue || selected is null || selected.EditVersion is null)
         {
-            SetStatus("Pick a medicine from the list first.", true);
+            SetStatus("Search again and pick a medicine for this session first.", true);
             return;
         }
-
-        var result = _services.StockTake.AddFound(_user, _session.Id, FoundProduct.Id);
-
+        var productId = selected.Id;
+        var expected = selected.EditVersion;
+        var result = _services.StockTake.AddFoundChecked(_user, sessionId.Value, productId, expected);
         if (!result.Ok)
         {
-            SetStatus(result.Error ?? "The medicine could not be added to the sheet.", true);
+            _posting.ObserveFailure(result);
+            SetStatus(result.Error ?? "The Add result is unconfirmed. Verify the sheet before retrying.", true);
             return;
         }
-
-        var name = FoundProduct.Name;
-        FoundProduct = null;
+        _posting.AcknowledgeCommit();
+        var saved = result.StockTakeSessionEdit ?? throw new InvalidOperationException("Acknowledged Add has no receipt.");
+        if (saved.SessionId != sessionId.Value || !saved.SavedLineId.HasValue
+            || !saved.Lines.Any(row => row.Id == saved.SavedLineId && row.ProductId == productId && row.BatchId is null))
+            throw new InvalidOperationException("Add receipt does not match the pinned medicine/session.");
+        _sessionEdit = saved;
+        _foundProduct = null;
+        _foundText = string.Empty;
+        AdoptSessionEdit(saved, saved.SavedLineId);
         Found.Clear();
-        FoundText = string.Empty;
-        ReloadSheet();
-
-        // The new line is the last one added; select it so the owner can type the number at once.
-        SelectedLine = Lines.LastOrDefault(line => line.ProductName == name && line.BatchId is null) ?? SelectedLine;
-        SetStatus(name + " added to the sheet - it will get a GINTI batch at Apply.", false);
+        OnPropertyChanged(nameof(FoundProduct));
+        OnPropertyChanged(nameof(FoundText));
+        SetStatus("SAVED. Medicine added to " + saved.Session.Code + "; the returned row is selected. Count it before Apply.", false);
+        _posting.CompleteReset();
     }
 
     private void RunPosting(Action action)

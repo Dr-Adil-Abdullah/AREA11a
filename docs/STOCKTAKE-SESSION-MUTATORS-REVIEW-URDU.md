@@ -1,5 +1,7 @@
 # PT-93 — StockTake Open/AddFound/Cancel کا محدود جائزہ
 
+> **تازہ PT-94:** مالک کی اگلی اجازت پر انہی تین writers کی محدود اصلاح v0.152.0 میں؛[اصل تبدیلی،جانچ اور باقی حد](STOCKTAKE-SESSION-MUTATION-OUTCOME-URDU.md)۔ نیچے PT-93 کی تشخیص تاریخی ہے؛نئے3858 C# suite/Windows ابھی UNRUN۔
+
 **⏳ 2026-11-10؛ایپ v0.151.0 Campanula،سورس `6dcde4f`۔** مالک کے تازہ `next` سے پچھلے خلاصے کے مطابق صرف Open/AddFound/Cancel کے نتائج اور displayed session/intent کا جائزہ لیا۔ **اس حصے میں code،tests،migrations،version،رنگ،icon،runner یا guide نہیں بدلے۔** نیچے اصلاح کا منصوبہ ہے،نافذ شدہ حفاظت نہیں۔ [PT-92 کی Count/Clear اصلاح](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md) اور D-120/A برقرار ہیں۔
 
 ## ⏳ سادہ مسئلہ

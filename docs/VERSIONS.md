@@ -1,5 +1,8 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **⏳ PT-94 — v0.152.0 Periwinkle:** Open/AddFound/Cancel کے current writer checks،observed outcome،session/found CAS اور exact defensive receipt/shared Desktop guard سورس میں؛✅142 static،63 نئی lexical mutations اور44 نئے Python SQL plans صرف محدود ثبوت۔ ⏳40 نئے public C# cases/3858 suite اور Windows/WPF UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/تین checkpoints/باقی](STOCKTAKE-SESSION-MUTATION-OUTCOME-URDU.md)۔ D-120/A/39 migrations برقرار؛Apply displayed intent،broader read/reset،باقی Settings/guideUI کھلے،6/installer نہیں۔ نیچے PT-93 صرف تاریخی جائزہ ہے۔
+
+
 > **⏳ 2026-11-10 / PT-93 documentation-only:** [Open/AddFound/Cancel جائزہ](STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)؛نئی app release نہیں۔ v0.151.0 Campanula/رنگ/icon/3818suite/runners اصل؛production code/tests نہیں بدلے۔
 
 
@@ -290,6 +293,7 @@ table below**; a shade listed there has been used and must not come back.
 | 0.149.0 | 2026-11-10 | Gentian | `#5B6187` | ⏳ Sessiontelemetry:currentstrictsharedmarkers،atomicstartup+audit/heartbeat/cleanexit،observedcommitقبلcache،unknownpause،checkedDesktopاورvisible stickywarning۔31نئےC#cases/3748suiteUNRUN؛139static/46negative scripts/66نئیlexicalmutations/34PythonWAL+DELETEplansمحدود۔ [PT-88/حدود](SESSION-TELEMETRY-OUTCOME-URDU.md)؛sharedmarkersنہkill/PC/userproofنہexactly-once؛D-118/AاورD-119/Cبرقرار،Windows/StockTake/guideUIباقی،6/installerنہیں۔ Dark `#3D425F`,soft `#F0F0F8`۔ |
 | 0.150.0 | 2026-11-10 | Hyacinth | `#655A88` | ⏳ D-120/A:countedstockبدلےتوپوراApplyقبلwriteروکیں،cancel/new/recount؛migration038کیstockrevisionevidence،Open/AddFoundمیںatomicbaseline،legacyunknownrefuse،Count/Refreshnorebase؛frozenmathاصل۔30نئےC#cases/3778suiteUNRUN؛140static/47negative scripts/41نئیlexicalmutations/44نئےPythonWAL+DELETEplansمحدود۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛3418PASSثابت،staleCount/Clear/باقیStockTake/Windowsباقی،6/installerنہیں۔ Dark `#463D61`,soft `#F3F0F9`۔ |
 | 0.151.0 | 2026-11-10 | Campanula | `#405F8E` | ⏳ Count/Clear: loaded count/pack/unit revision CAS, observed outcome, exact stored receipt and pinned UI guard;40 additive C# cases/3818 suite UNRUN. [PT-92/حدود](STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md)؛not whole StockTake/Windows proof. Dark `#2C4367`,soft `#EFF3F9`. |
+| 0.152.0 | 2026-11-10 | Periwinkle | `#536B72` | ⏳ StockTake Open/AddFound/Cancel: observed outcome/current writer, displayed session/found CAS, exact defensive receipt and shared retained UI guard;40 additive C# cases/3858 suite UNRUN. [PT-94/حدود](STOCKTAKE-SESSION-MUTATION-OUTCOME-URDU.md)؛39 migrations unchanged,not whole StockTake/Windows/durable identity proof. Dark `#384B50`,soft `#EFF4F5`. |
 
 ## Notes for the next agent
 

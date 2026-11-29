@@ -8013,9 +8013,9 @@ def check_stock_valuation_visibility():
     for token in ('!CostKnown ? "hidden" : ValuePaisa is null ? "—"', 'CostKnown ? Money.Format(ShortPaisa) : "hidden"', 'CostKnown ? Money.Format(ExtraPaisa) : "hidden"'):
         if token not in model: FAILURES.append(f'Frozen value formatter needs hidden/zero/not-counted distinction: {token}')
     vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
-    if '?? _session;' in vm or 'Lines.Clear();\n            Found.Clear();' not in vm:
+    if '?? _session;' in vm or 'private void InvalidateSessionView()' not in vm:
         FAILURES.append('Stock-take failed refresh must not retain old session/rows')
-    for token in ('applied.ShortLabel', 'applied.ExtraLabel', 'StockTake.Current(_user)', 'StockTake.Sheet(_user,'):
+    for token in ('applied.ShortLabel', 'applied.ExtraLabel', 'StockTake.Current(_user)', 'StockTake.LoadSessionEdit(_user,'):
         if token not in vm: FAILURES.append(f'Stock-take UI must consume explicit masked read/result: {token}')
     vm = (DOTNET / 'Area11.Desktop/ViewModels/WriteOffViewModel.cs').read_text()
     if 'saved.LossLabel' not in vm or 'Stock.LossTodayPaisa(_user)' not in vm or 'Stock.History(_user)' not in vm:
@@ -10685,6 +10685,76 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_session_mutations():
+    """Lexical boundaries, NOT C#/provider/session-auth/WPF execution or durable identity."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake session ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeSessionEditForm.cs').read_text()
+    need(service, ['public ServiceResult<StockTakeSession> OpenChecked(', 'public ServiceResult AddFoundChecked(',
+        'public ServiceResult CancelChecked(', 'public ServiceResult<StockTakeSessionEditForm> LoadSessionEdit(',
+        'public ServiceResult<StockTakeSessionEditForm> LoadCancelEdit(',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, result.Value!.Id, reader)',
+        'var writer = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);',
+        'RequireFoundEdit(connection, sessionId, productId, expected);',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, writer, foundLineId)',
+        'var manager = RequireSessionManager(connection, user);', 'RequireSessionEdit(connection, sessionId, expected);',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, manager, managementOnly: true)',
+        '_db.Sessions.Require(actor);', 'current is not { Active: true, CanManage: true } || current.Kind != actor.Kind',
+        '_db.Sessions.Carry(actor, current);', 'return _db.Snapshot(connection =>',
+        'SELECT * FROM stock_takes WHERE id=@id;', 'SELECT * FROM stock_take_items WHERE stock_take_id=@id ORDER BY id;',
+        'product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));',
+        'expected.Scope != "stock_take_session"', 'expected.Id != sessionId',
+        'expected.Fingerprint != SessionEditFingerprint(connection, sessionId)',
+        'expected.Scope != "stock_take_found"', 'expected.Id != productId',
+        'expected.Fingerprint != FoundEditFingerprint(connection, sessionId, productId)',
+        'sessionId.ToString(CultureInfo.InvariantCulture) + "|" + SessionEditFingerprint(connection, sessionId)',
+        'SELECT p.id,p.name,p.active,p.base_unit,p.box_strips,p.strip_tablets,p.cost_paisa,r.revision',
+        '+ "|" + StockGuard(connection, productId, null);',
+        'if (!canRead && !managementOnly) throw',
+        'var canSeeCost = canRead && CostPolicy.CanSee',
+        'return new StockTakeSessionEditForm(session, lines, version, savedLineId);'], 'auth/CAS/receipt')
+    for start,end,order in [
+        ('public ServiceResult<StockTakeSession> Open(', 'private ServiceResult<StockTakeSession> OpenInside(',
+         ['_db.Tx<ServiceResult<StockTakeSession>>', 'SnapshotReadAccess.Require', 'OpenInside(connection', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);']),
+        ('public ServiceResult AddFound(', 'public ServiceResult Count(',
+         ['_db.Tx<ServiceResult>', 'SnapshotReadAccess.Require', 'RequireFoundEdit(connection', 'INSERT INTO stock_take_items', 'CaptureStockGuard(connection', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);']),
+        ('public ServiceResult Cancel(', 'public StockTakeSession? Current(',
+         ['_db.Tx<ServiceResult>', 'RequireSessionManager(connection', 'RequireSessionEdit(connection', "SET status = 'cancelled'", '_audit.Record(connection, manager', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);'])]:
+        part = service.split(start,1)[1].split(end,1)[0]
+        need(part, ['var outcome = new TransactionOutcome();'], start)
+        ix=[part.find(t) for t in order]
+        if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake session order '+start)
+    need(model, ['public sealed class StockTakeSessionEditForm', 'private readonly StockTakeSession _session;',
+        'public StockTakeSession Session => CopySession(_session);',
+        'public IReadOnlyList<StockTakeLine> Lines => _lines.Select(CopyLine).ToList().AsReadOnly();',
+        'public EditVersion EditVersion { get; }', 'public int? SavedLineId { get; }'], 'defensive local receipt')
+    need(vm, ['private StockTakeSessionEditForm? _sessionEdit;',
+        'private void OpenSession() => RunPosting(OpenSessionOnce);',
+        'private void AddFound() => RunPosting(AddFoundOnce);', 'private void Cancel() => RunPosting(CancelOnce);',
+        'StockTake.OpenChecked(_user, room, null, note)',
+        'StockTake.AddFoundChecked(_user, sessionId.Value, productId, expected)',
+        'StockTake.CancelChecked(_user, form.SessionId, reason, form.EditVersion)',
+        'private void AdoptSessionEdit(', 'saved.SavedLineId', 'selected.EditVersion',
+        'StockTake.LoadSessionEdit(_user, id.Value)', 'StockTake.LoadSessionEdit(_user, _session.Id)',
+        'private void InvalidateSessionView()', '_sessionEdit = null;',
+        'saved.SessionId != sessionId.Value', 'saved.SessionId != form.SessionId',
+        'saved.SessionId != result.Value.Id',
+        'private int? _cancelIntentSessionId;', 'var id = _cancelIntentSessionId ?? current?.Id;',
+        '(_cancelIntentSessionId.HasValue && _cancelIntentSessionId != form.SessionId)'], 'pinned UI')
+    for start,end,consume in [('private void OpenSessionOnce()', 'private bool PinnedCountBlocksSession()', '_room = string.Empty;'),
+                              ('private void AddFoundOnce()', 'private void RunPosting(', '_foundProduct = null;'),
+                              ('private void CancelOnce()', 'private void SearchFound()', '_cancelReason = string.Empty;')]:
+        part=vm.split(start,1)[1].split(end,1)[0]
+        order=['_posting.ObserveFailure(result);','_posting.AcknowledgeCommit();','result.StockTakeSessionEdit','_sessionEdit = saved;',consume,'AdoptSessionEdit(saved', '_posting.CompleteReset();']
+        ix=[part.find(t) for t in order]
+        if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake session ack/receipt/consume/callback '+start)
+        if 'Load();' in part or 'ReloadSheet();' in part: FAILURES.append('StockTake session receipt must not use blind reload '+start)
+    REPORT.append('StockTake Open/AddFound/Cancel:observed current authorization,session/found local CAS,defensive exact receipt/shared UI guard;40 new public C# cases UNRUN;legacy disabled-host routes/Apply intent/Windows still open')
+
+
 def check_stocktake_count_edit():
     """Lexical tripwires only, not compiler/provider/WPF or whole StockTake certification."""
     def need(text, tokens, label):
@@ -11010,6 +11080,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_session_mutations()
     check_csharp_grammar()
 
     if not quiet:
