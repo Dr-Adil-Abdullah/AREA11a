@@ -1,5 +1,7 @@
 # PT-94 — Open، AddFound اور Cancel کی محدود اصلاح
 
+> **تازہ PT-95:** اگلے `next` پر [Apply intent/read-reset کا صرف جائزہ](STOCKTAKE-APPLY-INTENT-REVIEW-URDU.md)؛30 محدود Python SQL plans،production code/tests/version نہیں بدلے۔ اگلی اجازت پر اس کی bounded implementation؛نیچے PT-94 کی اصل implementation/evidence تاریخی طور پر برقرار۔
+
 **⏳ v0.152.0 Periwinkle،2026-11-10؛حصہ5 کے اندر۔** مالک کے `next` سے [PT-93 کے جائزے](STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md) کے بعد صرف ان تین writers کی implementation کی اجازت ملی۔ یہ پوری StockTake،حصہ1تا5 یا Windows تکمیل نہیں۔ D-120/A پہلے سے طے ہے؛دوبارہ سوال یا rebaseline نہیں۔
 
 ## ⏳ سورس میں کیا بدلا
