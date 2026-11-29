@@ -175,7 +175,25 @@ public sealed class CustomDefinitionMoveOutcomeTests
         Assert.Equal("Synthetic current owner", f.T.Database.Read(c => f.T.Database.QuerySingle<string>(c, "SELECT user_name FROM audit_logs WHERE action='custom_field_order' ORDER BY id DESC LIMIT 1;")));
         var firstToken = result.CustomDefinitionEdit!.Fields.Single(row => row.Id == f.First).EditVersion;
         f.Sql("UPDATE users SET role='manager' WHERE id=1;"); var audits = f.Audits();
-        var denied = f.S.MoveChecked(login.Value!, f.First, -1, firstToken); NoCommit(denied); Assert.Contains("owner", denied.Error!); Assert.Equal(audits, f.Audits());
+        // A stored-role change invalidates the authenticated lease before owner/boundary checks.
+        // Do not require the later owner-only message from this earlier session refusal.
+        before = f.State();
+        var denied = f.S.MoveChecked(login.Value!, f.First, -1, firstToken);
+        NoCommit(denied); Assert.Equal("The account or password/PIN changed. Sign in again.", denied.Error);
+        Assert.Equal(audits, f.Audits()); Assert.Equal(before, f.State());
+
+        // A freshly authenticated manager still cannot turn a boundary move into success.
+        var manager = auth.Login("Synthetic current owner", "area11"); Assert.True(manager.Ok, manager.Error);
+        before = f.State();
+        var nonOwner = f.S.MoveChecked(manager.Value!, f.First, -1, firstToken);
+        NoCommit(nonOwner); Assert.Contains("owner", nonOwner.Error!);
+        Assert.Equal(audits, f.Audits()); Assert.Equal(before, f.State());
+
+        // Restoring the stored role must not revive the already-revoked original lease.
+        f.Sql("UPDATE users SET role='owner' WHERE id=1;"); before = f.State();
+        var replay = f.S.MoveChecked(login.Value!, f.First, -1, firstToken);
+        NoCommit(replay); Assert.Equal("The authenticated session is no longer valid. Sign in again.", replay.Error);
+        Assert.Equal(audits, f.Audits()); Assert.Equal(before, f.State());
     }
 
     [Theory]
