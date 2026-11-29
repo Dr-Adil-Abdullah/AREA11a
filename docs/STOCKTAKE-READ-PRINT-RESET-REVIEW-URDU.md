@@ -1,5 +1,7 @@
 # PT-103 — StockTake کے باقی read/print/refusal/reset راستوں کا جائزہ
 
+> **PT-104 follow-up:** منصوبے کی bounded source implementation اب v0.157.0 میں:document snapshot،verified-empty hint،local Print read guard؛[26 نئے C# cases UNRUN/حدود](STOCKTAKE-PRINT-READ-OUTCOME-URDU.md)۔ نیچے raw-print/empty-hint gaps اپنے PT-103 checkpoint کی تاریخی حالت ہیں؛اصل evidence کی source SHA برقرار،Windows/WPF/printer تصدیق ابھی باقی۔
+
 **⏳ 2026-11-10؛review-only۔** مالک کے `next` سے صرف PT-102 کے بعد والا bounded review۔ **Code،tests،39 migrations،version،theme/icon،runners یا guide outputs نہیں بدلے۔** موجودہ build v0.156.0 Zinnia/4007 C# cases اور Windows/WPF UNRUN؛مالک کا v0.138.0/3418 PASS تاریخی ثابت نتیجہ ہے۔ D-120/A،D-121/A،D-122/A دوبارہ نہیں پوچھے گئے۔
 
 ## 1. اصل Desktop کس read کو استعمال کرتا ہے؟

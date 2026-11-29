@@ -1,5 +1,5 @@
 {
-  "version": "R6",
+  "version": "R7",
   "date": "2026-11-10",
   "topics": [
     {
@@ -3650,6 +3650,11 @@
           "kind": "paragraph",
           "text": "v0.156.0 / D-122/A: اب ہر گنی ہوئی دوا،ordinary یا Found،Apply کے وقت active اور اسی session کے محفوظ room/category میں ہونی چاہیے؛ورنہ پوری Apply پہلی stock write سے پہلے رکے گی۔ صفر گنتی بھی شامل ہے،غیر گنی ہوئی row خود zero نہیں بنتی۔ Fresh Refresh اس غلط اہلیت کو درست نہیں کرتا؛پرانی sheet محفوظ رکھیں،Cancel،نیا session اور physical recount کریں۔ پچھلے پیراگراف کی scope/active source حد اس guard سے بند ہوئی،مگر اصل Windows/WPF جانچ ابھی باقی ہے؛پرانی stock baseline کبھی خود تازہ نہیں ہوتی۔",
           "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "v0.157.0: Print count sheet موجودہ محفوظ sheet کی ایک read snapshot تیار کرتا ہے؛یہ پہلے دکھائی ہوئی screen یا Apply receipt کی عین نقل کا وعدہ نہیں۔ Printer خرابی پر input محفوظ رکھیں اور دوبارہ print سے پہلے printer دیکھیں؛Print خود stock نہیں بدلتا اور نامعلوم یا ادھورے SAVED posting guard کو نہیں کھولتا۔ ناکام Refresh کا مطلب خالی دکان نہیں؛صرف کامیاب verified empty review پر عمومی no-sessions hint آتا ہے۔ اصل Windows/WPF/printer جانچ ابھی باقی ہے۔",
+          "rows": []
         }
       ],
       "links": [
@@ -3664,7 +3669,8 @@
         "docs/STOCKTAKE-COUNT-EDIT-OUTCOME-URDU.md",
         "docs/STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md",
         "docs/STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md",
-        "docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md"
+        "docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md",
+        "docs/STOCKTAKE-PRINT-READ-OUTCOME-URDU.md"
       ]
     },
     {

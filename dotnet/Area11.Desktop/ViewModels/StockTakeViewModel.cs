@@ -19,10 +19,10 @@ namespace Area11.Desktop.ViewModels;
 public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 {
     /// <summary>
-    /// Why this page has nothing on it, in the shop's words (v0.33.0, D-89). **Null when it
-    /// has rows**, so nothing in this page has to keep a second flag in step with its list.
+    /// A complete verified empty review may explain an empty page. A failed/partial read is
+    /// unknown, never proof of no sessions; existing rows and typed work remain intact.
     /// </summary>
-    public EmptyHint? EmptyHint => EmptyPage.When(History.Count == 0, "Stock-take");
+    public EmptyHint? EmptyHint => EmptyPage.When(_emptyReviewVerified && History.Count == 0, "Stock-take");
 
     private readonly AppServices _services;
     private readonly User _user;
@@ -32,6 +32,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private StockTakeSessionEditForm? _sessionEdit;
     private StockTakeApplyReceipt? _appliedReceipt;
     private bool _reviewReady;
+    private bool _emptyReviewVerified;
     private bool _foundSearchReady;
     private int? _reviewSessionId;
     private int? _openNoteSessionId;
@@ -244,7 +245,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         : "Review this row before editing.";
 
     public string SessionCaption => _session is null
-        ? "No stock-take yet."
+        ? (_emptyReviewVerified ? "No stock-take yet." : "Stock-take review not verified. Refresh to check.")
         : _session.Code + " · " + _session.StatusLabel + " · " + _session.ProgressLabel;
 
     public string SummaryCaption => _session is null
@@ -275,6 +276,9 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         {
             _reviewReady = false;
             _sessionEdit = null;
+            _emptyReviewVerified = false;
+            OnPropertyChanged(nameof(EmptyHint));
+            OnPropertyChanged(nameof(SessionCaption));
             var id = _cancelIntentSessionId ?? _openNoteSessionId ?? _session?.Id ?? _reviewSessionId;
             var loaded = _services.StockTake.LoadReview(_user, id);
             if (!loaded.Ok || loaded.Value is null)
@@ -289,6 +293,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
             {
                 InvalidateSessionView();
                 SetStatus("No stock-take sessions yet. Your typed input is kept.", false);
+                _emptyReviewVerified = true; // Only a complete successful empty review may claim empty.
+                RaiseSession();
                 return;
             }
             _foundProduct = null;
@@ -301,8 +307,11 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         {
             _reviewReady = false;
             _sessionEdit = null;
+            _emptyReviewVerified = false;
             _services.Log.Error("The stock-take review could not finish.", exception);
             SetStatus("The review could not finish. Keep your input and verify before changing the session.", true);
+            OnPropertyChanged(nameof(EmptyHint));
+            OnPropertyChanged(nameof(SessionCaption));
         }
         finally { _postingInProgress = false; }
     }
@@ -337,6 +346,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void InvalidateSessionView()
     {
+        _emptyReviewVerified = false;
         _reviewReady = false;
         _sessionEdit = null;
         _session = null;
@@ -351,6 +361,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void AdoptSessionEdit(StockTakeSessionEditForm saved, int? selectedLineId = null)
     {
+        _emptyReviewVerified = false;
         _reviewReady = false;
         _reviewSessionId = saved.SessionId;
         var session = saved.Session;
@@ -385,35 +396,49 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         return false;
     }
 
-    /// <summary>
-    /// The sheet on paper: book next to counted, differences bolded. Whatever the screen shows is
-    /// what prints - with "only differences" ticked, the paper carries only the differences.
-    /// </summary>
+    /// <summary>Prepare the current stored sheet as one read snapshot, not the exact earlier
+    /// screen/Apply receipt. Printing is a local read action; it never resets a posting guard.</summary>
     private void PrintSheet()
     {
         if (CountPageBlocked()) return;
         if (!RequireReviewedSession()) return;
-        if (_session is null)
+        var session = _session;
+        if (session is null)
         {
             SetStatus("Open a stock-take session first.", true);
             return;
         }
 
-        var document = _services.StockTake.BuildSheetDocument(_session.Id, _user, DifferencesOnly);
-        if (!document.Ok || document.Value is null)
+        _postingInProgress = true;
+        try
         {
-            SetStatus(document.Error ?? "The sheet could not be prepared.", true);
-            return;
-        }
+            var sessionId = session.Id;
+            var code = session.Code;
+            var differencesOnly = DifferencesOnly;
+            var document = _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly);
+            if (!document.Ok || document.Value is null)
+            {
+                SetStatus(document.Error ?? "The sheet could not be prepared. Input kept.", true);
+                return;
+            }
 
-        var printed = _services.Printer.Print(document.Value);
-        SetStatus(printed.Ok
-            ? "Stock-take sheet sent to the printer (" + _session.Code + ")."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+            // Document preparation/snapshot has ended before the external printer call.
+            var printed = _services.Printer.Print(document.Value);
+            SetStatus(printed.Ok
+                ? "Prepared stock-take snapshot sent to the printer (" + code + "). Input kept."
+                : "The printer did not answer: " + printed.Error, !printed.Ok);
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("The stock-take print action could not finish.", exception);
+            SetStatus("Printing could not finish. Input kept; check the printer before printing again.", true);
+        }
+        finally { _postingInProgress = false; }
     }
 
     private void RaiseSession()
     {
+        OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(SessionCaption));
         OnPropertyChanged(nameof(SummaryCaption));
         OnPropertyChanged(nameof(IsOpen));
@@ -788,6 +813,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
                 : "The earlier posting outcome is unconfirmed. Verify history before retrying; reopen the page only after verification.", true);
             return;
         }
+        _emptyReviewVerified = false; // A posting attempt cannot keep an earlier empty proof current.
         _postingInProgress = true;
         try { action(); }
         catch (Exception exception)
@@ -810,5 +836,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     {
         StatusText = message;
         IsStatusError = isError;
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(SessionCaption));
     }
 }

@@ -1285,6 +1285,8 @@ Full permission matrix: Section 7.4.
 
 19.2.8 **D-122/A current counted membership (10 Nov 2026):** After unchanged D-120/D-121 whole-set preflights, every counted ordinary/Found row must have a currently active product within this session's stored room/category scope. Counted zero is included; uncounted stays skipped. Refuse the whole Apply before any posting write, with old sheet/counts retained for Cancel/new/physical recount. NULL scope dimensions remain wildcards; exact category ID, not tag/child search. Checked and legacy Apply share the assertion; fresh review cannot bless invalid membership. This is current-state eligibility, not permanent classification-change history or a stock-guard rebaseline. Applied history remains readable. [Implementation/limits](STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md).
 
+19.2.9 **StockTake read/print boundary (10 Nov 2026):** Prepare count-sheet documents in one authorized read snapshot, including current financial visibility and stored session/rows. Return a detached document before printer I/O; this is not an exact earlier-screen/Apply-receipt copy or spool-time revocation guarantee. Failed/partial review is unknown, not verified empty;StockTake empty guidance requires a completed successful empty full review. Print uses a pinned local in-progress read guard and never consumes input or acknowledges/resets the posting guard. Existing layout/money/filter/legacy API contracts remain. [PT-104/limits](STOCKTAKE-PRINT-READ-OUTCOME-URDU.md).
+
 ---
 
 ## 20. ALERTS PAGE, REORDER AND WHATSAPP (`/alerts`) `[Spec §6.2, §11.2, §15.2]`

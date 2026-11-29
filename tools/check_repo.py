@@ -10685,6 +10685,71 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_print_read():
+    """PT104 source/ordering only;NOT C#/WPF/spooler execution."""
+    def need(text,tokens,label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake print/read '+label+' missing '+token)
+    service=(DOTNET/'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm=(DOTNET/'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    doc=service.split('public ServiceResult<ReceiptDocument> BuildSheetDocument(',1)[1].split('/// <summary>Searches medicines',1)[0]
+    print_body=vm.split('private void PrintSheet()',1)[1].split('private void RaiseSession()',1)[0]
+    load=vm.split('public void Load()',1)[1].split('private void ReloadSheet()',1)[0]
+    need(doc,['return _db.Snapshot(connection =>',
+        'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake)',
+        'CostPolicy.CanSee(_permissions, _settings, reader)', 'LoadSession(connection, sessionId)',
+        'ReadSheet(connection, sessionId, differencesOnly)', 'ProjectLines(lines, canSeeCost);',
+        'valueTotal += line.ValuePaisa.Value;', 'canSeeCost ? Money.Format(valueTotal) : "hidden"',
+        'return ServiceResult<ReceiptDocument>.Success(document);',
+        'catch (ValidationException exception)', 'The stock-take sheet could not be prepared. Refresh and try again.'], 'document')
+    if any(token in doc for token in ('_db.Open(', '_db.Tx(', '.Printer.', 'CaptureStockGuard(', 'RequireFrozenStock(')):
+        FAILURES.append('StockTake document must be detached read snapshot,no raw connection/posting/stock baseline/printer')
+    need(vm,['EmptyPage.When(_emptyReviewVerified && History.Count == 0, "Stock-take")',
+        'private bool _emptyReviewVerified;', 'Stock-take review not verified. Refresh to check.',
+        'OnPropertyChanged(nameof(EmptyHint));'], 'verified empty')
+    need(load,['_emptyReviewVerified = false;',
+        '_emptyReviewVerified = true; // Only a complete successful empty review may claim empty.',
+        'if (!loaded.Ok || loaded.Value is null)', 'if (review.Current is null)', 'InvalidateSessionView();'], 'full review')
+    order=['_emptyReviewVerified = false;', 'StockTake.LoadReview(', 'if (!loaded.Ok || loaded.Value is null)',
+        'History.Clear();', 'if (review.Current is null)', 'InvalidateSessionView();',
+        'SetStatus("No stock-take sessions yet.', '_emptyReviewVerified = true;', 'RaiseSession();']
+    pos=[load.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake empty hint only after complete successful empty status;failure retains old lists')
+    if vm.count('_emptyReviewVerified = true;')!=1 or '_emptyReviewVerified = false;' not in load.partition('catch (Exception exception)')[2]:
+        FAILURES.append('StockTake empty proof only successful empty full review;callback failure must invalidate')
+    for start,end in [('private void InvalidateSessionView()', 'private void AdoptSessionEdit('),
+                      ('private void AdoptSessionEdit(', 'private bool RequireReviewedSession()')]:
+        if '_emptyReviewVerified = false;' not in vm.split(start,1)[1].split(end,1)[0]:
+            FAILURES.append('StockTake nonempty/invalidated state must clear empty proof')
+    posting=vm.split('private void RunPosting(Action action)',1)[1].split('private void SetStatus(',1)[0]
+    if '_emptyReviewVerified = false;' not in posting:
+        FAILURES.append('StockTake posting attempt must invalidate previous empty proof before unknown/SAVED outcomes')
+    need(print_body,['if (CountPageBlocked()) return;', 'if (!RequireReviewedSession()) return;',
+        'var session = _session;', '_postingInProgress = true;', 'var sessionId = session.Id;',
+        'var code = session.Code;', 'var differencesOnly = DifferencesOnly;',
+        'BuildSheetDocument(sessionId, _user, differencesOnly)', 'if (!document.Ok || document.Value is null)',
+        '_services.Printer.Print(document.Value)', 'Prepared stock-take snapshot sent to the printer (',
+        'catch (Exception exception)', 'finally { _postingInProgress = false; }'], 'local print')
+    if any(x in print_body for x in ('_posting.', 'RunPosting(', '_qtyText =', '_lineNote =', '_openNote =',
+                                    '_cancelReason =', '_countIntent =', 'AdoptSessionEdit(', '_sessionEdit =', 'Found.Clear(')):
+        FAILURES.append('StockTake Print cannot consume typing/review or reset/ack posting guard')
+    order=['CountPageBlocked()', 'RequireReviewedSession()', 'var session = _session;', '_postingInProgress = true;',
+        'try', 'BuildSheetDocument(', 'if (!document.Ok', '_services.Printer.Print(', 'SetStatus(printed.Ok',
+        'catch (Exception exception)', 'finally { _postingInProgress = false; }']
+    pos=[print_body.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake local print guard encloses preparation/printer/status,detached snapshot finishes first')
+    tests=(DOTNET/'Area11.Tests/StockTakePrintReadTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=26:
+        FAILURES.append('StockTake print/read expected26 additive public C# cases UNRUN')
+    for name in ('ReadSchemaFaultReturnsFailureNeverAnEmptySuccessfulDocument',
+                 'CurrentFinancialSwitchOverridesWarmUiCacheWithoutExposingValue',
+                 'NestedPreparationBorrowsCallerTransactionRatherThanReadingCommittedOldRows',
+                 'NestedPreparationChecksAccountOnSameCallerConnection',
+                 'FailedPreparationDoesNotLeakQueryOnlyAndBlockNextValidCount'):
+        if name not in tests: FAILURES.append('StockTake print/read public regression missing '+name)
+    REPORT.append('StockTake print/read:snapshot auth/cost/sheet,verified empty-only hint,pinned read guard not posting reset;26 C# cases UNRUN,not WPF/printer/spool-time revocation proof')
+
+
 def check_stocktake_scope_apply():
     """D-122/A source/order tripwires; not C#/provider/WPF execution."""
     def need(text, tokens, label):
@@ -11315,6 +11380,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_print_read()
     check_stocktake_scope_apply()
     check_stocktake_found_apply_preflight()
     check_stocktake_found_eligibility()

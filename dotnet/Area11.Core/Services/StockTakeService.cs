@@ -714,75 +714,79 @@ ORDER BY t.id DESC;");
     {
         try
         {
-            using var connection = _db.Open();
-            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
-            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
-            var session = LoadSession(connection, sessionId);
-            if (session is null)
+            // One point-in-time authorization, financial projection, session and sheet.
+            // This prepares a detached document; printer I/O stays OUTSIDE the read snapshot.
+            return _db.Snapshot(connection =>
             {
-                return ServiceResult<ReceiptDocument>.Fail("That stock-take session no longer exists.");
-            }
-
-            var lines = ReadSheet(connection, sessionId, differencesOnly);
-            ProjectLines(lines, canSeeCost);
-            var width = ReceiptService.ColumnsForMillimetres(_settings.GetInt("printer.width", 58));
-            var document = new ReceiptDocument
-            {
-                Title = "Stock-take " + session.Code,
-                Width = width,
-                AutoCut = _settings.GetBool("printer.autoCut", true),
-                Copies = 1
-            };
-
-            void Add(string text, ReceiptAlign align = ReceiptAlign.Left, bool bold = false, bool big = false) =>
-                document.Lines.Add(new ReceiptLine(ReceiptService.Fit(text, width), align, bold, big));
-
-            void Pair(string left, string right, bool bold = false) =>
-                document.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(left, right, width), ReceiptAlign.Left, bold));
-
-            var shop = _settings.GetString("store.name");
-            if (!string.IsNullOrWhiteSpace(shop))
-            {
-                Add(shop!.Trim(), ReceiptAlign.Center, bold: true);
-            }
-
-            Add("STOCK-TAKE", ReceiptAlign.Center, bold: true, big: true);
-            Add(session.Code + (string.IsNullOrWhiteSpace(session.Date) ? string.Empty : "  " + session.Date), ReceiptAlign.Center);
-            if (!string.IsNullOrWhiteSpace(session.Room))
-            {
-                Add(session.Room!.Trim(), ReceiptAlign.Center);
-            }
-
-            if (differencesOnly)
-            {
-                Add("differences only", ReceiptAlign.Center);
-            }
-
-            document.Lines.Add(ReceiptLine.Sep(width));
-
-            long valueTotal = 0;
-            var differenceCount = 0;
-            foreach (var line in lines)
-            {
-                Add(line.ProductName);
-                Add("    " + line.WhereLabel);
-                Pair("    book " + line.BookLabel, "counted " + line.CountedLabel, line.HasDifference);
-                if (line.ValuePaisa is not null)
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var session = LoadSession(connection, sessionId);
+                if (session is null)
                 {
-                    valueTotal += line.ValuePaisa.Value;
+                    return ServiceResult<ReceiptDocument>.Fail("That stock-take session no longer exists.");
                 }
 
-                if (line.HasDifference)
+                var lines = ReadSheet(connection, sessionId, differencesOnly);
+                ProjectLines(lines, canSeeCost);
+                var width = ReceiptService.ColumnsForMillimetres(_settings.GetInt("printer.width", 58));
+                var document = new ReceiptDocument
                 {
-                    differenceCount++;
-                }
-            }
+                    Title = "Stock-take " + session.Code,
+                    Width = width,
+                    AutoCut = _settings.GetBool("printer.autoCut", true),
+                    Copies = 1
+                };
 
-            document.Lines.Add(ReceiptLine.Sep(width));
-            Pair("Lines", lines.Count.ToString(CultureInfo.InvariantCulture));
-            Pair("Differences", differenceCount.ToString(CultureInfo.InvariantCulture), differenceCount > 0);
-            Pair("Value", canSeeCost ? Money.Format(valueTotal) : "hidden", bold: true);
-            return ServiceResult<ReceiptDocument>.Success(document);
+                void Add(string text, ReceiptAlign align = ReceiptAlign.Left, bool bold = false, bool big = false) =>
+                    document.Lines.Add(new ReceiptLine(ReceiptService.Fit(text, width), align, bold, big));
+
+                void Pair(string left, string right, bool bold = false) =>
+                    document.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(left, right, width), ReceiptAlign.Left, bold));
+
+                var shop = _settings.GetString("store.name");
+                if (!string.IsNullOrWhiteSpace(shop))
+                {
+                    Add(shop!.Trim(), ReceiptAlign.Center, bold: true);
+                }
+
+                Add("STOCK-TAKE", ReceiptAlign.Center, bold: true, big: true);
+                Add(session.Code + (string.IsNullOrWhiteSpace(session.Date) ? string.Empty : "  " + session.Date), ReceiptAlign.Center);
+                if (!string.IsNullOrWhiteSpace(session.Room))
+                {
+                    Add(session.Room!.Trim(), ReceiptAlign.Center);
+                }
+
+                if (differencesOnly)
+                {
+                    Add("differences only", ReceiptAlign.Center);
+                }
+
+                document.Lines.Add(ReceiptLine.Sep(width));
+
+                long valueTotal = 0;
+                var differenceCount = 0;
+                foreach (var line in lines)
+                {
+                    Add(line.ProductName);
+                    Add("    " + line.WhereLabel);
+                    Pair("    book " + line.BookLabel, "counted " + line.CountedLabel, line.HasDifference);
+                    if (line.ValuePaisa is not null)
+                    {
+                        valueTotal += line.ValuePaisa.Value;
+                    }
+
+                    if (line.HasDifference)
+                    {
+                        differenceCount++;
+                    }
+                }
+
+                document.Lines.Add(ReceiptLine.Sep(width));
+                Pair("Lines", lines.Count.ToString(CultureInfo.InvariantCulture));
+                Pair("Differences", differenceCount.ToString(CultureInfo.InvariantCulture), differenceCount > 0);
+                Pair("Value", canSeeCost ? Money.Format(valueTotal) : "hidden", bold: true);
+                return ServiceResult<ReceiptDocument>.Success(document);
+            });
         }
         catch (ValidationException exception) { return ServiceResult<ReceiptDocument>.Fail(exception.Message); }
         catch (Exception exception)
