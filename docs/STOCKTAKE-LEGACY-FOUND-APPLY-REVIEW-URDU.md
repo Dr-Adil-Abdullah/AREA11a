@@ -1,5 +1,7 @@
 # PT-99 — پرانی Found rows اور legacy Apply کا محدود جائزہ
 
+> **PT-100 follow-up:** countedFoundکےexisting-batchخطرےکیلئےsharedApplyمیںwhole-setno-batchpreflightسورس میں نافذ؛[نفاذ،28C#casesUNRUNاورباقیحدود](STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md)۔ نیچےاسguardکاunimplementedہونااپنےپرانےcheckpointکیحالتہے؛scope/active-lifecycleاوراصلWindowsجانچابھیباقی۔
+
 **⏳ صرف جائزہ؛v0.154.0 Dahlia /3943 written C# cases برقرار۔** مالک کے `next` سے [PT-98 میں وعدہ شدہ اگلا محدود جائزہ](STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ اس حصے میں production code،tools،tests،39 migrations،version/color،guideR4،runners یا مالی حساب نہیں بدلے۔ **D-120/A اورD-121/A دونوں منتخب اوربرقرار ہیں؛کوئی نیا سوال یاD-122 نہیں۔**
 
 ## ✅ جائزہ مکمل؛⏳ خطرہ ابھی حل نہیں

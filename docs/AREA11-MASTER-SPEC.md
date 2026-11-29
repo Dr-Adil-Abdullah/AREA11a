@@ -1281,6 +1281,8 @@ Full permission matrix: Section 7.4.
 
 19.2.6 **D-121/A (10 Nov 2026):** New Found candidates/rows require an open session, active product in its stored room/category scope, no existing row for that product on that sheet, and **no batch record at all**, including inactive/zero historical batches. Search and every AddFound public route use the same predicate, rechecked inside the write transaction. Checked search distinguishes failed reads from verified empty. D-120/A/frozen accounting/multiple open sessions remain unchanged. This does not repair or certify pre-existing ineligible Found rows; suspect old sheets require cancel/new/recount pending separate legacy review. [Bounded implementation and limits](STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md).
 
+19.2.7 **D-121/A saved-row Apply enforcement (10 Nov 2026):** After the unchanged D-120 whole-counted-set stock preflight, validate every counted NULL-batch Found row against the absence of **any** batch record for its product, including inactive/zero. Refuse the whole Apply before any posting write; counted zero is included, uncounted rows remain skipped. Both checked and legacy Apply routes share this assertion. Preserve old sheet/counts for cancel/new/recount; do not rewrite applied GINTI history or rebaseline old stock guards. Scope/active-lifecycle policy is separate remaining review. [Implementation and limits](STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md).
+
 ---
 
 ## 20. ALERTS PAGE, REORDER AND WHATSAPP (`/alerts`) `[Spec §6.2, §11.2, §15.2]`

@@ -10685,6 +10685,50 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_found_apply_preflight():
+    """D-121/A saved-row lexical/order tripwires only; NOT service/provider/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Found Apply preflight ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    body = service.split('private ServiceResult<StockTakeResult> ApplyInside(',1)[1].split('public ServiceResult Cancel(',1)[0]
+    helper = service.split('private void RequireUnbatchedFound(',1)[1].split('private sealed class StockGuardRow',1)[0]
+    need(body, ['if (!session.IsOpen)',
+        'WHERE i.stock_take_id = @sessionId AND i.counted_qty_base IS NOT NULL',
+        'foreach (var line in lines)\n            RequireFrozenStock(connection, line);',
+        'foreach (var line in lines)\n            RequireUnbatchedFound(connection, line);'], 'whole counted set')
+    need(helper, ['_db.RequireWriteTransaction(connection);', 'if (line.BatchId.HasValue) return;',
+        '_db.QuerySingle<long>(connection,',
+        'SELECT EXISTS(SELECT 1 FROM batches WHERE product_id=@productId);',
+        'new { productId = line.ProductId }) != 0)',
+        'throw new ValidationException(line.ProductName',
+        'this counted Found row already has a batch record (including inactive or zero). Nothing was applied.',
+        'cancel it, open a NEW session and physically recount.'], 'no-batch assertion')
+    order = ['if (!session.IsOpen)', 'WHERE i.stock_take_id', 'RequireFrozenStock(connection, line);',
+        'RequireUnbatchedFound(connection, line);', 'var stamp = Clock.Now();',
+        'if (counted <= 0)', 'INSERT INTO batches', 'UPDATE batches SET qty_base',
+        'INSERT INTO stock_movements', 'UPDATE stock_takes', '_audit.Record(connection']
+    positions = [body.find(token) for token in order]
+    if min(positions)<0 or positions!=sorted(positions): FAILURES.append('Found Apply all preflight must precede ALL posting writes and zero skip')
+    if service.count('RequireUnbatchedFound(connection, line);') != 1:
+        FAILURES.append('Found Apply guard only in shared counted-set preflight, not per write/reset/review')
+    need(service, ['var result = ApplyInside(connection, user, sessionId, note);',
+        'return Apply(user, sessionId, note, expected);'], 'shared public routes')
+    tests=(DOTNET / 'Area11.Tests/StockTakeFoundApplyPreflightTests.cs').read_text()
+    for name in ('EveryExistingBatchRefusesBothCheckedAndUnversionedApplyWithoutAnyWrites',
+                 'CountedZeroIsValidatedBeforeThePositiveGintiBranch',
+                 'AuthenticatedOwnerWithFreshReviewCannotBlessOldIneligibleFound',
+                 'LaterInvalidFoundPreflightRunsBeforeFirstOrdinaryBatchWrite',
+                 'UncountedIneligibleFoundIsSkippedWithoutInventingGlobalLockOrZero',
+                 'NewPublicAddCountApplyPathIsNotRejectedForBeingOnItsOwnSheet',
+                 'AppliedFoundHistoryWithItsOwnGintiIsNotRevalidatedOrBackfilled',
+                 'ValidFoundDeferredCommitFailureRemainsUnknownNotSafeReplay'):
+        if name not in tests: FAILURES.append('Found Apply public regression missing ' + name)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=28:
+        FAILURES.append('Found Apply expected 28 additive public C# cases UNRUN')
+    REPORT.append('D-121/A saved Found Apply:whole counted-set no-batch preflight after D120,before ALL writes/zero skip,shared checked+legacy;28 C# cases UNRUN,not scope/active lifecycle/full StockTake/runtime proof')
+
+
 def check_stocktake_found_eligibility():
     """D-121/A lexical contracts only; not execution or C# compilation."""
     def need(text, tokens, label):
@@ -11223,6 +11267,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_found_apply_preflight()
     check_stocktake_found_eligibility()
     check_stocktake_apply_intent()
     check_stocktake_session_mutations()

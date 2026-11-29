@@ -425,6 +425,10 @@ ORDER BY i.id;", new { sessionId });
         foreach (var line in lines)
             RequireFrozenStock(connection, line);
 
+        // D-121/A: validate saved Found rows, including counted zero, before ANY posting write.
+        foreach (var line in lines)
+            RequireUnbatchedFound(connection, line);
+
         var stamp = Clock.Now();
         var shortPaisa = 0L;
         var extraPaisa = 0L;
@@ -1220,6 +1224,19 @@ WHERE b.product_id=@id ORDER BY b.id;", scopeId);
         if (string.IsNullOrWhiteSpace(line.StockGuard)
             || !string.Equals(line.StockGuard, StockGuard(connection, line.ProductId, line.BatchId), StringComparison.Ordinal))
             throw new ValidationException(StockChangedMessage);
+    }
+
+    /// <summary>Validate saved Found rows too, not just new Add/search. A valid old stock guard
+    /// may have frozen an already-batched product. Do not reuse the Add predicate: this row is
+    /// already on the sheet. Called for the entire counted set before any posting write.</summary>
+    private void RequireUnbatchedFound(SqliteConnection connection, ApplyRow line)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (line.BatchId.HasValue) return;
+        if (_db.QuerySingle<long>(connection,
+            "SELECT EXISTS(SELECT 1 FROM batches WHERE product_id=@productId);", new { productId = line.ProductId }) != 0)
+            throw new ValidationException(line.ProductName
+                + ": this counted Found row already has a batch record (including inactive or zero). Nothing was applied. Keep this sheet; cancel it, open a NEW session and physically recount.");
     }
 
     private sealed class StockGuardRow

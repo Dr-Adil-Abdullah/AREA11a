@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-100 — v0.155.0 Aster:** savedcountedFoundکیany-batch(inactive/zeroبھی)preflight،اصلD-120کےبعداورپہلیpostingwriteسےپہلےsharedApplyمیں؛zeroشامل،uncounted/history/مالیحساباصل۔ ✅145static،19نئیlexicalmutations/56نئےPythonplansمحدود؛⏳28نئےC#cases/3971suite/WindowsWPFUNRUN،3418PASSتاریخیثابت۔ [نفاذ/ثبوت/حدود](docs/STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md)۔ D-120/A/D-121/A/39migrationsبرقرار؛اگلیاجازتپرscope/active-lifecyclereview،باقی1تا5کھلے،نیاD-122یا6/installerنہیں۔ نیچےPT-99کاunimplementedguardابصرفتاریخیجائزہہے۔
+
 > **⏳ PT-99 — صرف پرانیFound/legacyApplyکاجائزہ:** ✅40محدودcurrent/historical-rowSQLplansاور8الگDESIGNONLYcontrols؛oldinvalidFoundrowکافریشreview/stockguardاسکیeligibilityثابتنہیںکرتا،10+GINTI12=22خطرہباقی۔ [ثبوت/اگلامحدودpreflightمنصوبہ](docs/STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md)۔ Code/tests/39migrations/versionاصل؛v0.154.0/3943C#/WindowsUNRUN،3418PASSتاریخیثابت۔ اگلیاجازتپرcountedFoundکیno-batchwhole-setApplypreflight؛D-120/A/D-121/A/uncountedcontractبرقرار،scope/active-lifecycleالگباقی،نیاD-122یاMCQنہیں؛6/installerنہیں۔
 
 > **⏳ PT-98 — v0.154.0 Dahlia / D-121-A:** مالک نےAمنتخبکیا؛نئیFoundrowsکیلئےsharedno-batch(inactive/zeroبھیمنع)/storedscope/any-sheetpredicate،currentwrite-Txrecheck،checkedsearchfailure≠emptyاورguardedDesktoplistسورس میں۔ ✅144static،40نئیlexicalmutations/68نئےPythonplansصرفمحدودثبوت؛⏳38نئےC#cases/3943suite/WindowsWPFUNRUN،مالککا3418PASSثابت۔ [تفصیل/گزشتہتینcheckpoints/باقی](docs/STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ D-120/A/39migrations/مالیحساباصل؛پرانیغلط-eligibleFoundrowsخوددرستنہیںہوئیں،اگلیاجازتپرانکیlegacyApplyreview؛باقی1تا5کھلے،6/installerنہیں۔ نیچےPT-97کاجوابباقیابصرفتاریخیہے۔
@@ -467,6 +469,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**موجودہ اگلا قدم / PT-100:** savedcountedFoundکےno-batchApplypreflightکیboundedsourceimplementationمکمل،3971C#/Windowsباقی۔ اگلیاجازتپرصرفproductscope/active-lifecycleکاboundedreview؛validfrozenrowکےبعدکیreclassificationاورcurrentread/Applycontract،نئیpolicyخودسےنہیں۔ [PT-100/حدود](docs/STOCKTAKE-FOUND-APPLY-PREFLIGHT-OUTCOME-URDU.md)۔ D-120/AاورD-121/Aدوبارہنہیںپوچھنے؛نیچےPT-99/پرانےimmediateparagraphsتاریخیہیں۔
 
 **موجودہ اگلا قدم / PT-99:** پرانیFound/legacyApplyreviewمکمل،implementationنہیں۔ اگلیاجازتپرsharedApplyکےcountedNULL-batchrowsکیلئےany-batchوجودکیwhole-setpreflightقبلہرstock/movement/status/auditwrite؛zeroبھیcounted،uncountedپرنیاglobalblockنہیں،closedhistoryنہیںبدلنی۔ [PT-99/ثبوت/حدود](docs/STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md)۔ D-120/AاورD-121/Aجواباتموجود؛دوبارہسوالنہیں۔ Scope/active-lifecyclepolicyالگباقی؛v0.154.0/3943UNRUN۔ نیچےپرانےimmediateparagraphsتاریخیہیں۔
 
