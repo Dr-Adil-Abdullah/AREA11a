@@ -8014,8 +8014,8 @@ def check_stock_valuation_visibility():
         if token not in model: FAILURES.append(f'Frozen value formatter needs hidden/zero/not-counted distinction: {token}')
     vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
     if '?? _session;' in vm or 'private void InvalidateSessionView()' not in vm:
-        FAILURES.append('Stock-take failed refresh must not retain old session/rows')
-    for token in ('applied.ShortLabel', 'applied.ExtraLabel', 'StockTake.Current(_user)', 'StockTake.LoadSessionEdit(_user,'):
+        FAILURES.append('Stock-take failed review must not silently authorize retained session/rows')
+    for token in ('applied.ShortLabel', 'applied.ExtraLabel', 'StockTake.LoadReview(_user, id)', 'StockTake.LoadSessionEdit(_user,'):
         if token not in vm: FAILURES.append(f'Stock-take UI must consume explicit masked read/result: {token}')
     vm = (DOTNET / 'Area11.Desktop/ViewModels/WriteOffViewModel.cs').read_text()
     if 'saved.LossLabel' not in vm or 'Stock.LossTodayPaisa(_user)' not in vm or 'Stock.History(_user)' not in vm:
@@ -9485,9 +9485,9 @@ def check_expense_stock_fault_boundaries():
         if page=='Expenses' and 'if (!DocEditor.LoadedSuccessfully) throw' not in vm: FAILURES.append('P38 editor reset result must be checked')
         if page=='StockTake':
             body=vm.split('private void ApplyOnce()',1)[-1].split('private void Cancel()',1)[0]
-            order=['_posting.AcknowledgeCommit();','_session = null;','_selectedLine = null;','Lines.Clear();','RaiseSession();','_posting.CompleteReset();']
+            order=['_posting.AcknowledgeCommit();','result.StockTakeApply','_appliedReceipt = saved;','AdoptSessionEdit(saved.Sheet);','SetStatus(message','_posting.CompleteReset();']
             ix=[body.find(t) for t in order]
-            if -1 in ix or ix!=sorted(ix): FAILURES.append('P38 stale applied session must be consumed before refresh')
+            if -1 in ix or ix!=sorted(ix) or '_session = null;' not in vm: FAILURES.append('P38 exact applied receipt must replace open session before reset')
             if vm.count('if (_postingInProgress || !_posting.Ready)')<5: FAILURES.append('P38 pending Apply blocks count/open/cancel/found')
     tests=(DOTNET/'Area11.Tests/ExpenseStockPostingFaultTests.cs').read_text()
     for token in ('StatementFaultRestoresWholeSnapshotThenOneRetryReconciles','Assert.True(failure.NoCommitConfirmed);',
@@ -10685,6 +10685,93 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_apply_intent():
+    """Lexical/order tripwires only; NOT C#/provider/authorization/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake Apply ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeApplyReceipt.cs').read_text()
+    form = (DOTNET / 'Area11.Core/Models/StockTakeSessionEditForm.cs').read_text()
+    need(service, ['public ServiceResult<StockTakeResult> ApplyChecked(',
+        'public ServiceResult<StockTakeReviewForm> LoadReview(',
+        'if (expected is null) return new ServiceResult<StockTakeResult> { Error = ApplyEditChanged, NoCommitConfirmed = true };',
+        'expected.Scope != "stock_take_apply"', 'expected.Id != sessionId',
+        'expected.Fingerprint != ApplyEditFingerprint(connection, sessionId)',
+        '!ReferenceEquals(expected.Database, _db)',
+        'SELECT COUNT(*) FROM stock_take_items i\nLEFT JOIN products p ON p.id=i.product_id',
+        'WHERE i.stock_take_id=@id AND (p.id IS NULL OR r.product_id IS NULL);',
+        'SELECT COUNT(*) FROM stock_take_unit_revision WHERE id=1;',
+        'return SessionEditFingerprint(connection, sessionId) + "|"',
+        'SELECT i.id,p.id,p.name,p.base_unit,p.box_strips,p.strip_tablets,p.active,r.revision',
+        'SELECT id,revision FROM stock_take_unit_revision WHERE id=1;',
+        'SELECT id,name,active,whole_only FROM units ORDER BY id;',
+        'new EditVersion(_db, "stock_take_apply", sessionId, ApplyEditFingerprint(connection, sessionId))',
+        'var current = id.HasValue ? CaptureSessionEdit(connection, id.Value, reader) : null;',
+        'var history = ReadHistory(connection);',
+        'ServiceResult<StockTakeReviewForm>.Success(new StockTakeReviewForm(current, history))',
+        'SELECT id FROM stock_takes ORDER BY CASE WHEN status=\'open\' THEN 0 ELSE 1 END,id DESC LIMIT 1;'], 'checked CAS/coherent review')
+    apply = service.split('public ServiceResult<StockTakeResult> Apply(',1)[-1].split('private ServiceResult<StockTakeResult> ApplyInside(',1)[0]
+    order = ['var outcome = new TransactionOutcome();', '_db.Tx(', 'SnapshotReadAccess.Require',
+             'RequireApplyEdit(connection, sessionId, expected);', 'var countedLineIds =', 'ApplyInside(connection, user, sessionId, note)',
+             'var sheet = CaptureSessionEdit(connection, sessionId, reader);', 'if (!stored.IsApplied)',
+             'new StockTakeApplyReceipt(sheet, countedLineIds, value.NewBatches, value.Warnings)',
+             'StockTakeApply = receipt', 'ShortPaisa = stored.ShortPaisa', '}, outcome);']
+    ix = [apply.find(t) for t in order]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply Tx/auth/CAS/write/stored receipt order')
+    fp = service.split('private string ApplyEditFingerprint(',1)[-1].split('/// <summary>Open has',1)[0]
+    for forbidden in ('cost_paisa', 'retail_paisa', 'CaptureStockGuard', 'UPDATE ', 'INSERT ', 'StockGuard(connection'):
+        if forbidden in fp: FAILURES.append('StockTake Apply intent must not reprice/rebase/write '+forbidden)
+    review = service.split('public ServiceResult<StockTakeReviewForm> LoadReview(',1)[-1].split('private const string ApplyEditChanged',1)[0]
+    need(review, ['return _db.Snapshot(connection =>', 'SnapshotReadAccess.Require', 'CaptureSessionEdit', 'ReadHistory(connection)',
+        'foreach (var row in history) ProjectSession(row, canSeeCost);', 'catch (ValidationException exception)',
+        'ServiceResult<StockTakeReviewForm>.Fail(exception.Message)'], 'read failure distinct from empty')
+    need(model, ['public sealed class StockTakeApplyReceipt', 'public StockTakeSessionEditForm Sheet { get; }',
+        'public StockTakeSession Session => Sheet.Session;', 'public IReadOnlyList<int> CountedLineIds { get; }',
+        'CountedLineIds = Array.AsReadOnly(countedLineIds.ToArray());', 'Warnings = Array.AsReadOnly(warnings.ToArray());',
+        'public sealed class StockTakeReviewForm',
+        'History => _history.Select(StockTakeSessionEditForm.CopySession).ToList().AsReadOnly();'], 'defensive receipt/review')
+    need(form, ['public EditVersion? ApplyVersion { get; }', 'ApplyVersion = applyVersion;'], 'separate apply version')
+    need(vm, ['private StockTakeApplyReceipt? _appliedReceipt;', 'private bool _reviewReady;',
+        'private int? _reviewSessionId;', 'private int? _openNoteSessionId;',
+        'public string AppliedReceiptCaption => _appliedReceipt is { } receipt',
+        'StockTake.LoadReview(_user, id)', 'private bool RequireReviewedSession()', 'if (_reviewReady) return true;',
+        'if (form?.ApplyVersion is null || _session?.Id != form.SessionId)',
+        '_openNoteSessionId != form.SessionId',
+        'StockTake.ApplyChecked(_user, form.SessionId, note, form.ApplyVersion)',
+        'saved.SessionId != form.SessionId || !saved.Session.IsApplied',
+        '_appliedReceipt = saved;', 'AdoptSessionEdit(saved.Sheet);',
+        '_sessionEdit = null; // Row receipt is not a fresh full-sheet Apply/Cancel review.',
+        'StockTake.LoadSessionEdit(_user, sessionId.Value)', 'AdoptSessionEdit(full.Value, id.Value);'], 'pinned Desktop')
+    part = vm.split('private void ApplyOnce()',1)[-1].split('private void Cancel()',1)[0]
+    order = ['PinnedCountBlocksSession()', 'RequireReviewedSession()', 'var form = _sessionEdit;',
+        'var note = OpenNote;', 'StockTake.ApplyChecked', '_posting.ObserveFailure(result);',
+        '_posting.AcknowledgeCommit();', 'result.StockTakeApply', '_appliedReceipt = saved;',
+        '_openNote = string.Empty;', 'AdoptSessionEdit(saved.Sheet);', 'SetStatus(message', '_posting.CompleteReset();']
+    ix=[part.find(t) for t in order]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply ack/retain/consume/callback/LAST reset order')
+    if 'Load();' in part or 'ReloadSheet();' in part: FAILURES.append('StockTake Apply must use exact receipt, not blind reload')
+    for start,end in [('public void Load()', 'private void ReloadSheet()'), ('private void ReloadSheet()', 'private void InvalidateSessionView()')]:
+        part=vm.split(start,1)[-1].split(end,1)[0]
+        ix=[part.find(t) for t in ['_reviewReady = false;', '_sessionEdit = null;', 'StockTake.Load']]
+        if min(ix)<0 or ix!=sorted(ix) or '_reviewReady = false;' not in part.split('catch (Exception exception)',1)[-1]:
+            FAILURES.append('StockTake Apply partial review must invalidate posting before read/callback '+start)
+    part=vm.split('private void AdoptSessionEdit(',1)[-1].split('private bool RequireReviewedSession()',1)[0]
+    ix=[part.find(t) for t in ['_reviewReady = false;', 'Photos.CoversFor', 'Lines.Clear();', 'RaiseSession();', '_reviewReady = true;']]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply full review ready only after all callbacks')
+    for start,end in [('private void EditCount(bool clear)', 'private void ReviewCount()'),
+                      ('private void AddFoundOnce()', 'private void RunPosting('),
+                      ('private void CancelOnce()', 'private void SearchFound()'),
+                      ('private void SearchFound()', 'private void AddFound()'),
+                      ('private void PrintSheet()', 'private void RaiseSession()')]:
+        part=vm.split(start,1)[-1].split(end,1)[0]
+        need(part, ['if (!RequireReviewedSession()) return;'], 'full-review isolation '+start)
+    tests=(DOTNET/'Area11.Tests/StockTakeApplyIntentTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=47: FAILURES.append('StockTake Apply expected 47 additive public C# cases UNRUN')
+    REPORT.append('StockTake checked Apply:displayed sheet/unit CAS separate from D120 stock,exact stored masked receipt,coherent review/failure isolation and retained Desktop guard;47 C# cases UNRUN,not WPF/provider/legacy/full StockTake proof')
+
+
 def check_stocktake_session_mutations():
     """Lexical boundaries, NOT C#/provider/session-auth/WPF execution or durable identity."""
     def need(text, tokens, label):
@@ -10715,7 +10802,7 @@ def check_stocktake_session_mutations():
         '+ "|" + StockGuard(connection, productId, null);',
         'if (!canRead && !managementOnly) throw',
         'var canSeeCost = canRead && CostPolicy.CanSee',
-        'return new StockTakeSessionEditForm(session, lines, version, savedLineId);'], 'auth/CAS/receipt')
+        'return new StockTakeSessionEditForm(session, lines, version, savedLineId, applyVersion);'], 'auth/CAS/receipt')
     for start,end,order in [
         ('public ServiceResult<StockTakeSession> Open(', 'private ServiceResult<StockTakeSession> OpenInside(',
          ['_db.Tx<ServiceResult<StockTakeSession>>', 'SnapshotReadAccess.Require', 'OpenInside(connection', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);']),
@@ -10738,11 +10825,11 @@ def check_stocktake_session_mutations():
         'StockTake.AddFoundChecked(_user, sessionId.Value, productId, expected)',
         'StockTake.CancelChecked(_user, form.SessionId, reason, form.EditVersion)',
         'private void AdoptSessionEdit(', 'saved.SavedLineId', 'selected.EditVersion',
-        'StockTake.LoadSessionEdit(_user, id.Value)', 'StockTake.LoadSessionEdit(_user, _session.Id)',
+        'StockTake.LoadReview(_user, id)', 'StockTake.LoadSessionEdit(_user, _session.Id)',
         'private void InvalidateSessionView()', '_sessionEdit = null;',
         'saved.SessionId != sessionId.Value', 'saved.SessionId != form.SessionId',
         'saved.SessionId != result.Value.Id',
-        'private int? _cancelIntentSessionId;', 'var id = _cancelIntentSessionId ?? current?.Id;',
+        'private int? _cancelIntentSessionId;', 'var id = _cancelIntentSessionId ?? _openNoteSessionId ?? _session?.Id ?? _reviewSessionId;',
         '(_cancelIntentSessionId.HasValue && _cancelIntentSessionId != form.SessionId)'], 'pinned UI')
     for start,end,consume in [('private void OpenSessionOnce()', 'private bool PinnedCountBlocksSession()', '_room = string.Empty;'),
                               ('private void AddFoundOnce()', 'private void RunPosting(', '_foundProduct = null;'),
@@ -10752,7 +10839,7 @@ def check_stocktake_session_mutations():
         ix=[part.find(t) for t in order]
         if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake session ack/receipt/consume/callback '+start)
         if 'Load();' in part or 'ReloadSheet();' in part: FAILURES.append('StockTake session receipt must not use blind reload '+start)
-    REPORT.append('StockTake Open/AddFound/Cancel:observed current authorization,session/found local CAS,defensive exact receipt/shared UI guard;40 new public C# cases UNRUN;legacy disabled-host routes/Apply intent/Windows still open')
+    REPORT.append('StockTake Open/AddFound/Cancel:observed current authorization,session/found local CAS,defensive exact receipt/shared UI guard;40 new public C# cases UNRUN;legacy disabled-host routes/Windows still open')
 
 
 def check_stocktake_count_edit():
@@ -11080,6 +11167,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_apply_intent()
     check_stocktake_session_mutations()
     check_csharp_grammar()
 

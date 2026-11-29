@@ -30,6 +30,15 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private bool _postingInProgress;
     private StockTakeCountEditForm? _countIntent;
     private StockTakeSessionEditForm? _sessionEdit;
+    private StockTakeApplyReceipt? _appliedReceipt;
+    private bool _reviewReady;
+    private int? _reviewSessionId;
+    private int? _openNoteSessionId;
+
+    public string AppliedReceiptCaption => _appliedReceipt is { } receipt
+        ? "SAVED receipt: " + receipt.Session.Code + " · " + receipt.Session.StatusLabel
+          + " · Short " + receipt.Session.ShortLabel + " · Extra " + receipt.Session.ExtraLabel
+        : string.Empty;
 
     private string _room = string.Empty;
     private string _openNote = string.Empty;
@@ -118,6 +127,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         set
         {
             if (_postingInProgress || !_posting.Ready) return;
+            if (_openNote != value)
+                _openNoteSessionId = string.IsNullOrWhiteSpace(value) ? null : _openNoteSessionId ?? _session?.Id ?? _reviewSessionId;
             SetProperty(ref _openNote, value);
         }
     }
@@ -261,27 +272,33 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _postingInProgress = true;
         try
         {
-            var current = _services.StockTake.Current(_user);
-            // An entered cancellation reason stays tied to the session it was typed against.
-            var id = _cancelIntentSessionId ?? current?.Id;
-            if (!id.HasValue) { InvalidateSessionView(); return; }
-            var loaded = _services.StockTake.LoadSessionEdit(_user, id.Value);
+            _reviewReady = false;
+            _sessionEdit = null;
+            var id = _cancelIntentSessionId ?? _openNoteSessionId ?? _session?.Id ?? _reviewSessionId;
+            var loaded = _services.StockTake.LoadReview(_user, id);
             if (!loaded.Ok || loaded.Value is null)
             {
-                InvalidateSessionView();
-                SetStatus(loaded.Error ?? "The session could not be verified. Input kept; no new baseline is available.", true);
+                SetStatus(loaded.Error ?? "The review failed. Input kept; Refresh must succeed before posting.", true);
                 return;
             }
-            var history = _services.StockTake.History(_user);
+            var review = loaded.Value;
             History.Clear();
-            foreach (var row in history) History.Add(row);
+            foreach (var row in review.History) History.Add(row);
+            if (review.Current is null)
+            {
+                InvalidateSessionView();
+                SetStatus("No stock-take sessions yet. Your typed input is kept.", false);
+                return;
+            }
             _foundProduct = null;
             Found.Clear();
-            AdoptSessionEdit(loaded.Value);
+            AdoptSessionEdit(review.Current);
             OnPropertyChanged(nameof(FoundProduct));
+            SetStatus("Session reviewed. Check this sheet before a NEW Count, Cancel or Apply attempt. Input kept.", false);
         }
         catch (Exception exception)
         {
+            _reviewReady = false;
             _sessionEdit = null;
             _services.Log.Error("The stock-take review could not finish.", exception);
             SetStatus("The review could not finish. Keep your input and verify before changing the session.", true);
@@ -296,17 +313,20 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _postingInProgress = true;
         try
         {
+            _reviewReady = false;
+            _sessionEdit = null;
             var loaded = _services.StockTake.LoadSessionEdit(_user, _session.Id);
             if (!loaded.Ok || loaded.Value is null)
             {
-                InvalidateSessionView();
                 SetStatus(loaded.Error ?? "The sheet could not be verified. Keep your input.", true);
                 return;
             }
             AdoptSessionEdit(loaded.Value, _selectedLine?.Id);
+            SetStatus("Sheet reviewed. Input kept; check it before posting.", false);
         }
         catch (Exception exception)
         {
+            _reviewReady = false;
             _sessionEdit = null;
             _services.Log.Error("The sheet review could not finish.", exception);
             SetStatus("The sheet review could not finish. Verify before changing this session.", true);
@@ -316,6 +336,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void InvalidateSessionView()
     {
+        _reviewReady = false;
         _sessionEdit = null;
         _session = null;
         _selectedLine = null;
@@ -329,6 +350,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void AdoptSessionEdit(StockTakeSessionEditForm saved, int? selectedLineId = null)
     {
+        _reviewReady = false;
+        _reviewSessionId = saved.SessionId;
         var session = saved.Session;
         var rows = saved.Lines;
         var selected = selectedLineId ?? saved.SavedLineId;
@@ -351,6 +374,14 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         else History[History.IndexOf(old)] = session;
         OnPropertyChanged(nameof(SelectedLine));
         RaiseSession();
+        _reviewReady = true;
+    }
+
+    private bool RequireReviewedSession()
+    {
+        if (_reviewReady) return true;
+        SetStatus("The full session review did not finish. Input kept; explicitly Refresh before posting.", true);
+        return false;
     }
 
     /// <summary>
@@ -360,6 +391,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private void PrintSheet()
     {
         if (CountPageBlocked()) return;
+        if (!RequireReviewedSession()) return;
         if (_session is null)
         {
             SetStatus("Open a stock-take session first.", true);
@@ -410,6 +442,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _sessionEdit = saved; // Retain the acknowledged receipt before consuming input/callbacks.
         _room = string.Empty;
         _openNote = string.Empty;
+        _openNoteSessionId = null;
         _foundProduct = null;
         AdoptSessionEdit(saved);
         Found.Clear();
@@ -454,6 +487,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void EditCount(bool clear)
     {
+        if (!RequireReviewedSession()) return;
         var selected = _selectedLine;
         var form = _countIntent ?? selected?.CountEdit;
         if (selected is null || form is null || selected.Id != form.LineId || _session?.Id != form.SessionId)
@@ -488,10 +522,12 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _qtyText = string.Empty;
         _lineNote = string.Empty;
         _countIntent = null;
+        _sessionEdit = null; // Row receipt is not a fresh full-sheet Apply/Cancel review.
         AdoptCountEdit(saved);
         OnPropertyChanged(nameof(QtyText));
         OnPropertyChanged(nameof(LineNote));
-        SetStatus(clear ? "SAVED. Count cleared - not counted, not zero." : "SAVED. " + saved.ProductName + " counted.", false);
+        SetStatus((clear ? "SAVED. Count cleared - not counted, not zero." : "SAVED. " + saved.ProductName + " counted.")
+            + " Refresh the full sheet before Cancel or Apply.", false);
         _posting.CompleteReset();
     }
 
@@ -501,6 +537,21 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     {
         var id = _countIntent?.LineId ?? _selectedLine?.Id;
         if (!id.HasValue) { SetStatus("Pick a row first.", true); return; }
+        if (!_reviewReady)
+        {
+            // A partial page handoff must be explicitly repaired, on the SAME row, without losing typing.
+            var sessionId = _countIntent?.SessionId ?? _session?.Id ?? _reviewSessionId;
+            if (!sessionId.HasValue) { SetStatus("Refresh the session first. Input kept.", true); return; }
+            _sessionEdit = null;
+            var full = _services.StockTake.LoadSessionEdit(_user, sessionId.Value);
+            if (!full.Ok || full.Value is null) { SetStatus(full.Error ?? "The full review failed. Input kept.", true); return; }
+            var editor = full.Value.Lines.SingleOrDefault(row => row.Id == id.Value)?.CountEdit;
+            AdoptSessionEdit(full.Value, id.Value);
+            if (editor is null) { SetStatus("This row is no longer open for counting. Input kept; verify the closed sheet.", true); return; }
+            _countIntent = editor;
+            SetStatus("Full sheet and this row reviewed. Typed input kept; check it before a NEW Save/Clear.", true);
+            return;
+        }
         var loaded = _services.StockTake.LoadCountEdit(_user, id.Value);
         if (!loaded.Ok || loaded.Value is null)
         {
@@ -532,6 +583,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         try { action(); }
         catch (Exception exception)
         {
+            _reviewReady = false;
+            _sessionEdit = null;
             _services.Log.Error("The local count review could not finish.", exception);
             SetStatus("The row review could not finish. No count was posted by this review; keep your input and review again.", true);
         }
@@ -561,55 +614,46 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
 
     private void ApplyOnce()
     {
-        if (_countIntent is not null)
+        if (PinnedCountBlocksSession()) return;
+        if (!RequireReviewedSession()) return;
+        var form = _sessionEdit;
+        var note = OpenNote;
+        if (form?.ApplyVersion is null || _session?.Id != form.SessionId)
         {
-            SetStatus("Finish the pinned count first. Your typed count has not moved to another row.", true);
+            SetStatus("Explicitly Refresh and review this open sheet before Apply. Input kept.", true);
             return;
         }
-        if (_session is null)
+        if (!string.IsNullOrWhiteSpace(note) && _openNoteSessionId != form.SessionId)
         {
-            SetStatus("There is no stock-take to apply.", true);
+            SetStatus("This note was not entered for the reviewed session. Keep it for Open, or clear/re-enter it for this Apply.", true);
             return;
         }
-
-        var result = _services.StockTake.Apply(_user, _session.Id, OpenNote);
-
+        var result = _services.StockTake.ApplyChecked(_user, form.SessionId, note, form.ApplyVersion);
         if (!result.Ok)
         {
             _posting.ObserveFailure(result);
-            SetStatus(result.Error ?? "The stock-take could not be applied.", true);
+            SetStatus(result.Error ?? "The Apply result is unconfirmed. Verify history before repeating it.", true);
             return;
         }
-
         _posting.AcknowledgeCommit();
-        if (result.Value is null) throw new InvalidOperationException("Acknowledged stock-take has no result.");
-        var applied = result.Value;
-        _session = null;
-        _selectedLine = null;
-        _qtyText = string.Empty;
-        _lineNote = string.Empty;
-        OnPropertyChanged(nameof(QtyText));
-        OnPropertyChanged(nameof(LineNote));
+        if (result.Value is null) throw new InvalidOperationException("Acknowledged Apply has no result.");
+        var saved = result.StockTakeApply ?? throw new InvalidOperationException("Acknowledged Apply has no exact receipt.");
+        if (saved.SessionId != form.SessionId || !saved.Session.IsApplied)
+            throw new InvalidOperationException("Apply receipt does not match the pinned session.");
+        _appliedReceipt = saved; // Retain before consuming ONLY this pinned Apply note or calling UI code.
+        var applied = saved.Session;
         _openNote = string.Empty;
-        _sessionEdit = null;
-        OnPropertyChanged(nameof(OpenNote));
-        Lines.Clear();
+        _openNoteSessionId = null;
+        _foundProduct = null;
+        AdoptSessionEdit(saved.Sheet);
         Found.Clear();
-        History.Clear();
-        RaiseSession();
-        _posting.CompleteReset();
+        OnPropertyChanged(nameof(OpenNote));
+        OnPropertyChanged(nameof(FoundProduct));
+        OnPropertyChanged(nameof(AppliedReceiptCaption));
         var message = "SAVED. " + applied.Code + " applied: " + applied.DiffCount + " difference(s), short "
                       + applied.ShortLabel + ", extra " + applied.ExtraLabel + ".";
-
-        if (applied.Warnings.Count > 0)
-        {
-            SetStatus(message + " " + string.Join(" ", applied.Warnings), true);
-        }
-        else
-        {
-            SetStatus(message, false);
-        }
-
+        SetStatus(message + (saved.Warnings.Count > 0 ? " " + string.Join(" ", saved.Warnings) : string.Empty), saved.Warnings.Count > 0);
+        _posting.CompleteReset(); // LAST: status/property/collection callbacks cannot release the guard early.
     }
 
     private void Cancel() => RunPosting(CancelOnce);
@@ -617,6 +661,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private void CancelOnce()
     {
         if (PinnedCountBlocksSession()) return;
+        if (!RequireReviewedSession()) return;
         var form = _sessionEdit;
         var reason = CancelReason;
         if (form is null || _session?.Id != form.SessionId
@@ -651,6 +696,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private void SearchFound()
     {
         if (CountPageBlocked()) return;
+        if (!RequireReviewedSession()) return;
         Found.Clear();
 
         if (_session is null)
@@ -675,6 +721,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private void AddFoundOnce()
     {
         if (PinnedCountBlocksSession()) return;
+        if (!RequireReviewedSession()) return;
         var sessionId = _session?.Id;
         var selected = FoundProduct;
         if (!sessionId.HasValue || selected is null || selected.EditVersion is null)

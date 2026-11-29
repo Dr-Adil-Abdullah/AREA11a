@@ -1,5 +1,7 @@
 # PT-95 — Apply کے دیکھی ہوئی sheet سے تعلق اور read/reset کا جائزہ
 
+> **تازہ PT-96:** اگلے `next` پر [bounded Apply intent/receipt/read-reset کی source اصلاح](STOCKTAKE-APPLY-INTENT-OUTCOME-URDU.md) v0.153.0 میں؛47 نئے C# cases/3905 suite اور Windows UNRUN۔ نیچے PT-95 کی تشخیص/30 Python plans اپنے پرانے source کا تاریخی جائزہ ہیں،نئی implementation کا runtime ثبوت نہیں۔
+
 **⏳ 2026-11-10؛v0.152.0 Periwinkle،base `c99a95048c123450f28152d36513b94d9783e73e`۔** مالک کے `next` سے [PT-94 کے بعد](STOCKTAKE-SESSION-MUTATION-OUTCOME-URDU.md) صرف اگلا محدود جائزہ کیا۔ **Production code،C# tests،migrations،version،theme،icon،runners اور guide نہیں بدلے؛یہ اصلاح نہیں۔** D-120/A طے ہے: متعلقہ stock بدلنے پر پورا Apply refuse،پرانی sheet محفوظ،cancel/new/recount؛نئی baseline یا B والا live correction نہیں۔
 
 ## ⏳ آسان الفاظ میں خطرہ

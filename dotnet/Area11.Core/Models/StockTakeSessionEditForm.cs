@@ -12,15 +12,17 @@ public sealed class StockTakeSessionEditForm
     public IReadOnlyList<StockTakeLine> Lines => _lines.Select(CopyLine).ToList().AsReadOnly();
     [System.Text.Json.Serialization.JsonIgnore]
     public EditVersion EditVersion { get; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EditVersion? ApplyVersion { get; }
 
     internal StockTakeSessionEditForm(StockTakeSession session, IEnumerable<StockTakeLine> lines,
-        EditVersion version, int? savedLineId = null)
+        EditVersion version, int? savedLineId = null, EditVersion? applyVersion = null)
     {
         _session = CopySession(session); _lines = lines.Select(CopyLine).ToList();
-        EditVersion = version; SavedLineId = savedLineId;
+        EditVersion = version; SavedLineId = savedLineId; ApplyVersion = applyVersion;
     }
 
-    private static StockTakeSession CopySession(StockTakeSession s) => new()
+    internal static StockTakeSession CopySession(StockTakeSession s) => new()
     {
         Id = s.Id, Code = s.Code, Date = s.Date, Status = s.Status, Room = s.Room, CategoryId = s.CategoryId,
         Note = s.Note, ItemsCount = s.ItemsCount, DiffCount = s.DiffCount, CostKnown = s.CostKnown,

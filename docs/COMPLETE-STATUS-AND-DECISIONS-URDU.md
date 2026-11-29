@@ -1,5 +1,8 @@
 # مکمل نمبر وار حالت،فیصلے،باقی کام اور اگلا قدم
 
+> **⏳ PT-96 — v0.153.0 Clematis:** Apply کا الگ displayed-sheet/unit CAS،اسی Tx کی exact stored receipt،coherent review اور آخری callback تک retained Desktop guard سورس میں؛✅143 static،60 نئی lexical mutations/82 نئے Python plans صرف محدود ثبوت۔ ⏳47 نئے public C# cases/3905 suite اور Windows/WPF UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/باقی حد](STOCKTAKE-APPLY-INTENT-OUTCOME-URDU.md)۔ D-120/A/39 migrations/مالی حساب اصل؛Found eligibility/legacy اور باقی Settings/guideUI/1تا5 کھلے،6/installer نہیں۔ نیچے PT-95 صرف تاریخی جائزہ ہے۔
+
+
 > **⏳ PT-95 — صرف Apply/read-reset کا جائزہ:** دوسری نئی Count/Clear/found row کے بعد Apply میں دیکھی ہوئی sheet کا compare نہیں؛partial review اور آخری status سے پہلے guard کھلنے کی حد بھی درج۔ ✅30 محدود Python SQL plans؛یہ fix یا C#/WPF execution نہیں۔ [خطرات/اگلا محدود منصوبہ](STOCKTAKE-APPLY-INTENT-REVIEW-URDU.md)۔ v0.152.0/3858 suite UNRUN برقرار،code/tests/39 migrations اصل؛مالک کا3418PASS ثابت۔ اگلی اجازت پر bounded Apply intent/receipt اور متعلقہ read/reset اصلاح؛D-120/A برقرار،باقی1تا5 کھلے،6/installer نہیں۔
 
 

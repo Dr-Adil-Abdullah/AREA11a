@@ -40,6 +40,7 @@
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="{Binding SessionCaption}" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="{Binding SummaryCaption}" Style="{StaticResource FieldHint}" />
+                        <TextBlock Text="{Binding AppliedReceiptCaption}" TextWrapping="Wrap" Style="{StaticResource FieldHint}" />
                     </StackPanel>
 
                     <DockPanel Grid.Row="1" Margin="0,8,0,8">
@@ -166,7 +167,8 @@
                             <TextBlock Text="Room (leave empty for the whole shop)" Style="{StaticResource FieldLabel}" />
                             <TextBox Text="{Binding Room, UpdateSourceTrigger=PropertyChanged}" />
 
-                            <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" />
+                            <TextBlock Text="Note for Open / Apply (optional)" Style="{StaticResource FieldLabel}" />
+                            <TextBlock Text="Apply uses this note for the reviewed session; Open uses it for the new session." Style="{StaticResource FieldHint}" />
                             <TextBox Text="{Binding OpenNote, UpdateSourceTrigger=PropertyChanged}" />
 
                             <Button Content="Open ST session" Style="{StaticResource PrimaryButton}"

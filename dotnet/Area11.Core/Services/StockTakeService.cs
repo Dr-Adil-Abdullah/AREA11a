@@ -344,7 +344,7 @@ WHERE id = @id;", new { id = lineId });
     /// Applies the count (19.2.3). Owner only, once only. Every counted line sets its batch to the
     /// counted number; a found medicine gets its `GINTI-ST-xxxx` batch.
     /// </summary>
-    public ServiceResult<StockTakeResult> Apply(User? user, int sessionId, string? note = null)
+    public ServiceResult<StockTakeResult> Apply(User? user, int sessionId, string? note = null, EditVersion? expected = null)
     {
         var outcome = new TransactionOutcome();
         if (user is null || !user.IsOwner)
@@ -358,13 +358,22 @@ WHERE id = @id;", new { id = lineId });
             {
                 var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
                 var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                RequireApplyEdit(connection, sessionId, expected);
+                var countedLineIds = _db.Query<int>(connection,
+                    "SELECT id FROM stock_take_items WHERE stock_take_id=@id AND counted_qty_base IS NOT NULL ORDER BY id;", new { id = sessionId });
                 var result = ApplyInside(connection, user, sessionId, note);
-                if (result.Value is { } value)
-                {
-                    value.CostKnown = canSeeCost;
-                    if (!canSeeCost) { value.ShortPaisa = 0; value.ExtraPaisa = 0; }
-                }
-                return result;
+                var value = result.Value ?? throw new ValidationException("The applied result could not be captured. Nothing was applied.");
+                value.CostKnown = canSeeCost;
+                if (!canSeeCost) { value.ShortPaisa = 0; value.ExtraPaisa = 0; }
+                var sheet = CaptureSessionEdit(connection, sessionId, reader);
+                var stored = sheet.Session;
+                if (!stored.IsApplied) throw new ValidationException("The applied session could not be verified. Nothing was applied.");
+                var receipt = new StockTakeApplyReceipt(sheet, countedLineIds, value.NewBatches, value.Warnings);
+                return new ServiceResult<StockTakeResult> { Ok = true, StockTakeApply = receipt,
+                    Value = new StockTakeResult { Code = stored.Code, DiffCount = stored.DiffCount,
+                        ShortPaisa = stored.ShortPaisa, ExtraPaisa = stored.ExtraPaisa, CostKnown = stored.CostKnown,
+                        NewBatches = receipt.NewBatches, Warnings = receipt.Warnings.ToList() },
+                    Warnings = receipt.Warnings };
             }, outcome);
         }
         catch (ValidationException exception)
@@ -627,7 +636,20 @@ WHERE id = @id;",
 
             var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
             var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
-            var rows = _db.Query<StockTakeSession>(connection, @"
+            var rows = ReadHistory(connection);
+            foreach (var row in rows) ProjectSession(row, canSeeCost);
+            return rows;
+        }
+        catch (ValidationException) { return new List<StockTakeSession>(); }
+        catch (Exception exception)
+        {
+            _log.Error("The stock-take history could not be read.", exception);
+            return new List<StockTakeSession>();
+        }
+    }
+
+    private List<StockTakeSession> ReadHistory(SqliteConnection connection) =>
+        _db.Query<StockTakeSession>(connection, @"
 SELECT t.id AS id, t.code AS code, t.date AS date, t.status AS status, t.room AS room,
        t.category_id AS categoryId, t.note AS note, t.items_count AS itemsCount, t.diff_count AS diffCount,
        t.short_paisa AS shortPaisa, t.extra_paisa AS extraPaisa, u.name AS userName,
@@ -639,16 +661,6 @@ FROM stock_takes t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN users a ON a.id = t.applied_by
 ORDER BY t.id DESC;");
-            foreach (var row in rows) ProjectSession(row, canSeeCost);
-            return rows;
-        }
-        catch (ValidationException) { return new List<StockTakeSession>(); }
-        catch (Exception exception)
-        {
-            _log.Error("The stock-take history could not be read.", exception);
-            return new List<StockTakeSession>();
-        }
-    }
 
     /// <summary>The sheet of one session, with book / counted / difference / value (19.2.2).</summary>
     public List<StockTakeLine> Sheet(User? user, int sessionId, bool differencesOnly = false)
@@ -822,6 +834,69 @@ LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
             throw new ValidationException("The frozen stock baseline could not be stored. Open the stock-take again.");
     }
 
+    public ServiceResult<StockTakeResult> ApplyChecked(User? user, int sessionId, string? note, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult<StockTakeResult> { Error = ApplyEditChanged, NoCommitConfirmed = true };
+        return Apply(user, sessionId, note, expected);
+    }
+
+    /// <summary>Coherent read; null Current is verified empty, never an authorization/read failure.
+    /// An explicit pinned ID is never replaced with the newest session on failure.</summary>
+    public ServiceResult<StockTakeReviewForm> LoadReview(User? user, int? sessionId = null)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                var id = sessionId ?? _db.QuerySingle<int?>(connection,
+                    "SELECT id FROM stock_takes ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,id DESC LIMIT 1;");
+                var current = id.HasValue ? CaptureSessionEdit(connection, id.Value, reader) : null;
+                var history = ReadHistory(connection);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                foreach (var row in history) ProjectSession(row, canSeeCost);
+                return ServiceResult<StockTakeReviewForm>.Success(new StockTakeReviewForm(current, history));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<StockTakeReviewForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The stock-take page review could not be loaded.", exception);
+            return ServiceResult<StockTakeReviewForm>.Fail("The stock-take review failed. Input kept; no new posting baseline is available.");
+        }
+    }
+
+    private const string ApplyEditChanged = "The reviewed sheet or its unit context changed. Keep your input; explicitly Refresh and review before a NEW Apply attempt.";
+    private void RequireApplyEdit(SqliteConnection connection, int sessionId, EditVersion? expected)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (expected is null && !_db.Sessions.Enabled) return; // Compatibility only, not Desktop protection.
+        if (expected is null || !ReferenceEquals(expected.Database, _db) || expected.Scope != "stock_take_apply"
+            || expected.Id != sessionId || expected.Fingerprint != ApplyEditFingerprint(connection, sessionId))
+            throw new ValidationException(ApplyEditChanged);
+    }
+
+    private string ApplyEditFingerprint(SqliteConnection connection, int sessionId)
+    {
+        // Compare reviewed counts AND their displayed conversion context, not current cost/stock.
+        // D-120's separate stored stock guard must still pass; this read NEVER captures/rebases it.
+        var missing = _db.QuerySingle<int>(connection, @"
+SELECT COUNT(*) FROM stock_take_items i
+LEFT JOIN products p ON p.id=i.product_id
+LEFT JOIN stock_take_pack_revisions r ON r.product_id=p.id
+WHERE i.stock_take_id=@id AND (p.id IS NULL OR r.product_id IS NULL);", new { id = sessionId });
+        if (missing != 0 || _db.QuerySingle<int>(connection,
+            "SELECT COUNT(*) FROM stock_take_unit_revision WHERE id=1;") != 1)
+            throw new ValidationException(ApplyEditChanged);
+        return SessionEditFingerprint(connection, sessionId) + "|" + _db.Fingerprint(connection, @"
+SELECT i.id,p.id,p.name,p.base_unit,p.box_strips,p.strip_tablets,p.active,r.revision
+FROM stock_take_items i JOIN products p ON p.id=i.product_id
+JOIN stock_take_pack_revisions r ON r.product_id=p.id
+WHERE i.stock_take_id=@id ORDER BY i.id;", sessionId)
+            + "|" + _db.Fingerprint(connection, "SELECT id,revision FROM stock_take_unit_revision WHERE id=1;", sessionId)
+            + "|" + _db.Fingerprint(connection, "SELECT id,name,active,whole_only FROM units ORDER BY id;", sessionId);
+    }
+
     /// <summary>Open has a new, pinned scope, not an existing edit baseline. The returned ID is authoritative.</summary>
     public ServiceResult<StockTakeSession> OpenChecked(User? user, string? room = null, int? categoryId = null, string? note = null) =>
         Open(user, room, categoryId, note);
@@ -953,7 +1028,9 @@ FROM products p JOIN stock_take_pack_revisions r ON r.product_id=p.id WHERE p.id
         }
         ProjectLines(lines, canSeeCost);
         ProjectSession(session, canSeeCost);
-        return new StockTakeSessionEditForm(session, lines, version, savedLineId);
+        var applyVersion = session.IsOpen && canRead
+            ? new EditVersion(_db, "stock_take_apply", sessionId, ApplyEditFingerprint(connection, sessionId)) : null;
+        return new StockTakeSessionEditForm(session, lines, version, savedLineId, applyVersion);
     }
 
     /// <summary>Checked UI entry: never manufacture a fresh baseline at Save/Clear time.</summary>
