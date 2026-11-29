@@ -1,5 +1,7 @@
 # PT-105 — StockTake کا مجموعی source audit،اصل runtime closure نہیں
 
+> **PT-106 actual Windows correction:** مالککےv0.157.0buildمیں1CS7036/3warnings/30.07sکیحقیقیfailureملی؛یہ37-source-assertionauditاسprivateReadSheetcallکیarityنہیںپکڑسکا۔ [اصلerror،v0.157.1کاexplicitfalsepatchاورrerunباقی](WINDOWS-V1570-BUILD-FAILURE-URDU.md)۔ نیچے“نیاsourceblockerنہیںملا”اپنےمحدودسابقہsourceauditکابیان ہے،compilerproofنہیں؛نیاWindowsPASSابھیباقی۔
+
 **2026-11-10؛review/documentation-only۔** مالک کے `next` سے PT-104 کے بعد مجوزہ source-level closure audit۔ Source baseline **`9ef8392faaeab6aa1095761bfc78d38d06fb0d46`،v0.157.0 Cosmos**۔ Code/version/color/icon/tests/39 migrations/runners/guide outputs اس حصے میں نہیں بدلے۔
 
 ## 1. مختصر فیصلہ

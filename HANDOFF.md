@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-106 — v0.157.1 Lobelia source patch:** مالککااصلv0.157.0Windowsbuild **FAIL:1CS7036/3Corewarnings/30.07s**؛CaptureCountEditکیReadSheetcallمیںلازمیتیسراargumentغائب،ابexplicit`false`۔ [اصلثبوت/اصلاح/حدود](docs/WINDOWS-V1570-BUILD-FAILURE-URDU.md)؛پچھلاsourceauditcompilerنہیںتھااورarityغلطیچھوٹگئی۔ تمام179C#testfiles/4033cases/39migrationsاصل؛148staticاور7نئیin-memorymutationsصرفمحدودثبوت،نیاWindowsbuild/testsUNRUN۔ 3دکھائیwarningsحلنہیںہوئیں؛3418PASSتاریخیثابت،6/installerنہیں۔ اگلاقدمv0.157.1کااصلrerun،نہنیاpolicyسوال۔
+
 > **⏳ PT-105 — StockTake source audit،runtime closure نہیں:** ✅22 public routes/6 observed writers/12 Desktop call-sites کی inventory،37 محدود source assertions؛کوئی نیا bounded-source blocker نہیں ملا۔ [مجموعی audit/باقی](docs/STOCKTAKE-SOURCE-CLOSURE-AUDIT-URDU.md)؛[Windows acceptance checklist](docs/STOCKTAKE-WINDOWS-ACCEPTANCE-URDU.md)۔ v0.157.0/4033 C#/Windows-WPF-printer UNRUN؛9 StockTake files کے305 cases اسیsuiteکاحصہ،PASSنہیں۔ Code/tests/39 migrations/version/guide اصل؛3418 PASS تاریخی ثابت۔ اگلاblocker مالککےcurrentWindowslogs،نہنیاMCQ/جعلیsourcefix؛D-120/A/D-121/A/D-122/Aبرقرار،باقی1تا5کھلے،6/installerنہیں۔
 
 > **⏳ PT-104 — v0.157.0 Cosmos:** StockTake print auth/cost/sheet کی ایک read snapshot،verified-empty-only hint اور pinned local Print read guard سورس میں؛input/stock posting guard اصل۔ ✅147 static،38 نئی lexical mutations/24 نئے Python SQL plans محدود؛⏳26 نئے public C# cases/4033 suite/Windows-WPF-printer UNRUN،3418 PASS تاریخی ثابت۔ [نفاذ/ثبوت/حدود](docs/STOCKTAKE-PRINT-READ-OUTCOME-URDU.md)؛D-120/A،D-121/A،D-122/A اور39 migrations برقرار۔ اگلی اجازت پر صرف StockTake source closure audit/Windows checklist reconciliation،نیاpolicyسوالیا6/installerنہیں۔ نیچے PT-103 کے unimplemented خلا اب تاریخی review ہیں۔
@@ -479,6 +481,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**PT-106 موجودہ blocker/rerun:** مالکنےv0.157.0کااصلCorebuildFAILدیا:1CS7036/3warnings/30.07s؛ایکReadSheetcallمیںexplicit`false`sourcefixابv0.157.1Lobelia۔ [اصلرپورٹ](docs/WINDOWS-V1570-BUILD-FAILURE-URDU.md)؛اگلاضروریقدمcurrentWindowsbuild،پھر4033suite؛نئےlogsسےپہلےbuildPASSنہیں۔ دیگرکامpaused،پہلےاصلcompileblocker؛پرانےPT-105کےno-source-blockerاورruntime-UNRUNnotesتاریخیہیں۔
 
 **PT-105 موجودہ اگلا قدم:** bounded StockTake source inventory/audit مکمل،functional closure ابھی نہیں۔ [Windows checklist](docs/STOCKTAKE-WINDOWS-ACCEPTANCE-URDU.md) کے مطابق v0.157.0/4033 current build/test evidence درکار؛ملے تو صرف اصل پہلے blocker کی triage/reconciliation،ورنہ UNRUN۔ نیاsourcefix/MCQ/reviewخودسےنہیںگھڑنا،دوسرے1تا5پرمنتقلیصرفواضححد/منظوریسے؛6/installerنہیں۔ [Audit/limits](docs/STOCKTAKE-SOURCE-CLOSURE-AUDIT-URDU.md)؛نیچےPT-104کاsource-audit-nextابمکملہواتاریخیقدمہے۔
 

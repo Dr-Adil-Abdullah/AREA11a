@@ -10685,6 +10685,22 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_readsheet_arity(source=None):
+    """CS7036 owner's Windows blocker;bounded ReadSheet call contract,NOT a C# compiler."""
+    if source is None:
+        source=(DOTNET/'Area11.Core/Services/StockTakeService.cs').read_text()
+    signature='private List<StockTakeLine> ReadSheet(SqliteConnection connection, int sessionId, bool differencesOnly)'
+    if signature not in source:
+        FAILURES.append('StockTake ReadSheet must retain explicit required bool signature')
+    calls=[_split_arguments(x) for x in re.findall(r'\bReadSheet\(([^()]*)\)',source)
+           if not x.lstrip().startswith('SqliteConnection ')]
+    if len(calls)!=4 or any(len(args)!=3 for args in calls):
+        FAILURES.append('StockTake ReadSheet requires3 arguments at all4 current callsites (CS7036)')
+    if 'loaded ?? ReadSheet(connection, context.SessionId, false).Single(row => row.Id == lineId)' not in source:
+        FAILURES.append('StockTake CaptureCountEdit must read full unfiltered sheet with explicit false')
+    REPORT.append('StockTake ReadSheet:4 explicit three-argument calls,Count editor unfiltered false;targeted source regression,NOT compile/4033-suite proof')
+
+
 def check_stocktake_print_read():
     """PT104 source/ordering only;NOT C#/WPF/spooler execution."""
     def need(text,tokens,label):
@@ -11380,6 +11396,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_readsheet_arity()
     check_stocktake_print_read()
     check_stocktake_scope_apply()
     check_stocktake_found_apply_preflight()

@@ -19,19 +19,19 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the window title and on the sign-in screen.</summary>
-    public const string Version = "0.157.0";
+    public const string Version = "0.157.1";
 
     /// <summary>The colour of this version, in one word - also the name of the release.</summary>
-    public const string CodeName = "Cosmos";
+    public const string CodeName = "Lobelia";
 
     /// <summary>The exact brand colour of this version (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#605773";
+    public const string BrandHex = "#56667B";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#443E53";
+    public const string BrandDarkHex = "#3D4959";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F4F1F8";
+    public const string BrandSoftHex = "#F0F4F8";
 
     public const string ReleasedOn = "2026-11-10";
 

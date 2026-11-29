@@ -1191,7 +1191,7 @@ JOIN products p ON p.id=i.product_id WHERE i.id=@id AND p.active=1;", new { id =
             ?? throw new ValidationException("That medicine is not on an active sheet any more.");
         if (context.Status != "open") throw new ValidationException("This stock-take is locked. Review history instead.");
         var version = new EditVersion(_db, "stock_take_count", lineId, CountEditFingerprint(connection, lineId));
-        var line = loaded ?? ReadSheet(connection, context.SessionId).Single(row => row.Id == lineId);
+        var line = loaded ?? ReadSheet(connection, context.SessionId, false).Single(row => row.Id == lineId);
         var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
         ProjectLines(new List<StockTakeLine> { line }, canSeeCost);
         var session = loadedSession ?? LoadSession(connection, context.SessionId)!;

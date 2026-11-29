@@ -1,11 +1,11 @@
 # StockTake — مالک/Windows tester کی acceptance checklist
 
-**PT-105 / 2026-11-10؛v0.157.0 Cosmos،4033 written suite cases۔** یہ جانچ کا منصوبہ ہے،کامیابی کی رپورٹ نہیں۔ نیچے ہر خانہ ابھی **⏳ UNRUN** ہے۔ PT-104 کا source baseline `9ef8392faaeab6aa1095761bfc78d38d06fb0d46`؛اس کے بعد documentation-only HEAD مختلف ہو سکتا ہے،اس لیے اصل tested HEAD ضرور لکھیں۔
+**PT-106 rerun / 2026-11-10؛v0.157.1 Lobelia،4033 written suite cases۔** مالک کا پچھلاv0.157.0build **FAIL:1CS7036/3warnings/30.07s** ثابت ہے؛[اصل ثبوت اور محدود source اصلاح](WINDOWS-V1570-BUILD-FAILURE-URDU.md)۔ نیچے خانے اب نئےpatchکیجانچکیلئے **⏳ UNRUN** ہیں،پرانےFAILکوUNRUNنہیںبنایا۔ ActualtestedHEADضرورلکھیں؛صرفپراناPT-104sourcebaselineابکافینہیں۔
 
 ## 0. پہلے محفوظ ماحول اور صحیح source
 
 - ☐ **⏳** الگ Windows test VM/user اور disposable synthetic Area11 data/config۔ اصلی دکان کے DB،LAN share،sync account،printer jobs یا real customer/money پر fault experiment نہیں۔ حقیقی shop کی config کو test سمجھ کر نہ کھولیں؛محفوظ isolation واضح نہ ہو تو رکیں۔ کوئی نیا فرضی environment flag اس checklist نے نہیں بنایا۔
-- ☐ **⏳** `.NET 10 SDK` موجود؛source branch `arena/b4b7bf7b-area11a`،current build label **v0.157.0 Cosmos** اور`tools/RUN-TESTS.cmd` کیexpected4033 کو ملائیں۔ کسی اورbranchپرswitchکرنےکیہدایتنہیں۔
+- ☐ **⏳** `.NET 10 SDK` موجود؛source branch `arena/b4b7bf7b-area11a`،current build label **v0.157.1 Lobelia** اور`tools/RUN-TESTS.cmd` کیexpected4033 کو ملائیں۔ کسی اورbranchپرswitchکرنےکیہدایتنہیں۔
 - ☐ **⏳** repo root سے نیچے identity output محفوظ کریں:
 
 ```bat
@@ -49,7 +49,7 @@ dotnet test dotnet\Area11.Tests\Area11.Tests.csproj --no-build --filter "FullyQu
 
 ## 2. Normal native UI — synthetic data only
 
-- ☐ **⏳** اسیDebugbuiltappکیsign-in/windowlabelv0.157.0؛محفوظtestconfig/DBکیidentityواضح۔ Built`Area11.exe`چلاناصرفapp-launchtestہے،launcherکامتبادلثبوتنہیں۔
+- ☐ **⏳** اسیDebugbuiltappکیsign-in/windowlabelv0.157.1؛محفوظtestconfig/DBکیidentityواضح۔ Built`Area11.exe`چلاناصرفapp-launchtestہے،launcherکامتبادلثبوتنہیں۔
 - ☐ **⏳** اگر`START-AREA11.bat`بھیtestکریںتویادہےکہوہ`git pull --ff-only`کرتاہے؛HEAD/labelپہلےاوربعددرجکریں۔ غیرمتعلقہsourceupdateکونظراندازکرکےپرانےHEADکیreportنہیں۔ Installerنہیںبنانا۔
 - ☐ **⏳** RoomscopeکےساتھOpen،ordinarybook100/count90؛Countپرstockنہیںبدلتا،fullreviewکےبعدایکApplyسےstock90اورایکadjustmovement۔ category-specificscopeکےلیےموجودہautomatedfixturesہیں؛Desktopمیںنیاcategorypickerفرضنہیںکیا۔
 - ☐ **⏳** Typedqty/line note/selectionpin؛rowreviewtypingرکھے،عامRefreshپنکیہوئیگنتیکودوسریrowپرنہلےجائے؛Discardصرفlocaltyping،محفوظcountنہیں۔
