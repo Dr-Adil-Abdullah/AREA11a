@@ -33,9 +33,18 @@
                 <Trigger Property="IsKeyboardFocused" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}"/>
                     <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
+                    <Setter Property="BorderThickness" Value="3"/>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="GuideLinkButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderThickness" Value="3"/>
                     <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
                 </Trigger>
             </Style.Triggers>
@@ -151,29 +160,36 @@
                                    Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,18,8,8"/>
                     </StackPanel>
                 </ScrollViewer>
+                <ScrollViewer x:Name="DirectoryPanel" Grid.Row="1" Visibility="Collapsed"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              AutomationProperties.Name="Guide topic directory">
+                    <StackPanel x:Name="ChildrenSection" Margin="4">
+                        <TextBlock x:Name="DirectoryTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="DirectorySummary" FontSize="14" Foreground="{DynamicResource MutedBrush}"
+                                   TextWrapping="Wrap" Margin="0,8,0,12"/>
+                        <TextBlock x:Name="ChildrenTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"
+                                   Foreground="{DynamicResource BrandDarkBrush}"/>
+                        <UniformGrid x:Name="ChildPanel" Columns="1"/>
+                        <!-- Full authored guidance remains available without a second scroll box or route. -->
+                        <Expander x:Name="DirectoryIntroduction" Header="اس حصے کی مکمل رہنمائی" Margin="0,16,0,0"
+                                  IsExpanded="False" FontSize="15" Expanded="OnDirectoryIntroductionExpanded">
+                            <StackPanel x:Name="DirectoryBody" Margin="4,12,4,4"/>
+                        </Expander>
+                        <StackPanel x:Name="DirectoryRelated" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
                 <Border x:Name="ArticlePanel" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBrush}"
                         BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                     <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <StackPanel Margin="4,0,4,12">
                             <TextBlock x:Name="ArticleTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <TextBlock x:Name="PathText" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
                         </StackPanel>
-                        <!-- Direct children are a directory ABOVE the article, not mixed with related-topic links below it. -->
-                        <Expander x:Name="ChildrenSection" Grid.Row="1" Margin="0,0,0,12" IsExpanded="True">
-                            <Expander.Header><TextBlock x:Name="ChildrenTitle" FontSize="15" FontWeight="SemiBold" Margin="4,0,4,6"
-                                       Foreground="{DynamicResource BrandDarkBrush}"/></Expander.Header>
-                            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <WrapPanel x:Name="ChildPanel"/>
-                            </ScrollViewer>
-                        </Expander>
-                        <FlowDocumentScrollViewer x:Name="Reader" Grid.Row="2" IsToolBarVisible="False" MinZoom="80" MaxZoom="180"
+                        <!-- Outline, complete body and related links share this one reading scroll. -->
+                        <FlowDocumentScrollViewer x:Name="Reader" Grid.Row="1" IsToolBarVisible="False" MinZoom="80" MaxZoom="180"
                                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                                   AutomationProperties.Name="Guide article"/>
-                        <StackPanel x:Name="RelatedSection" Grid.Row="3" Margin="0,10,0,0">
-                            <Separator/><TextBlock Text="بھی دیکھیں" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="4,6,4,3"/>
-                            <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto"><WrapPanel x:Name="RelatedPanel"/></ScrollViewer>
-                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>

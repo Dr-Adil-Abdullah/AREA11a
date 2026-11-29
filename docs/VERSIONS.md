@@ -1,5 +1,7 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **⏳ PT-111 / D-123 — v0.158.1 Primula،guide Step2:** «next» پر چھ homecards برقرار،الگ compact direct-child directory اور مکمل article کے اوپر clickable heading outline سورس میں؛heading jump نیا Back درجہ نہیں۔ Directory کے تمام authored blocks/tables «اس حصے کی مکمل رہنمائی» سے دستیاب،ایک main scroll؛Step1 Back/Esc/directClose/breadcrumb برقرار۔ [نفاذ/جانچ/Windows باقی](GUIDE-REDESIGN-STEP2-URDU.md)؛14 نئے public tests،4059 متوقع **UNRUN**،180 پرانے testfiles/39 migrations/guide content اصل۔ Sidebar overlay/pin،measured grid،preferences/themes/search/resume بعد کے steps؛نہ full WPF/Windows PASS،نہ پرانے failures حل،نہ6/installer۔
+
 > **⏳ PT-110 / D-123 — v0.158.0 Freesia،guide Step1:** مالکنےپورانقشہاورقدم وارcodeمنظورکیا؛ابصرفstructuralBack/Esc،homeسےclose،بڑاگولdirectCloseاورdisplay-onlybreadcrumbسورس میں؛thirdHomebuttonنہیں۔ [حتمیفیصلے/نفاذ/باقی](GUIDE-REDESIGN-STEP1-URDU.md)؛12نئےpublictests،4045متوقع،نیاWindows/WPFUNRUN۔ تمام179پرانےtestfiles/39migrationsاصل۔ چھبڑےحصے،scrollکمکرنا،فیloginlocalpreferencesاورباقیhybrid/overlay/pin/grid/theme/search/resumeآئندہقدموںمیں؛ابھیمکملنہیں۔ نئیصریحguideاجازتپچھلےProvisionalMoneyاگلےکامکیترجیحبدلتیہے،ناکامیاںحلنہیںہوئیں؛6/installerنہیں۔
 
 
@@ -342,6 +344,7 @@ table below**; a shade listed there has been used and must not come back.
 | 0.157.3 | 2026-11-10 | Ixia | `#6D5E56` | ⏳ PT-108: GuideLibrary opening test pins reviewed R7 instead of stale R3, retains six roots/date/sample content and adds exact section IDs/order. Static guard compares pinned test metadata to central guide;9 in-memory mutations. Guide/service/migrations unchanged;4033 cases,new Windows rerun UNRUN. [ثبوت/حدود/باقی](GUIDE-R7-TEST-EXPECTATION-URDU.md). Dark `#4D423C`,soft `#F6F2EF`. |
 | 0.157.4 | 2026-11-10 | Nigella | `#625D79` | ⏳ PT-109: Catalog migration test uses contiguous001-025 historical prefix,then all pending026-039;retains original company/link/unit assertions,adds exact ledger/idempotency/schema/integrity checks. No production migration/service change;4033 cases retained,Windows rerun UNRUN. [وجہ/SQLثبوت/حدود](CATALOG-MIGRATION-FIXTURE-URDU.md). Dark `#443F57`,soft `#F3F1F8`. |
 | 0.158.0 | 2026-11-10 | Freesia | `#586C68` | ⏳ PT-110 / approved guide Step1 only: structural Back/Esc,home-back close,direct circular Close,display-only breadcrumb,no third Home button.12 additive public navigation tests;4045 total,new Windows/WPF run UNRUN. All179 old testfiles/39 migrations retained. [فیصلہ/نفاذ/باقی](GUIDE-REDESIGN-STEP1-URDU.md). Dark `#3C4B48`,soft `#F0F5F3`. |
+| 0.158.1 | 2026-11-10 | Primula | `#5F687D` | ⏳ PT-111 / D-123 Step2: six home cards, compact direct-child directories, complete article with clickable heading outline; full directory guidance on demand; Step1 preserved.14 additive public cases/4059 expected UNRUN; no Windows/WPF claim. [نفاذ/جانچ/باقی](GUIDE-REDESIGN-STEP2-URDU.md). Dark `#41495C`,soft `#F1F3F7`. |
 
 ## Notes for the next agent
 

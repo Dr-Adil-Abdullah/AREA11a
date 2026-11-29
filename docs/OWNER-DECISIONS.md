@@ -1,5 +1,7 @@
 # AREA11 — مالک کے فیصلے (ایک ہی فائل میں تمام معلومات)
 
+> **⏳ PT-111 / D-123 — v0.158.1 Primula،guide Step2:** «next» پر چھ homecards برقرار،الگ compact direct-child directory اور مکمل article کے اوپر clickable heading outline سورس میں؛heading jump نیا Back درجہ نہیں۔ Directory کے تمام authored blocks/tables «اس حصے کی مکمل رہنمائی» سے دستیاب،ایک main scroll؛Step1 Back/Esc/directClose/breadcrumb برقرار۔ [نفاذ/جانچ/Windows باقی](GUIDE-REDESIGN-STEP2-URDU.md)؛14 نئے public tests،4059 متوقع **UNRUN**،180 پرانے testfiles/39 migrations/guide content اصل۔ Sidebar overlay/pin،measured grid،preferences/themes/search/resume بعد کے steps؛نہ full WPF/Windows PASS،نہ پرانے failures حل،نہ6/installer۔
+
 > **⏳ PT-110 / D-123 — v0.158.0 Freesia،guide Step1:** مالکنےپورانقشہاورقدم وارcodeمنظورکیا؛ابصرفstructuralBack/Esc،homeسےclose،بڑاگولdirectCloseاورdisplay-onlybreadcrumbسورس میں؛thirdHomebuttonنہیں۔ [حتمیفیصلے/نفاذ/باقی](GUIDE-REDESIGN-STEP1-URDU.md)؛12نئےpublictests،4045متوقع،نیاWindows/WPFUNRUN۔ تمام179پرانےtestfiles/39migrationsاصل۔ چھبڑےحصے،scrollکمکرنا،فیloginlocalpreferencesاورباقیhybrid/overlay/pin/grid/theme/search/resumeآئندہقدموںمیں؛ابھیمکملنہیں۔ نئیصریحguideاجازتپچھلےProvisionalMoneyاگلےکامکیترجیحبدلتیہے،ناکامیاںحلنہیںہوئیں؛6/installerنہیں۔
 
 
@@ -46,6 +48,8 @@
 <a id="decision-d-123"></a>
 
 ## D-123 — گائیڈ کا حتمی hybrid نقشہ، دو واپسی controls، چھ حصے، قدم وار نفاذ
+
+**PT-111 پیش رفت:** مالک کے «next» پر Step2 source میں؛[home/directory/article+outline،محدود ثبوت اور باقی](GUIDE-REDESIGN-STEP2-URDU.md)۔ نیا policy فیصلہ نہیں،پہلے منظور شدہ نقشے کا دوسرا قدم ہے۔
 
 مالککیصریحتصدیق:Back/Escایکstructuralدرجہ،homeسےبند؛بڑاگول×«واپس کام پر»فوریclose،breadcrumbصرفمتن،تیسراHomeبٹننہیں۔ ہومچھبڑےحصے،نیااضافہچھٹےکےپورشنزمیں،آٹھکاہدفمنسوخ؛scrollکمکرنا،ضرورتپررہنےدینا۔ فیAREA11loginاسیPCپراپنیپسند،defaultfallback،businesssettingsسےالگ،Resetصرفguideپسند۔
 

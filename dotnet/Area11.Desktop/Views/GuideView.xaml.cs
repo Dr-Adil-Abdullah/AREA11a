@@ -73,47 +73,92 @@ public partial class GuideView : UserControl
     public void ShowTopic(string id)
     {
         if (_library is null) return;
-        var topic = _library.Find(id);
-        if (topic is null)
+        var page = GuidePage.Find(_library, id);
+        if (page is null)
         {
             ShowHome();
             StatusText.Text = "اس جگہ کا موضوع نہیں ملا؛ چھ حصوں کی فہرست سے منتخب کریں۔";
             return;
         }
+        var topic = page.Topic;
         _navigation!.TryOpen(id);
         Landing.Visibility = Visibility.Collapsed;
-        ArticlePanel.Visibility = Visibility.Visible;
-        ArticleTitle.Text = topic.Title;
-        PathText.Text = topic.Path;
+        DirectoryPanel.Visibility = page.IsDirectory ? Visibility.Visible : Visibility.Collapsed;
+        ArticlePanel.Visibility = page.IsDirectory ? Visibility.Collapsed : Visibility.Visible;
         ShowBreadcrumbs(topic);
         SelectBranch(topic);
-
-        var children = _library.Children(id);
+        Reader.Document = new FlowDocument();
         ChildPanel.Children.Clear();
-        ChildrenSection.Visibility = children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ChildrenTitle.Text = $"اس حصے کے موضوعات  ·  {children.Count}";
-        ChildrenSection.IsExpanded = true;
-        foreach (var child in children)
-        {
-            var card = TopicButton(child);
-            card.Width = 220;
-            ChildPanel.Children.Add(card);
-        }
-        // Related links are NOT children: keep their navigation visually separate from the directory.
-        RelatedPanel.Children.Clear();
-        foreach (var linked in topic.Links.Select(link => _library.Find(link)).OfType<GuideTopic>()
-                     .Where(link => link.Id != topic.Parent && children.All(child => child.Id != link.Id)).DistinctBy(link => link.Id))
-            RelatedPanel.Children.Add(NavigationButton(linked.Title, () => ShowTopic(linked.Id)));
-        RelatedSection.Visibility = RelatedPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DirectoryBody.Children.Clear();
+        DirectoryRelated.Children.Clear();
+        DirectoryIntroduction.IsExpanded = false;
 
+        if (page.IsDirectory)
+        {
+            DirectoryPanel.ScrollToTop();
+            DirectoryTitle.Text = topic.Title;
+            DirectorySummary.Text = topic.Blocks.FirstOrDefault()?.Text ?? string.Empty;
+            ChildrenTitle.Text = $"اس حصے کے موضوعات  ·  {page.Children.Count}";
+            var number = 0;
+            foreach (var child in page.Children) ChildPanel.Children.Add(DirectoryButton(child, ++number));
+            // Lazy UI construction only: the full JSON was already read when the guide opened.
+            DirectoryIntroduction.Tag = page;
+            if (CreateRelatedLinks(topic, page.Children) is { } related) DirectoryRelated.Children.Add(related);
+        }
+        else
+        {
+            DirectoryIntroduction.Tag = null;
+            ArticleTitle.Text = topic.Title;
+            PathText.Text = topic.Path;
+            Reader.Document = BuildArticle(page);
+        }
+    }
+
+    private Button DirectoryButton(GuideTopic topic, int number)
+    {
+        var children = _library!.Children(topic.Id);
+        var text = new TextBlock
+        {
+            Text = $"{number:00}  {topic.Title}" + (children.Count > 0 ? $"  ·  {children.Count} ذیلی موضوعات" : string.Empty),
+            TextWrapping = TextWrapping.Wrap, FontSize = 16
+        };
+        var button = new Button
+        {
+            Content = text, Style = (Style)FindResource("GuideCardButton"),
+            Padding = new Thickness(10), Margin = new Thickness(0, 3, 0, 3), MinHeight = 44,
+            ToolTip = topic.Path
+        };
+        AutomationProperties.SetName(button, topic.Title);
+        button.Click += (_, _) => ShowTopic(topic.Id);
+        return button;
+    }
+
+    private StackPanel? CreateRelatedLinks(GuideTopic topic, IReadOnlyList<GuideTopic> children)
+    {
+        var links = topic.Links.Select(link => _library!.Find(link)).OfType<GuideTopic>()
+            .Where(link => link.Id != topic.Parent && children.All(child => child.Id != link.Id)).DistinctBy(link => link.Id).ToArray();
+        if (links.Length == 0) return null;
+        var section = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
+        section.Children.Add(new TextBlock { Text = "بھی دیکھیں", FontSize = 14, Foreground = GuideBrush("MutedBrush") });
+        var panel = new WrapPanel();
+        foreach (var linked in links) panel.Children.Add(NavigationButton(linked.Title, () => ShowTopic(linked.Id)));
+        section.Children.Add(panel);
+        return section;
+    }
+
+    private FlowDocument BuildArticle(GuidePage page)
+    {
+        var topic = page.Topic;
         var document = new FlowDocument
         {
             FlowDirection = FlowDirection.RightToLeft, FontFamily = new FontFamily("Segoe UI"),
             FontSize = 17, LineHeight = 30, PagePadding = new Thickness(6, 4, 6, 16),
             Background = GuideBrush("SurfaceBrush"), Foreground = GuideBrush("TextBrush")
         };
-        foreach (var block in topic.Blocks)
+        var headingTargets = new Dictionary<int, Paragraph>();
+        for (var blockIndex = 0; blockIndex < topic.Blocks.Count; blockIndex++)
         {
+            var block = topic.Blocks[blockIndex];
             if (block.Kind == "table")
             {
                 var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 8, 0, 18), FontSize = 15 };
@@ -138,15 +183,72 @@ public partial class GuideView : UserControl
                 document.Blocks.Add(table);
             }
             else
-                document.Blocks.Add(new Paragraph(new Run(block.Kind == "item" && !char.IsDigit(block.Text.FirstOrDefault()) ? "• " + block.Text : block.Text))
+            {
+                var paragraph = new Paragraph(new Run(block.Kind == "item" && !char.IsDigit(block.Text.FirstOrDefault()) ? "• " + block.Text : block.Text))
                 {
                     FontSize = block.Kind == "heading" ? 20 : 17,
                     FontWeight = block.Kind == "heading" ? FontWeights.SemiBold : FontWeights.Normal,
                     Foreground = GuideBrush(block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush"),
                     Margin = block.Kind == "heading" ? new Thickness(0, 20, 0, 7) : new Thickness(0, 0, 0, 10)
-                });
+                };
+                document.Blocks.Add(paragraph);
+                if (block.Kind == "heading") headingTargets.Add(blockIndex, paragraph);
+            }
         }
-        Reader.Document = document;
+        if (page.Headings.Count > 0)
+        {
+            var outline = new StackPanel();
+            outline.Children.Add(new TextBlock { Text = "اس مضمون میں", FontSize = 16, FontWeight = FontWeights.SemiBold });
+            foreach (var heading in page.Headings)
+            {
+                var target = headingTargets[heading.BlockIndex];
+                outline.Children.Add(NavigationButton(heading.Title, () =>
+                {
+                    Reader.Focus();
+                    target.BringIntoView();
+                }));
+            }
+            document.Blocks.InsertBefore(document.Blocks.FirstBlock!, new BlockUIContainer(outline));
+        }
+        if (CreateRelatedLinks(topic, page.Children) is { } related) document.Blocks.Add(new BlockUIContainer(related));
+        return document;
+    }
+
+    private void OnDirectoryIntroductionExpanded(object sender, RoutedEventArgs e)
+    {
+        if (DirectoryIntroduction.Tag is not GuidePage page || DirectoryBody.Children.Count > 0) return;
+        foreach (var block in page.Topic.Blocks)
+        {
+            if (block.Kind == "table")
+            {
+                var table = new Grid { Margin = new Thickness(0, 8, 0, 14) };
+                var columns = block.Rows.Count == 0 ? 0 : block.Rows.Max(row => row.Count);
+                for (var column = 0; column < columns; column++) table.ColumnDefinitions.Add(new ColumnDefinition());
+                for (var row = 0; row < block.Rows.Count; row++)
+                {
+                    table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    for (var column = 0; column < block.Rows[row].Count; column++)
+                    {
+                        var cell = new Border
+                        {
+                            BorderBrush = GuideBrush("LineBrush"), BorderThickness = new Thickness(0.5), Padding = new Thickness(8),
+                            Background = GuideBrush(row == 0 ? "BrandSoftBrush" : "SurfaceBrush"),
+                            Child = new TextBlock { Text = block.Rows[row][column], TextWrapping = TextWrapping.Wrap, FontSize = 15 }
+                        };
+                        Grid.SetRow(cell, row); Grid.SetColumn(cell, column); table.Children.Add(cell);
+                    }
+                }
+                DirectoryBody.Children.Add(table);
+            }
+            else DirectoryBody.Children.Add(new TextBlock
+            {
+                Text = block.Kind == "item" && !char.IsDigit(block.Text.FirstOrDefault()) ? "• " + block.Text : block.Text,
+                TextWrapping = TextWrapping.Wrap, FontSize = block.Kind == "heading" ? 20 : 17,
+                FontWeight = block.Kind == "heading" ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = GuideBrush(block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush"),
+                Margin = new Thickness(0, 4, 0, 8)
+            });
+        }
     }
 
     private void SelectBranch(GuideTopic topic)
@@ -172,9 +274,10 @@ public partial class GuideView : UserControl
         var button = new Button
         {
             Content = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap },
-            Style = (Style)FindResource("GhostButton"), FontSize = 13,
+            Style = (Style)FindResource("GuideLinkButton"), FontSize = 15,
             Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(2)
         };
+        AutomationProperties.SetName(button, title);
         button.Click += (_, _) => navigate();
         return button;
     }
@@ -233,9 +336,13 @@ public partial class GuideView : UserControl
         finally { _changing = false; }
         Reader.Document = new FlowDocument();
         ChildPanel.Children.Clear();
-        RelatedPanel.Children.Clear();
+        DirectoryBody.Children.Clear();
+        DirectoryRelated.Children.Clear();
+        DirectoryIntroduction.Tag = null;
+        DirectoryIntroduction.IsExpanded = false;
         BreadcrumbPanel.Children.Clear();
         ArticlePanel.Visibility = Visibility.Collapsed;
+        DirectoryPanel.Visibility = Visibility.Collapsed;
         Landing.Visibility = Visibility.Visible;
         StatusText.Text = "حصہ منتخب کریں؛ تیر سے اس کی ذیلی فہرست کھولیں۔";
     }

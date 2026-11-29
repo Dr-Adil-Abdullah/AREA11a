@@ -63,6 +63,47 @@ def back_contract(code, navigation, xaml):
     assert any(n.get(NAME) == 'BackButton' for n in list(header)[1].iter()), 'Back stays outside reading scroll'
 
 
+def hybrid_contract(code, page, xaml):
+    def need(condition, message):
+        if not condition:
+            raise AssertionError(message)
+    tree = ET.fromstring(xaml)
+    named = {el.get(NAME): el for el in tree.iter() if el.get(NAME)}
+    need(named['DirectoryPanel'].tag.endswith('ScrollViewer'), 'directory has one primary scroll')
+    need(named['ChildPanel'].tag.endswith('UniformGrid') and named['ChildPanel'].get('Columns') == '1', 'compact direct-child rows')
+    need(not any(el.tag.endswith('ScrollViewer') for el in named['ChildrenSection'].iter()), 'no nested directory scroll')
+    need(named['DirectoryIntroduction'].get('Expanded') == 'OnDirectoryIntroductionExpanded', 'complete directory body reachable')
+    need(named['DirectoryIntroduction'].get('IsExpanded') == 'False', 'directory body does not displace first child rows')
+    need(named['DirectoryPanel'].get('Grid.Row') == named['ArticlePanel'].get('Grid.Row'), 'exclusive directory/article surfaces')
+    need(not any(el.tag == '{' + NS['w'] + '}ScrollViewer' for el in named['ArticlePanel'].iter()), 'reader owns article scroll')
+    need(named['Reader'].get('HorizontalScrollBarVisibility') == 'Disabled', 'article wraps')
+    need('RelatedSection' not in named and 'RelatedPanel' not in named, 'related links do not consume a separate scroll')
+    need(named['RootGrid'].get('Columns') == '2', 'home six-card baseline retained until measured-grid slice')
+    show = code[code.index('public void ShowTopic'):code.index('private Button DirectoryButton')]
+    need('GuidePage.Find(_library, id)' in show and '_navigation!.TryOpen(id)' in show, 'all doors share page and structural route')
+    need('DirectoryPanel.Visibility = page.IsDirectory ? Visibility.Visible : Visibility.Collapsed;' in show, 'directory mode')
+    need('ArticlePanel.Visibility = page.IsDirectory ? Visibility.Collapsed : Visibility.Visible;' in show, 'article mode')
+    need('foreach (var child in page.Children)' in show and 'ChildPanel.Children.Add(DirectoryButton(child, ++number))' in show, 'every direct child visible')
+    need('DirectoryIntroduction.Tag = page;' in show and 'Reader.Document = BuildArticle(page)' in show, 'full directory body and full article')
+    button = code[code.index('private Button DirectoryButton'):code.index('private StackPanel? CreateRelatedLinks')]
+    need('TextWrapping.Wrap' in button and 'Width =' not in button and 'ShowTopic(topic.Id)' in button, 'wrapping full-width navigable rows')
+    body = code[code.index('private FlowDocument BuildArticle'):code.index('private void OnDirectoryIntroductionExpanded')]
+    need('blockIndex < topic.Blocks.Count' in body and 'document.Blocks.Add(paragraph)' in body and 'document.Blocks.Add(table)' in body, 'all authored article blocks retained')
+    need('headingTargets.Add(blockIndex, paragraph)' in body, 'actual rendered heading target')
+    need('foreach (var heading in page.Headings)' in body and 'headingTargets[heading.BlockIndex]' in body, 'outline contains every exact heading')
+    need('target.BringIntoView()' in body and 'Reader.Focus()' in body, 'keyboard reachable heading jump')
+    need('ShowTopic(' not in body and '_navigation' not in body, 'heading jump does not add navigation levels')
+    need('InsertBefore(document.Blocks.FirstBlock!' in body and 'new BlockUIContainer(outline)' in body, 'outline at top inside main article scroll')
+    need('new BlockUIContainer(related)' in body, 'related links inside main article scroll')
+    intro = code[code.index('private void OnDirectoryIntroductionExpanded'):code.index('private void SelectBranch')]
+    need('foreach (var block in page.Topic.Blocks)' in intro and 'block.Rows[row][column]' in intro and 'block.Text' in intro, 'complete directory text and every table cell')
+    home = code[code.index('private void ShowHome'):code.index('private void GoBack')]
+    need('DirectoryPanel.Visibility = Visibility.Collapsed;' in home and 'ArticlePanel.Visibility = Visibility.Collapsed;' in home, 'home hides both content surfaces')
+    need('library.Children(topic.Id)' in page and 'Children.Count > 0' in page, 'directory depends on actual direct children')
+    need('item.block.Kind == "heading"' in page and 'new GuideHeading(item.index, item.block.Text)' in page, 'source block index and label, no invented persistent IDs')
+    need('Topic = topic;' in page and 'Array.AsReadOnly' in page, 'projection preserves full authored body and read-only outline')
+
+
 def main():
     view = ET.parse(VIEWS / 'GuideView.xaml').getroot()
     named = {node.get(NAME): node for node in view.iter() if node.get(NAME)}
@@ -73,15 +114,18 @@ def main():
     back_contract(code, (ROOT / 'dotnet/Area11.Core/Utils/GuideNavigation.cs').read_text(),
                   (VIEWS / 'GuideView.xaml').read_text())
     check(True, 'Step1 structural Back/Escape/display-only breadcrumb and fixed circular direct-close source contract')
-    for name in ['TopicTree', 'SearchResults', 'BreadcrumbPanel', 'RootGrid', 'ChildrenSection', 'ChildPanel', 'RelatedPanel', 'Reader']:
+    hybrid_contract(code, (ROOT / 'dotnet/Area11.Core/Utils/GuidePage.cs').read_text(),
+                    (VIEWS / 'GuideView.xaml').read_text())
+    check(True, 'Step2 separate directory/article and exact heading/body target contract')
+    for name in ['TopicTree', 'SearchResults', 'BreadcrumbPanel', 'RootGrid', 'ChildrenSection', 'ChildPanel', 'DirectoryPanel', 'DirectoryBody', 'Reader']:
         check(name in named, 'named region ' + name)
     check(named['TopicTree'].tag.endswith('TreeView'), 'real native hierarchical tree')
     check(named['TopicTree'].get('SelectedItemChanged') == 'OnTreeSelection', 'tree selection event')
     check(named['SearchResults'].get('SelectionChanged') == 'OnSearchSelection', 'separate search selection')
     check(named['SearchResults'].get('DisplayMemberPath') is None, 'do not mix DisplayMemberPath with item template')
-    check(named['ChildrenSection'].tag.endswith('Expander') and named['ChildrenSection'].get('IsExpanded') == 'True', 'collapsible expanded directory')
-    check(named['ChildrenSection'].get('Grid.Row') == '1' and named['Reader'].get('Grid.Row') == '2', 'directory above article')
-    check(named['RelatedSection'].get('Grid.Row') == '3', 'related topics separate below article')
+    check(named['ChildrenSection'].tag.endswith('StackPanel'), 'compact directory separate from article')
+    check(named['DirectoryPanel'].get('Grid.Row') == '1' and named['Reader'].get('Grid.Row') == '1', 'separate directory and reading surfaces')
+    check(named['DirectoryIntroduction'].get('IsExpanded') == 'False', 'full introduction available on demand without replacing child rows')
     check(named['Reader'].get('IsToolBarVisible') == 'False', 'quiet reader chrome')
     check('GuideCardButton' in (VIEWS / 'GuideView.xaml').read_text(), 'local rounded-card style')
     check('Background = Brushes.White' not in code and 'Background = GuideBrush("SurfaceBrush")' in code, 'reader uses theme keys rather than fixed white palette')
