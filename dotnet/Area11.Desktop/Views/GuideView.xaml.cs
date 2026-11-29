@@ -15,6 +15,7 @@ public partial class GuideView : UserControl
 {
     private GuideLibrary? _library;
     private GuideNavigation? _navigation;
+    private readonly GuideSidebar _sidebar = new();
     private readonly Dictionary<string, TreeViewItem> _treeItems = new(StringComparer.Ordinal);
     private bool _changing;
     public event EventHandler? CloseRequested;
@@ -45,7 +46,62 @@ public partial class GuideView : UserControl
         }
     }
 
-    internal void FocusSearch() => Dispatcher.BeginInvoke(new Action(() => SearchBox.Focus()));
+    // Opening a guide must not reveal its sidebar just to place keyboard focus.
+    internal void FocusEntry() => Dispatcher.BeginInvoke(new Action(() => SidebarToggleButton.Focus()));
+
+    private void OnToggleSidebar(object sender, RoutedEventArgs e)
+    {
+        _sidebar.Toggle();
+        ApplySidebarLayout();
+        if (_sidebar.IsOpen) FocusSidebar();
+    }
+
+    private void OnToggleSidebarPin(object sender, RoutedEventArgs e)
+    {
+        _sidebar.TogglePin();
+        ApplySidebarLayout();
+    }
+
+    private void OnDismissSidebar(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _sidebar.Close();
+        ApplySidebarLayout();
+    }
+
+    private void OnGuideBodySizeChanged(object sender, SizeChangedEventArgs e) => ApplySidebarLayout();
+
+    private void FocusSidebar()
+    {
+        if (SearchBox.IsEnabled) SearchBox.Focus();
+        else SidebarPinButton.Focus();
+    }
+
+    private void ApplySidebarLayout()
+    {
+        var layout = _sidebar.Measure(GuideBody.ActualWidth, GuideBody.ActualHeight);
+        var visible = layout.Mode != GuideSidebarMode.Closed;
+        var overlay = layout.Mode == GuideSidebarMode.Overlay;
+        // Move focus before hiding/disabling its owner. Never rebuild topics, documents or search here.
+        if (!visible && SidebarPanel.IsKeyboardFocusWithin) SidebarToggleButton.Focus();
+        if (overlay && MainContent.IsKeyboardFocusWithin) SidebarToggleButton.Focus();
+        SidebarColumn.Width = new GridLength(layout.IsPinned ? GuideSidebar.PanelWidth : 0);
+        SidebarGap.Width = new GridLength(layout.IsPinned ? GuideSidebar.Gap : 0);
+        SidebarPanel.Width = layout.Width;
+        Grid.SetColumnSpan(SidebarPanel, layout.IsPinned ? 1 : 3);
+        SidebarPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SidebarDismissLayer.Visibility = overlay ? Visibility.Visible : Visibility.Collapsed;
+        MainContent.IsEnabled = !overlay;
+        SidebarToggleButton.Content = visible ? "▶ فہرست" : "◀ فہرست";
+        AutomationProperties.SetName(SidebarToggleButton, visible ? "Hide guide sidebar" : "Open guide sidebar");
+        SidebarToggleButton.ToolTip = visible ? "Hide guide sidebar" : "Open guide sidebar";
+        SidebarPinButton.Content = _sidebar.IsPinRequested ? "Unpin" : "Pin";
+        AutomationProperties.SetName(SidebarPinButton, _sidebar.IsPinRequested ? "Unpin guide sidebar" : "Pin guide sidebar");
+        SidebarPinButton.ToolTip = _sidebar.IsPinRequested ? "Unpin guide sidebar" : "Pin guide sidebar";
+        SidebarModeText.Text = layout.IsPinned ? "فہرست کے لیے الگ جگہ ہے۔"
+            : _sidebar.IsPinRequested ? "جگہ کم ہے؛ Pin جگہ ملنے پر بحال ہوگا۔"
+            : "فہرست اوپر ہے؛ پڑھنے کے لیے فہرست بند کریں۔";
+    }
 
     private Brush GuideBrush(string key) => (Brush)FindResource(key);
 

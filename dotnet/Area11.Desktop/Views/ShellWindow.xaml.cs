@@ -45,7 +45,7 @@ public partial class ShellWindow : Window
         };
         GuideHost.Content = guide;
         GuideHost.Visibility = Visibility.Visible;
-        guide.FocusSearch();
+        guide.FocusEntry();
     }
 
     /// <summary>

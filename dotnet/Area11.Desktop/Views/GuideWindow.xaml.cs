@@ -7,6 +7,7 @@ public partial class GuideWindow : Window
     public GuideWindow()
     {
         InitializeComponent();
+        Loaded += (_, _) => ContentGuide.FocusEntry();
         ContentGuide.CloseRequested += (_, _) => Close();
     }
 

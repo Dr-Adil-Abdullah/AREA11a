@@ -49,6 +49,29 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Focus is an overlay stroke: opening the panel must not resize the header/grid. -->
+        <Style x:Key="GuideSidebarButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="SidebarFocusStroke" BorderThickness="3" CornerRadius="6" Visibility="Collapsed"
+                                    BorderBrush="{DynamicResource BrandDarkBrush}" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="SidebarFocusStroke" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="GuideTreeItem" TargetType="TreeViewItem">
             <Setter Property="Padding" Value="6"/>
             <Setter Property="Margin" Value="0,2"/>
@@ -105,7 +128,13 @@
                     </Button>
                 </StackPanel>
                 <StackPanel>
-                    <TextBlock Text="AREA11  /  رہنمائی" Foreground="{DynamicResource BrandDarkBrush}" FontSize="12"/>
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="SidebarToggleButton" Content="◀ فہرست" Click="OnToggleSidebar" DockPanel.Dock="Left"
+                                Style="{StaticResource GuideSidebarButton}" Margin="8,0,0,0" Padding="8,4"
+                                ToolTip="Open guide sidebar" AutomationProperties.Name="Open guide sidebar"/>
+                        <TextBlock Text="AREA11  /  رہنمائی" Foreground="{DynamicResource BrandDarkBrush}" FontSize="12"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
                     <TextBlock Text="ہر کام، قدم بہ قدم" FontSize="27" FontWeight="SemiBold" Margin="0,3,0,5"
                                Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock Text="حصہ چنیں، ذیلی فہرست کھولیں، پھر اپنا موضوع پڑھیں۔" FontSize="14"
@@ -114,40 +143,13 @@
                 </StackPanel>
             </DockPanel>
         </Border>
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource LineBrush}"
-                    BorderThickness="1" Padding="14">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top">
-                        <TextBlock Text="گائیڈ میں تلاش" FontWeight="SemiBold" FontSize="15"/>
-                        <Grid Margin="0,8,0,8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBox x:Name="SearchBox" TextChanged="OnSearch" Padding="8" MinWidth="0"
-                                     AutomationProperties.Name="Search guide" ToolTip="عنوان، متن یا بٹن کا نام لکھیں"/>
-                            <Button Grid.Column="1" Content="×" Click="OnClearSearch" Padding="8,2" Margin="4,0,0,0"
-                                    Style="{StaticResource GhostButton}" ToolTip="Clear search" AutomationProperties.Name="Clear guide search"/>
-                        </Grid>
-                        <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"/>
-                        <Separator Margin="0,0,0,8"/>
-                    </StackPanel>
-                    <!-- Keep the native tree template/expander and keyboard semantics; all nodes use the shared parent graph. -->
-                    <Grid>
-                    <TreeView x:Name="TopicTree" SelectedItemChanged="OnTreeSelection" BorderThickness="0"
-                              Background="Transparent" ItemContainerStyle="{StaticResource GuideTreeItem}"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Guide sections and subtopics"/>
-                    <ListBox x:Name="SearchResults" SelectionChanged="OnSearchSelection"
-                             Visibility="Collapsed" BorderThickness="0" Background="Transparent"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
-                             AutomationProperties.Name="Guide search results">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding Path}" TextWrapping="Wrap" Padding="6" FontSize="14"/></DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    </Grid>
-                </DockPanel>
-            </Border>
-            <Grid Grid.Column="2">
+        <Grid x:Name="GuideBody" Grid.Row="1" ClipToBounds="True" SizeChanged="OnGuideBodySizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="0"/>
+                <ColumnDefinition x:Name="SidebarGap" Width="0"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="MainContent" Grid.Column="2">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <WrapPanel x:Name="BreadcrumbPanel" Margin="0,0,0,10" AutomationProperties.Name="Guide topic path"/>
                 <ScrollViewer x:Name="Landing" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -193,6 +195,48 @@
                     </Grid>
                 </Border>
             </Grid>
+            <!-- The dismiss layer blocks covered content; header Back/Close/toggle stay outside it. -->
+            <Border x:Name="SidebarDismissLayer" Grid.ColumnSpan="3" Panel.ZIndex="10" Visibility="Collapsed"
+                    Background="#44000000" MouseLeftButtonDown="OnDismissSidebar"/>
+            <Border x:Name="SidebarPanel" Grid.ColumnSpan="3" Panel.ZIndex="20" Visibility="Collapsed"
+                    Width="260" HorizontalAlignment="Right" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource LineBrush}"
+                    BorderThickness="1" Padding="14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <DockPanel LastChildFill="True">
+                            <Button x:Name="SidebarPinButton" Content="Pin" DockPanel.Dock="Left" Click="OnToggleSidebarPin"
+                                    Style="{StaticResource GuideSidebarButton}" Padding="8,4" ToolTip="Pin guide sidebar"
+                                    AutomationProperties.Name="Pin guide sidebar"/>
+                            <TextBlock Text="گائیڈ میں تلاش" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="SidebarModeText" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                        <Grid Margin="0,8,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox x:Name="SearchBox" TextChanged="OnSearch" Padding="8" MinWidth="0"
+                                     AutomationProperties.Name="Search guide" ToolTip="عنوان، متن یا بٹن کا نام لکھیں"/>
+                            <Button Grid.Column="1" Content="×" Click="OnClearSearch" Padding="8,2" Margin="4,0,0,0"
+                                    Style="{StaticResource GhostButton}" ToolTip="Clear search" AutomationProperties.Name="Clear guide search"/>
+                        </Grid>
+                        <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"/>
+                        <Separator Margin="0,0,0,8"/>
+                    </StackPanel>
+                    <!-- Keep the native tree template/expander and keyboard semantics; all nodes use the shared parent graph. -->
+                    <Grid>
+                    <TreeView x:Name="TopicTree" SelectedItemChanged="OnTreeSelection" BorderThickness="0"
+                              Background="Transparent" ItemContainerStyle="{StaticResource GuideTreeItem}"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Guide sections and subtopics"/>
+                    <ListBox x:Name="SearchResults" SelectionChanged="OnSearchSelection"
+                             Visibility="Collapsed" BorderThickness="0" Background="Transparent"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
+                             AutomationProperties.Name="Guide search results">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Path}" TextWrapping="Wrap" Padding="6" FontSize="14"/></DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    </Grid>
+                </DockPanel>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

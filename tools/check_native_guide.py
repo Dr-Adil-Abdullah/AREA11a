@@ -125,7 +125,7 @@ def main():
     shell = (VIEWS / 'ShellWindow.xaml.cs').read_text()
     body = shell.split('internal void ShowGuidelines()')[1].split('///')[0]
     check('CurrentViewModel =' not in body and 'OpenPage' not in body, 'original view remains attached')
-    check('guide.FocusSearch();' in body, 'intentional keyboard focus')
+    check('guide.FocusEntry();' in body and 'SidebarToggleButton.Focus()' in guide_code, 'intentional focus without opening closed sidebar')
     shell_xaml = (VIEWS / 'ShellWindow.xaml').read_text()
     check('KeyboardNavigation.TabNavigation="Cycle"' in shell_xaml and 'ElementName=GuideHost' in shell_xaml,
           'overlay keyboard containment source')
