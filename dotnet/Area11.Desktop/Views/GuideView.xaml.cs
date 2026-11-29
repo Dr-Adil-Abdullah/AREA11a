@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Area11.Core.Utils;
@@ -12,6 +14,7 @@ namespace Area11.Desktop.Views;
 public partial class GuideView : UserControl
 {
     private GuideLibrary? _library;
+    private GuideNavigation? _navigation;
     private readonly Dictionary<string, TreeViewItem> _treeItems = new(StringComparer.Ordinal);
     private bool _changing;
     public event EventHandler? CloseRequested;
@@ -22,6 +25,7 @@ public partial class GuideView : UserControl
         try
         {
             _library = GuideLibrary.Load(Path.Combine(AppContext.BaseDirectory, "Guide", "guide.json"));
+            _navigation = new GuideNavigation(_library);
             MetadataText.Text = $"Docs {_library.Version} · {_library.Date} · چھ حصے؛ 96 موضوعات";
             var number = 0;
             foreach (var root in _library.Roots)
@@ -76,6 +80,7 @@ public partial class GuideView : UserControl
             StatusText.Text = "اس جگہ کا موضوع نہیں ملا؛ چھ حصوں کی فہرست سے منتخب کریں۔";
             return;
         }
+        _navigation!.TryOpen(id);
         Landing.Visibility = Visibility.Collapsed;
         ArticlePanel.Visibility = Visibility.Visible;
         ArticleTitle.Text = topic.Title;
@@ -177,21 +182,14 @@ public partial class GuideView : UserControl
     private void ShowBreadcrumbs(GuideTopic topic)
     {
         BreadcrumbPanel.Children.Clear();
-        BreadcrumbPanel.Children.Add(NavigationButton("گائیڈ", ShowHome));
         var trail = new Stack<GuideTopic>();
         for (GuideTopic? current = topic; current is not null; current = _library!.Find(current.Parent)) trail.Push(current);
-        foreach (var ancestor in trail)
+        BreadcrumbPanel.Children.Add(new TextBlock
         {
-            BreadcrumbPanel.Children.Add(new TextBlock { Text = "/", Margin = new Thickness(3, 7, 3, 0), Foreground = GuideBrush("MutedBrush") });
-            if (ancestor.Id == topic.Id)
-                BreadcrumbPanel.Children.Add(new TextBlock
-                {
-                    Text = ancestor.Title, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 7, 6, 0),
-                    FontWeight = FontWeights.SemiBold, Foreground = GuideBrush("BrandDarkBrush")
-                });
-            else
-                BreadcrumbPanel.Children.Add(NavigationButton(ancestor.Title, () => ShowTopic(ancestor.Id)));
-        }
+            Text = "گائیڈ / " + string.Join(" / ", trail.Select(ancestor => ancestor.Title)),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 7, 6, 0),
+            FontWeight = FontWeights.SemiBold, Foreground = GuideBrush("BrandDarkBrush")
+        });
     }
 
     private Button TopicButton(GuideTopic topic, bool root = false, string number = "")
@@ -222,6 +220,7 @@ public partial class GuideView : UserControl
     private void ShowHome()
     {
         if (_library is null) return;
+        _navigation?.Reset();
         _changing = true;
         try
         {
@@ -241,8 +240,31 @@ public partial class GuideView : UserControl
         StatusText.Text = "حصہ منتخب کریں؛ تیر سے اس کی ذیلی فہرست کھولیں۔";
     }
 
-    private void OnHome(object sender, RoutedEventArgs e) => ShowHome();
+    private void GoBack()
+    {
+        if (_navigation is null || !_navigation.TryGoBack())
+        {
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        if (_navigation.Current is { } parent) ShowTopic(parent.Id);
+        else ShowHome();
+        BackButton.Focus();
+    }
+
+    private void OnBack(object sender, RoutedEventArgs e) => GoBack();
     private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnGuideKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
+        // Backspace edits text normally; Escape always means structural Back, never direct Close.
+        var editing = Keyboard.FocusedElement is TextBoxBase || Keyboard.FocusedElement is PasswordBox;
+        if (e.Key != Key.Escape && (e.Key != Key.Back || editing)) return;
+        e.Handled = true;
+        // Holding a key must not race through several levels and unexpectedly close the guide.
+        if (!e.IsRepeat) GoBack();
+    }
     private void OnClearSearch(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
     private void OnSearch(object sender, TextChangedEventArgs e)
     {

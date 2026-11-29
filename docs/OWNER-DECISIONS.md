@@ -1,5 +1,8 @@
 # AREA11 — مالک کے فیصلے (ایک ہی فائل میں تمام معلومات)
 
+> **⏳ PT-110 / D-123 — v0.158.0 Freesia،guide Step1:** مالکنےپورانقشہاورقدم وارcodeمنظورکیا؛ابصرفstructuralBack/Esc،homeسےclose،بڑاگولdirectCloseاورdisplay-onlybreadcrumbسورس میں؛thirdHomebuttonنہیں۔ [حتمیفیصلے/نفاذ/باقی](GUIDE-REDESIGN-STEP1-URDU.md)؛12نئےpublictests،4045متوقع،نیاWindows/WPFUNRUN۔ تمام179پرانےtestfiles/39migrationsاصل۔ چھبڑےحصے،scrollکمکرنا،فیloginlocalpreferencesاورباقیhybrid/overlay/pin/grid/theme/search/resumeآئندہقدموںمیں؛ابھیمکملنہیں۔ نئیصریحguideاجازتپچھلےProvisionalMoneyاگلےکامکیترجیحبدلتیہے،ناکامیاںحلنہیںہوئیں؛6/installerنہیں۔
+
+
 > **⏳ PT-109 — v0.157.4 Nigella:** صرفCatalogmigrationtestکیgappedlegacyfixtureدرست:001–025پھر026–039؛پہلے031–039بھیچلنےسے039کوunitsنہیںملتاتھا۔ [اصلوجہ/محدودثبوت/حدود](CATALOG-MIGRATION-FIXTURE-URDU.md)؛اصلcompany/link/unitassertionsبرقرار،exactledger/idempotency/integrityاضافی؛39productionmigrations/servicesاصل،4033casesبرقرار۔ Ownerv157.1اصل4009PASS/24FAIL؛نیاWindowsrerunباقی۔ اگلیاجازتپرفقطProvisionalMoneymigrationfailure؛Startup19+Close1کھلے،6/installerنہیں۔
 
 
@@ -39,6 +42,14 @@
 > **⏳ تازہ اصل build blocker — v0.134.1 Borage source fix:** مالک کےv0.134.0WindowsrunمیںCorecompileFAIL،1CS0411/3warnings،36.79s؛tests/appنہیںچلے۔ Product.UpdateکےobservedTxمیںexplicitobject?اورno-op/finalreturnnullکی3محدوداصلاحات؛[اصلثبوت/وجہ/حدود](WINDOWS-V1340-BUILD-FAILURE-URDU.md)۔126static/3نئیlexicalregressionsمحدود؛3347C#suiteاوراصلWindowsrerunابھیباقی۔ CustomFieldimplementationpaused؛پہلےیہblocker،پھر1تا5باقی؛6/installerنہیں۔ نیچےv0.134.0/docs-onlyاورپرانےنتائجتاریخیہیں۔
 
 > **⏳ D-117 — موجودہ مکمل حالت پہلے یہاں پڑھیں:** [ہوا/باقی کام،دیر اور عارضی اندازہ](COMPLETE-STATUS-AND-DECISIONS-URDU.md)؛[تمام117 فیصلے + پانچ بنیادی اصول](DECISION-REGISTER-INDEX-URDU.md)؛[اگلا CustomField Update جائزہ شروع](CUSTOM-FIELD-NEXT-SCOPE-URDU.md)۔ Code v0.134.0/3347suiteUNRUN؛اس documentation turn میں production code نہیں بدلا۔ نیچے پرانے checkpoint کے نتائج اور “شروع نہیں” والے جملے اپنے وقت کے تاریخی ہیں،موجودہ منظوری/نتیجہ نہیں؛پہلے1تا5 بند،پھر6۔
+
+<a id="decision-d-123"></a>
+
+## D-123 — گائیڈ کا حتمی hybrid نقشہ، دو واپسی controls، چھ حصے، قدم وار نفاذ
+
+مالککیصریحتصدیق:Back/Escایکstructuralدرجہ،homeسےبند؛بڑاگول×«واپس کام پر»فوریclose،breadcrumbصرفمتن،تیسراHomeبٹننہیں۔ ہومچھبڑےحصے،نیااضافہچھٹےکےپورشنزمیں،آٹھکاہدفمنسوخ؛scrollکمکرنا،ضرورتپررہنےدینا۔ فیAREA11loginاسیPCپراپنیپسند،defaultfallback،businesssettingsسےالگ،Resetصرفguideپسند۔
+
+باقیمنظورشدہنقشہ:homecards/sectioncompactlist/articlefullreading+headingoutline؛sidebarبندسےoverlay،Pinپرجگہاورزیادہسےزیادہ2columns؛Auto+saved2/3،width+height+fontmeasurement،تینthemesصاف/گرم/ٹھنڈا،textsize،sharedsearch/Ctrl+K،keyboard/focus،resumeheadingcard۔ Config/theme/dataکیالگحدوداورerror/smallwindow/RTLfallbackدونوںمیتھڈمنظور۔ ابcodeکیواضحاجازت،مگرایکساتھسبنہیں؛ہرقدمجانچ۔ [مکملمحفوظفیصلہ/Step1اورباقی](GUIDE-REDESIGN-STEP1-URDU.md)۔ یہنیاguideعملہے،StockTake/financialpolicyیاکاروباریحصہ6/installerکیاجازتنہیں۔ پراناEsc=directClose/clickablebreadcrumbsاور8targetمتروک؛سابقہnotesتاریخی۔
 
 <a id="decision-d-122"></a>
 

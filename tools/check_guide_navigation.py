@@ -31,6 +31,38 @@ def source_contract(code, dashboard):
     assert 'e.Handled = true;' in dashboard and 'OnGuidelines(sender, e);' in dashboard, 'card must use same intentional open path'
 
 
+def back_contract(code, navigation, xaml):
+    """Bounded Step1 source/XML contract, not C#/keyboard execution."""
+    for token in ('if (Current is null) return false;', 'Current = _library.Find(Current.Parent);',
+                  'public void Reset() => Current = null;', 'Current = topic;'):
+        assert token in navigation, 'structural navigation missing ' + token
+    assert 'Stack<' not in navigation, 'Back is parents, not click history'
+    for token in ('_navigation = new GuideNavigation(_library);', '_navigation!.TryOpen(id);',
+                  '_navigation?.Reset();', 'if (_navigation is null || !_navigation.TryGoBack())',
+                  'if (_navigation.Current is { } parent) ShowTopic(parent.Id);', 'else ShowHome();',
+                  'BackButton.Focus();'):
+        assert token in code, 'UI navigation binding missing ' + token
+    keys = code.split('private void OnGuideKeyDown(', 1)[1].split('private void OnClearSearch(', 1)[0]
+    for token in ('Keyboard.Modifiers != ModifierKeys.None', 'Keyboard.FocusedElement is TextBoxBase',
+                  'Keyboard.FocusedElement is PasswordBox', 'e.Key != Key.Escape',
+                  'e.Key != Key.Back || editing', 'e.Handled = true;', 'if (!e.IsRepeat) GoBack();'):
+        assert token in keys, 'keyboard safety missing ' + token
+    assert 'CloseRequested' not in keys and 'OnClose(' not in keys, 'Escape must use Back, not direct Close'
+    breadcrumb = code.split('private void ShowBreadcrumbs(', 1)[1].split('private Button TopicButton(', 1)[0]
+    assert 'new TextBlock' in breadcrumb and 'NavigationButton(' not in breadcrumb, 'breadcrumbs must be display only'
+    root = ET.fromstring(xaml)
+    assert root.get('PreviewKeyDown') == 'OnGuideKeyDown', 'keyboard handler must be wired'
+    named = {node.get(NAME): node for node in root.iter() if node.get(NAME)}
+    assert named['BackButton'].get('Click') == 'OnBack', 'Back button must use parent route'
+    close = named['CloseGuideButton']
+    assert close.get('Click') == 'OnClose' and close.get('Width') == close.get('Height') == '48', 'large close control'
+    assert any(n.get('CornerRadius') == '24' for n in close.iter()), 'close must be circular'
+    assert any(n.get('Text') == 'واپس کام پر' for n in root.iter()), 'visible return-to-work label'
+    assert not any(n.get('Click') == 'OnHome' for n in root.iter()), 'no third Home navigation button'
+    header = list(root)[1]
+    assert any(n.get(NAME) == 'BackButton' for n in list(header)[1].iter()), 'Back stays outside reading scroll'
+
+
 def main():
     view = ET.parse(VIEWS / 'GuideView.xaml').getroot()
     named = {node.get(NAME): node for node in view.iter() if node.get(NAME)}
@@ -38,6 +70,9 @@ def main():
     dashboard_code = (VIEWS / 'DashboardView.xaml.cs').read_text()
     source_contract(code, dashboard_code)
     check(True, 'native tree/card source contract')
+    back_contract(code, (ROOT / 'dotnet/Area11.Core/Utils/GuideNavigation.cs').read_text(),
+                  (VIEWS / 'GuideView.xaml').read_text())
+    check(True, 'Step1 structural Back/Escape/display-only breadcrumb and fixed circular direct-close source contract')
     for name in ['TopicTree', 'SearchResults', 'BreadcrumbPanel', 'RootGrid', 'ChildrenSection', 'ChildPanel', 'RelatedPanel', 'Reader']:
         check(name in named, 'named region ' + name)
     check(named['TopicTree'].tag.endswith('TreeView'), 'real native hierarchical tree')

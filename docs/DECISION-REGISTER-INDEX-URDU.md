@@ -1,5 +1,8 @@
 # مالک کے تمام درج شدہ فیصلے — مکمل index
 
+> **⏳ PT-110 / D-123 — v0.158.0 Freesia،guide Step1:** مالکنےپورانقشہاورقدم وارcodeمنظورکیا؛ابصرفstructuralBack/Esc،homeسےclose،بڑاگولdirectCloseاورdisplay-onlybreadcrumbسورس میں؛thirdHomebuttonنہیں۔ [حتمیفیصلے/نفاذ/باقی](GUIDE-REDESIGN-STEP1-URDU.md)؛12نئےpublictests،4045متوقع،نیاWindows/WPFUNRUN۔ تمام179پرانےtestfiles/39migrationsاصل۔ چھبڑےحصے،scrollکمکرنا،فیloginlocalpreferencesاورباقیhybrid/overlay/pin/grid/theme/search/resumeآئندہقدموںمیں؛ابھیمکملنہیں۔ نئیصریحguideاجازتپچھلےProvisionalMoneyاگلےکامکیترجیحبدلتیہے،ناکامیاںحلنہیںہوئیں؛6/installerنہیں۔
+
+
 > **⏳ PT-109 — v0.157.4 Nigella:** صرفCatalogmigrationtestکیgappedlegacyfixtureدرست:001–025پھر026–039؛پہلے031–039بھیچلنےسے039کوunitsنہیںملتاتھا۔ [اصلوجہ/محدودثبوت/حدود](CATALOG-MIGRATION-FIXTURE-URDU.md)؛اصلcompany/link/unitassertionsبرقرار،exactledger/idempotency/integrityاضافی؛39productionmigrations/servicesاصل،4033casesبرقرار۔ Ownerv157.1اصل4009PASS/24FAIL؛نیاWindowsrerunباقی۔ اگلیاجازتپرفقطProvisionalMoneymigrationfailure؛Startup19+Close1کھلے،6/installerنہیں۔
 
 
@@ -42,11 +45,13 @@
 
 ## 1.1 — فہرست کی حد اور نسبت
 
-✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119،D-120،D-121 اورD-122 کے بعد122 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
+✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119،D-120،D-121،D-122 اورD-123 کے بعد123 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
 
 ⏳ “ڈارک اسٹریم” کے نام سے الگ مستند author mapping یا الگ فراہم کردہ گفتگو دستیاب نہیں؛کسی شخص/ایجنٹ کی نسبت ایجاد نہیں کی۔ یہ تمام **دستیاب درج شدہ** فیصلوں کی فہرست ہے،کسی غیرموصولہ بیرونی chat کا دعویٰ نہیں۔ Unnumbered checkpoint notes اصل فائل میں تاریخی ترتیب سے محفوظ ہیں؛انہیں حذف نہیں کیا۔
 
 ## 1.2 — تازہ فیصلہ اور supersession پہلے
+
+- D-123:منظورشدہguidehybridنقشہ؛Back/Escstructural،directCloseالگ،breadcrumbمتن،چھبڑےحصےاورفیloginlocalپسند؛قدم وارcodeاجازت،سبimplementedنہیں۔
 
 - D-122/A: ہر counted ordinary/Found دوا Apply کے وقت active اور stored room/category میں؛صفر گنتی بھی،ورنہ whole-set refusal قبلstockwrite،uncounted skip۔
 
@@ -201,3 +206,4 @@
 |D-120|StockTakeمیںمتعلقہstockchangeپرApplyروکیں،پرانیsheetمحفوظ،cancel/new/recount(A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-120)|
 |D-121|StockTake Found میں بالکل کوئی batch record نہ ہو،inactive/zero بھی منع (A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-121)|
 |D-122|ہر counted دوا Apply کے وقت active اور محفوظ room/category میں ہو،ورنہ پوری Apply روکیں (A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-122)|
+|D-123|گائیڈ:دوواپسیcontrols،چھحصے،hybridlayout/localpreferencesاورقدم وارcodeاجازت|[محفوظ entry](OWNER-DECISIONS.md#decision-d-123)|

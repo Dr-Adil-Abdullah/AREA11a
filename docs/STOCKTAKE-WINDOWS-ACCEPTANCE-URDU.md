@@ -1,5 +1,7 @@
 # StockTake — مالک/Windows tester کی acceptance checklist
 
+> **PT-110:** موجودہreleasev0.158.0Freesia/4045متوقع(12guide-navigationcasesاضافی)؛StockTake305casesاور39migrationsاصل۔ GuideStep1Windows/WPFباقی؛پچھلےWindows23failuresکانسخہغیرمصدقہ،نہfullgreen۔ [حدود](GUIDE-REDESIGN-STEP1-URDU.md)
+
 > **PT-109:** موجودہreleasev0.157.4Nigella،4033cases؛صرفCatalogmigrationtestfixtureکیاصلاح،39migrations/servicesاصل۔ موجودہWindowsrerunباقی۔ [ثبوت](CATALOG-MIGRATION-FIXTURE-URDU.md)
 
 > **PT-108:** موجودہreleasev0.157.3Ixia،4033cases؛صرفGuideLibrarytestexpectationاصلاح،guide/serviceاصل۔ CurrentWindowsrerunباقی؛v157.1کے24failuresکوgreenنہسمجھیں۔ [ثبوت](GUIDE-R7-TEST-EXPECTATION-URDU.md)
