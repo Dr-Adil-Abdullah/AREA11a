@@ -1,5 +1,7 @@
 # PT-96 — Apply intent اور متعلقہ read/reset کی محدود اصلاح
 
+> **PT-97 follow-up — صرف جائزہ:** وعدہ شدہ Found eligibility/legacy review مکمل؛کوڈ نہیں بدلا۔ [نئی دریافت،36 محدود SQL plans اور inactive-history کا ایک A/B سوال](STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)؛جواب/اگلے حصے کی اجازت باقی،PT-96 کے runtime limits بدستور برقرار۔
+
 **⏳ v0.153.0 Clematis،2026-11-10؛حصہ5 کے اندر۔** مالک کے `next` سے [PT-95 کے جائزے](STOCKTAKE-APPLY-INTENT-REVIEW-URDU.md) کی bounded implementation۔ یہ پوری StockTake،حصہ1تا5،اصل Windows/WPF یا installer کی تکمیل نہیں۔ نیا کاروباری فیصلہ یا D-121 نہیں بنایا؛D-120/A،متعدد open sessions،partial counts،frozen cost اور اصل مالی/stock حساب برقرار ہیں۔
 
 ## ⏳ سورس میں کیا بدلا

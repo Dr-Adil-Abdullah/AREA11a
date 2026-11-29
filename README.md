@@ -1,5 +1,7 @@
 # Area11 — pharmacy POS + inventory for Windows
 
+> **⏳ PT-97 — صرف Found eligibility/legacy جائزہ:** ✅36 محدود extracted-SQL plans؛fresh search سے پہلے آئی batch بھی Found/GINTI بن سکتی ہے،scope اور picker fail-empty کی حدود درج۔ یہ fix یا C#/WPF PASS نہیں۔ [جائزہ،ثبوت اور ایک A/B سوال](docs/STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)؛inactive batch history کے لیے A بالکل no-batch (تجویز)،B no-active-batch؛جواب باقی،D-121 منتخب نہیں۔ Code/tests/39 migrations/version اصل،v0.153.0/3905 UNRUN؛مالک کا3418PASS ثابت۔ اگلا حصہ صرف جواب اور نئی اجازت کے بعد bounded eligibility/read اصلاح؛D-120/A برقرار،باقی1تا5/Windows کھلے،6/installer نہیں۔ نیچے پرانے checkpoints تاریخی ہیں۔
+
 > **⏳ PT-96 — v0.153.0 Clematis:** Apply کا الگ displayed-sheet/unit CAS،اسی Tx کی exact stored receipt،coherent review اور آخری callback تک retained Desktop guard سورس میں؛✅143 static،60 نئی lexical mutations/82 نئے Python plans صرف محدود ثبوت۔ ⏳47 نئے public C# cases/3905 suite اور Windows/WPF UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/باقی حد](docs/STOCKTAKE-APPLY-INTENT-OUTCOME-URDU.md)۔ D-120/A/39 migrations/مالی حساب اصل؛Found eligibility/legacy اور باقی Settings/guideUI/1تا5 کھلے،6/installer نہیں۔ نیچے PT-95 صرف تاریخی جائزہ ہے۔
 
 

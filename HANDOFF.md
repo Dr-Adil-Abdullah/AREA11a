@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-97 — صرف Found eligibility/legacy جائزہ:** ✅36 محدود extracted-SQL plans؛fresh search سے پہلے آئی batch بھی Found/GINTI بن سکتی ہے،scope اور picker fail-empty کی حدود درج۔ یہ fix یا C#/WPF PASS نہیں۔ [جائزہ،ثبوت اور ایک A/B سوال](docs/STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)؛inactive batch history کے لیے A بالکل no-batch (تجویز)،B no-active-batch؛جواب باقی،D-121 منتخب نہیں۔ Code/tests/39 migrations/version اصل،v0.153.0/3905 UNRUN؛مالک کا3418PASS ثابت۔ اگلا حصہ صرف جواب اور نئی اجازت کے بعد bounded eligibility/read اصلاح؛D-120/A برقرار،باقی1تا5/Windows کھلے،6/installer نہیں۔ نیچے پرانے checkpoints تاریخی ہیں۔
+
 > **⏳ PT-96 — v0.153.0 Clematis:** Apply کا الگ displayed-sheet/unit CAS،اسی Tx کی exact stored receipt،coherent review اور آخری callback تک retained Desktop guard سورس میں؛✅143 static،60 نئی lexical mutations/82 نئے Python plans صرف محدود ثبوت۔ ⏳47 نئے public C# cases/3905 suite اور Windows/WPF UNRUN؛مالک کا3418PASS ثابت۔ [تفصیل/باقی حد](docs/STOCKTAKE-APPLY-INTENT-OUTCOME-URDU.md)۔ D-120/A/39 migrations/مالی حساب اصل؛Found eligibility/legacy اور باقی Settings/guideUI/1تا5 کھلے،6/installer نہیں۔ نیچے PT-95 صرف تاریخی جائزہ ہے۔
 
 
@@ -461,6 +463,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**موجودہ اگلا قدم / PT-97:** Found eligibility کا review مکمل،implementation نہیں۔ پہلے inactive-history A/B کا ایک جواب اور اگلے محدود حصے کی اجازت؛پھر مشترک picker/write eligibility،scope اورfail-empty اصلاح،دونوں legacy/enabled-host boundaries محفوظ۔ [PT-97](docs/STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)۔ PT-94 اورPT-96 کی source implementation دوبارہ pending نہ سمجھیں؛3905C#/Windows execution باقی ہے۔ نیچے پرانے immediate/PT-93/PT-10 ہدایات صرف تاریخی ہیں۔
 
 **⏳ موجودہ اگلا کام:** PT-93 میں StockTake Open/AddFound/Cancel کا bounded review ہوا،production code نہیں بدلا۔ نئی اجازت پر انہی تینوں کے observed outcomes،current write-Tx authorization،displayed session/product/count-set intent comparison،exact immutable receipt اورshared retained Desktop guard/handoff کی محدود implementation۔ Open کےreturnedIDکوCurrent کےnewestIDسےنہبدلیں؛AddFoundکیalreadyrowاورCancelکیclosedstateکوپہلیدرخواستکیsuccessreceiptنہمانیں۔ [PT-93/منصوبہ/حدود](docs/STOCKTAKE-SESSION-MUTATORS-REVIEW-URDU.md)؛v0.151.0/3818suiteUNRUN،3418PASSثابت۔ Applydisplayed-sheetintent،read/reset/foundeligibility/legacy،SettingsBackup/Sync،guideUIاورWindowsباقی؛D-120/Aبرقرار،multiple-open policy نہ بدلیں؛6/durableidentity/installerنہیں۔
 
