@@ -1,5 +1,7 @@
 # StockTake — مالک/Windows tester کی acceptance checklist
 
+> **PT-109:** موجودہreleasev0.157.4Nigella،4033cases؛صرفCatalogmigrationtestfixtureکیاصلاح،39migrations/servicesاصل۔ موجودہWindowsrerunباقی۔ [ثبوت](CATALOG-MIGRATION-FIXTURE-URDU.md)
+
 > **PT-108:** موجودہreleasev0.157.3Ixia،4033cases؛صرفGuideLibrarytestexpectationاصلاح،guide/serviceاصل۔ CurrentWindowsrerunباقی؛v157.1کے24failuresکوgreenنہسمجھیں۔ [ثبوت](GUIDE-R7-TEST-EXPECTATION-URDU.md)
 
 > **PT-107 تازہ ثبوت:** مالک کا v0.157.1 Core/Tests run مکمل4033:4009PASS/24FAIL،0skip،7m37s۔ StockTake-specific aggregate الگ نہیں دیا؛fullsuitegreenنہیں۔ v0.157.2 rerun اورDesktop/WPF/printeracceptanceباقی۔ [تفصیل](WINDOWS-V1571-TEST-FAILURES-URDU.md)

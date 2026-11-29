@@ -1,5 +1,8 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **⏳ PT-109 — v0.157.4 Nigella:** صرفCatalogmigrationtestکیgappedlegacyfixtureدرست:001–025پھر026–039؛پہلے031–039بھیچلنےسے039کوunitsنہیںملتاتھا۔ [اصلوجہ/محدودثبوت/حدود](CATALOG-MIGRATION-FIXTURE-URDU.md)؛اصلcompany/link/unitassertionsبرقرار،exactledger/idempotency/integrityاضافی؛39productionmigrations/servicesاصل،4033casesبرقرار۔ Ownerv157.1اصل4009PASS/24FAIL؛نیاWindowsrerunباقی۔ اگلیاجازتپرفقطProvisionalMoneymigrationfailure؛Startup19+Close1کھلے،6/installerنہیں۔
+
+
 > **⏳ PT-108 — v0.157.3 Ixia:** صرف GuideLibrary opening test کی staleR3expectation کوreviewedR7کیا؛چھroots/date/samplecontentبرقراراورexactIDs/orderاضافی۔ مرکزیguide/nativeJSON/offlinebookاورservice/migrationsاصل؛4033casesبرقرار۔ [اصلثبوت/محدودجانچ/باقی](GUIDE-R7-TEST-EXPECTATION-URDU.md)؛v157.1مالکنتیجہ4009PASS/24FAILہے،v157.2/v157.3Windowsrerunباقی۔ اگلیاجازتپرفقطCatalogmigrationmissingunitsfailure؛Startup19+Close1اورProvisionalmigrationبھیکھلے،6/installerنہیں۔
 
 
@@ -334,6 +337,7 @@ table below**; a shade listed there has been used and must not come back.
 | 0.157.1 | 2026-11-10 | Lobelia | `#56667B` | ⏳ Owner Windows v0.157.0 build FAILED:1 CS7036/3 Core warnings/30.07s. CaptureCountEdit now supplies explicit `false` to required ReadSheet bool;full unfiltered row,not a business change. All179 C# testfiles/4033 cases/39 migrations retained;new Windows build/tests UNRUN. [PT-106/اصل ثبوت اور حد](WINDOWS-V1570-BUILD-FAILURE-URDU.md). Dark `#3D4959`,soft `#F0F4F8`. |
 | 0.157.2 | 2026-11-10 | Salvia | `#526B63` | ⏳ PT-107: first owner-reported v157.1 failure reconciled: assert revoked-session refusal before owner check; retain owner denial and add revoked-lease replay/full-state invariants. No service/policy/migration change. 4033 cases retained;new rerun UNRUN. Owner v157.1:4009 PASS/24 FAIL/0 SKIP in7m37s,not full green. [اصل نتیجہ/محدود اصلاح/باقی23](WINDOWS-V1571-TEST-FAILURES-URDU.md). Dark `#384B45`,soft `#EFF5F2`. |
 | 0.157.3 | 2026-11-10 | Ixia | `#6D5E56` | ⏳ PT-108: GuideLibrary opening test pins reviewed R7 instead of stale R3, retains six roots/date/sample content and adds exact section IDs/order. Static guard compares pinned test metadata to central guide;9 in-memory mutations. Guide/service/migrations unchanged;4033 cases,new Windows rerun UNRUN. [ثبوت/حدود/باقی](GUIDE-R7-TEST-EXPECTATION-URDU.md). Dark `#4D423C`,soft `#F6F2EF`. |
+| 0.157.4 | 2026-11-10 | Nigella | `#625D79` | ⏳ PT-109: Catalog migration test uses contiguous001-025 historical prefix,then all pending026-039;retains original company/link/unit assertions,adds exact ledger/idempotency/schema/integrity checks. No production migration/service change;4033 cases retained,Windows rerun UNRUN. [وجہ/SQLثبوت/حدود](CATALOG-MIGRATION-FIXTURE-URDU.md). Dark `#443F57`,soft `#F3F1F8`. |
 
 ## Notes for the next agent
 
