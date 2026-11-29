@@ -1,5 +1,7 @@
 # TAKEOVER — the complete brief for a new agent
 
+> **⏳ PT-103 — صرف read/print/reset جائزہ:** checked Desktop failure کو verified empty نہیں بناتا،مگر print auth/cost/data کی shared snapshot اور پہلی read failure کے empty hint میں خلا باقی۔ ✅14 current SQL probes +2 الگ DESIGN-ONLY snapshot controls؛[اصل حد/ثبوت/اگلا محدود منصوبہ](docs/STOCKTAKE-READ-PRINT-RESET-REVIEW-URDU.md)۔ Code/tests/39 migrations/version اصل،v0.156.0/4007 C#/Windows UNRUN،3418 PASS تاریخی ثابت۔ اگلی اجازت پر صرف print-snapshot/verified-empty-hint/local-read-guard اصلاح؛D-120/A،D-121/A،D-122/A برقرار،نیاD-123سوالیا6/installerنہیں۔
+
 > **⏳ PT-102 — v0.156.0 Zinnia / D-122-A:** مالک نے A منتخب کیا؛ہر counted ordinary/Found دوا کے لیے current active/stored scope کی whole-set Apply preflight،zero شامل،uncounted/history/math اصل۔ ✅146 static،23 نئی lexical mutations اور166 نئے Python plans صرف محدود ثبوت؛⏳36 نئے public C# cases/4007 suite/Windows UNRUN،3418 PASS تاریخی ثابت۔ [نفاذ/فیصلہ/ثبوت/باقی](docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)؛D-120/A،D-121/A،39 migrations برقرار؛اگلی اجازت پر باقی StockTake sheet/history read/refusal-reset review،6/installer نہیں۔ نیچے PT-101 کا جوابباقی اور اسguardکاunimplemented ہونا اب تاریخی ہے۔
 
 > **⏳ PT-101 — صرف scope/active lifecycle جائزہ:** ✅96محدودcurrentSQLplans؛room/categoryبدلنےسےoldApplytokenنہیںبدلتا،productinactiveپرoldtokenرکتامگرفریشreviewکےبعدApplyممکن۔ [اصلحد/ثبوت/ایکA-Bسوال](docs/STOCKTAKE-SCOPE-ACTIVE-LIFECYCLE-REVIEW-URDU.md)؛D-122ابھیمنتخبنہیں،Aکیcurrentcountedmembershipشرطصرفتجویز۔ Code/version/tests/39migrationsاصل؛v0.155.0/3971C#/WindowsUNRUN،3418PASSتاریخیثابت۔ اگلاعملجواباورنئیاجازتکےبعد؛D-120/AاورD-121/Aبرقرار،6/installerنہیں۔
@@ -708,6 +710,8 @@ needs a fresh report from that version. The Desktop installer still needs its ow
 ---
 
 ## 4. What is left — exactly
+
+**PT-103 موجودہ اگلا قدم:** read/print/refusal/reset review مکمل؛اگلی اجازت پر صرف BuildSheetDocument کی coherent read snapshot،StockTake verified-empty hint اور local Print read guard۔ [PT-103 implementation boundary](docs/STOCKTAKE-READ-PRINT-RESET-REVIEW-URDU.md#5-اگلی-اجازت-پر-صرف-محدود-اصلاح)؛کوئی نیا business policy سوال نہیں،نہ legacy signatures توڑنا،نہ previous input/stockbaseline rewrite۔ نیچے PT-102 کا review-next اب تاریخی ہے۔
 
 **PT-102 موجودہ اگلا قدم:** D-122/A درج اور bounded counted-membership source preflight نافذ؛4007 C#/Windows ابھی UNRUN۔ اگلی اجازت پر صرف باقی StockTake public sheet/history read اور refusal/reset راستوں کا bounded review،نہ نئی policy/code خود سے۔ [PT-102/حدود](docs/STOCKTAKE-SCOPE-APPLY-OUTCOME-URDU.md)؛D-120/A،D-121/A،D-122/A دوبارہ نہیں پوچھنے۔ نیچے PT-101/پرانے immediate سوالات تاریخی ہیں۔
 
