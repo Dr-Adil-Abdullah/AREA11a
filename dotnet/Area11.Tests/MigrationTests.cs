@@ -309,19 +309,15 @@ VALUES(1, 'Owner', 'owner', 'hash', 1, '2026-11-01'),
         var legacyFolder = Path.Combine(folder, "legacy");
         Directory.CreateDirectory(legacyFolder);
 
-        foreach (var source in Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql"))
+        var migrationFiles = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+            .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal).ToArray();
+        // A pre-024 shop has the contiguous 001-023 prefix; never include later migrations
+        // with missing prerequisites (039's units triggers require 027).
+        var legacyFiles = migrationFiles
+            .Where(file => string.CompareOrdinal(Path.GetFileName(file), "024_") < 0).ToArray();
+        foreach (var source in legacyFiles)
         {
-            var name = Path.GetFileName(source);
-            if (!name.StartsWith("024_", StringComparison.Ordinal)
-                && !name.StartsWith("025_", StringComparison.Ordinal)
-                && !name.StartsWith("026_", StringComparison.Ordinal)
-                && !name.StartsWith("027_", StringComparison.Ordinal)
-                && !name.StartsWith("028_", StringComparison.Ordinal)
-                && !name.StartsWith("029_", StringComparison.Ordinal)
-                && !name.StartsWith("030_", StringComparison.Ordinal))
-            {
-                File.Copy(source, Path.Combine(legacyFolder, name));
-            }
+            File.Copy(source, Path.Combine(legacyFolder, Path.GetFileName(source)));
         }
 
         var path = Path.Combine(folder, "legacy.db");
@@ -331,7 +327,17 @@ VALUES(1, 'Owner', 'owner', 'hash', 1, '2026-11-01'),
             var database = new Database(path, pooling: false, durable: false);
             var log = new LogService(Path.Combine(folder, "logs"));
             var runner = new MigrationRunner(database, log);
-            runner.ApplyPending(legacyFolder);
+            Assert.Equal(23, legacyFiles.Length);
+            Assert.Equal(23, runner.ApplyPending(legacyFolder));
+            using (var legacy = database.Open())
+            {
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='units';")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM pragma_table_info('provisional_items') WHERE name IN ('refund_paisa', 'cost_paisa_at_return');")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM pragma_table_info('payments') WHERE name='provisional_return_id';")));
+            }
 
             database.Tx(connection =>
             {
@@ -352,9 +358,16 @@ VALUES(1, 1, 1, 1, 1, 1, 'tablet', '2026-10-20 10:00:00'),
       (2, 1, 2, 2, 2, 2, 'tablet', '2026-10-20 10:00:00');");
             });
 
-            Assert.Equal(7, runner.ApplyPending(TestDatabase.MigrationsFolder)); // 024 money + 025 reconciliation + 026 catalog + 027 units/tags + 028 quantity rules + 029 field governance + 030 master foundation
+            Assert.Equal(migrationFiles.Length - legacyFiles.Length, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            Assert.Equal(0, runner.ApplyPending(TestDatabase.MigrationsFolder));
 
             using var connection = database.Open();
+            var expectedIds = migrationFiles.Select(file => Path.GetFileNameWithoutExtension(file) ?? string.Empty).ToArray();
+            var recordedIds = database.Query<string>(connection, "SELECT id FROM _migrations ORDER BY id;").ToArray();
+            Assert.Equal(expectedIds, recordedIds);
+            Assert.Equal("ok", database.Scalar(connection, "PRAGMA integrity_check;")?.ToString());
+            Assert.Equal(0L, Convert.ToInt64(database.Scalar(connection,
+                "SELECT COUNT(1) FROM pragma_foreign_key_check;")));
             var lines = database.Query<MigrationMoneyRow>(connection,
                 "SELECT refund_paisa AS refundPaisa, cost_paisa_at_return AS costPaisa FROM provisional_items ORDER BY id;");
             Assert.Equal(10001L, lines.Sum(row => row.RefundPaisa));

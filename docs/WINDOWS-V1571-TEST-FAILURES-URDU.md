@@ -1,5 +1,7 @@
 # PT-107 — اصل v0.157.1 Windows نتیجہ اور پہلے ناکام ٹیسٹ کی محدود اصلاح
 
+> **تازہ PT-113:** مالککااصلv0.158.1نتیجہ **4038PASS/21FAIL/4059**؛[ProvisionalMoneyfixtureکیالگاصلاح/ثبوت/باقی](PROVISIONAL-MIGRATION-FIXTURE-URDU.md)۔ Guideاگلاgridقدمروکا،موجودStep1–3اصل؛نیچےاسپرانےcheckpointکےUNRUN/اگلےکامکےجملےتاریخیہیں،نہنئیexecutionکیحیثیت۔
+
 ## ✅ مالک کے بھیجے ہوئے ثبوت
 
 - Launcher/test header: **v0.157.1 Lobelia**؛ متوقع اور اصل دونوں **4033**۔ Core اور Tests کے DLL بنے، net10.0 پر test assembly چلی۔ یوں پچھلا CS7036 blocker اس run میں نہیں آیا۔

@@ -1,5 +1,7 @@
 # PT-112 — گائیڈ کا تیسرا محدود قدم: بند sidebar، overlay، Pin
 
+> **تازہ PT-113:** مالککااصلv0.158.1نتیجہ **4038PASS/21FAIL/4059**؛[ProvisionalMoneyfixtureکیالگاصلاح/ثبوت/باقی](PROVISIONAL-MIGRATION-FIXTURE-URDU.md)۔ Guideاگلاgridقدمروکا،موجودStep1–3اصل؛نیچےاسپرانےcheckpointکےUNRUN/اگلےکامکےجملےتاریخیہیں،نہنئیexecutionکیحیثیت۔
+
 **v0.158.2 Scilla — 2026-11-10؛ D-123 کے تحت مالک کے اگلے «next» پر۔**
 
 ## اس قدم میں سورس کی تبدیلی

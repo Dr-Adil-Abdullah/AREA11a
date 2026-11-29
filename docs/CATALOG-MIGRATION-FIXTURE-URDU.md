@@ -1,5 +1,7 @@
 # PT-109 — Catalog migration test کی پرانی schema fixture درست
 
+> **تازہ PT-113:** مالککااصلv0.158.1نتیجہ **4038PASS/21FAIL/4059**؛[ProvisionalMoneyfixtureکیالگاصلاح/ثبوت/باقی](PROVISIONAL-MIGRATION-FIXTURE-URDU.md)۔ Guideاگلاgridقدمروکا،موجودStep1–3اصل؛نیچےاسپرانےcheckpointکےUNRUN/اگلےکامکےجملےتاریخیہیں،نہنئیexecutionکیحیثیت۔
+
 ## اصل نتیجہ اور اس حصے کا دائرہ
 
 مالک کے اصل **v0.157.1 Lobelia** Windows run میں **4033total،4009PASS،24FAIL،0skip،7m37s**۔ `CatalogTests.CatalogOrderMigration_PreservesAnExistingCompanyAndProductLink` line220 پر MigrationRunner.ApplyPending نے `SQLite Error 1: no such table: main.units` دیا۔ موجودہ اجازت `next` صرفاسیCatalogfailureکیلئےہے؛ProvisionalMoneymigrationاورStartupکی20ناکامیوںکیاصلاحاسحصےمیںنہیںکی۔

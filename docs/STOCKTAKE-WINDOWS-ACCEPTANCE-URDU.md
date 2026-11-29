@@ -1,5 +1,7 @@
 # StockTake — مالک/Windows tester کی acceptance checklist
 
+> **PT-113:** actualv0.158.1Windows4038PASS/21FAIL/4059،7m50s؛StockTake305کےکسیcaseکانامfailedlistمیںنہیں،مگرWPF/printer/liveacceptanceثابتنہیں۔ موجودہv0.158.3/4079متوقعrerunUNRUN؛صرفProvisionalMoneytestfixtureاصلاح،StockTake/39SQLاصل۔ [ثبوت/حدود](PROVISIONAL-MIGRATION-FIXTURE-URDU.md)۔
+
 > **PT-112:** موجودہ v0.158.2 Scilla/4079 متوقع؛20guide-sidebarcasesاضافی،StockTake305cases/39migrationsاصل۔ GuideStep3 sourceمیں،Windows/WPF/testsUNRUN؛[حدود](GUIDE-REDESIGN-STEP3-URDU.md)۔
 
 > **PT-111:** موجودہ v0.158.1 Primula/4059 متوقع؛14 guide-page cases اضافی،StockTake305 cases/39 migrations اصل۔ GuideStep2 source میں،Windows/WPF/tests UNRUN؛[حدود](GUIDE-REDESIGN-STEP2-URDU.md)۔
