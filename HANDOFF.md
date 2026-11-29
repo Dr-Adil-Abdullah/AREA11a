@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-99 — صرف پرانیFound/legacyApplyکاجائزہ:** ✅40محدودcurrent/historical-rowSQLplansاور8الگDESIGNONLYcontrols؛oldinvalidFoundrowکافریشreview/stockguardاسکیeligibilityثابتنہیںکرتا،10+GINTI12=22خطرہباقی۔ [ثبوت/اگلامحدودpreflightمنصوبہ](docs/STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md)۔ Code/tests/39migrations/versionاصل؛v0.154.0/3943C#/WindowsUNRUN،3418PASSتاریخیثابت۔ اگلیاجازتپرcountedFoundکیno-batchwhole-setApplypreflight؛D-120/A/D-121/A/uncountedcontractبرقرار،scope/active-lifecycleالگباقی،نیاD-122یاMCQنہیں؛6/installerنہیں۔
+
 > **⏳ PT-98 — v0.154.0 Dahlia / D-121-A:** مالک نےAمنتخبکیا؛نئیFoundrowsکیلئےsharedno-batch(inactive/zeroبھیمنع)/storedscope/any-sheetpredicate،currentwrite-Txrecheck،checkedsearchfailure≠emptyاورguardedDesktoplistسورس میں۔ ✅144static،40نئیlexicalmutations/68نئےPythonplansصرفمحدودثبوت؛⏳38نئےC#cases/3943suite/WindowsWPFUNRUN،مالککا3418PASSثابت۔ [تفصیل/گزشتہتینcheckpoints/باقی](docs/STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ D-120/A/39migrations/مالیحساباصل؛پرانیغلط-eligibleFoundrowsخوددرستنہیںہوئیں،اگلیاجازتپرانکیlegacyApplyreview؛باقی1تا5کھلے،6/installerنہیں۔ نیچےPT-97کاجوابباقیابصرفتاریخیہے۔
 
 > **⏳ PT-97 — صرف Found eligibility/legacy جائزہ:** ✅36 محدود extracted-SQL plans؛fresh search سے پہلے آئی batch بھی Found/GINTI بن سکتی ہے،scope اور picker fail-empty کی حدود درج۔ یہ fix یا C#/WPF PASS نہیں۔ [جائزہ،ثبوت اور ایک A/B سوال](docs/STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)؛inactive batch history کے لیے A بالکل no-batch (تجویز)،B no-active-batch؛جواب باقی،D-121 منتخب نہیں۔ Code/tests/39 migrations/version اصل،v0.153.0/3905 UNRUN؛مالک کا3418PASS ثابت۔ اگلا حصہ صرف جواب اور نئی اجازت کے بعد bounded eligibility/read اصلاح؛D-120/A برقرار،باقی1تا5/Windows کھلے،6/installer نہیں۔ نیچے پرانے checkpoints تاریخی ہیں۔
@@ -465,6 +467,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**موجودہ اگلا قدم / PT-99:** پرانیFound/legacyApplyreviewمکمل،implementationنہیں۔ اگلیاجازتپرsharedApplyکےcountedNULL-batchrowsکیلئےany-batchوجودکیwhole-setpreflightقبلہرstock/movement/status/auditwrite؛zeroبھیcounted،uncountedپرنیاglobalblockنہیں،closedhistoryنہیںبدلنی۔ [PT-99/ثبوت/حدود](docs/STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md)۔ D-120/AاورD-121/Aجواباتموجود؛دوبارہسوالنہیں۔ Scope/active-lifecyclepolicyالگباقی؛v0.154.0/3943UNRUN۔ نیچےپرانےimmediateparagraphsتاریخیہیں۔
 
 **موجودہ اگلا قدم / PT-98:** D-121/A کا جواب آچکا اورنئیFound eligibility/read کیboundedsourceimplementationمکمل؛یہسوالدوبارہنہیں۔ اگلیاجازتپرفقطpre-existingineligibleFoundrowsاورlegacyApplyکاreview،نہخاموشrebase/datarepairنہنئیpolicy۔ [PT-98/حدود](docs/STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)؛3943C#/WindowsUNRUN،3418PASSثابت۔ نیچےPT-97/پرانےimmediateparagraphsتاریخیہیں۔
 

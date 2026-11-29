@@ -1,5 +1,7 @@
 # PT-98 — D-121/A: Found eligibility اور واضح search outcome
 
+> **PT-99 follow-up — صرف جائزہ:** وعدہ شدہپرانیFound/legacyApplyreviewمکمل؛[40محدودSQLplans،8الگDESIGNcontrolsاوراگلاpreflightمنصوبہ](STOCKTAKE-LEGACY-FOUND-APPLY-REVIEW-URDU.md)۔ پرانیinvalidbaselineکیeligibilityابھیApplyمیںrefuseنہیں؛یہfollow-upfixنہیں۔ PT-98کےsourceنفاذاوراسکےruntimeباقیحدودالگبرقرار۔
+
 **⏳ v0.154.0 Dahlia،2026-11-10؛حصہ5 کے اندر محدود implementation۔** مالک نے پہلے `next` سے اگلے حصے کی اجازت،پھر PT-97 کے واحد سوال کا **a** جواب دیا۔ [D-121/A](OWNER-DECISIONS.md#decision-d-121) درج؛B منتخب نہیں۔ یہ پوری StockTake،حصہ1تا5،Windows/WPF یا installer کی تکمیل نہیں۔ [اصل جائزہ](STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md) کے answer-pending جملے اب تاریخی ہیں۔
 
 ## سورس میں کیا بدلا
