@@ -1,5 +1,7 @@
 # مالک کے تمام درج شدہ فیصلے — مکمل index
 
+> **⏳ PT-98 — v0.154.0 Dahlia / D-121-A:** مالک نےAمنتخبکیا؛نئیFoundrowsکیلئےsharedno-batch(inactive/zeroبھیمنع)/storedscope/any-sheetpredicate،currentwrite-Txrecheck،checkedsearchfailure≠emptyاورguardedDesktoplistسورس میں۔ ✅144static،40نئیlexicalmutations/68نئےPythonplansصرفمحدودثبوت؛⏳38نئےC#cases/3943suite/WindowsWPFUNRUN،مالککا3418PASSثابت۔ [تفصیل/گزشتہتینcheckpoints/باقی](STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ D-120/A/39migrations/مالیحساباصل؛پرانیغلط-eligibleFoundrowsخوددرستنہیںہوئیں،اگلیاجازتپرانکیlegacyApplyreview؛باقی1تا5کھلے،6/installerنہیں۔ نیچےPT-97کاجوابباقیابصرفتاریخیہے۔
+
 > **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
 
 
@@ -17,11 +19,13 @@
 
 ## 1.1 — فہرست کی حد اور نسبت
 
-✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119اورD-120 کے بعد120 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
+✅ اصل رجسٹر کے D-01 تاD-116 کے116 canonical headings پورے ملے؛آج کی صریح reporting ہدایت D-117،D-118،D-119،D-120 اورD-121 کے بعد121 numbered decisions ہیں،اورذیل میں پانچ بنیادی D-00 اصول بھی۔ ہر link اصل محفوظ entry پر کھلتا ہے۔ کوئی ID دوبارہ نہیں،کوئی درمیانی ID غائب نہیں۔ اس میں موجود ہونا code/test/Windows completion کا دعویٰ نہیں۔
 
 ⏳ “ڈارک اسٹریم” کے نام سے الگ مستند author mapping یا الگ فراہم کردہ گفتگو دستیاب نہیں؛کسی شخص/ایجنٹ کی نسبت ایجاد نہیں کی۔ یہ تمام **دستیاب درج شدہ** فیصلوں کی فہرست ہے،کسی غیرموصولہ بیرونی chat کا دعویٰ نہیں۔ Unnumbered checkpoint notes اصل فائل میں تاریخی ترتیب سے محفوظ ہیں؛انہیں حذف نہیں کیا۔
 
 ## 1.2 — تازہ فیصلہ اور supersession پہلے
+
+- D-121/A: Found صرف بالکل no-batch record؛inactive/zero history بھی منع،stored scope/any-sheet exclusion،checked search failure الگ۔
 
 - D-120 StockTakeمیںمتعلقہstockبدلےتوپوراApplyروکیں،cancel/new/recount(A)؛نہخاموشrebaseنہBoverwrite۔
 - D-119 Startupmodeکیunknownreadپرmanual+warning(C)؛D-118/AصرفالگFocusGuardکےلیےبرقرار۔
@@ -170,3 +174,4 @@
 |D-118|Focus Guard کی غیر مصدقہ read پر آخری تصدیق شدہ حالت (A)،ابتدائیunknownپرعارضیOnاورwarning|[محفوظ entry](OWNER-DECISIONS.md#decision-d-118)|
 |D-119|Startup mode کی غیر مصدقہ read پر عارضی manual اور warning (C)،الگFocusGuardبرقرار|[محفوظ entry](OWNER-DECISIONS.md#decision-d-119)|
 |D-120|StockTakeمیںمتعلقہstockchangeپرApplyروکیں،پرانیsheetمحفوظ،cancel/new/recount(A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-120)|
+|D-121|StockTake Found میں بالکل کوئی batch record نہ ہو،inactive/zero بھی منع (A)|[محفوظ entry](OWNER-DECISIONS.md#decision-d-121)|

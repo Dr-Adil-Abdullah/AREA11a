@@ -32,6 +32,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     private StockTakeSessionEditForm? _sessionEdit;
     private StockTakeApplyReceipt? _appliedReceipt;
     private bool _reviewReady;
+    private bool _foundSearchReady;
     private int? _reviewSessionId;
     private int? _openNoteSessionId;
 
@@ -697,23 +698,45 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     {
         if (CountPageBlocked()) return;
         if (!RequireReviewedSession()) return;
-        Found.Clear();
-
-        if (_session is null)
+        // Same local read-handoff exclusion as Load: callbacks cannot post a partial candidate list.
+        _postingInProgress = true;
+        _foundSearchReady = false;
+        _foundProduct = null;
+        try
         {
-            SetStatus("Open a stock-take first.", true);
-            return;
+            Found.Clear();
+            OnPropertyChanged(nameof(FoundProduct));
+            if (_session is null || !_session.IsOpen)
+            {
+                SetStatus("Open a stock-take first. Closed sheets cannot add Found medicines.", true);
+                return;
+            }
+            var sessionId = _session.Id;
+            var text = FoundText;
+            var result = _services.StockTake.LoadFound(_user, sessionId, text);
+            if (!result.Ok || result.Value is null)
+            {
+                SetStatus(result.Error ?? "The Found search failed. Input kept; search again before Add.", true);
+                return;
+            }
+            foreach (var product in result.Value)
+            {
+                product.PhotoPath = _services.Photos.CoverPath(product.PhotoFileName);
+                Found.Add(product);
+            }
+            SetStatus(Found.Count == 0
+                ? "No eligible medicine matches: Found requires no batch history and this session's scope."
+                : Found.Count + " eligible medicine(s) - pick one and press Add.", false);
+            _foundSearchReady = true; // Only after every collection/property/status callback finished.
         }
-
-        foreach (var product in _services.StockTake.NotOnSheet(_user, _session.Id, FoundText))
+        catch (Exception exception)
         {
-            product.PhotoPath = _services.Photos.CoverPath(product.PhotoFileName);
-            Found.Add(product);
+            _foundSearchReady = false;
+            _foundProduct = null;
+            _services.Log.Error("The Found search display could not finish.", exception);
+            SetStatus("The Found search did not finish. Input kept; search again before Add.", true);
         }
-
-        SetStatus(Found.Count == 0
-            ? "No other medicine matches that name."
-            : Found.Count + " medicine(s) not on the sheet - pick one and press Add.", false);
+        finally { _postingInProgress = false; }
     }
 
     private void AddFound() => RunPosting(AddFoundOnce);
@@ -724,7 +747,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         if (!RequireReviewedSession()) return;
         var sessionId = _session?.Id;
         var selected = FoundProduct;
-        if (!sessionId.HasValue || selected is null || selected.EditVersion is null)
+        if (!_foundSearchReady || _session is not { IsOpen: true } || !sessionId.HasValue
+            || selected is null || !Found.Contains(selected) || selected.EditVersion is null)
         {
             SetStatus("Search again and pick a medicine for this session first.", true);
             return;

@@ -10685,6 +10685,62 @@ def check_startup_runtime_compatibility():
 
 
 
+def check_stocktake_found_eligibility():
+    """D-121/A lexical contracts only; not execution or C# compilation."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Found eligibility ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    need(service, ['public ServiceResult<IReadOnlyList<Product>> LoadFound(',
+        'var result = LoadFound(user, sessionId, term);',
+        'return result.Ok && result.Value is not null ? result.Value.ToList() : new List<Product>();',
+        'if (!session.IsOpen) throw new ValidationException(',
+        'var products = ReadFoundProducts(connection, sessionId, null, text);',
+        'ServiceResult<IReadOnlyList<Product>>.Success(products.AsReadOnly())',
+        'catch (ValidationException exception) { return ServiceResult<IReadOnlyList<Product>>.Fail(exception.Message); }',
+        'ServiceResult<IReadOnlyList<Product>>.Fail("The Found search failed.',
+        'if (ReadFoundProducts(connection, sessionId, productId, string.Empty).Count != 1)',
+        "JOIN stock_takes t ON t.id=@sessionId AND t.status='open'",
+        'WHERE p.active = 1', 'AND (@productId IS NULL OR p.id=@productId)',
+        "AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)",
+        'AND (t.category_id IS NULL OR p.category_id=t.category_id)',
+        'AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.product_id=p.id)',
+        'AND NOT EXISTS (SELECT 1 FROM stock_take_items i WHERE i.stock_take_id = @sessionId AND i.product_id = p.id)',
+        "AND (@term = '' OR p.name LIKE @like)", 'LIMIT 40;',
+        'p.cost_paisa,r.revision,p.room,p.category_id',
+        'if (_db.Sessions.Enabled)',
+        'if (ReadFoundProducts(connection, sessionId, product.Id, string.Empty).Count == 1)'], 'Core')
+    add = service.split('public ServiceResult AddFound(',1)[1].split('public ServiceResult Count(',1)[0]
+    order = ['SnapshotReadAccess.Require', 'RequireFoundEdit(connection', 'ReadFoundProducts(connection', 'INSERT INTO stock_take_items', 'CaptureStockGuard(connection']
+    indexes = [add.find(x) for x in order]
+    if min(indexes)<0 or indexes!=sorted(indexes): FAILURES.append('Found eligibility must precede write/baseline in current authorized Tx')
+    if service.count('ReadFoundProducts(connection,') != 3: FAILURES.append('Found picker and Add must share one predicate')
+    search = vm.split('private void SearchFound()',1)[1].split('private void AddFound()',1)[0]
+    need(vm, ['private bool _foundSearchReady;',
+        'if (!_foundSearchReady || _session is not { IsOpen: true } || !sessionId.HasValue',
+        '|| selected is null || !Found.Contains(selected) || selected.EditVersion is null)'], 'candidate guard')
+    need(search, ['if (CountPageBlocked()) return;', 'if (!RequireReviewedSession()) return;',
+        '_postingInProgress = true;', '_foundSearchReady = false;', '_foundProduct = null;',
+        'if (_session is null || !_session.IsOpen)', 'StockTake.LoadFound(_user, sessionId, text)',
+        'if (!result.Ok || result.Value is null)', 'SetStatus(result.Error ??',
+        '_foundSearchReady = true;', 'catch (Exception exception)', 'finally { _postingInProgress = false; }'], 'Desktop read')
+    if 'StockTake.NotOnSheet(' in vm: FAILURES.append('Desktop must not use fail-empty legacy picker')
+    if search.find('_foundSearchReady = false;')>search.find('Found.Clear();'): FAILURES.append('Invalidate before candidate callbacks')
+    if search.find('_foundSearchReady = true;')<search.find('SetStatus(Found.Count == 0'): FAILURES.append('Candidate ready only after final status callback')
+    tests = (DOTNET / 'Area11.Tests/StockTakeFoundEligibilityTests.cs').read_text()
+    for name in ('AnyBatchIncludingInactiveZeroAndHistoricalNegativeIsIneligible',
+                 'DeliveryBeforeFreshSearchCannotBecomeNewZeroBookGinti',
+                 'StoredRoomAndCategoryScopeIsSharedByPickerAndLegacyWriter',
+                 'ScopedProductMoveAfterSearchRejectsBothCheckedAndLegacyAdd',
+                 'MissingOrClosedSessionIsFailureNotVerifiedEmpty',
+                 'ReadSchemaFailureIsNotEmptySuccessOrRawSqlError',
+                 'AuthenticatedHostRequiresProofAndStillRejectsUnversionedAdd',
+                 'StockGuardAfterAddStillRefusesEntireApplyWithoutRebase'):
+        if name not in tests: FAILURES.append('Found public regression missing ' + name)
+    REPORT.append('D-121/A Found:shared no-batch including inactive/zero,stored scope/any-sheet exclusion,current Tx recheck,checked empty-vs-failure and guarded Desktop candidates;38 C# cases UNRUN,not runtime/legacy/full StockTake certification')
+
+
 def check_stocktake_apply_intent():
     """Lexical/order tripwires only; NOT C#/provider/authorization/WPF execution."""
     def need(text, tokens, label):
@@ -11167,6 +11223,7 @@ def main() -> int:
     check_session_telemetry_outcomes()
     check_stocktake_stock_guard()
     check_stocktake_count_edit()
+    check_stocktake_found_eligibility()
     check_stocktake_apply_intent()
     check_stocktake_session_mutations()
     check_csharp_grammar()

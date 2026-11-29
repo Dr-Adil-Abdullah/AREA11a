@@ -1,5 +1,5 @@
 {
-  "version": "R3",
+  "version": "R4",
   "date": "2026-11-10",
   "topics": [
     {
@@ -3492,6 +3492,11 @@
         {
           "kind": "paragraph",
           "text": "v0.151.0: Save/Clear پر نئی گنتی یا pack/unit context بدل جائے تو رکیں۔ Review this row (keep input) سے اسی row کا تازہ count/pack دیکھ کر نیا ارادہ کریں؛Discard typed input only صرف local input چھوڑتا ہے،محفوظ count نہیں۔ Unconfirmed یا SAVED cleanup failure پر دوبارہ نہ لکھیں؛پہلے sheet/history verify کریں۔ یہ checked Desktop کی محدود source حفاظت ہے،legacy automation یا پوری StockTake/Windows تکمیل نہیں۔",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "v0.154.0 / D-121/A: Found صرف active دوا کے لیے ہے جس کا کوئی batch record نہ ہو،حتیٰ کہ پرانا inactive یا zero batch بھی نہیں؛دوا اسی session کے محفوظ room/category میں ہو اور sheet پر پہلے سے نہ ہو۔ Search کی خرابی no-match نہیں؛input محفوظ رکھ کر واضح نئی search کریں۔ صرف نئی موزوں Found row کو count کریں؛پرانی مشتبہ open Found sheet خود درست نہیں ہوئی،اسے Apply نہ کریں،cancel/new/recount کریں۔ یہ محدود source حفاظت ہے،اصل Windows جانچ باقی ہے۔",
           "rows": []
         }
       ],

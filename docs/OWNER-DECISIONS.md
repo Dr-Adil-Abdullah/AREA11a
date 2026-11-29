@@ -1,5 +1,7 @@
 # AREA11 — مالک کے فیصلے (ایک ہی فائل میں تمام معلومات)
 
+> **⏳ PT-98 — v0.154.0 Dahlia / D-121-A:** مالک نےAمنتخبکیا؛نئیFoundrowsکیلئےsharedno-batch(inactive/zeroبھیمنع)/storedscope/any-sheetpredicate،currentwrite-Txrecheck،checkedsearchfailure≠emptyاورguardedDesktoplistسورس میں۔ ✅144static،40نئیlexicalmutations/68نئےPythonplansصرفمحدودثبوت؛⏳38نئےC#cases/3943suite/WindowsWPFUNRUN،مالککا3418PASSثابت۔ [تفصیل/گزشتہتینcheckpoints/باقی](STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ D-120/A/39migrations/مالیحساباصل؛پرانیغلط-eligibleFoundrowsخوددرستنہیںہوئیں،اگلیاجازتپرانکیlegacyApplyreview؛باقی1تا5کھلے،6/installerنہیں۔ نیچےPT-97کاجوابباقیابصرفتاریخیہے۔
+
 > **⏳ موجودہ5 — v0.150.0 Hyacinth/D-120-A:** مالکنےAمنتخبکیا؛متعلقہcountedstockبدلےتوپوراApplyقبلstockwriteروک،پرانیsheetمحفوظ/cancel/new/recount۔ migration038کیstockrevisionevidenceاورOpen/AddFoundbaseline؛legacyunknownبھیrefuse،Count/Refreshسےrebaseنہیں۔ ✅140static/47source-negative scripts/41نئیlexicalmutations/44نئےPythonplansمحدود؛⏳30نئےC#cases/3778suite/WindowsproviderWPFباقی،مالککا3418PASSثابت۔ [PT-90/حدود](STOCKTAKE-STOCK-GUARD-URDU.md)؛staleCount/Clear/باقیStockTakeاورSettingsruntime/guideUIکھلے،6/durableoperationidentity/installerنہیں۔ نیچےPT-89کاجوابباقی/historicalcountsاباسفیصلےسےمتروکہیں۔
 
 
@@ -14,6 +16,14 @@
 > **⏳ تازہ اصل build blocker — v0.134.1 Borage source fix:** مالک کےv0.134.0WindowsrunمیںCorecompileFAIL،1CS0411/3warnings،36.79s؛tests/appنہیںچلے۔ Product.UpdateکےobservedTxمیںexplicitobject?اورno-op/finalreturnnullکی3محدوداصلاحات؛[اصلثبوت/وجہ/حدود](WINDOWS-V1340-BUILD-FAILURE-URDU.md)۔126static/3نئیlexicalregressionsمحدود؛3347C#suiteاوراصلWindowsrerunابھیباقی۔ CustomFieldimplementationpaused؛پہلےیہblocker،پھر1تا5باقی؛6/installerنہیں۔ نیچےv0.134.0/docs-onlyاورپرانےنتائجتاریخیہیں۔
 
 > **⏳ D-117 — موجودہ مکمل حالت پہلے یہاں پڑھیں:** [ہوا/باقی کام،دیر اور عارضی اندازہ](COMPLETE-STATUS-AND-DECISIONS-URDU.md)؛[تمام117 فیصلے + پانچ بنیادی اصول](DECISION-REGISTER-INDEX-URDU.md)؛[اگلا CustomField Update جائزہ شروع](CUSTOM-FIELD-NEXT-SCOPE-URDU.md)۔ Code v0.134.0/3347suiteUNRUN؛اس documentation turn میں production code نہیں بدلا۔ نیچے پرانے checkpoint کے نتائج اور “شروع نہیں” والے جملے اپنے وقت کے تاریخی ہیں،موجودہ منظوری/نتیجہ نہیں؛پہلے1تا5 بند،پھر6۔
+
+<a id="decision-d-121"></a>
+
+## D-121 — Found کے لیے بالکل کوئی batch record نہ ہو (A)
+
+2026-11-10؛PT-97 کے واحد A/B سوال پر مالک کا واضح جواب **a** یعنی **A**۔ StockTake کی Found فہرست اور ہر AddFound public route میں صرف active دوا جو session کے محفوظ room/category scope میں ہو،کسی بھی row کی صورت اسی sheet پر نہ ہو،اور **کوئی batch record موجود نہ ہو**؛پرانا inactive یا zero-quantity batch بھی eligibility ختم کرتا ہے۔ B کا صرف no-active-batch طریقہ منتخب نہیں ہوا۔
+
+یہ الگ bounded eligibility/read اصلاح کی اجازت ہے،پہلے `next` کی اجازت برقرار؛پرانی inactive quantities/history،مالی حساب یا موجودہ stock کو خاموش بدلنا نہیں۔ Search اور write ایک ہی معنی پر،write transaction میں دوبارہ check؛failed search کو verified empty نہ کہیں۔ D-120/A،uncounted≠zero،frozen cost،multiple open sessions،Owner-only/once-only Apply اورsessions-enabled authentication برقرار۔ Disabled-host compatibility کی optional-null CAS signature برقرار مگر eligibility bypass نہیں۔ No-batch کا مطلب موجودہ records کی عدم موجودگی ہے،raw SQL سے حذف شدہ مکمل تاریخی واقعے کی forensic guarantee نہیں۔ [اصل سوال/جائزہ](STOCKTAKE-FOUND-ELIGIBILITY-REVIEW-URDU.md)؛نفاذ/جانچ کی حالت اگلے checkpoint میں الگ،یہ خود runtime PASS نہیں۔
 
 <a id="decision-d-120"></a>
 

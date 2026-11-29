@@ -127,7 +127,7 @@
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="Found on the shelf, not in the book" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="A medicine the shop never received gets its own GINTI batch when you apply."
+                            <TextBlock Text="Only medicines with no batch record, including inactive or zero batches, in this session's scope. A counted Found row gets a GINTI batch on Apply."
                                        Style="{StaticResource FieldHint}" />
 
                             <DockPanel Margin="0,4,0,0">

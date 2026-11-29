@@ -1,5 +1,7 @@
 # PT-97 — Found picker،service eligibility اور legacy حدود کا جائزہ
 
+> **PT-98 follow-up:** مالک نے **A** منتخب کیا؛[D-121/A](OWNER-DECISIONS.md#decision-d-121) درج اور[محدود source implementation/ثبوت/باقی](STOCKTAKE-FOUND-ELIGIBILITY-OUTCOME-URDU.md)۔ نیچے unanswered/no-D-121/no-code جملے PT-97 کے تاریخی جائزے کی حالت ہیں،موجودہpendingسوالنہیں۔ پرانیineligibleFoundrowsکیretroactiverepairابھیاسfixکادعویٰنہیں۔
+
 **⏳ صرف جائزہ؛v0.153.0 Clematis / 3905 written C# cases برقرار۔** مالک کے `next` پر [PT-96 کے اگلے محدود کام](STOCKTAKE-APPLY-INTENT-OUTCOME-URDU.md) کا جائزہ؛production code،tests،tools،39 migrations،version،رنگ،runners یا مالی حساب نہیں بدلے۔ یہ اصلاح،نئی release یا Windows منظوری نہیں۔
 
 ## ✅ کیا ثابت ہوا،⏳ کیا نہیں

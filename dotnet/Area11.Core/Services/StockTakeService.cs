@@ -190,6 +190,11 @@ WHERE stock_take_id = @sessionId AND product_id = @productId AND batch_id IS NUL
                     throw new ValidationException(product + " is already on this sheet.");
                 }
 
+                // D-121/A: identical eligibility to the picker, rechecked inside the write Tx.
+                // Applies even to sessions-disabled unversioned callers; never baseline existing stock as book zero.
+                if (ReadFoundProducts(connection, sessionId, productId, string.Empty).Count != 1)
+                    throw new ValidationException("This medicine is not eligible for Found. It must match this session's scope, have no batch record (including inactive or zero), and not be on the sheet. Refresh and review; no stock was changed.");
+
                 _db.Execute(connection, @"
 INSERT INTO stock_take_items(stock_take_id, product_id, batch_id, system_qty_base, system_cost_paisa, created_at)
 VALUES(@sessionId, @productId, NULL, 0, (SELECT cost_paisa FROM products WHERE id = @productId), @at);",
@@ -779,19 +784,26 @@ ORDER BY t.id DESC;");
         }
     }
 
-    /// <summary>Searches medicines that are not on the sheet, for "found on the shelf".</summary>
+    /// <summary>Searches medicines for legacy catalogue compatibility; only eligible rows carry tokens;
+    /// Desktop uses LoadFound to distinguish a verified empty result from a failed read.</summary>
     public List<Product> NotOnSheet(User? user, int sessionId, string? term = null)
     {
+        if (_db.Sessions.Enabled)
+        {
+            var result = LoadFound(user, sessionId, term);
+            return result.Ok && result.Value is not null ? result.Value.ToList() : new List<Product>();
+        }
+        // Disabled-host catalogue compatibility: old clients/tests use this for variant/cost metadata,
+        // even without a session or with already-batched products. It is NOT an eligibility promise.
+        // Only actually eligible rows receive a Found token; every Add still rechecks D-121/A.
         var text = (term ?? string.Empty).Trim();
-
         try
         {
             return _db.Snapshot(connection =>
             {
-
-            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
-            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
-            var products = _db.Query<Product>(connection, @"
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var products = _db.Query<Product>(connection, @"
 SELECT p.id AS id, p.name AS name, p.base_unit AS baseUnit, p.box_strips AS boxStrips,
        p.strip_tablets AS stripTablets, p.cost_paisa AS costPaisa, p.retail_paisa AS retailPaisa,
        p.reorder_level AS reorderLevel, p.active AS active, p.strength_value AS strengthValue,
@@ -801,25 +813,80 @@ WHERE p.active = 1
   AND (@term = '' OR p.name LIKE @like)
   AND NOT EXISTS (SELECT 1 FROM stock_take_items i WHERE i.stock_take_id = @sessionId AND i.product_id = p.id)
 ORDER BY p.name COLLATE NOCASE
-LIMIT 40;", new { term = text, like = "%" + text + "%", sessionId });
-            foreach (var product in products)
-            {
-                product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));
-                product.CostKnown = canSeeCost;
-                if (!canSeeCost) product.CostPaisa = 0;
-                product.MarginKnown = false;
-                product.MarginPercent = 0;
-            }
-            return products;
+LIMIT 40;", new { sessionId, term = text, like = "%" + text + "%" });
+                foreach (var product in products)
+                {
+                    if (ReadFoundProducts(connection, sessionId, product.Id, string.Empty).Count == 1)
+                        product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));
+                    product.CostKnown = canSeeCost;
+                    if (!canSeeCost) product.CostPaisa = 0;
+                    product.MarginKnown = false;
+                    product.MarginPercent = 0;
+                }
+                return products;
             });
         }
         catch (ValidationException) { return new List<Product>(); }
         catch (Exception exception)
         {
-            _log.Error("The medicines missing from the sheet could not be searched.", exception);
+            _log.Error("The legacy Found catalogue could not be searched.", exception);
             return new List<Product>();
         }
     }
+
+    /// <summary>Coherent authorized, open-session Found search. D-121/A: no batch record at all,
+    /// in the stored scope, not already on the sheet. Tokens are comparison evidence, not eligibility.</summary>
+    public ServiceResult<IReadOnlyList<Product>> LoadFound(User? user, int sessionId, string? term = null)
+    {
+        var text = (term ?? string.Empty).Trim();
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+                var session = LoadSession(connection, sessionId)
+                    ?? throw new ValidationException("That stock-take was not found. Keep your input and review the session.");
+                if (!session.IsOpen) throw new ValidationException("Only an open stock-take can search for Found medicines. Review history instead.");
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var products = ReadFoundProducts(connection, sessionId, null, text);
+                foreach (var product in products)
+                {
+                    product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));
+                    product.CostKnown = canSeeCost;
+                    if (!canSeeCost) product.CostPaisa = 0;
+                    product.MarginKnown = false;
+                    product.MarginPercent = 0;
+                }
+                return ServiceResult<IReadOnlyList<Product>>.Success(products.AsReadOnly());
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<IReadOnlyList<Product>>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The medicines eligible for Found could not be searched.", exception);
+            return ServiceResult<IReadOnlyList<Product>>.Fail("The Found search failed. Keep your input and search again; no candidates were verified.");
+        }
+    }
+
+    // The ONE business predicate for both authorized picker snapshots and every AddFound route.
+    // Filtering precedes LIMIT, so ineligible alphabetical matches cannot hide an eligible candidate.
+    private List<Product> ReadFoundProducts(SqliteConnection connection, int sessionId, int? productId, string text) =>
+        _db.Query<Product>(connection, @"
+SELECT p.id AS id, p.name AS name, p.base_unit AS baseUnit, p.box_strips AS boxStrips,
+       p.strip_tablets AS stripTablets, p.cost_paisa AS costPaisa, p.retail_paisa AS retailPaisa,
+       p.reorder_level AS reorderLevel, p.active AS active, p.strength_value AS strengthValue,
+       p.strength_unit AS strengthUnit, p.pack_size_label AS packSizeLabel
+FROM products p
+JOIN stock_takes t ON t.id=@sessionId AND t.status='open'
+WHERE p.active = 1
+  AND (@productId IS NULL OR p.id=@productId)
+  AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)
+  AND (t.category_id IS NULL OR p.category_id=t.category_id)
+  AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.product_id=p.id)
+  AND NOT EXISTS (SELECT 1 FROM stock_take_items i WHERE i.stock_take_id = @sessionId AND i.product_id = p.id)
+  AND (@term = '' OR p.name LIKE @like)
+ORDER BY p.name COLLATE NOCASE
+LIMIT 40;", new { sessionId, productId, term = text, like = "%" + text + "%" });
 
     // ------------------------------------------------------------------ helpers
 
@@ -989,7 +1056,7 @@ WHERE p.id=@id AND p.active=1;", new { id = productId }) != 1)
             throw new ValidationException(SessionEditChanged);
         return sessionId.ToString(CultureInfo.InvariantCulture) + "|" + SessionEditFingerprint(connection, sessionId)
             + "|" + _db.Fingerprint(connection, @"
-SELECT p.id,p.name,p.active,p.base_unit,p.box_strips,p.strip_tablets,p.cost_paisa,r.revision
+SELECT p.id,p.name,p.active,p.base_unit,p.box_strips,p.strip_tablets,p.cost_paisa,r.revision,p.room,p.category_id
 FROM products p JOIN stock_take_pack_revisions r ON r.product_id=p.id WHERE p.id=@id;", productId)
             + "|" + StockGuard(connection, productId, null);
     }

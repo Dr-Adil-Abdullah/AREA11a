@@ -569,7 +569,7 @@ A560+B560=1120، Extra20، وصول1100۔ پہلے واپس آنے والی A ک
 
 1. counting کے وقت کاروباری حرکت روک کر سب کو بتائیں۔ Stock-take میں Room خالی تو پوری دکان، ورنہ متعلقہ کمرہ؛ Open ST session۔ ایک جاری گنتی کے درمیان خریدوفروخت ہو تو جسمانی گنتی دوبارہ ملانا پڑ سکتی ہے۔
 2. Print count sheet سے شیلف گنیں؛ ہر medicine/batch کی اصل تعداد درج کریں۔ Counted quantity میں درست Unit اور Note دے کر Save this count۔ Clear this count دوبارہ گننے کے لیے ہے، shelf سے چیز مٹانے کے لیے نہیں۔
-3. Book، Counted، Diff اور Value دیکھیں؛ Only rows with a difference مدد دیتا ہے۔ کوئی چیز shelf پر ہے مگر book میں نہیں تو Found on the shelf… سے اصل product منتخب کریں؛ apply پر اس کے لیے GINTI batch بن سکتا ہے۔
+3. Book، Counted، Diff اور Value دیکھیں؛ Only rows with a difference مدد دیتا ہے۔ Found on the shelf صرف active دوا کے لیے ہے جس کا کوئی batch record نہ ہو،پرانا inactive یا zero بھی نہیں؛دوا اسی session کے محفوظ scope میں اور sheet سے باہر ہو۔ Search ناکام ہو تو no-match نہ سمجھیں؛input محفوظ رکھ کر نئی search کریں۔ موزوں found row کی گنتی پر Apply میں GINTI batch بن سکتا ہے (D-121/A)۔ پرانی مشتبہ Found sheet خود درست نہیں ہوئی؛cancel/new/recount کریں۔
 4. صرف manager counting/cancel کی مجاز حدود میں کام کرے؛ **Apply this stock-take صرف مالک**۔ ہر row، shortage/excess اور cost اثر دیکھ کر ایک بار apply کریں۔ counted quantity کو حقیقی غیر منفی گنتی رکھیں۔
 5. Apply کے بعد book count کے مطابق corrections اور audit بنتا ہے؛ دوبارہ apply نہیں۔ Cancel کے لیے وجہ لازم ہے۔ Earlier counts سے تاریخ ملتی ہے۔ غلط count کو صحیح دکھانے کے لیے بار بار sessions نہ بنائیں۔
 
