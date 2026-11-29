@@ -10554,7 +10554,7 @@ def check_startup_recovery_outcomes():
     for forbidden in ('RecordStandalone(', 'FocusGuardService.GuardKey', 'SaveSystemStartupMode(', 'exception.Message'):
         if forbidden in save: FAILURES.append('Startup recovery cannot use old separate audit/other key/leak: ' + forbidden)
     verify = settings.split('    internal bool MatchesStartupRecovery(', 1)[1].split('    /// <summary>Current local Settings reader;', 1)[0]
-    need(verify, ['return _db.Read(connection =>', 'RequireEdit(connection, receipt, new[] { StartupService.ModeKey });',
+    need(verify, ['return _db.Tx(connection =>', 'RequireEdit(connection, receipt, new[] { StartupService.ModeKey });',
         'receipt.GetRaw(StartupService.ModeKey) == JsonSerializer.Serialize(StartupService.Manual)',
         'catch (Exception) { return false; }'], 'receipt verification not current-form rebase')
     service = (DOTNET / 'Area11.Core/Services/StartupService.cs').read_text()

@@ -1,5 +1,7 @@
 # ⏳ PT-86 — Shift-at-startup recovery کا صحیح نتیجہ
 
+> **تازہ PT-114:** [Startup receipt transaction کی محدود سورس اصلاح](STARTUP-RECOVERY-TRANSACTION-URDU.md)؛Readسےwrite-guardپورانہیںہوتاتھا،ابTx۔ اصلWindowsنتیجہ4038PASS/21FAIL/4059،نیاv0.158.4/4079rerunUNRUN؛تمامپرانےtestsاصل،نہpolicyبائیپاسنہguidegridشروع۔
+
 **v0.147.0 Cowslip · 2026-11-10 · منظورشدہ5.1 کا محدود recovery checkpoint۔**
 LegacyStartup/recoveryکےجائزےمیںاسحصےکانفاذصرفحقیقیShift-recoveryراستےپرہے۔ پراناcompatibility `SetMode` اورinstaller `SetMachineAutoStart` **نہیںبدلے**؛انکومحفوظیاپوراStartupمکملنہیںکہا۔ حصہ6/installerشروعنہیں۔
 

@@ -1,5 +1,7 @@
 # PT-113 — اصل v0.158.1 Windows نتیجہ؛ ProvisionalMoney کی تاریخی test fixture
 
+> **تازہ PT-114:** [Startup receipt transaction کی محدود سورس اصلاح](STARTUP-RECOVERY-TRANSACTION-URDU.md)؛Readسےwrite-guardپورانہیںہوتاتھا،ابTx۔ اصلWindowsنتیجہ4038PASS/21FAIL/4059،نیاv0.158.4/4079rerunUNRUN؛تمامپرانےtestsاصل،نہpolicyبائیپاسنہguidegridشروع۔
+
 ## مالک کا نیا اصل ثبوت
 
 | چیز | اصل بھیجا ہوا نتیجہ |

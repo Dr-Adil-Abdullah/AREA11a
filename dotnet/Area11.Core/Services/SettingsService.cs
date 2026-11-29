@@ -399,7 +399,9 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     {
         try
         {
-            return _db.Read(connection =>
+            // RequireEdit needs an owning write transaction. Read/Snapshot cannot satisfy that guard.
+            // This transaction only checks the original receipt; it ends BEFORE Windows cleanup.
+            return _db.Tx(connection =>
             {
                 RequireEdit(connection, receipt, new[] { StartupService.ModeKey });
                 return receipt.GetRaw(StartupService.ModeKey) == JsonSerializer.Serialize(StartupService.Manual);
