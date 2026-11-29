@@ -20,6 +20,25 @@ def check(condition, message):
     checks += 1
 
 
+def opening_test_matches_reviewed_bundle(source, bundle):
+    """Pin test expectations independently; bounded source parity, not C# execution."""
+    try:
+        body = source.split('public void OpeningDataHasExactlySixRoots()', 1)[1].split('\n    [Fact]', 1)[0]
+    except IndexError:
+        return False
+    tokens = [
+        'Assert.Equal(6, Read(Bundle()).Roots.Count);',
+        'Assert.Equal(6, packaged.Roots.Count);',
+        f'Assert.Equal("{bundle["version"]}", packaged.Version);',
+        f'Assert.Equal("{bundle["date"]}", packaged.Date);',
+        'Assert.Equal(new[] { "sales", "stock", "customers", "money", "system", "basics" },\n'
+        '            packaged.Roots.Select(topic => topic.Id).ToArray());',
+    ]
+    tokens += [f'Assert.NotEmpty(packaged.Find("{topic}")!.Blocks);'
+               for topic in ('sales.no-bill', 'system.settings.printing', 'basics.login')]
+    return all(token in body for token in tokens)
+
+
 class MainText(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -59,6 +78,9 @@ def main():
     book_text = ' '.join(book_parser.fragments)
     authored = json.loads((ROOT / 'docs/guide/guide-source.json').read_text())
     check((bundle['version'], bundle['date']) == (authored['version'], authored['date']), 'central metadata parity')
+    check(opening_test_matches_reviewed_bundle(
+        (ROOT / 'dotnet/Area11.Tests/GuideLibraryTests.cs').read_text(), authored),
+        'packaged C# opening test pins reviewed metadata, six section identities/order and sample content')
     for topic in authored['topics']:
         ident = topic['id']
         native = topics[ident]

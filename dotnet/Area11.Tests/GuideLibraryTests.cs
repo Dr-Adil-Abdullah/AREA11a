@@ -44,7 +44,10 @@ public sealed class GuideLibraryTests
         Assert.Equal(6, Read(Bundle()).Roots.Count);
         var packaged = GuideLibrary.Load(Path.Combine(AppContext.BaseDirectory, "Guide", "guide.json"));
         Assert.Equal(6, packaged.Roots.Count);
-        Assert.Equal("R3", packaged.Version);
+        // Pin the reviewed packaged edition; do not derive the expectation from the loaded file.
+        Assert.Equal("R7", packaged.Version);
+        Assert.Equal(new[] { "sales", "stock", "customers", "money", "system", "basics" },
+            packaged.Roots.Select(topic => topic.Id).ToArray());
         Assert.Equal("2026-11-10", packaged.Date);
         Assert.NotEmpty(packaged.Find("sales.no-bill")!.Blocks);
         Assert.NotEmpty(packaged.Find("system.settings.printing")!.Blocks);
