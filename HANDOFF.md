@@ -1,5 +1,7 @@
 # HANDOFF - read this first
 
+> **⏳ PT-105 — StockTake source audit،runtime closure نہیں:** ✅22 public routes/6 observed writers/12 Desktop call-sites کی inventory،37 محدود source assertions؛کوئی نیا bounded-source blocker نہیں ملا۔ [مجموعی audit/باقی](docs/STOCKTAKE-SOURCE-CLOSURE-AUDIT-URDU.md)؛[Windows acceptance checklist](docs/STOCKTAKE-WINDOWS-ACCEPTANCE-URDU.md)۔ v0.157.0/4033 C#/Windows-WPF-printer UNRUN؛9 StockTake files کے305 cases اسیsuiteکاحصہ،PASSنہیں۔ Code/tests/39 migrations/version/guide اصل؛3418 PASS تاریخی ثابت۔ اگلاblocker مالککےcurrentWindowslogs،نہنیاMCQ/جعلیsourcefix؛D-120/A/D-121/A/D-122/Aبرقرار،باقی1تا5کھلے،6/installerنہیں۔
+
 > **⏳ PT-104 — v0.157.0 Cosmos:** StockTake print auth/cost/sheet کی ایک read snapshot،verified-empty-only hint اور pinned local Print read guard سورس میں؛input/stock posting guard اصل۔ ✅147 static،38 نئی lexical mutations/24 نئے Python SQL plans محدود؛⏳26 نئے public C# cases/4033 suite/Windows-WPF-printer UNRUN،3418 PASS تاریخی ثابت۔ [نفاذ/ثبوت/حدود](docs/STOCKTAKE-PRINT-READ-OUTCOME-URDU.md)؛D-120/A،D-121/A،D-122/A اور39 migrations برقرار۔ اگلی اجازت پر صرف StockTake source closure audit/Windows checklist reconciliation،نیاpolicyسوالیا6/installerنہیں۔ نیچے PT-103 کے unimplemented خلا اب تاریخی review ہیں۔
 
 > **⏳ PT-103 — صرف read/print/reset جائزہ:** checked Desktop failure کو verified empty نہیں بناتا،مگر print auth/cost/data کی shared snapshot اور پہلی read failure کے empty hint میں خلا باقی۔ ✅14 current SQL probes +2 الگ DESIGN-ONLY snapshot controls؛[اصل حد/ثبوت/اگلا محدود منصوبہ](docs/STOCKTAKE-READ-PRINT-RESET-REVIEW-URDU.md)۔ Code/tests/39 migrations/version اصل،v0.156.0/4007 C#/Windows UNRUN،3418 PASS تاریخی ثابت۔ اگلی اجازت پر صرف print-snapshot/verified-empty-hint/local-read-guard اصلاح؛D-120/A،D-121/A،D-122/A برقرار،نیاD-123سوالیا6/installerنہیں۔
@@ -477,6 +479,8 @@ that still lists them as ⬜, it is stale: trust `docs/PROGRESS.md`.
 ---
 
 ## 4. Next tasks, in order
+
+**PT-105 موجودہ اگلا قدم:** bounded StockTake source inventory/audit مکمل،functional closure ابھی نہیں۔ [Windows checklist](docs/STOCKTAKE-WINDOWS-ACCEPTANCE-URDU.md) کے مطابق v0.157.0/4033 current build/test evidence درکار؛ملے تو صرف اصل پہلے blocker کی triage/reconciliation،ورنہ UNRUN۔ نیاsourcefix/MCQ/reviewخودسےنہیںگھڑنا،دوسرے1تا5پرمنتقلیصرفواضححد/منظوریسے؛6/installerنہیں۔ [Audit/limits](docs/STOCKTAKE-SOURCE-CLOSURE-AUDIT-URDU.md)؛نیچےPT-104کاsource-audit-nextابمکملہواتاریخیقدمہے۔
 
 **PT-104 موجودہ اگلا قدم:** bounded print snapshot/verified empty/local Print guard سورس میں نافذ؛4033 C#/Windows/printer UNRUN۔ اگلی اجازت پر صرف StockTake source-level closure audit اورWindows checklist reconciliation؛نیاcode/policyخودسےنہیں۔ [PT-104/حدود](docs/STOCKTAKE-PRINT-READ-OUTCOME-URDU.md)؛D-120/A/D-121/A/D-122/A دوبارہ نہیں پوچھنے۔ نیچے PT-103 کا implementation-next اب تاریخی ہے۔
 
