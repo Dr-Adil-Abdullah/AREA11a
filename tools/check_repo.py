@@ -11257,6 +11257,21 @@ def check_session_telemetry_outcomes():
     REPORT.append('P5.1 session telemetry:current strict shared markers,atomic audit+startup/heartbeat/exit,observed commit before cache,unknown pause/checked Desktop/sticky warnings;31 additive C# cases UNRUN,not PC/run identity,kill proof,exactly-once,provider/WPF/full5.1 proof')
 
 
+def check_guide_approved_part1():
+    """Bounded approved presentation contract, not Desktop compilation or render proof."""
+    from check_guide_toolbar_source_negative import contract
+    try:
+        contract((ROOT / 'dotnet/Area11.Desktop/Views/GuideView.xaml.cs').read_text(),
+                 (ROOT / 'dotnet/Area11.Desktop/Views/GuideView.xaml').read_text(),
+                 (ROOT / 'dotnet/Area11.Core/Utils/GuideHomeCards.cs').read_text())
+    except (AssertionError, KeyError, ValueError) as error:
+        FAILURES.append('Guide approved part1: ' + str(error))
+    tests = (ROOT / 'dotnet/Area11.Tests/GuideHomeCardsTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])', tests)) != 20:
+        FAILURES.append('Guide part1 expected20 additive public cases UNRUN')
+    REPORT.append('Guide approved part1:physical LTR toolbar,Home/parentBack/directClose,six bilingual vector cards,measured width and pin cap;20 public cases UNRUN,NOT WPF/DPI proof')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11403,6 +11418,7 @@ def main() -> int:
     check_stocktake_found_eligibility()
     check_stocktake_apply_intent()
     check_stocktake_session_mutations()
+    check_guide_approved_part1()
     check_csharp_grammar()
 
     if not quiet:

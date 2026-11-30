@@ -18,6 +18,7 @@ public partial class GuideView : UserControl
     private readonly GuideSidebar _sidebar = new();
     private readonly Dictionary<string, TreeViewItem> _treeItems = new(StringComparer.Ordinal);
     private bool _changing;
+    private bool _homePinned;
     public event EventHandler? CloseRequested;
 
     public GuideView()
@@ -28,12 +29,11 @@ public partial class GuideView : UserControl
             _library = GuideLibrary.Load(Path.Combine(AppContext.BaseDirectory, "Guide", "guide.json"));
             _navigation = new GuideNavigation(_library);
             MetadataText.Text = $"Docs {_library.Version} · {_library.Date} · چھ حصے؛ 96 موضوعات";
-            var number = 0;
             foreach (var root in _library.Roots)
             {
                 TopicTree.Items.Add(CreateBranch(root));
-                var card = TopicButton(root, true, (++number).ToString("00"));
-                card.MinHeight = 150;
+                var card = TopicButton(root);
+                card.MinHeight = 150; // Minimum only: wrapping/large fonts may grow; landing owns scroll.
                 RootGrid.Children.Add(card);
             }
             ShowHome();
@@ -92,7 +92,9 @@ public partial class GuideView : UserControl
         SidebarPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SidebarDismissLayer.Visibility = overlay ? Visibility.Visible : Visibility.Collapsed;
         MainContent.IsEnabled = !overlay;
-        SidebarToggleButton.Content = visible ? "▶ فہرست" : "◀ فہرست";
+        // Keep the physical >> vector; state is conveyed by its accessible name/tooltip.
+        _homePinned = layout.IsPinned;
+        UpdateHomeColumns();
         AutomationProperties.SetName(SidebarToggleButton, visible ? "Hide guide sidebar" : "Open guide sidebar");
         SidebarToggleButton.ToolTip = visible ? "Hide guide sidebar" : "Open guide sidebar";
         SidebarPinButton.Content = _sidebar.IsPinRequested ? "Unpin" : "Pin";
@@ -351,29 +353,70 @@ public partial class GuideView : UserControl
         });
     }
 
-    private Button TopicButton(GuideTopic topic, bool root = false, string number = "")
+    private Button TopicButton(GuideTopic topic)
     {
-        var children = _library!.Children(topic.Id);
-        var content = new StackPanel();
-        if (root) content.Children.Add(new TextBlock
+        var card = GuideHomeCards.Describe(topic.Id);
+        var content = new StackPanel { FlowDirection = FlowDirection.RightToLeft };
+        var heading = new Grid { FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 0, 0, 12) };
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.Children.Add(new TextBlock
         {
-            Text = number + "  /  " + children.Count + " ذیلی موضوعات", FontSize = 12,
-            Foreground = GuideBrush("BrandDarkBrush"), Margin = new Thickness(0, 0, 0, 10)
+            Text = card.English, FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Left,
+            TextWrapping = TextWrapping.Wrap, FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 16, 0)
+        });
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(HomeIcon(card.Icon)), Width = 26, Height = 26, Stretch = Stretch.Uniform,
+            Stroke = GuideBrush("BrandDarkBrush"), StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round,
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false
+        };
+        Grid.SetColumn(icon, 1);
+        heading.Children.Add(icon);
+        content.Children.Add(heading);
+        content.Children.Add(new TextBlock
+        {
+            Text = card.Urdu, FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Right,
+            TextWrapping = TextWrapping.Wrap, FontSize = 21, Margin = new Thickness(0, 0, 0, 8)
         });
         content.Children.Add(new TextBlock
         {
-            Text = topic.Title, TextWrapping = TextWrapping.Wrap, FontSize = root ? 21 : 16,
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6)
-        });
-        content.Children.Add(new TextBlock
-        {
-            Text = root ? topic.Blocks.FirstOrDefault()?.Text : children.Count > 0 ? $"{children.Count} ذیلی موضوعات  ←" : "مضمون پڑھیں  ←",
-            TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = GuideBrush("MutedBrush")
+            Text = card.Purpose, FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Right,
+            TextWrapping = TextWrapping.Wrap, FontSize = 15, Foreground = GuideBrush("MutedBrush")
         });
         var button = new Button { Content = content, Style = (Style)FindResource("GuideCardButton"), ToolTip = topic.Path };
-        AutomationProperties.SetName(button, topic.Title);
+        AutomationProperties.SetName(button, card.English + "، " + card.Urdu);
+        AutomationProperties.SetHelpText(button, card.Purpose);
         button.Click += (_, _) => ShowTopic(topic.Id);
         return button;
+    }
+
+    // One local vector family; no platform emoji/font dependency or downloaded assets.
+    private static string HomeIcon(string icon) => icon switch
+    {
+        "receipt" => "M 5,2 L 21,2 L 21,25 L 17,22 L 13,25 L 9,22 L 5,25 Z M 9,8 L 17,8 M 9,13 L 17,13",
+        "box" => "M 3,4 L 23,4 L 23,24 L 3,24 Z M 3,10 L 23,10 M 13,4 L 13,24",
+        "people" => "M 17,7 A 4,4 0 1 1 9,7 A 4,4 0 1 1 17,7 M 4,25 L 5,18 Q 13,11 21,18 L 22,25",
+        "wallet" => "M 3,8 L 20,3 L 23,8 M 3,8 L 24,8 L 24,24 L 3,24 Z M 24,13 L 17,13 L 17,19 L 24,19",
+        "sliders" => "M 2,6 L 26,6 M 2,14 L 26,14 M 2,22 L 26,22 M 8,3 L 8,9 M 19,11 L 19,17 M 11,19 L 11,25",
+        _ => "M 2,3 Q 8,1 14,5 Q 20,1 26,3 L 26,25 Q 20,23 14,27 Q 8,23 2,25 Z M 14,5 L 14,27"
+    };
+
+    private void OnRootGridSizeChanged(object sender, SizeChangedEventArgs e) => UpdateHomeColumns();
+
+    private void UpdateHomeColumns()
+    {
+        if (RootGrid.Children.Count == 0 || RootGrid.ActualWidth <= 0) return;
+        // Measure actual native text/icon/padding at the current font/DPI, not a guessed card width.
+        // Infinite width asks each wrapping label for its natural one-line desired width.
+        var measuredCardWidth = 0.0;
+        foreach (UIElement child in RootGrid.Children)
+        {
+            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            measuredCardWidth = Math.Max(measuredCardWidth, child.DesiredSize.Width);
+        }
+        RootGrid.Columns = GuideHomeCards.ColumnsFor(RootGrid.ActualWidth, measuredCardWidth, _homePinned);
     }
 
     private void ShowHome()
@@ -400,6 +443,7 @@ public partial class GuideView : UserControl
         ArticlePanel.Visibility = Visibility.Collapsed;
         DirectoryPanel.Visibility = Visibility.Collapsed;
         Landing.Visibility = Visibility.Visible;
+        Landing.ScrollToTop();
         StatusText.Text = "حصہ منتخب کریں؛ تیر سے اس کی ذیلی فہرست کھولیں۔";
     }
 
@@ -413,6 +457,12 @@ public partial class GuideView : UserControl
         if (_navigation.Current is { } parent) ShowTopic(parent.Id);
         else ShowHome();
         BackButton.Focus();
+    }
+
+    private void OnHome(object sender, RoutedEventArgs e)
+    {
+        ShowHome();
+        HomeButton.Focus();
     }
 
     private void OnBack(object sender, RoutedEventArgs e) => GoBack();

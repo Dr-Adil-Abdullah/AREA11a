@@ -56,11 +56,14 @@ def back_contract(code, navigation, xaml):
     assert named['BackButton'].get('Click') == 'OnBack', 'Back button must use parent route'
     close = named['CloseGuideButton']
     assert close.get('Click') == 'OnClose' and close.get('Width') == close.get('Height') == '48', 'large close control'
-    assert any(n.get('CornerRadius') == '24' for n in close.iter()), 'close must be circular'
+    assert close.get('Style') == '{StaticResource GuideRoundButton}' and named['HeaderFocusStroke'].tag.endswith('Ellipse'), 'close must use circular native vector template'
     assert any(n.get('Text') == 'واپس کام پر' for n in root.iter()), 'visible return-to-work label'
-    assert not any(n.get('Click') == 'OnHome' for n in root.iter()), 'no third Home navigation button'
-    header = list(root)[1]
-    assert any(n.get(NAME) == 'BackButton' for n in list(header)[1].iter()), 'Back stays outside reading scroll'
+    assert named['HomeButton'].get('Click') == 'OnHome', 'approved Home button must be wired'
+    home = code.split('private void OnHome(', 1)[1].split('private void OnBack(', 1)[0]
+    assert 'ShowHome();' in home and 'HomeButton.Focus();' in home and 'CloseRequested' not in home, 'Home resets guide and retains visible focus, never closes'
+    header = named['GuideHeader']
+    assert named['BackButton'] in set(header.iter()) and named['CloseGuideButton'] in set(header.iter()), 'Back/Close stay outside reading scroll'
+    assert named['BackButton'].get('IsEnabled') != 'False', 'home Back must stay enabled'
 
 
 def hybrid_contract(code, page, xaml):

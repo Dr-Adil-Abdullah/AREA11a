@@ -17,11 +17,18 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="CardFocusStroke" BorderThickness="3" CornerRadius="12" Visibility="Collapsed"
+                                    BorderBrush="{DynamicResource BrandDarkBrush}" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CardFocusStroke" Property="Visibility" Value="Visible"/></Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -33,7 +40,6 @@
                 <Trigger Property="IsKeyboardFocused" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}"/>
                     <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
-                    <Setter Property="BorderThickness" Value="3"/>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
@@ -72,6 +78,32 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Fixed physical toolbar order; focus stroke never changes desired size. -->
+        <Style x:Key="GuideRoundButton" TargetType="Button">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Ellipse x:Name="HeaderFocusStroke" Stroke="{DynamicResource BrandDarkBrush}"
+                                     StrokeThickness="3" Visibility="Collapsed" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="HeaderFocusStroke" Property="Visibility" Value="Visible"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="GuideTreeItem" TargetType="TreeViewItem">
             <Setter Property="Padding" Value="6"/>
             <Setter Property="Margin" Value="0,2"/>
@@ -80,68 +112,43 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         </Style>
     </UserControl.Resources>
-    <Grid Margin="20">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Border Background="{DynamicResource BrandSoftBrush}" CornerRadius="14" Padding="18" Margin="0,0,0,16">
-            <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" FlowDirection="LeftToRight"
-                            VerticalAlignment="Top" Margin="0,0,16,0">
-                    <Button x:Name="CloseGuideButton" Content="×" Width="48" Height="48" FontSize="30"
-                            Click="OnClose" ToolTip="واپس کام پر" AutomationProperties.Name="واپس کام پر">
-                        <Button.Style>
-                            <Style TargetType="Button">
-                                <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource BrandDarkBrush}"/>
-                                <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
-                                <Setter Property="BorderThickness" Value="2"/>
-                                <Setter Property="Cursor" Value="Hand"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border CornerRadius="24" Background="{TemplateBinding Background}"
-                                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                                <Style.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/></Trigger>
-                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderThickness" Value="4"/></Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <TextBlock Text="واپس کام پر" FlowDirection="RightToLeft" VerticalAlignment="Center" Margin="8,0,12,0"/>
-                    <Button x:Name="BackButton" Content="پیچھے" Click="OnBack"
-                            VerticalAlignment="Center" ToolTip="ایک درجہ پیچھے؛ ہوم سے گائیڈ بند" AutomationProperties.Name="پیچھے">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                <Style.Triggers>
-                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                        <Setter Property="BorderThickness" Value="3"/>
-                                        <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
+    <Grid Margin="12">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <!-- LTR island: >> at physical left, Back then Home, safety gap, labelled X at right. -->
+        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                CornerRadius="12" Padding="8" Margin="0,0,0,12">
+            <Grid x:Name="GuideHeader" FlowDirection="LeftToRight">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="28"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="SidebarToggleButton" Grid.Column="0" Click="OnToggleSidebar"
+                        Style="{StaticResource GuideSidebarButton}" Width="44" Height="44" Padding="0"
+                        ToolTip="Open guide sidebar" AutomationProperties.Name="Open guide sidebar">
+                    <Path Data="M 3,3 L 11,11 L 3,19 M 11,3 L 19,11 L 11,19" Width="22" Height="22"
+                          Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                </Button>
+                <Button x:Name="BackButton" Grid.Column="2" Click="OnBack" Margin="0,0,8,0"
+                        Style="{StaticResource GuideRoundButton}" ToolTip="ایک درجہ پیچھے؛ ہوم سے گائیڈ بند"
+                        AutomationProperties.Name="پیچھے">
+                    <Path Data="M 11,4 L 3,11 L 11,18 M 3,11 L 15,11 Q 22,11 20,19"
+                          Width="24" Height="24" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                </Button>
+                <Button x:Name="HomeButton" Grid.Column="3" Click="OnHome" Style="{StaticResource GuideRoundButton}"
+                        ToolTip="گائیڈ کا ہوم" AutomationProperties.Name="گائیڈ کا ہوم">
+                    <Path Data="M 2,11 L 12,2 L 22,11 M 5,9 L 5,23 L 10,23 L 10,15 L 14,15 L 14,23 L 19,23 L 19,9"
+                          Width="24" Height="26" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                </Button>
+                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="واپس کام پر" FlowDirection="RightToLeft" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Button x:Name="CloseGuideButton" Width="48" Height="48" Click="OnClose"
+                            Style="{StaticResource GuideRoundButton}" ToolTip="واپس کام پر" AutomationProperties.Name="واپس کام پر">
+                        <Path Data="M 3,3 L 21,21 M 21,3 L 3,21" Width="24" Height="24"
+                              Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"/>
                     </Button>
                 </StackPanel>
-                <StackPanel>
-                    <DockPanel LastChildFill="True">
-                        <Button x:Name="SidebarToggleButton" Content="◀ فہرست" Click="OnToggleSidebar" DockPanel.Dock="Left"
-                                Style="{StaticResource GuideSidebarButton}" Margin="8,0,0,0" Padding="8,4"
-                                ToolTip="Open guide sidebar" AutomationProperties.Name="Open guide sidebar"/>
-                        <TextBlock Text="AREA11  /  رہنمائی" Foreground="{DynamicResource BrandDarkBrush}" FontSize="12"
-                                   VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <TextBlock Text="ہر کام، قدم بہ قدم" FontSize="27" FontWeight="SemiBold" Margin="0,3,0,5"
-                               Foreground="{DynamicResource TextBrush}"/>
-                    <TextBlock Text="حصہ چنیں، ذیلی فہرست کھولیں، پھر اپنا موضوع پڑھیں۔" FontSize="14"
-                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="MetadataText" FontSize="11" Margin="0,7,0,0" Foreground="{DynamicResource MutedBrush}"/>
-                </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
         <Grid x:Name="GuideBody" Grid.Row="1" ClipToBounds="True" SizeChanged="OnGuideBodySizeChanged">
             <Grid.ColumnDefinitions>
@@ -157,7 +164,7 @@
                         <TextBlock Text="آج کس کام میں مدد چاہیے؟" FontSize="24" FontWeight="SemiBold" Margin="4,4,4,6"/>
                         <TextBlock Text="چھ حصے، ایک ترتیب۔ کسی حصے سے آغاز کریں۔" FontSize="15"
                                    Foreground="{DynamicResource MutedBrush}" Margin="4,0,4,18" TextWrapping="Wrap"/>
-                        <UniformGrid x:Name="RootGrid" Columns="2"/>
+                        <UniformGrid x:Name="RootGrid" Columns="2" SizeChanged="OnRootGridSizeChanged"/>
                         <TextBlock Text="یہ صرف پڑھنے کی جگہ ہے؛ آپ کا اصل کام وہیں رہتا ہے۔" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,18,8,8"/>
                     </StackPanel>
@@ -238,5 +245,7 @@
                 </DockPanel>
             </Border>
         </Grid>
+        <TextBlock x:Name="MetadataText" Grid.Row="2" FontSize="11" Margin="4,6,4,0"
+                   TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
     </Grid>
 </UserControl>

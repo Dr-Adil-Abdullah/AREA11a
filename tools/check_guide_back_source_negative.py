@@ -26,9 +26,11 @@ def run():
         (2, 'PreviewKeyDown="OnGuideKeyDown"', ''),
         (2, 'Click="OnBack"', 'Click="OnClose"'),
         (2, 'Width="48" Height="48"', 'Width="24" Height="24"'),
-        (2, 'CornerRadius="24"', 'CornerRadius="4"'),
+        (2, 'x:Name="CloseGuideButton" Width="48" Height="48" Click="OnClose"\n                            Style="{StaticResource GuideRoundButton}"', 'x:Name="CloseGuideButton" Width="48" Height="48" Click="OnClose"'),
         (2, 'Text="واپس کام پر"', 'Text=""'),
         (2, 'Click="OnBack"', 'Click="OnHome"'),
+        (2, 'Click="OnHome"', 'Click="OnBack"'),
+        (0, '        ShowHome();\n        HomeButton.Focus();', '        HomeButton.Focus();'),
     ]
     for index, old, new in mutations:
         changed = sources.copy(); assert old in changed[index], old
@@ -40,7 +42,7 @@ def run():
         else:
             raise AssertionError('Survived: ' + old)
     assert raw == [p.read_bytes() for p in paths]
-    print('PASS: 21 in-memory mutations rejected;NOT C#/WPF/key/focus proof.')
+    print('PASS: 23 in-memory mutations rejected;NOT C#/WPF/key/focus proof.')
 
 
 if __name__ == '__main__':
