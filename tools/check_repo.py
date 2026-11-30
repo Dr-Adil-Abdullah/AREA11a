@@ -11287,10 +11287,9 @@ def check_guide_approved_part2():
 
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
-    from check_cart_selection_source_negative import contract
+    from check_cart_selection_source_negative import main as check_selected_cart_contract
     try:
-        contract((DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text(encoding='utf-8'),
-                 (DOTNET / 'Area11.Desktop/Views/PosView.xaml').read_text(encoding='utf-8'))
+        check_selected_cart_contract()
     except (AssertionError, IndexError, StopIteration, ET.ParseError) as exception:
         FAILURES.append('Selected cart removal contract: ' + str(exception))
     REPORT.append('Selected cart removal: typed selected-row parameter, null/stale refusal, current access/busy guards and original requote; source only, NOT WPF interaction proof')
