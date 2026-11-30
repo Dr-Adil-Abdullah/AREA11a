@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FlowDirection="RightToLeft" Background="{DynamicResource CanvasBrush}"
-             PreviewKeyDown="OnGuideKeyDown">
+             PreviewKeyDown="OnGuideKeyDown" Loaded="OnGuideLoaded">
     <UserControl.Resources>
         <!-- Local styles only: business forms and their normal controls keep their own styles. -->
         <Style x:Key="GuideCardButton" TargetType="Button">
@@ -129,6 +129,15 @@
                     <Path Data="M 3,3 L 11,11 L 3,19 M 11,3 L 19,11 L 11,19" Width="22" Height="22"
                           Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
                 </Button>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,10,0">
+                    <Button x:Name="GuideSearchButton" Click="OnOpenGuideSearch" Style="{StaticResource GuideSidebarButton}"
+                            Padding="8,4" ToolTip="گائیڈ میں تلاش — Ctrl+K" AutomationProperties.Name="گائیڈ میں تلاش">
+                        <Path Data="M 17,10 A 7,7 0 1 1 3,10 A 7,7 0 1 1 17,10 M 15,15 L 23,23"
+                              Width="24" Height="24" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"/>
+                    </Button>
+                    <Button x:Name="GuidePreferencesButton" Content="پسند" Click="OnGuidePreferences" Margin="6,0,0,0"
+                            Padding="8,4" Style="{StaticResource GuideSidebarButton}" AutomationProperties.Name="صرف گائیڈ کی پسند"/>
+                </StackPanel>
                 <Button x:Name="BackButton" Grid.Column="2" Click="OnBack" Margin="0,0,8,0"
                         Style="{StaticResource GuideRoundButton}" ToolTip="ایک درجہ پیچھے؛ ہوم سے گائیڈ بند"
                         AutomationProperties.Name="پیچھے">
@@ -150,15 +159,15 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Grid x:Name="GuideBody" Grid.Row="1" ClipToBounds="True" SizeChanged="OnGuideBodySizeChanged">
+        <Grid x:Name="GuideBody" FlowDirection="LeftToRight" Grid.Row="1" ClipToBounds="True" SizeChanged="OnGuideBodySizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarColumn" Width="0"/>
                 <ColumnDefinition x:Name="SidebarGap" Width="0"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Grid x:Name="MainContent" Grid.Column="2">
+            <Grid x:Name="MainContent" FlowDirection="RightToLeft" Grid.Column="2">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                <WrapPanel x:Name="BreadcrumbPanel" Margin="0,0,0,10" AutomationProperties.Name="Guide topic path"/>
+                <WrapPanel x:Name="BreadcrumbPanel" FlowDirection="LeftToRight" SizeChanged="OnBreadcrumbSizeChanged" Margin="0,0,0,10" AutomationProperties.Name="Guide topic path"/>
                 <ScrollViewer x:Name="Landing" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="آج کس کام میں مدد چاہیے؟" FontSize="24" FontWeight="SemiBold" Margin="4,4,4,6"/>
@@ -188,25 +197,18 @@
                     </StackPanel>
                 </ScrollViewer>
                 <Border x:Name="ArticlePanel" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
-                    <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <StackPanel Margin="4,0,4,12">
-                            <TextBlock x:Name="ArticleTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="PathText" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
-                        </StackPanel>
-                        <!-- Outline, complete body and related links share this one reading scroll. -->
-                        <FlowDocumentScrollViewer x:Name="Reader" Grid.Row="1" IsToolBarVisible="False" MinZoom="80" MaxZoom="180"
-                                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                                  AutomationProperties.Name="Guide article"/>
-                    </Grid>
+                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="12" Padding="12" MaxWidth="1040" HorizontalAlignment="Stretch">
+                    <!-- Title, outline, complete body and links all scroll together. -->
+                    <FlowDocumentScrollViewer x:Name="Reader" Grid.Row="1" IsToolBarVisible="False" MinZoom="80" MaxZoom="180"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                              AutomationProperties.Name="Guide article"/>
                 </Border>
             </Grid>
             <!-- The dismiss layer blocks covered content; header Back/Close/toggle stay outside it. -->
             <Border x:Name="SidebarDismissLayer" Grid.ColumnSpan="3" Panel.ZIndex="10" Visibility="Collapsed"
                     Background="#44000000" MouseLeftButtonDown="OnDismissSidebar"/>
             <Border x:Name="SidebarPanel" Grid.ColumnSpan="3" Panel.ZIndex="20" Visibility="Collapsed"
-                    Width="260" HorizontalAlignment="Right" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource LineBrush}"
+                    Width="260" HorizontalAlignment="Left" FlowDirection="RightToLeft" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource LineBrush}"
                     BorderThickness="1" Padding="14">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
@@ -245,7 +247,9 @@
                 </DockPanel>
             </Border>
         </Grid>
-        <TextBlock x:Name="MetadataText" Grid.Row="2" FontSize="11" Margin="4,6,4,0"
-                   TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+        <StackPanel Grid.Row="2" Margin="4,6,4,0">
+            <TextBlock x:Name="MetadataText" ToolTip="Guide layout measurements" ToolTipOpening="OnGuideMeasurements" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBlock x:Name="PreferenceNoticeText" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+        </StackPanel>
     </Grid>
 </UserControl>

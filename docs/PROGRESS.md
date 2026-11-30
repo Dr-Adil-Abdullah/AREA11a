@@ -1,5 +1,8 @@
 # PROGRESS - the feature board (what is done, what is next)
 
+> **⏳ PT-116 — v0.160.0 Maranta، منظور شدہ guide حصہ2:** «next» پر clickable measured path/دو قطاریں+مزید راستہ،بائیں overlay/pin،article title+outline اسی scroll میں،صرف guide کی PC-local per-login پسند (columns/text/theme/reset)۔ [نفاذ،identity کی حد،Windows قبولیت](GUIDE-APPROVED-PART2-URDU.md)؛183 پرانے testfiles/39SQL/81 business services/اصل guide محفوظ،32 additive public cases،4131 متوقع UNRUN۔ Window1020×740 اصل؛260/sidebar اورheader/DPI fit ابھی Windows پر ناپنا باقی۔ دونوں code حصوں کے بعد رکے؛نہ portion6/durable identity/installer،نہ نیا runtimePASS۔
+
+
 > **⏳ PT-115 — v0.159.0 Myosotis، منظور شدہ guide حصہ1:** تازہ اجازت کے مطابق صرف compact LTR toolbar، الگ X/label–gap–Home–Back اور بائیں`>>`؛چھ bilingual icon cards،actual desired-width columns/max2 pinned۔ [نفاذ،عبوری فرق،Windows قبولیت](GUIDE-APPROVED-PART1-URDU.md)؛182 پرانے testfiles/39SQL/guide/business source اصل،20 additive public cases،4099 متوقع UNRUN۔ Windows/WPF/DPI measurements باقی؛حصہ2 (clickable path/left sidebar/article/preferences) شروع نہیں،منظوری پر رکے۔ پچھلاWindows4038PASS/21FAIL تاریخی نتیجہ برقرار،نیاPASSنہیں۔
 
 

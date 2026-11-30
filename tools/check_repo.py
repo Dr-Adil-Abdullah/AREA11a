@@ -11272,6 +11272,19 @@ def check_guide_approved_part1():
     REPORT.append('Guide approved part1:physical LTR toolbar,Home/parentBack/directClose,six bilingual vector cards,measured width and pin cap;20 public cases UNRUN,NOT WPF/DPI proof')
 
 
+def check_guide_approved_part2():
+    """Bounded read-only guide presentation and local preference storage, not WPF proof."""
+    from check_guide_part2_source_negative import contract, sources
+    try:
+        contract(*(path.read_text() for path in sources()))
+    except (AssertionError, KeyError, ValueError) as error:
+        FAILURES.append('Guide approved part2: ' + str(error))
+    count = sum(len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])', (ROOT / ('dotnet/Area11.Tests/' + name)).read_text()))
+                for name in ('GuideTrailTests.cs', 'GuidePreferenceTests.cs'))
+    if count != 32: FAILURES.append('Guide part2 expected32 additive public cases UNRUN')
+    REPORT.append('Guide approved part2:left overlay/pin,measured clickable trail,titles in reading scroll,PC-local per-login cosmetic preferences;32 public cases UNRUN,NOT WPF/DPI/durable identity proof')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11419,6 +11432,7 @@ def main() -> int:
     check_stocktake_apply_intent()
     check_stocktake_session_mutations()
     check_guide_approved_part1()
+    check_guide_approved_part2()
     check_csharp_grammar()
 
     if not quiet:

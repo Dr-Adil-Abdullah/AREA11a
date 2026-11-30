@@ -19,11 +19,13 @@ public partial class GuideView : UserControl
     private readonly Dictionary<string, TreeViewItem> _treeItems = new(StringComparer.Ordinal);
     private bool _changing;
     private bool _homePinned;
+    private ContextMenu? _breadcrumbMenu;
     public event EventHandler? CloseRequested;
 
     public GuideView()
     {
         InitializeComponent();
+        InitializeGuideBrushes();
         try
         {
             _library = GuideLibrary.Load(Path.Combine(AppContext.BaseDirectory, "Guide", "guide.json"));
@@ -166,8 +168,6 @@ public partial class GuideView : UserControl
         else
         {
             DirectoryIntroduction.Tag = null;
-            ArticleTitle.Text = topic.Title;
-            PathText.Text = topic.Path;
             Reader.Document = BuildArticle(page);
         }
     }
@@ -257,18 +257,32 @@ public partial class GuideView : UserControl
         {
             var outline = new StackPanel();
             outline.Children.Add(new TextBlock { Text = "اس مضمون میں", FontSize = 16, FontWeight = FontWeights.SemiBold });
+            var headingLinks = new WrapPanel();
             foreach (var heading in page.Headings)
             {
                 var target = headingTargets[heading.BlockIndex];
-                outline.Children.Add(NavigationButton(heading.Title, () =>
+                headingLinks.Children.Add(NavigationButton(heading.Title, () =>
                 {
                     Reader.Focus();
                     target.BringIntoView();
                 }));
             }
+            outline.Children.Add(headingLinks);
             document.Blocks.InsertBefore(document.Blocks.FirstBlock!, new BlockUIContainer(outline));
         }
         if (CreateRelatedLinks(topic, page.Children) is { } related) document.Blocks.Add(new BlockUIContainer(related));
+        var labels = GuideTrail.Labels(topic);
+        if (document.Blocks.FirstBlock is null) document.Blocks.Add(new Paragraph());
+        document.Blocks.InsertBefore(document.Blocks.FirstBlock!, new Paragraph(new Run(labels.Urdu))
+        {
+            FontSize = 25, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14)
+        });
+        if (labels.English.Length > 0)
+            document.Blocks.InsertBefore(document.Blocks.FirstBlock!, new Paragraph(new Run(labels.English))
+            {
+                FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Left,
+                FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6)
+            });
         return document;
     }
 
@@ -340,17 +354,86 @@ public partial class GuideView : UserControl
         return button;
     }
 
+    private void OnBreadcrumbSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged && _navigation?.Current is { } topic) ShowBreadcrumbs(topic);
+    }
+
     private void ShowBreadcrumbs(GuideTopic topic)
     {
+        var focused = (Keyboard.FocusedElement as Button)?.Tag as string;
+        var hadFocus = BreadcrumbPanel.IsKeyboardFocusWithin;
+        if (_breadcrumbMenu is not null) _breadcrumbMenu.IsOpen = false;
+        _breadcrumbMenu = null;
         BreadcrumbPanel.Children.Clear();
-        var trail = new Stack<GuideTopic>();
-        for (GuideTopic? current = topic; current is not null; current = _library!.Find(current.Parent)) trail.Push(current);
-        BreadcrumbPanel.Children.Add(new TextBlock
+        var trail = GuideTrail.Ancestors(_library!, topic);
+        var width = Math.Max(1, MainContent.ActualWidth);
+        var chipWidth = Math.Max(1, width / 2 - 8); // Includes room for margins: at least two chips per row.
+        var buttons = trail.Select(ancestor => BreadcrumbButton(ancestor, chipWidth, ancestor.Id == topic.Id)).ToArray();
+        var more = NavigationButton("مزید راستہ…", () => { });
+        more.FlowDirection = FlowDirection.RightToLeft;
+        more.MaxWidth = chipWidth;
+        more.Measure(new Size(width, double.PositiveInfinity));
+        foreach (var button in buttons) button.Measure(new Size(width, double.PositiveInfinity));
+        var fit = GuideTrail.Fit(width, buttons.Select(button => button.DesiredSize.Width).ToArray(), more.DesiredSize.Width);
+        if (fit.Hidden.Count > 0)
         {
-            Text = "گائیڈ / " + string.Join(" / ", trail.Select(ancestor => ancestor.Title)),
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 7, 6, 0),
-            FontWeight = FontWeights.SemiBold, Foreground = GuideBrush("BrandDarkBrush")
+            var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft };
+            _breadcrumbMenu = menu;
+            foreach (var index in fit.Hidden)
+            {
+                var ancestor = trail[index];
+                var item = new MenuItem { Header = ancestor.Title };
+                item.Click += (_, _) => { ShowTopic(ancestor.Id); BackButton.Focus(); };
+                menu.Items.Add(item);
+            }
+            more.Click += (_, _) => { menu.PlacementTarget = more; menu.IsOpen = true; };
+        }
+        var addedMore = false;
+        foreach (var index in fit.Visible)
+        {
+            BreadcrumbPanel.Children.Add(buttons[index]);
+            if (!addedMore && fit.Hidden.Count > 0)
+            {
+                BreadcrumbPanel.Children.Add(more);
+                addedMore = true;
+            }
+        }
+        if (hadFocus)
+        {
+            var target = buttons.FirstOrDefault(button => button.Tag as string == focused && BreadcrumbPanel.Children.Contains(button));
+            (target ?? (fit.Hidden.Count > 0 ? more : buttons.Last())).Focus();
+        }
+    }
+
+    private Button BreadcrumbButton(GuideTopic topic, double maximumWidth, bool current)
+    {
+        var labels = GuideTrail.Labels(topic);
+        var content = new StackPanel();
+        if (labels.English.Length > 0) content.Children.Add(new TextBlock
+        {
+            Text = labels.English, FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Left,
+            FontSize = 14, TextWrapping = TextWrapping.Wrap
         });
+        content.Children.Add(new TextBlock
+        {
+            Text = labels.Urdu, FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Right,
+            FontSize = 15, TextWrapping = TextWrapping.Wrap
+        });
+        var button = new Button
+        {
+            Content = content, Tag = topic.Id, MaxWidth = maximumWidth,
+            Style = (Style)FindResource("GuideCardButton"), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(2),
+            FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal, ToolTip = topic.Path
+        };
+        if (current)
+        {
+            button.Background = GuideBrush("BrandSoftBrush");
+            button.BorderBrush = GuideBrush("BrandDarkBrush");
+        }
+        AutomationProperties.SetName(button, topic.Title + (current ? " — موجودہ موضوع" : " — یہاں جائیں"));
+        button.Click += (_, _) => { ShowTopic(topic.Id); BackButton.Focus(); };
+        return button;
     }
 
     private Button TopicButton(GuideTopic topic)
@@ -416,7 +499,9 @@ public partial class GuideView : UserControl
             child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             measuredCardWidth = Math.Max(measuredCardWidth, child.DesiredSize.Width);
         }
-        RootGrid.Columns = GuideHomeCards.ColumnsFor(RootGrid.ActualWidth, measuredCardWidth, _homePinned);
+        var availableColumns = GuideHomeCards.ColumnsFor(RootGrid.ActualWidth, measuredCardWidth, _homePinned);
+        RootGrid.Columns = _preferences.Columns == 2 ? Math.Min(availableColumns, 2) : availableColumns;
+        UpdateGuideMeasurements();
     }
 
     private void ShowHome()
@@ -470,6 +555,12 @@ public partial class GuideView : UserControl
 
     private void OnGuideKeyDown(object sender, KeyEventArgs e)
     {
+        if (!e.Handled && e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) OpenGuideSearch();
+            return;
+        }
         if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
         // Backspace edits text normally; Escape always means structural Back, never direct Close.
         var editing = Keyboard.FocusedElement is TextBoxBase || Keyboard.FocusedElement is PasswordBox;

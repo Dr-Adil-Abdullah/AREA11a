@@ -42,6 +42,8 @@ def back_contract(code, navigation, xaml):
                   'if (_navigation.Current is { } parent) ShowTopic(parent.Id);', 'else ShowHome();',
                   'BackButton.Focus();'):
         assert token in code, 'UI navigation binding missing ' + token
+    back = code.split('private void GoBack()', 1)[1].split('private void OnHome(', 1)[0]
+    assert 'BackButton.Focus();' in back, 'parent Back restores visible focus'
     keys = code.split('private void OnGuideKeyDown(', 1)[1].split('private void OnClearSearch(', 1)[0]
     for token in ('Keyboard.Modifiers != ModifierKeys.None', 'Keyboard.FocusedElement is TextBoxBase',
                   'Keyboard.FocusedElement is PasswordBox', 'e.Key != Key.Escape',
@@ -49,7 +51,8 @@ def back_contract(code, navigation, xaml):
         assert token in keys, 'keyboard safety missing ' + token
     assert 'CloseRequested' not in keys and 'OnClose(' not in keys, 'Escape must use Back, not direct Close'
     breadcrumb = code.split('private void ShowBreadcrumbs(', 1)[1].split('private Button TopicButton(', 1)[0]
-    assert 'new TextBlock' in breadcrumb and 'NavigationButton(' not in breadcrumb, 'breadcrumbs must be display only'
+    assert 'GuideTrail.Ancestors(_library!, topic)' in breadcrumb and 'GuideTrail.Fit(' in breadcrumb, 'approved clickable measured breadcrumb projection'
+    assert 'ShowTopic(topic.Id); BackButton.Focus();' in breadcrumb, 'chip uses structural route and restores visible focus'
     root = ET.fromstring(xaml)
     assert root.get('PreviewKeyDown') == 'OnGuideKeyDown', 'keyboard handler must be wired'
     named = {node.get(NAME): node for node in root.iter() if node.get(NAME)}
@@ -96,7 +99,7 @@ def hybrid_contract(code, page, xaml):
     need('foreach (var heading in page.Headings)' in body and 'headingTargets[heading.BlockIndex]' in body, 'outline contains every exact heading')
     need('target.BringIntoView()' in body and 'Reader.Focus()' in body, 'keyboard reachable heading jump')
     need('ShowTopic(' not in body and '_navigation' not in body, 'heading jump does not add navigation levels')
-    need('InsertBefore(document.Blocks.FirstBlock!' in body and 'new BlockUIContainer(outline)' in body, 'outline at top inside main article scroll')
+    need('document.Blocks.InsertBefore(document.Blocks.FirstBlock!, new BlockUIContainer(outline));' in body, 'outline before authored body inside main article scroll')
     need('new BlockUIContainer(related)' in body, 'related links inside main article scroll')
     intro = code[code.index('private void OnDirectoryIntroductionExpanded'):code.index('private void SelectBranch')]
     need('foreach (var block in page.Topic.Blocks)' in intro and 'block.Rows[row][column]' in intro and 'block.Text' in intro, 'complete directory text and every table cell')

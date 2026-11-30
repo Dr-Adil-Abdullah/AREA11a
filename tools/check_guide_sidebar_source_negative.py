@@ -47,6 +47,8 @@ def run():
         (3, 'guide.FocusEntry();', 'guide.FocusSearch();'),
         (4, 'Loaded += (_, _) => ContentGuide.FocusEntry();', ''),
         (0, '        var topic = page.Topic;\n', '        var topic = page.Topic;\n        _sidebar.Close();\n'),
+        (2, 'HorizontalAlignment="Left" FlowDirection="RightToLeft"', 'HorizontalAlignment="Right" FlowDirection="RightToLeft"'),
+        (2, 'x:Name="GuideBody" FlowDirection="LeftToRight"', 'x:Name="GuideBody" FlowDirection="RightToLeft"'),
     ]
     for index, old, new in mutations:
         changed = text.copy(); assert old in changed[index], old

@@ -117,7 +117,7 @@ def main():
     for phrase in ['TextBoxBase or PasswordBox or DataGrid or Selector', 'item.ContextMenu is not null',
                    'window.Show();', 'owner.IsActive', 'element.IsVisible && element.IsEnabled', 'Help ابھی تیار نہیں']:
         check(phrase in context, 'context safety source boundary ' + phrase)
-    guide_code = '\n'.join((VIEWS / f).read_text() for f in ['GuideContext.cs', 'GuideView.xaml.cs', 'GuideWindow.xaml.cs'])
+    guide_code = '\n'.join((VIEWS / f).read_text() for f in ['GuideContext.cs', 'GuideView.xaml.cs', 'GuideView.Preferences.cs', 'GuideWindow.xaml.cs'])
     for forbidden in ['ShowDialog(', 'SaveCommand', 'CancelCommand', 'RefreshCommand', 'Db.', 'Services.', 'WebView2']:
         # Comments may mention the forbidden operation to explain why it is absent.
         uncommented = re.sub(r'//[^\n]*', '', guide_code)
