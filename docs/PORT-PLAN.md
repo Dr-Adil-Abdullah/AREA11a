@@ -1,5 +1,7 @@
 # PORT-PLAN — Area11 WPF rebuild (Step 0 deliverable)
 
+> **تازہ داخلی مرجع:** پہلے [HANDOFF.md](../HANDOFF.md) پڑھیں؛موجودہ اجازت/برانچ/اگلاکام صرف وہاں سے۔ آئندہ ترتیب [۱۶حصوںکےمنصوبے](REMAINING-16-PORTIONS-URDU.md)،حالت/ثبوت [مخصوص رپورٹ](CURRENT-STATUS-AND-EVIDENCE-URDU.md)،فیصلے [رجسٹر۱۲۴](OWNER-DECISIONS.md#decision-d-124) میں ہیں۔ **نیچےپرانےورژن/دوسریبرانچ/next/UNRUN/ورکفلونہہونےکیعبارتاپنےتاریخیوقتکیہے،موجودہحکمنہیں۔** اصل تاریخ/متن برقرار؛غیرحل شدہ تضاد پر پہلے پوچھیں۔ اس دستاویزی حوالگی سے کوئی نیا حصہ شروع نہیں۔
+
 > **Purpose.** This is the `PORT-PLAN.md` required by the Master Spec §34.2 (Step 0 — read first, write no
 > code, produce the plan, wait for the owner's approval). It records what was studied, what already exists
 > in this repository, every conflict found between the existing prototype and the Specification, the exact

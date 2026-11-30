@@ -1,5 +1,7 @@
 # Master checklist — owner requirements and 17-portion roadmap
 
+> **تازہ داخلی مرجع:** پہلے [HANDOFF.md](../HANDOFF.md) پڑھیں؛موجودہ اجازت/برانچ/اگلاکام صرف وہاں سے۔ آئندہ ترتیب [۱۶حصوںکےمنصوبے](REMAINING-16-PORTIONS-URDU.md)،حالت/ثبوت [مخصوص رپورٹ](CURRENT-STATUS-AND-EVIDENCE-URDU.md)،فیصلے [رجسٹر۱۲۴](OWNER-DECISIONS.md#decision-d-124) میں ہیں۔ **نیچےپرانےورژن/دوسریبرانچ/next/UNRUN/ورکفلونہہونےکیعبارتاپنےتاریخیوقتکیہے،موجودہحکمنہیں۔** اصل تاریخ/متن برقرار؛غیرحل شدہ تضاد پر پہلے پوچھیں۔ اس دستاویزی حوالگی سے کوئی نیا حصہ شروع نہیں۔
+
 > **Current owner direction and status (supersedes historical planning statements below):** Portions 1–3 were delivered at code level, with physical acceptance still pending. Portion 4 is incomplete and is the current priority. The owner has authorized proceeding directly to Portions 5, 6 and 7 in order after 4; “Next” is permission to proceed. Portion 17 was started but is now paused. The owner reports the login screen opens and the error is gone after the candidate XAML fix; full application verification remains pending. Current status and the next-agent brief are in [`../INCOMPLETE-WORK-HANDOFF.md`](../INCOMPLETE-WORK-HANDOFF.md); feedback is in [`../PHYSICAL-TESTING.md`](../PHYSICAL-TESTING.md). Historical checklists below are not proof of current implementation, approval, or tests.
 
 
