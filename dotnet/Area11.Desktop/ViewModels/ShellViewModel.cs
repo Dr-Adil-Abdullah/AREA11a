@@ -244,7 +244,7 @@ public sealed class ShellViewModel : ObservableObject
         SessionNotice = string.Empty;
 
         var reason = check.End == SessionEnd.HardCap ? "the 12-hour limit" : "the idle limit";
-        RunTrail.Step("session ended by " + reason + " for " + _user.Name);
+        RunTrail.Step("session ended by " + reason + " for " + _user.RoleLabel);
         _services.Log.Info("Signed out automatically by " + reason + " for " + _user.Name + ".");
 
         // A drawer that is still open must be counted by a person, so it stays open and a note is

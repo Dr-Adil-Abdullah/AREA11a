@@ -227,9 +227,83 @@ public partial class App : Application
         _loginWindow.Show();
     }
 
+    /// <summary>
+    /// Portion 2: the one-time gate. Returns true only when the database agrees the factory password
+    /// no longer opens the owner seat; every other outcome returns the person to sign-in with no
+    /// business screen, a revoked session and the shop still closed.
+    /// </summary>
+    private bool ChangeDefaultPasswordOrReturnToSignIn(User user)
+    {
+        if (!user.IsOwner)
+        {
+            MessageBox.Show(
+                "The shop still signs in with the factory admin password.\n\n" +
+                "The owner must change that password before any business screen can open. " +
+                "Ask the owner to sign in and set it first.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            ReturnToSignIn();
+            return false;
+        }
+
+        var dialog = new DefaultPasswordChangeWindow(_services!, user) { Owner = _loginWindow };
+        var closed = dialog.ShowDialog();
+
+        // A successful write revokes nothing by itself - but the seat's credential stamp changed,
+        // so this sign-in's proof cannot be reused. Re-read the state from the database either
+        // way; the dialog's word is not the database's word.
+        _services!.RefreshDefaultOwnerPasswordState();
+
+        if (closed == true && dialog.Changed && !_services.UsesDefaultOwnerPassword)
+        {
+            MessageBox.Show(
+                "The admin password was changed.\n\nSign in with the new password.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Information);
+            ReturnToSignIn();
+            return false;
+        }
+
+        if (closed != true)
+        {
+            MessageBox.Show(
+                "Business screens stay closed until the admin password is changed.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            ReturnToSignIn();
+            return false;
+        }
+
+        // The write reported success but the database still verifies the factory word.
+        MessageBox.Show(
+            "The password is still the factory password. Business stays closed - try again with a different word.",
+            ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+        ReturnToSignIn();
+        return false;
+    }
+
+    /// <summary>Ends this session and shows a fresh sign-in window; the old one is closed for good.</summary>
+    private void ReturnToSignIn()
+    {
+        _services!.SignOut();
+        var previous = _loginWindow;
+        ShowLogin();
+        if (previous is not null)
+        {
+            previous.AllowClose = true;
+            previous.Close();
+        }
+    }
+
     private void OpenShell(User user)
     {
-        RunTrail.Step("signed in: " + user.Name);
+        RunTrail.Step("signed in: " + user.RoleLabel);
+
+        // Portion 2 (owner's word, Nov 2026): until the factory admin password is changed, no
+        // business screen may open - for anyone. The owner is offered the one-time change; staff
+        // and everyone else are sent back to sign-in with the shop still closed. This sits on the
+        // only road into the shell, so the recovery door cannot slip past it either.
+        if (_services!.UsesDefaultOwnerPassword && !ChangeDefaultPasswordOrReturnToSignIn(user))
+        {
+            return;
+        }
 
         var viewModel = new ShellViewModel(_services!, user);
         var shell = new ShellWindow { DataContext = viewModel };

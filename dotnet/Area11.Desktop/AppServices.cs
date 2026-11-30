@@ -39,6 +39,7 @@ public sealed class AppServices
         Settings = new SettingsService(Database, Audit, Log, Permissions);
         PartnerAccess = new PartnerAccessService(Database, Permissions, Log);
         Auth = new AuthService(Database, Audit, Settings, Log);
+        DefaultPassword = new OwnerDefaultPasswordService(Database, Audit, Settings, Log);
         AppLabels = new AppLabelService(Settings, Permissions);
         Numbering = new NumberingService(Settings);
         Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings);
@@ -118,6 +119,9 @@ public sealed class AppServices
     public AppLabelService AppLabels { get; }
 
     public AuthService Auth { get; }
+
+    /// <summary>Portion 2: the first-start mandatory change of the factory owner password.</summary>
+    public OwnerDefaultPasswordService DefaultPassword { get; }
 
     public PermissionService Permissions { get; }
 
@@ -242,8 +246,9 @@ public sealed class AppServices
     {
         var services = new AppServices();
 
-        // First line in the log: if the next start dies, the file shows how far it got.
-        services.Log.Info($"Starting Area11 v{BuildInfo.Version} ({BuildInfo.CodeName}) as {Environment.UserName}.");
+        // First line in the log: if the next start dies, the file shows how far it got. The
+        // Windows account name is deliberately not logged (portion 2) - the file travels.
+        services.Log.Info($"Starting Area11 v{BuildInfo.Version} ({BuildInfo.CodeName}).");
 
         var migrations = new MigrationRunner(services.Database, services.Log);
         var applied = migrations.ApplyPending();
@@ -260,6 +265,14 @@ public sealed class AppServices
 
         return services;
     }
+
+    /// <summary>
+    /// Portion 2: re-read the factory-password state from the database. Called after a change that
+    /// reported success - the window may only open business screens once the database agrees the
+    /// factory word no longer opens the owner seat.
+    /// </summary>
+    public void RefreshDefaultOwnerPasswordState() =>
+        UsesDefaultOwnerPassword = DefaultPassword.IsFactoryDefault();
 
     public void SignIn(User user)
     {
