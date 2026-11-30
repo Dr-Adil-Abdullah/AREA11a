@@ -58,6 +58,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         OpenCommand = new RelayCommand(OpenShift);
         CloseCommand = new RelayCommand(CloseShift);
         HandoverCommand = new RelayCommand(HandOver);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintSlipCommand = new RelayCommand(PrintSlip);
         WhatsAppCommand = new RelayCommand(SendSlipOnWhatsApp);
         RefreshCommand = new RelayCommand(Load);
@@ -75,6 +76,8 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     /// <summary>Who counted a drawer in the last 30 days and how far each one landed (F-56).</summary>
     public ObservableCollection<ShiftPersonSummary> PeopleSummary { get; } = new();
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand OpenCommand { get; }
 
@@ -341,6 +344,23 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         if (!UpdateAccess()) return;
         if (!wasAllowed) Load();
         else LoadPeople();
+    }
+
+    /// <summary>Exact committed handover artifact, not a newly recomputed drawer balance.
+    /// Like the original slip/WhatsApp route, current Cash access is required after the dialog.</summary>
+    private void PrintWindows()
+    {
+        if (!UpdateAccess()) return;
+        var handover = _lastHandover;
+        if (handover is null) { SetStatus("Hand the drawer over first.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services, () =>
+        {
+            var access = _services.Shifts.CheckAccess(_user);
+            return !access.Ok
+                ? ServiceResult<ReceiptDocument>.Fail(access.Error ?? "Current Cash access is required.")
+                : ServiceResult<ReceiptDocument>.Success(_services.HandoverSlips.Build(handover));
+        });
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
     }
 
     private void LoadPeople()

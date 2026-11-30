@@ -58,12 +58,15 @@ public sealed class ReorderViewModel : ObservableObject, IEmptyPage
         SaveLevelCommand = new RelayCommand(SaveLevel);
         CopyCommand = new RelayCommand(CopyText);
         OpenWhatsAppCommand = new RelayCommand(OpenWhatsApp);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintPadCommand = new RelayCommand(PrintPad);
         TickAllCommand = new RelayCommand(() => SetAllTicked(true));
         UntickAllCommand = new RelayCommand(() => SetAllTicked(false));
 
         Load();
     }
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -248,6 +251,17 @@ public sealed class ReorderViewModel : ObservableObject, IEmptyPage
         : Rows.Count + " shown - " + SendableCount + " on the pad";
 
     // ------------------------------------------------------------------ loading
+
+    private void PrintWindows()
+    {
+        if (!CanSend) { SetStatus("Tick valid quantities from one supplier first.", true); return; }
+        var selection = Rows.Where(line => line.IsSelected && line.OrderQty > 0)
+            .Select(line => new OrderPadPrintSelection(line.Row.ProductId, line.OrderQty, line.Row.BaseUnit,
+                line.Row.BoxStrips, line.Row.StripTablets, line.Row.SupplierId)).ToArray();
+        var reader = new OrderPadPrintService(_services.Database, _services.Permissions, _services.Reorder);
+        var printed = WindowsDocumentPrinter.PrintSingle(_services, () => reader.Build(_user, selection));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
 
     private void Load()
     {

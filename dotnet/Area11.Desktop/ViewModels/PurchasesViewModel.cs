@@ -64,6 +64,7 @@ public sealed class PurchasesViewModel : ObservableObject
         SaveCommand = new RelayCommand(Save);
         SaveDraftCommand = new RelayCommand(SavePurchaseDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         WhatsAppCommand = new RelayCommand(SendLastOnWhatsApp);
         AddSupplierCommand = new RelayCommand(AddSupplier);
         RefreshCommand = new RelayCommand(LoadLookups);
@@ -86,6 +87,8 @@ public sealed class PurchasesViewModel : ObservableObject
     public ObservableCollection<PurchaseLineRow> Lines { get; } = new();
 
     public ObservableCollection<string> Units { get; } = new() { "box", "strip", "unit" };
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand AddLineCommand { get; }
 
@@ -262,6 +265,16 @@ public sealed class PurchasesViewModel : ObservableObject
             : "Use 2027-06, 06/27 or 2027-06-30.";
 
     public bool IsExpiryHintError => !Area11.Core.Utils.Expiry.TryDescribe(Expiry, out _);
+
+    private void PrintWindows()
+    {
+        if (_saveInProgress) { SetStatus("Wait for the current save to finish. Do not post again.", true); return; }
+        var purchaseId = _lastPurchaseId;
+        if (purchaseId <= 0) { SetStatus("Save a purchase first. This prints only the last saved invoice.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.Purchases.BuildInvoiceDocument(purchaseId, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
 
     private void ApplyMonthYear()
     {

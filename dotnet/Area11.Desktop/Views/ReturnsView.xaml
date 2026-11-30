@@ -207,6 +207,8 @@
 
                                 <Button Content="Take the return  (RET)" Style="{StaticResource PrimaryButton}"
                                         Height="38" Margin="0,14,0,0" Command="{Binding TakeCommand}" />
+                                <Button Content="Remembered RET: Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                        HorizontalAlignment="Left" Command="{Binding PrintWindowsCommand}" />
 
                                 <TextBlock Text="The refund is capped by what this bill actually collected. A credit bill reduces the khata first."
                                            Style="{StaticResource FieldHint}" />

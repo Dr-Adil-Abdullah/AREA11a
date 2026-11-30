@@ -72,6 +72,7 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         RefreshCommand = new RelayCommand(Load);
         FoundSearchCommand = new RelayCommand(SearchFound);
         AddFoundCommand = new RelayCommand(AddFound);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintSheetCommand = new RelayCommand(PrintSheet);
 
         Load();
@@ -84,6 +85,8 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<Product> Found { get; } = new();
 
     public IReadOnlyList<string> Units { get; } = new[] { "unit", "strip", "box" };
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand OpenCommand { get; }
 
@@ -312,6 +315,22 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
             SetStatus("The review could not finish. Keep your input and verify before changing the session.", true);
             OnPropertyChanged(nameof(EmptyHint));
             OnPropertyChanged(nameof(SessionCaption));
+        }
+        finally { _postingInProgress = false; }
+    }
+
+    private void PrintWindows()
+    {
+        if (CountPageBlocked() || !RequireReviewedSession()) return;
+        if (_session is not { } session) { SetStatus("Open a stock-take session first.", true); return; }
+        var sessionId = session.Id;
+        var differencesOnly = DifferencesOnly;
+        _postingInProgress = true;
+        try
+        {
+            var printed = WindowsDocumentPrinter.PrintSingle(_services,
+                () => _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly));
+            SetStatus(WindowsDocumentPrinter.ResultMessage(printed) + " Input kept.", !printed.Ok);
         }
         finally { _postingInProgress = false; }
     }

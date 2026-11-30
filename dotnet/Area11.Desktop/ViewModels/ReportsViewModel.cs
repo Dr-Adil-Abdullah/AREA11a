@@ -63,6 +63,7 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
         Month30Command = new RelayCommand(() => Select(ReportRange.Last30));
         MonthCommand = new RelayCommand(() => Select(ReportRange.ThisMonth));
         RefreshCommand = new RelayCommand(Load);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintCommand = new RelayCommand(PrintReport);
         WhatsAppCommand = new RelayCommand(SendOnWhatsApp);
 
@@ -78,6 +79,8 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<ReportCategoryRow> Categories { get; } = new();
 
     public ObservableCollection<ReportDeadRow> DeadStock { get; } = new();
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand TodayCommand { get; }
 
@@ -237,6 +240,13 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
 
     /// <summary>Dashboard cards always mean today, even when this page was previously on another range.</summary>
     public void ShowToday() => Select(ReportRange.Today);
+
+    private void PrintWindows()
+    {
+        var printed = WindowsExternalDocumentDoor.Sales(_services, _user);
+        IsStatusError = !printed.Ok;
+        StatusText = WindowsDocumentPrinter.ResultMessage(printed);
+    }
 
     private void Select(ReportRange range)
     {

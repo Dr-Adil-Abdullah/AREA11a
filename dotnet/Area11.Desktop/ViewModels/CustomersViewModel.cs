@@ -103,6 +103,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         WhatsAppStatementCommand = new RelayCommand(SendStatementOnWhatsApp);
         WhatsAppProfileCommand = new RelayCommand(SendProfileOnWhatsApp);
         MonthStatementCommand = new RelayCommand(PrintMonthStatement);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         ReceiptCommand = new RelayCommand(PrintReceipt);
         EditCommand = new RelayCommand(BeginEdit);
         SaveEditCommand = new RelayCommand(SaveEdit);
@@ -119,6 +120,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<LedgerLine> Lines { get; } = new();
 
     public IReadOnlyList<string> Methods { get; } = CustomerLedgerService.CollectionMethods;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -498,6 +501,16 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>Fills the page from the service - the numbers and the whole history.</summary>
+    private void PrintWindows()
+    {
+        if (_collectInProgress || !UpdateAccess()) return;
+        var paymentId = LastPaymentId;
+        if (Selected is null || paymentId <= 0) { SetStatus("Receive a collection first.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.Ledger.PaymentReceipt(_user, paymentId));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
     private void ShowCustomer()
     {
         Lines.Clear();

@@ -230,6 +230,9 @@
                             <Button Content="Print this return receipt" Style="{StaticResource GhostButton}"
                                     Command="{Binding PrintReturnCommand}" IsEnabled="{Binding CanPrintReturn}"
                                     HorizontalAlignment="Left" Margin="0,8,0,0" />
+                            <Button Content="Return: Windows / A4…" Style="{StaticResource GhostButton}"
+                                    Command="{Binding PrintReturnWindowsCommand}" IsEnabled="{Binding CanPrintReturn}"
+                                    HorizontalAlignment="Left" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
 

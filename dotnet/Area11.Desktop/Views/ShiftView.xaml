@@ -146,17 +146,19 @@
                                 <TextBlock Text="This is what is actually in the drawer - it becomes the next opening float. The note above is saved with the handover."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
-                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <WrapPanel Orientation="Horizontal" Margin="0,12,0,0">
                                     <Button Content="Hand over and print the slip" Style="{StaticResource PrimaryButton}"
                                             Command="{Binding HandoverCommand}" IsEnabled="{Binding CanHandover}" />
                                     <Button Content="Print the slip again" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Command="{Binding PrintSlipCommand}"
                                             Visibility="{Binding HasLastHandover, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="Handover: Windows / A4…" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                            Command="{Binding PrintWindowsCommand}" Visibility="{Binding HasLastHandover, Converter={StaticResource BoolToVis}}" />
                                     <Button Content="WhatsApp the slip…" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Command="{Binding WhatsAppCommand}"
                                             Visibility="{Binding HasLastHandover, Converter={StaticResource BoolToVis}}"
                                             ToolTip="Send the handover slip on WhatsApp (PDF prepared for attaching by hand)" />
-                                </StackPanel>
+                                </WrapPanel>
                             </StackPanel>
 
                             <!-- no shift: the float that opens it -->

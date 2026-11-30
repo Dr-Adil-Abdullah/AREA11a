@@ -25,6 +25,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private readonly AppServices _services;
     private readonly User _user;
 
+    private string _lastWindowsReturnCode = string.Empty;
     private string _billCode = string.Empty;
     private string _reason = ReturnService.ReasonChangedMind;
     private string _note = string.Empty;
@@ -59,6 +60,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         FindCommand = new RelayCommand(Find);
         SearchCommand = new RelayCommand(SearchBills);
         OpenMatchCommand = new RelayCommand(OpenMatch);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         TakeCommand = new RelayCommand(TakeReturn);
         RefreshQuarantineCommand = new RelayCommand(LoadQuarantine);
         ClearCommand = new RelayCommand(Clear);
@@ -76,6 +78,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<QuarantineItem> History { get; } = new();
 
     public IReadOnlyList<string> Reasons { get; } = ReturnService.Reasons;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand FindCommand { get; }
 
@@ -208,6 +212,16 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             return access.Ok;
         }
         finally { _checkingPostingAccess = false; }
+    }
+
+    private void PrintWindows()
+    {
+        if (_returnInProgress) { SetStatus("Wait for the current return to finish. Do not refund again.", true); return; }
+        var code = _lastWindowsReturnCode;
+        if (code.Length == 0) { SetStatus("No completed return number is remembered on this page. Use return history to pick an exact return.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.ReturnReceipts.Build(code, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
     }
 
     private void Find()
@@ -504,6 +518,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private void Print(string returnCode)
     {
+        _lastWindowsReturnCode = returnCode; // Remember the committed identity only; never the draft or receipt data.
         var access = _services.Returns.CheckPostingAccess(_user);
         if (!access.Ok)
         {

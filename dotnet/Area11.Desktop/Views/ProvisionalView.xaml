@@ -161,6 +161,8 @@
 
                             <Button Content="Print this slip" Style="{StaticResource GhostButton}"
                                     HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding ReprintCommand}" />
+                                <Button Content="Selected PR: Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                        HorizontalAlignment="Left" Command="{Binding PrintWindowsCommand}" />
 
                             <StackPanel Visibility="{Binding IsOwnerOrManager, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Attach the real bill" Style="{StaticResource SectionTitle}" Margin="0,12,0,0" />

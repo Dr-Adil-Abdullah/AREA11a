@@ -36,6 +36,20 @@ public static class WindowsDocumentPrinter
         });
     }
 
+    /// <summary>The reader runs only AFTER the Windows dialog and session verification.</summary>
+    public static ServiceResult PrintSingle(AppServices services, Func<ServiceResult<ReceiptDocument>> rebuild) =>
+        Print(services, () =>
+        {
+            var fresh = rebuild();
+            return !fresh.Ok || fresh.Value is null
+                ? ServiceResult<IReadOnlyList<ReceiptDocument>>.Fail(fresh.Error ?? "The document could not be rebuilt.")
+                : ServiceResult<IReadOnlyList<ReceiptDocument>>.Success(new[] { fresh.Value });
+        });
+
+    public static string ResultMessage(ServiceResult result) => result.Ok
+        ? "Submitted to the selected Windows queue. Check the paper or PDF; no physical delivery is confirmed."
+        : result.Error ?? "Windows printing did not finish. Check the queue before retrying; do not save again.";
+
     // The printable area comes from the accepted driver ticket, not the receipt's thermal character width.
     public static FlowDocument Build(IReadOnlyList<ReceiptDocument> documents, double width, double height)
     {

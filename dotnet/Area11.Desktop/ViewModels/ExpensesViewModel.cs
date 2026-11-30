@@ -66,6 +66,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         SaveDrawingCommand = new RelayCommand(SaveDrawing);
         SearchCommand = new RelayCommand(Search);
         RefreshCommand = new RelayCommand(Load);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintVoucherCommand = new RelayCommand(PrintVoucher);
 
         Load();
@@ -81,6 +82,8 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<CategoryOption> Categories { get; } = new();
 
     public bool CanManageCategories => _user.IsOwner;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand ManageCategoriesCommand { get; }
 
@@ -121,6 +124,16 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     /// The picked entry on paper - an expense voucher or an owner-drawing slip. The paper is read
     /// back from the database, so it always matches the black box, and printing changes nothing.
     /// </summary>
+    private void PrintWindows()
+    {
+        if (SelectedRow is not { } row) { SetStatus("Pick a saved entry first.", true); return; }
+        var kind = row.Kind;
+        var id = row.Id;
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.CashOut.BuildVoucherDocument(kind, id, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
     private void PrintVoucher()
     {
         if (SelectedRow is null)

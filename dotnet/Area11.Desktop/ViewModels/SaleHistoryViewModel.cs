@@ -80,6 +80,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         PreviewCommand = new RelayCommand(Preview);
         WhatsAppCommand = new RelayCommand(SendOnWhatsApp);
         PrintReturnCommand = new RelayCommand(PrintSelectedReturn);
+        PrintReturnWindowsCommand = new RelayCommand(PrintReturnWindows);
         FixTimeCommand = new RelayCommand(FixTime);
 
         Load();
@@ -122,6 +123,8 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
 
     /// <summary>Prints the return receipt of the row picked in the returns list.</summary>
     public RelayCommand PrintReturnCommand { get; }
+
+    public RelayCommand PrintReturnWindowsCommand { get; }
 
     /// <summary>The owner-only modal that lists the wrongly-stamped bills and fixes them in one press.</summary>
     public RelayCommand FixTimeCommand { get; }
@@ -737,6 +740,20 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
             document.Value.Title, document.Value.Lines.Select(line => line.Text),
             "bill-" + Selected.Code + ".pdf");
         SetStatus(sent.Message, !sent.Ok);
+    }
+
+    private void PrintReturnWindows()
+    {
+        if (!RefreshReadAccess()) return;
+        var row = SelectedReturn;
+        var code = row?.CanPrint == true ? row.Code : string.Empty;
+        if (code.Length == 0) { SetStatus("Pick a saved return with a permanent number.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.History.BuildReturnReceipt(_user, code));
+        if (!printed.Ok) { SetStatus(WindowsDocumentPrinter.ResultMessage(printed), true); return; }
+        var noted = _services.History.RecordReturnReprint(_user, code);
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed)
+            + (noted.Ok ? string.Empty : " Reprint audit could not be recorded; check history before retrying."), !noted.Ok);
     }
 
     private void PrintSelectedReturn()

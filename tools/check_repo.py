@@ -11329,7 +11329,16 @@ def check_windows_page_print_boundaries():
         check_page_contract()
     except (AssertionError, IndexError, ValueError) as error:
         FAILURES.append('Windows page printing: ' + str(error))
-    REPORT.append('Windows page print: accepted driver dialog before fresh session/module data, no cached/raw fallback, printable-area pagination, explicit text-preview action; driver/WPF acceptance and other direct-page wiring remain open')
+    REPORT.append('Windows page print: accepted driver dialog before fresh session/module data, no cached/raw fallback, printable-area pagination, explicit text-preview action; physical driver/UI acceptance remains open; direct-page wiring reviewed separately')
+
+
+def check_direct_windows_print_boundaries():
+    from check_direct_windows_print_source_negative import main as check_direct_contract
+    try:
+        check_direct_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Direct Windows print actions: ' + str(error))
+    REPORT.append('Direct Windows print: twelve explicit actions, pinned IDs/filters/quantities, fresh current readers and external period projections, guarded StockTake and current order pack/supplier verification; physical/UI acceptance separate')
 
 
 def main() -> int:
@@ -11485,6 +11494,7 @@ def main() -> int:
     check_external_document_boundaries()
     check_product_history_live_boundaries()
     check_windows_page_print_boundaries()
+    check_direct_windows_print_boundaries()
     check_csharp_grammar()
 
     if not quiet:

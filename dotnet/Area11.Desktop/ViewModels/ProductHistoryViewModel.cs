@@ -37,6 +37,7 @@ public sealed class ProductHistoryViewModel : ObservableObject
         ProductName = productName;
         Title = "History - " + productName;
 
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintCommand = new RelayCommand(Print);
         WhatsAppCommand = new RelayCommand(SendOnWhatsApp);
         SaveCsvCommand = new RelayCommand(SaveCsv);
@@ -76,6 +77,8 @@ public sealed class ProductHistoryViewModel : ObservableObject
     public string ProfitText => _history.ProfitText;
 
     public bool ProfitVisible => _history.ProfitVisible;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand PrintCommand { get; }
 
@@ -117,6 +120,12 @@ public sealed class ProductHistoryViewModel : ObservableObject
     public void RefreshAccess()
     {
         if (_watchingAccess) _history.RefreshAccess();
+    }
+
+    private void PrintWindows()
+    {
+        var printed = WindowsExternalDocumentDoor.Product(_services, _user, _productId);
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
     }
 
     private void AccessChanged()

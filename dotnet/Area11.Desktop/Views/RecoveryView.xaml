@@ -191,6 +191,8 @@
 
                         <Button Content="Print slip again" Style="{StaticResource GhostButton}" Margin="0,8,0,0"
                                 Command="{Binding SlipCommand}" IsEnabled="{Binding HasLastSlip}" />
+                                <Button Content="Collection: Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                        HorizontalAlignment="Left" Command="{Binding PrintWindowsCommand}" IsEnabled="{Binding HasLastSlip}" />
 
                         <TextBlock Text="{Binding AutoPrintHint}" Style="{StaticResource FieldHint}" Margin="0,10,0,0"
                                    TextWrapping="Wrap" />

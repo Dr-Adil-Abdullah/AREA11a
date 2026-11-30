@@ -68,6 +68,7 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
 
         RefreshCommand = new RelayCommand(Load);
         ReceiveCommand = new RelayCommand(Receive);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         SlipCommand = new RelayCommand(PrintLastSlip);
 
         Load();
@@ -80,6 +81,8 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
     private readonly List<RecoveryRow> _all = new();
 
     public IReadOnlyList<string> Methods { get; } = CustomerLedgerService.CollectionMethods;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -314,6 +317,16 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
 
         OnPropertyChanged(nameof(CanRead));
         OnPropertyChanged(nameof(IsNotAllowed));
+    }
+
+    private void PrintWindows()
+    {
+        if (IsBusy || !UpdateAccess()) return;
+        var paymentId = _lastPaymentId;
+        if (paymentId <= 0) { SetStatus("Receive a payment first.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.Recovery.SlipDocument(paymentId, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
     }
 
     private void ApplyFilter()

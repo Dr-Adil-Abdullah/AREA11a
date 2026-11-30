@@ -163,10 +163,14 @@
                             <TextBlock Text="What went out" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding TodayText}" Style="{StaticResource FieldHint}" />
                         </StackPanel>
-                        <Button DockPanel.Dock="Right" Content="Print voucher" Style="{StaticResource GhostButton}"
+                        <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+                        <Button Content="Print voucher" Style="{StaticResource GhostButton}"
                                 HorizontalAlignment="Right" VerticalAlignment="Center"
                                 Command="{Binding PrintVoucherCommand}" IsEnabled="{Binding CanPrintVoucher}"
                                 ToolTip="Print the picked entry as a voucher" />
+                        <Button Content="Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
+                                Command="{Binding PrintWindowsCommand}" />
+                    </StackPanel>
                     </DockPanel>
 
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}"

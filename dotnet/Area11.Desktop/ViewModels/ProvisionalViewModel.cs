@@ -68,6 +68,7 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         SaveCommand = new RelayCommand(Save);
         RefreshCommand = new RelayCommand(Load);
         LinkCommand = new RelayCommand(LinkBill);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         ReprintCommand = new RelayCommand(Reprint);
         LookupCommand = new RelayCommand(SearchBills);
         PickBillCommand = new RelayCommand(PickBill);
@@ -89,6 +90,8 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     public IReadOnlyList<string> Units { get; } = new[] { "box", "strip", "unit" };
 
     public IReadOnlyList<string> Reasons { get; } = ReturnService.Reasons;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand SearchCommand { get; }
 
@@ -242,6 +245,17 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     }
 
     // ------------------------------------------------------------------ commands
+
+    private void PrintWindows()
+    {
+        if (!RefreshAccess() || RefusePendingPosting()) return;
+        if (!_listLoaded || SelectedEntry is null || !Pending.Concat(History).Contains(SelectedEntry))
+        { SetStatus("Pick a current loaded entry first.", true); return; }
+        var code = SelectedEntry.Code;
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.ProvisionalReceipts.Build(code, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
 
     private void Search()
     {
