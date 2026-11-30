@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -17,11 +18,14 @@ public sealed class WhatsAppService
 {
     private readonly SettingsService _settings;
     private readonly LogService _log;
+    private readonly PdfExportFileStore _files;
+    private const int MaximumNameAttempts = 8;
 
-    public WhatsAppService(SettingsService settings, LogService log)
+    public WhatsAppService(SettingsService settings, LogService log, PdfExportFileStore? files = null)
     {
         _settings = settings;
         _log = log;
+        _files = files ?? new PdfExportFileStore();
     }
 
     /// <summary>
@@ -128,9 +132,12 @@ public sealed class WhatsAppService
     }
 
     /// <summary>
-    /// Writes the document as a PDF file and hands back its full path, so the page can tell the
-    /// owner exactly what to attach. Overwrites a file of the same name: re-preparing a bill must
-    /// not litter the folder with numbered twins.
+    /// Each request gets a UTC timestamp plus a random identifier, NOT a clock-based identity.
+    /// Write/flush/close an exclusively created .partial first, then publish without overwrite.
+    /// An existing final OR staging file is never opened for writing or deleted. Collisions retry
+    /// with a fresh name; permission/disk/write/flush/close failures are NOT retried as collisions.
+    /// Only our own staging file is eligible for failure cleanup; a crash can leave a .partial,
+    /// which is never returned as a ready PDF. This does not change any document contents.
     /// </summary>
     public ServiceResult<string> PreparePdf(string title, IEnumerable<string> lines, string fileName)
     {
@@ -138,27 +145,82 @@ public sealed class WhatsAppService
         {
             return ServiceResult<string>.Fail("The PDF needs a title.");
         }
-
-        var safe = SanitizeFileName(fileName);
-        if (safe.Length == 0)
+        if (string.IsNullOrWhiteSpace(fileName))
         {
             return ServiceResult<string>.Fail("The PDF needs a file name.");
         }
 
+        string? pendingPath = null;
+        var ownsPending = false;
         try
         {
-            var folder = ExportDirectory;
-            Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, safe);
-            File.WriteAllBytes(path, PdfWriter.Write(title, lines ?? Enumerable.Empty<string>()));
-            return ServiceResult<string>.Success(path);
+            var safe = SanitizeFileName(fileName);
+            var stem = Path.GetFileNameWithoutExtension(safe);
+            // Leave room for the timestamp, GUID and .pdf.partial inside one file-name component.
+            if (stem.Length > 100) stem = stem[..100];
+            var content = PdfWriter.Write(title, lines ?? Enumerable.Empty<string>());
+            var folder = Path.GetFullPath(ExportDirectory);
+            _files.CreateDirectory(folder);
+            for (var attempt = 0; attempt < MaximumNameAttempts; attempt++)
+            {
+                var stamp = _files.UtcNow.ToUniversalTime().ToString("yyyyMMdd_HHmmss_fffffff'Z'", CultureInfo.InvariantCulture);
+                var path = Path.Combine(folder, stem + "_" + stamp + "_" + _files.NewId().ToString("N") + ".pdf");
+                pendingPath = path + ".partial";
+                Stream output;
+                try
+                {
+                    output = _files.CreateNew(pendingPath);
+                }
+                catch (IOException exception) when (IsNameCollision(exception))
+                {
+                    continue; // Never owned this staging file, so never delete it.
+                }
+
+                ownsPending = true; // Before Write/Flush/Dispose, any of which can fail.
+                using (output)
+                {
+                    output.Write(content, 0, content.Length);
+                    _files.Flush(output);
+                }
+                try
+                {
+                    _files.Publish(pendingPath, path);
+                }
+                catch (IOException exception) when (IsNameCollision(exception))
+                {
+                    _files.Delete(pendingPath); // Only the staging file acquired by this request.
+                    ownsPending = false;
+                    continue;
+                }
+                ownsPending = false; // Successful move consumed the staging path.
+                return ServiceResult<string>.Success(path);
+            }
+            throw new IOException("A unique PDF name could not be reserved after eight attempts. Please retry.");
         }
         catch (Exception exception)
         {
-            _log.Error("The PDF file could not be prepared.", exception);
-            return ServiceResult<string>.Fail("The PDF file could not be prepared: " + exception.Message);
+            var retained = string.Empty;
+            if (ownsPending && pendingPath is not null)
+            {
+                try { _files.Delete(pendingPath); }
+                catch (Exception cleanupFailure)
+                {
+                    _log.Error("Incomplete PDF staging cleanup failed: " + pendingPath, cleanupFailure);
+                    retained = " An incomplete temporary file remains at " + pendingPath + "; do not attach it.";
+                }
+            }
+            _log.Error("The PDF file could not be prepared; no existing PDF was overwritten.", exception);
+            var reason = exception is UnauthorizedAccessException
+                ? "Check export-folder write permission. "
+                : exception is IOException ? "Check free disk space and the export folder. " : string.Empty;
+            return ServiceResult<string>.Fail("The PDF file could not be prepared. " + reason
+                + "No existing PDF was overwritten. " + exception.Message + retained);
         }
     }
+
+    // Windows ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS, and Unix EEXIST for isolated Core tests.
+    // Do not use File.Exists as a preflight or to classify arbitrary I/O failures: it is a race.
+    private static bool IsNameCollision(IOException exception) => (exception.HResult & 0xFFFF) is 80 or 183 or 17;
 
     /// <summary>Shop name for the message text; never blank on a message the owner forwards.</summary>
     private string ShopName()
@@ -185,4 +247,24 @@ public sealed class WhatsAppService
 
         return clean;
     }
+}
+
+/// <summary>
+/// Narrow public filesystem/clock seam for isolated export fault tests, like IconFileStore.
+/// Production CreateNew is exclusive; Publish must never replace an existing destination.
+/// Ownership transfers only when CreateNew returns. No app data or financial state is written.
+/// </summary>
+public class PdfExportFileStore
+{
+    public virtual DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    public virtual Guid NewId() => Guid.NewGuid();
+    public virtual void CreateDirectory(string folder) => Directory.CreateDirectory(folder);
+    public virtual Stream CreateNew(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    public virtual void Flush(Stream output)
+    {
+        if (output is FileStream file) file.Flush(flushToDisk: true);
+        else output.Flush();
+    }
+    public virtual void Publish(string pendingPath, string path) => File.Move(pendingPath, path, overwrite: false);
+    public virtual void Delete(string ownedPendingPath) => File.Delete(ownedPendingPath);
 }

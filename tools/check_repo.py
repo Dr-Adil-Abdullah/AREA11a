@@ -11295,6 +11295,16 @@ def check_selected_cart_removal():
     REPORT.append('Selected cart removal: typed selected-row parameter, null/stale refusal, current access/busy guards and original requote; source only, NOT WPF interaction proof')
 
 
+def check_pdf_export_safety():
+    """Source/negative evidence only; public C# tests cover actual isolated file operations."""
+    from check_pdf_export_source_negative import main as check_pdf_contract
+    try:
+        check_pdf_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('PDF export safety contract: ' + str(error))
+    REPORT.append('PDF export: UTC+random suffix, exclusive .partial, flush/close before no-replace publish, bounded name-collision retry, owned cleanup and clear failures; runtime evidence separate')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11444,6 +11454,7 @@ def main() -> int:
     check_guide_approved_part1()
     check_guide_approved_part2()
     check_selected_cart_removal()
+    check_pdf_export_safety()
     check_csharp_grammar()
 
     if not quiet:

@@ -172,7 +172,10 @@ public sealed class WhatsAppTests
 
             Assert.True(pdf.Ok, pdf.Error);
             Assert.StartsWith(folder, pdf.Value!);
-            Assert.EndsWith("bill INV-1_.pdf", pdf.Value);
+            // The safe bill stem is retained, followed by UTC time + a unique identifier.
+            Assert.StartsWith("bill INV-1__", Path.GetFileName(pdf.Value!));
+            Assert.Matches(@"^bill INV-1__\d{8}_\d{6}_\d{7}Z_[0-9a-f]{32}\.pdf$", Path.GetFileName(pdf.Value!));
+            Assert.EndsWith(".pdf", pdf.Value);
             Assert.True(File.Exists(pdf.Value));
             Assert.StartsWith("%PDF", Encoding.ASCII.GetString(File.ReadAllBytes(pdf.Value!)));
         }

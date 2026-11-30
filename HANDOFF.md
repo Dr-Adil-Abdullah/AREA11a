@@ -1,5 +1,8 @@
 # HANDOFF - read this first
 
+> **⏳ PT-122 — مالک کا حصہ۲، v0.162.0 Peperomia:** تاریخ/وقت+منفرد اضافہ،exclusive عارضی فائل،مکمل لکھائی/فلش/بند کے بعدno-replaceپی ڈی ایف؛تصادم پرمحدوددوبارہکوشش،اجازت/ڈسک/صفائی کی واضح ناکامی۔ [نفاذ،حدوداوراصلجانچ](docs/PDF-UNIQUE-EXPORT-PART2-URDU.md)۔ پہلاcartحصہقبول،اسکاکوڈاصل۔ ۲۸اضافی C# cases،۴۱۵۹متوقع؛نیاWindowsنتیجہابھیزیرجانچ۔ حصہ۳کےلیےباہرprofit/lifetimeخریداریبالکلنہیں،singlebillپرمدتنہیں،کھاتےپرہربارمدت+warning؛مقدارکاقدم۱،typeddecimalجائز۔ یہفیصلےدرج،ابھینافذنہیں۔ اسحصےکانتیجہدےکررکیں۔
+
+
 > **⏳ PT-121 — مالک کے دس فیصلوں کا مشترک منصوبہ؛صرف پہلا محدود حصہ:** v0.161.0 Fittonia میں Remove صرف منتخب cart row ہٹاتا ہے؛null/stale/busy/current-access پر انکار،اصل quote اورتمام185 C# testfiles/4131cases/39SQL/81services محفوظ۔ [رائے،ترتیب،باقی سوال اورجانچ](docs/TEN-DECISIONS-PLAN-AND-CART-REMOVE-URDU.md)۔ Guide content/design اصل؛نیا Next/Previous/right-click صرف آئندہ محدود اجازت،ابھی نہیں بنایا۔ ✅ نئی Windows run46375735074 کامیاب:0errors/34warnings،4131PASS/0FAIL/0SKIP؛135Python checks کامیاب۔ ⏳ اصل WPF row-click قبولیت الگ باقی۔ اس حصےکےبعدرکیں،باقیحصےخودسےشروعنہکریں۔
 
 
