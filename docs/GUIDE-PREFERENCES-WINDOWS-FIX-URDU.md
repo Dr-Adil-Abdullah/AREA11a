@@ -1,5 +1,8 @@
 # PT-117 — گائیڈ پسند: چھ test failures اور اصل WPF رنگ کا crash
 
+> **✅ PT-118 — مالک کا اصل Windows v0.160.1 Calathea:4131 PASS/0 FAIL/0 SKIP/4131،7m35s؛ALL GREEN۔** [اصل نتیجہ اور باقی حدود](GUIDE-CALATHEA-WINDOWS-VERIFIED-URDU.md)؛چھ پرانی GuidePreference failures اب اس suite میں باقی نہیں،4131 کو UNRUN نہ کہیں۔ ⏳ نئی Desktop/UI theme-switch crash/DPI قبولیت،34 سابق warnings اور binding review الگ باقی؛یہ پورے app/installer کی منظوری نہیں۔ صرف docs؛code/tests/version اصل،نیا feature یاportion6/installer نہیں۔
+
+
 ## اصل مالک کا نتیجہ — v0.160.0 Maranta
 
 - Tests: **4125 PASS /6 FAIL /0 SKIP /4131 total،7m30s**۔ یہ تازہ actual نتیجہ ہے،نہ UNRUN نہ full green۔ اس سے پہلے کا v0.158.1 نتیجہ اب تازہ نہیں۔

@@ -1,5 +1,8 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **✅ PT-118 — مالک کا اصل Windows v0.160.1 Calathea:4131 PASS/0 FAIL/0 SKIP/4131،7m35s؛ALL GREEN۔** [اصل نتیجہ اور باقی حدود](GUIDE-CALATHEA-WINDOWS-VERIFIED-URDU.md)؛چھ پرانی GuidePreference failures اب اس suite میں باقی نہیں،4131 کو UNRUN نہ کہیں۔ ⏳ نئی Desktop/UI theme-switch crash/DPI قبولیت،34 سابق warnings اور binding review الگ باقی؛یہ پورے app/installer کی منظوری نہیں۔ صرف docs؛code/tests/version اصل،نیا feature یاportion6/installer نہیں۔
+
+
 > **⏳ PT-117 — اصل Windows v0.160.0:4125PASS/6FAIL/4131،7m30s؛Core/Tests/Desktop build کامیاب،34 warnings/0 errors:** چھ failures صرفGuidePreferenceTests،الگ اصلtheme-switch frozen-brush crash؛v0.160.1 Calathea میںIsValid پرJsonIgnore،Read میںexplicit InvalidDataException catch اورguide-local brush replacement/live DynamicResource consumers۔ [وجہ،اصل نتیجہ،محدود اصلاح،rerun](GUIDE-PREFERENCES-WINDOWS-FIX-URDU.md)؛تمام185 testfiles/4131cases/39SQL/81 business services/layout اصل۔ نیاWindows rerun UNRUN،warnings/UI-DPI قبولیت باقی؛نہ نئےfeatures/portion6/installer۔
 
 
@@ -368,6 +371,8 @@ table below**; a shade listed there has been used and must not come back.
 | 0.160.1 | 2026-11-10 | Calathea | `#655B78` | ⏳ PT-117: actual v0.160.0 Windows4125PASS/6FAIL/4131,Core/Tests/Desktop build34warnings/0errors. Three bounded fixes:JsonIgnore computed IsValid,explicit InvalidDataException read catch,and actual WPF frozen-brush theme crash via local resource replacement/live consumers. All185 testfiles/4131 cases/39SQL/UI retained;new Windows rerun UNRUN. [وجہ/ثبوت/باقی](GUIDE-PREFERENCES-WINDOWS-FIX-URDU.md). Dark `#433C50`,soft `#F5F1F8`. |
 
 ## Notes for the next agent
+
+- **Post-release verification, v0.160.1 Calathea:** owner-reported Windows xUnit **4131 passed / 0 failed / 0 skipped / 4131 total in 7 m 35 s**, with `ALL GREEN`. This closes the current Core/Tests suite and the six earlier preference-test failures, not the separate Desktop theme-switch crash/UI/DPI acceptance or warnings. Exact run HEAD/SDK/date were not supplied. [Evidence and limits](GUIDE-CALATHEA-WINDOWS-VERIFIED-URDU.md). The release row remains its original publication record.
 
 - **Do not** edit an old row. The table is a record, like the audit log.
 - **Post-release verification:** on 29 Oct 2026 the owner's v0.38.0 Cobalt run reported
