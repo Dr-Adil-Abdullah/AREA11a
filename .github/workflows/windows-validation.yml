@@ -85,6 +85,17 @@ jobs:
             else { Write-Host "::notice::$message" }
           }
           exit $code
+      - name: WPF page renderer smoke (no printer, dialog or shop database)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 16 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
       - name: Retain test results
         if: always()
         uses: actions/upload-artifact@v4

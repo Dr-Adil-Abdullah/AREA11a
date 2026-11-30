@@ -10,7 +10,7 @@ using Area11.Core.Utils;
 namespace Area11.Desktop;
 
 /// <summary>Windows driver printing, including Microsoft Print to PDF. Never sends RAW bytes.</summary>
-internal static class WindowsDocumentPrinter
+public static class WindowsDocumentPrinter
 {
     public static ServiceResult Print(AppServices services,
         Func<ServiceResult<IReadOnlyList<ReceiptDocument>>> rebuild)
@@ -37,7 +37,7 @@ internal static class WindowsDocumentPrinter
     }
 
     // The printable area comes from the accepted driver ticket, not the receipt's thermal character width.
-    private static FlowDocument Build(IReadOnlyList<ReceiptDocument> documents, double width, double height)
+    public static FlowDocument Build(IReadOnlyList<ReceiptDocument> documents, double width, double height)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width < 96 || height < 96)
             throw new InvalidOperationException("The selected printer returned an invalid printable area.");

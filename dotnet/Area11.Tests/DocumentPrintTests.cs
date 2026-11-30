@@ -149,6 +149,7 @@ public sealed class DocumentPrintTests
         using var t = new TestDatabase();
         t.Database.Tx(c => t.Database.Execute(c, "UPDATE settings SET value='\"a4_list\"' WHERE key='printer.bulkFormat';"));
         t.Settings.Reload();
+        Assert.Equal("a4_list", t.Settings.GetString("printer.bulkFormat"));
         var result = new PrinterService(t.Settings, t.Log).PrintBulk(new BulkPrintJob
         {
             Summary = Paper(), Documents = new() { Paper() }
