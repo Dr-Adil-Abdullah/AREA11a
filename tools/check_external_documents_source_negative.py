@@ -44,7 +44,7 @@ def contract(s):
     assert door.count('var period = ChoosePeriod(') == 4 and door.count('if (period is null)') == 4, 'all four output branches prompt/cancel'
     assert 'new ExternalPeriodWindow(seedMonth)' in door and 'خبردار' in s['xaml'], 'warning visible in fresh window'
     assert 'ShowBulk(services, job.Value, () => PrepareAccounts(' in door, 'preview print rebuilds'
-    preview = s['preview'].split('private void Print()', 1)[1]
+    preview = s['preview'].split('private void Print()', 1)[1].split('private void PrintWindows()', 1)[0]
     assert preview.index('var fresh = _rebuildExternal();') < preview.index('_services.Printer.Print('), 'fresh external read before spool'
     assert 'PreviewText = string.Empty;' in preview and 'return; // Never fall back' in preview, 'no cached print on cancel/revocation'
     for name, supplier in (('Customers', 'false'), ('Suppliers', 'true')):

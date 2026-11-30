@@ -47,7 +47,7 @@ public sealed class PrinterService
     /// <summary>
     /// Portion 11: prints several documents as one job. The owner's printer.bulkFormat decides the
     /// shape: separate_receipts spools every full receipt with its own cut, a4_list spools the one
-    /// compact summary. Both render through the same receipt path, so nothing here can move money.
+    /// compact summary through the Desktop Windows page route. This RAW service refuses A4 jobs.
     /// </summary>
     public ServiceResult PrintBulk(BulkPrintJob job)
     {
@@ -59,10 +59,9 @@ public sealed class PrinterService
             }
 
             var format = (_settings.GetString("printer.bulkFormat") ?? string.Empty).Trim();
-            if (string.Equals(format, MasterFoundationSettings.A4List, StringComparison.OrdinalIgnoreCase)
-                && job.Summary is not null)
+            if (string.Equals(format, MasterFoundationSettings.A4List, StringComparison.OrdinalIgnoreCase))
             {
-                return Print(job.Summary);
+                return ServiceResult.Fail("A4 printing requires the Windows document printer. Open Preview and choose Windows / A4.");
             }
 
             // Separate receipts, and the safe fallback for any unknown format word.

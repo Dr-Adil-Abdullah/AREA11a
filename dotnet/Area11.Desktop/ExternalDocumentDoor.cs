@@ -21,6 +21,14 @@ internal static class ExternalDocumentDoor
     public static (bool Ok, string Message) PrintAccounts(AppServices services, User user, IReadOnlyList<int> ids, bool supplier, bool preview = false, string? seedMonth = null)
     {
         var pinnedIds = ids.Distinct().ToArray(); // A modal prompt must not change the selected identities.
+        if (!preview && pinnedIds.Length > 1 && PrintPreviewDoor.UsesA4(services))
+        {
+            // Ask for Windows printer first; period/warning and current read happen ONCE afterwards.
+            var pageResult = PrintPreviewDoor.PrintBulkWindows(services,
+                () => PrepareAccounts(services, user, pinnedIds, supplier, seedMonth));
+            return (pageResult.Ok, pageResult.Ok ? "Statements submitted to the selected Windows queue."
+                : pageResult.Error ?? "Windows printing did not finish.");
+        }
         var job = PrepareAccounts(services, user, pinnedIds, supplier, seedMonth);
         if (!job.Ok || job.Value is null) return (false, job.Error ?? "Nothing was prepared.");
         if (preview)
@@ -28,7 +36,7 @@ internal static class ExternalDocumentDoor
             PrintPreviewDoor.ShowBulk(services, job.Value, () => PrepareAccounts(services, user, pinnedIds, supplier));
             return (true, "External statement preview closed.");
         }
-        var result = pinnedIds.Length == 1 ? services.Printer.Print(job.Value.Documents[0]) : services.Printer.PrintBulk(job.Value);
+        var result = pinnedIds.Length == 1 ? services.Printer.Print(job.Value.Documents[0]) : PrintPreviewDoor.PrintBulk(services, job.Value, () => PrepareAccounts(services, user, pinnedIds, supplier));
         return (result.Ok, result.Ok ? "Selected-period statements sent to the printer." : result.Error ?? "The printer did not answer.");
     }
 

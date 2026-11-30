@@ -649,7 +649,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var printed = _services.Printer.PrintBulk(job.Value);
+        var printed = PrintPreviewDoor.PrintBulk(_services, job.Value, () => _services.History.BuildBulkBills(_user, ids));
         if (!printed.Ok)
         {
             SetStatus(printed.Error ?? "The printer did not answer.", true);
@@ -681,7 +681,8 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         if (!RefreshReadAccess()) return;
         if (_printSelection.Count > 1)
         {
-            var job = _services.History.BuildBulkBills(_user, _printSelection.Select(row => row.Id).ToList());
+            var ids = _printSelection.Select(row => row.Id).ToList();
+            var job = _services.History.BuildBulkBills(_user, ids);
             if (!job.Ok || job.Value is null)
             {
                 ClearHistoryPayload();
@@ -689,7 +690,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
                 return;
             }
 
-            PrintPreviewDoor.ShowBulk(_services, job.Value);
+            PrintPreviewDoor.ShowBulk(_services, job.Value, () => _services.History.BuildBulkBills(_user, ids));
             return;
         }
 
@@ -707,7 +708,8 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        PrintPreviewDoor.Show(_services, document.Value);
+        var selected = Selected; // Pin this exact bill across the modal Windows printer dialog.
+        PrintPreviewDoor.Show(_services, document.Value, () => _services.History.BuildReceipt(_user, selected.Id));
     }
 
     /// <summary>

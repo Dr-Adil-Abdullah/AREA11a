@@ -11323,6 +11323,15 @@ def check_product_history_live_boundaries():
     REPORT.append('Product history live screen: disposable scrubbed cache, fresh session/module/independent gates, local notifications, one-second remote poll and explicit closed-default column; WPF/manual acceptance separate')
 
 
+def check_windows_page_print_boundaries():
+    from check_windows_page_print_source_negative import main as check_page_contract
+    try:
+        check_page_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Windows page printing: ' + str(error))
+    REPORT.append('Windows page print: accepted driver dialog before fresh session/module data, no cached/raw fallback, printable-area pagination, explicit text-preview action; driver/WPF acceptance and other direct-page wiring remain open')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11475,6 +11484,7 @@ def main() -> int:
     check_pdf_export_safety()
     check_external_document_boundaries()
     check_product_history_live_boundaries()
+    check_windows_page_print_boundaries()
     check_csharp_grammar()
 
     if not quiet:

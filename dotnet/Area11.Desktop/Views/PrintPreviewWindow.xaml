@@ -15,7 +15,7 @@
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}" TextWrapping="Wrap" />
-            <TextBlock Text="Exactly what the printer will receive. Check the width, then print."
+            <TextBlock Text="Document text only, not a page-layout preview. Windows / A4 uses the chosen driver and can print to PDF; thermal Print keeps the receipt layout."
                        Style="{StaticResource PageSubtitle}" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -29,6 +29,8 @@
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
             <Button Content="Print" Style="{StaticResource PrimaryButton}" Width="140"
                     Command="{Binding PrintCommand}" />
+            <Button Content="Windows / A4…" Width="150" Margin="8,0,0,0"
+                    Style="{StaticResource GhostButton}" Command="{Binding PrintWindowsCommand}" />
             <Button Content="Close" Style="{StaticResource GhostButton}" Width="120" Margin="8,0,0,0"
                     Click="CloseButton_Click" />
         </StackPanel>
