@@ -1,5 +1,8 @@
 # VERSIONS - every build the owner received, and its colour
 
+> **⏳ PT-117 — اصل Windows v0.160.0:4125PASS/6FAIL/4131،7m30s؛Core/Tests/Desktop build کامیاب،34 warnings/0 errors:** چھ failures صرفGuidePreferenceTests،الگ اصلtheme-switch frozen-brush crash؛v0.160.1 Calathea میںIsValid پرJsonIgnore،Read میںexplicit InvalidDataException catch اورguide-local brush replacement/live DynamicResource consumers۔ [وجہ،اصل نتیجہ،محدود اصلاح،rerun](GUIDE-PREFERENCES-WINDOWS-FIX-URDU.md)؛تمام185 testfiles/4131cases/39SQL/81 business services/layout اصل۔ نیاWindows rerun UNRUN،warnings/UI-DPI قبولیت باقی؛نہ نئےfeatures/portion6/installer۔
+
+
 > **⏳ PT-116 — v0.160.0 Maranta، منظور شدہ guide حصہ2:** «next» پر clickable measured path/دو قطاریں+مزید راستہ،بائیں overlay/pin،article title+outline اسی scroll میں،صرف guide کی PC-local per-login پسند (columns/text/theme/reset)۔ [نفاذ،identity کی حد،Windows قبولیت](GUIDE-APPROVED-PART2-URDU.md)؛183 پرانے testfiles/39SQL/81 business services/اصل guide محفوظ،32 additive public cases،4131 متوقع UNRUN۔ Window1020×740 اصل؛260/sidebar اورheader/DPI fit ابھی Windows پر ناپنا باقی۔ دونوں code حصوں کے بعد رکے؛نہ portion6/durable identity/installer،نہ نیا runtimePASS۔
 
 
@@ -362,6 +365,7 @@ table below**; a shade listed there has been used and must not come back.
 | 0.158.4 | 2026-11-10 | Lunaria | `#66607A` | ⏳ PT-114: startup recovery receipt verification now owns the transaction required by unchanged RequireEdit; Read incorrectly skipped cleanup. Atomic manual/audit,exact receipt,guards and all182 testfiles retained;4079 current cases,new Windows rerun UNRUN. Old static expectation corrected,not bypassed. [سورسوجہ/حدود/جانچ](STARTUP-RECOVERY-TRANSACTION-URDU.md). Dark `#454053`,soft `#F3F1F7`. |
 | 0.159.0 | 2026-11-10 | Myosotis | `#416978` | ⏳ PT-115: approved guide part1 only — compact physical-order toolbar, separate vector Home/Back/labelled Close and six bilingual icon cards with measured width columns. Old navigation, sidebar, guide content and business code retained; 20 additive public cases,4099 expected UNRUN. [نفاذ/حدود/Windows جانچ](GUIDE-APPROVED-PART1-URDU.md). Dark `#2C4954`,soft `#EFF5F7`. |
 | 0.160.0 | 2026-11-10 | Maranta | `#526C58` | ⏳ PT-116: approved guide part2 — measured clickable two-row ancestor chips/overflow,left overlay/pin,complete article in one reading scroll,local per-login cosmetic columns/text/theme/reset. All183 old testfiles/39SQL/81 business services retained;32 additive public cases,4131 expected UNRUN. [نفاذ/حدود/Windows جانچ](GUIDE-APPROVED-PART2-URDU.md). Dark `#354A3A`,soft `#F0F5F1`. |
+| 0.160.1 | 2026-11-10 | Calathea | `#655B78` | ⏳ PT-117: actual v0.160.0 Windows4125PASS/6FAIL/4131,Core/Tests/Desktop build34warnings/0errors. Three bounded fixes:JsonIgnore computed IsValid,explicit InvalidDataException read catch,and actual WPF frozen-brush theme crash via local resource replacement/live consumers. All185 testfiles/4131 cases/39SQL/UI retained;new Windows rerun UNRUN. [وجہ/ثبوت/باقی](GUIDE-PREFERENCES-WINDOWS-FIX-URDU.md). Dark `#433C50`,soft `#F5F1F8`. |
 
 ## Notes for the next agent
 

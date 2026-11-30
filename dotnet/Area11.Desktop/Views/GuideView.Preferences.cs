@@ -15,10 +15,10 @@ public partial class GuideView
 
     private void InitializeGuideBrushes()
     {
-        // Own mutable copies: never recolour application-wide resources or business forms.
+        // Guide-local resources only; consumers use DynamicResource and WPF may freeze a brush.
         foreach (var key in new[] { "CanvasBrush", "SurfaceBrush", "TextBrush", "MutedBrush", "LineBrush", "BrandBrush", "BrandDarkBrush", "BrandSoftBrush" })
         {
-            if (FindResource(key) is not SolidColorBrush original) continue;
+            if (GuideBrush(key) is not SolidColorBrush original) continue;
             _systemGuideColors[key] = original.Color;
             Resources[key] = new SolidColorBrush(original.Color);
         }
@@ -78,7 +78,9 @@ public partial class GuideView
                 "TextBrush" or "MutedBrush" or "LineBrush" or "BrandBrush" or "BrandDarkBrush" => SystemColors.WindowTextColor,
                 _ => colour
             };
-            ((SolidColorBrush)Resources[entry.Key]).Color = colour;
+            // Never mutate a resource brush: WPF templates/documents may have frozen it.
+            // Replacement updates DynamicResource consumers without rebuilding their content/focus.
+            Resources[entry.Key] = new SolidColorBrush(colour);
         }
         Reader.Zoom = 100.0 * _preferences.TextSize / 17;
         UpdateHomeColumns();

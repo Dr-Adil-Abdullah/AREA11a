@@ -9,6 +9,7 @@ namespace Area11.Core.Utils;
 /// <summary>PC-local presentation only. Never a business setting, login secret or resume route.</summary>
 public sealed record GuidePreferences(int Format = 1, int Columns = 0, int TextSize = 17, string Theme = "System")
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool IsValid => Format == 1 && Columns is 0 or 2 or 3 && TextSize is 17 or 20
         && Theme is "System" or "Light" or "Dark";
 }
@@ -52,7 +53,8 @@ public sealed class GuidePreferenceStore
         }
         catch (FileNotFoundException) { return new(new(), null); }
         catch (DirectoryNotFoundException) { return new(new(), null); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        // InvalidDataException derives from SystemException, not IOException.
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             return new(new(), "گائیڈ کی پسند نہیں پڑھی گئی؛ عارضی اصل ترتیب ہے۔ محفوظ فائل نہیں بدلی۔");
         }

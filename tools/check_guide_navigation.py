@@ -134,7 +134,7 @@ def main():
     check(named['DirectoryIntroduction'].get('IsExpanded') == 'False', 'full introduction available on demand without replacing child rows')
     check(named['Reader'].get('IsToolBarVisible') == 'False', 'quiet reader chrome')
     check('GuideCardButton' in (VIEWS / 'GuideView.xaml').read_text(), 'local rounded-card style')
-    check('Background = Brushes.White' not in code and 'Background = GuideBrush("SurfaceBrush")' in code, 'reader uses theme keys rather than fixed white palette')
+    check('Background = Brushes.White' not in code and 'document.SetResourceReference(FlowDocument.BackgroundProperty, "SurfaceBrush")' in code, 'reader uses theme keys rather than fixed white palette')
     check('"BrandSoftBrush"' in code and '"LineBrush"' in code, 'themed tables')
     dashboard = ET.parse(VIEWS / 'DashboardView.xaml').getroot()
     card = next(node for node in dashboard.iter() if node.get(NAME) == 'GuidelinesCard')

@@ -109,6 +109,14 @@ public partial class GuideView : UserControl
 
     private Brush GuideBrush(string key) => (Brush)FindResource(key);
 
+    private static T Themed<T>(T element, DependencyProperty property, string key) where T : DependencyObject
+    {
+        if (element is FrameworkElement visual) visual.SetResourceReference(property, key);
+        else if (element is FrameworkContentElement content) content.SetResourceReference(property, key);
+        else throw new ArgumentException("Guide colours require a native element.", nameof(element));
+        return element;
+    }
+
     private TreeViewItem CreateBranch(GuideTopic topic)
     {
         var children = _library!.Children(topic.Id);
@@ -197,7 +205,7 @@ public partial class GuideView : UserControl
             .Where(link => link.Id != topic.Parent && children.All(child => child.Id != link.Id)).DistinctBy(link => link.Id).ToArray();
         if (links.Length == 0) return null;
         var section = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
-        section.Children.Add(new TextBlock { Text = "بھی دیکھیں", FontSize = 14, Foreground = GuideBrush("MutedBrush") });
+        section.Children.Add(Themed(new TextBlock { Text = "بھی دیکھیں", FontSize = 14 }, TextBlock.ForegroundProperty, "MutedBrush"));
         var panel = new WrapPanel();
         foreach (var linked in links) panel.Children.Add(NavigationButton(linked.Title, () => ShowTopic(linked.Id)));
         section.Children.Add(panel);
@@ -210,9 +218,10 @@ public partial class GuideView : UserControl
         var document = new FlowDocument
         {
             FlowDirection = FlowDirection.RightToLeft, FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 17, LineHeight = 30, PagePadding = new Thickness(6, 4, 6, 16),
-            Background = GuideBrush("SurfaceBrush"), Foreground = GuideBrush("TextBrush")
+            FontSize = 17, LineHeight = 30, PagePadding = new Thickness(6, 4, 6, 16)
         };
+        document.SetResourceReference(FlowDocument.BackgroundProperty, "SurfaceBrush");
+        document.SetResourceReference(FlowDocument.ForegroundProperty, "TextBrush");
         var headingTargets = new Dictionary<int, Paragraph>();
         for (var blockIndex = 0; blockIndex < topic.Blocks.Count; blockIndex++)
         {
@@ -226,14 +235,14 @@ public partial class GuideView : UserControl
                 {
                     var row = new TableRow
                     {
-                        Background = GuideBrush(index == 0 ? "BrandSoftBrush" : index % 2 == 0 ? "CanvasBrush" : "SurfaceBrush"),
                         FontWeight = index == 0 ? FontWeights.SemiBold : FontWeights.Normal
                     };
+                    row.SetResourceReference(TextElement.BackgroundProperty, index == 0 ? "BrandSoftBrush" : index % 2 == 0 ? "CanvasBrush" : "SurfaceBrush");
                     foreach (var text in cells)
-                        row.Cells.Add(new TableCell(new Paragraph(new Run(text)) { Margin = new Thickness(0) })
+                        row.Cells.Add(Themed(new TableCell(new Paragraph(new Run(text)) { Margin = new Thickness(0) })
                         {
-                            Padding = new Thickness(10, 7, 10, 7), BorderBrush = GuideBrush("LineBrush"), BorderThickness = new Thickness(0.5)
-                        });
+                            Padding = new Thickness(10, 7, 10, 7), BorderThickness = new Thickness(0.5)
+                        }, TableCell.BorderBrushProperty, "LineBrush"));
                     group.Rows.Add(row);
                     index++;
                 }
@@ -246,9 +255,9 @@ public partial class GuideView : UserControl
                 {
                     FontSize = block.Kind == "heading" ? 20 : 17,
                     FontWeight = block.Kind == "heading" ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = GuideBrush(block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush"),
                     Margin = block.Kind == "heading" ? new Thickness(0, 20, 0, 7) : new Thickness(0, 0, 0, 10)
                 };
+                paragraph.SetResourceReference(TextElement.ForegroundProperty, block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush");
                 document.Blocks.Add(paragraph);
                 if (block.Kind == "heading") headingTargets.Add(blockIndex, paragraph);
             }
@@ -303,23 +312,23 @@ public partial class GuideView : UserControl
                     {
                         var cell = new Border
                         {
-                            BorderBrush = GuideBrush("LineBrush"), BorderThickness = new Thickness(0.5), Padding = new Thickness(8),
-                            Background = GuideBrush(row == 0 ? "BrandSoftBrush" : "SurfaceBrush"),
+                            BorderThickness = new Thickness(0.5), Padding = new Thickness(8),
                             Child = new TextBlock { Text = block.Rows[row][column], TextWrapping = TextWrapping.Wrap, FontSize = 15 }
                         };
+                        cell.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+                        cell.SetResourceReference(Border.BackgroundProperty, row == 0 ? "BrandSoftBrush" : "SurfaceBrush");
                         Grid.SetRow(cell, row); Grid.SetColumn(cell, column); table.Children.Add(cell);
                     }
                 }
                 DirectoryBody.Children.Add(table);
             }
-            else DirectoryBody.Children.Add(new TextBlock
+            else DirectoryBody.Children.Add(Themed(new TextBlock
             {
                 Text = block.Kind == "item" && !char.IsDigit(block.Text.FirstOrDefault()) ? "• " + block.Text : block.Text,
                 TextWrapping = TextWrapping.Wrap, FontSize = block.Kind == "heading" ? 20 : 17,
                 FontWeight = block.Kind == "heading" ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = GuideBrush(block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush"),
                 Margin = new Thickness(0, 4, 0, 8)
-            });
+            }, TextBlock.ForegroundProperty, block.Kind == "heading" ? "BrandDarkBrush" : "TextBrush"));
         }
     }
 
@@ -428,8 +437,8 @@ public partial class GuideView : UserControl
         };
         if (current)
         {
-            button.Background = GuideBrush("BrandSoftBrush");
-            button.BorderBrush = GuideBrush("BrandDarkBrush");
+            button.SetResourceReference(Control.BackgroundProperty, "BrandSoftBrush");
+            button.SetResourceReference(Control.BorderBrushProperty, "BrandDarkBrush");
         }
         AutomationProperties.SetName(button, topic.Title + (current ? " — موجودہ موضوع" : " — یہاں جائیں"));
         button.Click += (_, _) => { ShowTopic(topic.Id); BackButton.Focus(); };
@@ -452,9 +461,10 @@ public partial class GuideView : UserControl
         var icon = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse(HomeIcon(card.Icon)), Width = 26, Height = 26, Stretch = Stretch.Uniform,
-            Stroke = GuideBrush("BrandDarkBrush"), StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round,
+            StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round,
             VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false
         };
+        icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "BrandDarkBrush");
         Grid.SetColumn(icon, 1);
         heading.Children.Add(icon);
         content.Children.Add(heading);
@@ -463,11 +473,11 @@ public partial class GuideView : UserControl
             Text = card.Urdu, FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Right,
             TextWrapping = TextWrapping.Wrap, FontSize = 21, Margin = new Thickness(0, 0, 0, 8)
         });
-        content.Children.Add(new TextBlock
+        content.Children.Add(Themed(new TextBlock
         {
             Text = card.Purpose, FlowDirection = FlowDirection.RightToLeft, TextAlignment = TextAlignment.Right,
-            TextWrapping = TextWrapping.Wrap, FontSize = 15, Foreground = GuideBrush("MutedBrush")
-        });
+            TextWrapping = TextWrapping.Wrap, FontSize = 15
+        }, TextBlock.ForegroundProperty, "MutedBrush"));
         var button = new Button { Content = content, Style = (Style)FindResource("GuideCardButton"), ToolTip = topic.Path };
         AutomationProperties.SetName(button, card.English + "، " + card.Urdu);
         AutomationProperties.SetHelpText(button, card.Purpose);

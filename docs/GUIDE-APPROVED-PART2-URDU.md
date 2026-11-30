@@ -1,5 +1,8 @@
 # PT-116 — منظور شدہ گائیڈ، دوسرا حصہ
 
+> **⏳ PT-117 — اصل Windows v0.160.0:4125PASS/6FAIL/4131،7m30s؛Core/Tests/Desktop build کامیاب،34 warnings/0 errors:** چھ failures صرفGuidePreferenceTests،الگ اصلtheme-switch frozen-brush crash؛v0.160.1 Calathea میںIsValid پرJsonIgnore،Read میںexplicit InvalidDataException catch اورguide-local brush replacement/live DynamicResource consumers۔ [وجہ،اصل نتیجہ،محدود اصلاح،rerun](GUIDE-PREFERENCES-WINDOWS-FIX-URDU.md)؛تمام185 testfiles/4131cases/39SQL/81 business services/layout اصل۔ نیاWindows rerun UNRUN،warnings/UI-DPI قبولیت باقی؛نہ نئےfeatures/portion6/installer۔
+
+
 **v0.160.0 Maranta · 2026-11-10 · سورس نفاذ؛ اصل Windows/WPF جانچ باقی۔**
 
 مالک کے «next» پر پہلے حصے کے بعد دوسرا منظور شدہ حصہ کیا: clickable path،بائیں sidebar،مضمون اور مقامی پسند۔ نیا سوال،کاروباری/مالی تبدیلی،installer یا portion6 کی durable identity شامل نہیں۔ [پہلے حصے کی تفصیل](GUIDE-APPROVED-PART1-URDU.md) اب تاریخی checkpoint ہے؛اس کا «sidebar پرانی سمت میں ہے» والا عبوری فرق اس حصے میں درست ہوا۔
