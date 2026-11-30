@@ -117,7 +117,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             ShowParkedCarts = !ShowParkedCarts;
             if (ShowParkedCarts) LoadHeldCarts();
         });
-        RemoveCommand = new RelayCommand(RemoveLast);
+        RemoveCommand = new RelayCommand<PosCartLine>(RemoveSelected);
         ClearCommand = new RelayCommand(ClearCart);
         CompleteCommand = new RelayCommand(CompleteSale);
         PrintLastCommand = new RelayCommand(PrintLast, () => _lastSaleId > 0);
@@ -204,7 +204,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
     }
 
-    public RelayCommand RemoveCommand { get; }
+    public RelayCommand<PosCartLine> RemoveCommand { get; }
 
     public RelayCommand ClearCommand { get; }
 
@@ -1134,14 +1134,20 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         Recalculate();
     }
 
-    private void RemoveLast()
+    /// <summary>
+    /// Removes only the row passed by the cart selection. Null/stale selections never fall back
+    /// to another line. This edits the unposted cart only; saved drafts and stock stay untouched.
+    /// </summary>
+    private void RemoveSelected(PosCartLine? line)
     {
-        if (Cart.Count == 0)
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked) return;
+        if (line is null || !Cart.Contains(line))
         {
+            SetStatus("Select a cart row to remove.", true);
             return;
         }
 
-        Cart.RemoveAt(Cart.Count - 1);
+        Cart.Remove(line);
         Recalculate();
     }
 
