@@ -164,6 +164,32 @@ public sealed class DefaultPasswordTests
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { /* %TEMP% sweeps it */ }
     }
 
+    [Fact]
+    public void AFailedWrite_FailsClosed_AndNothingIsHalfWritten()
+    {
+        using var test = new TestDatabase();
+
+        // Break the write path on purpose: the business table is renamed away for one call.
+        using (var connection = test.Database.Open())
+        {
+            test.Database.Execute(connection, "ALTER TABLE users RENAME TO users_broken;");
+        }
+
+        var result = NewService(test).ChangeOwnFactoryPassword(Admin(test), "meridian-rose", "meridian-rose");
+
+        Assert.False(result.Ok);
+        Assert.Equal(0, Audits(test, "secret_change"));
+
+        using (var restore = test.Database.Open())
+        {
+            test.Database.Execute(restore, "ALTER TABLE users_broken RENAME TO users;");
+        }
+
+        // Whatever happened inside, the factory password still signs in - no partial change survived.
+        Assert.True(Auth(test).Login("admin", "area11").Ok);
+        Assert.False(Auth(test).Login("admin", "meridian-rose").Ok);
+    }
+
     [Theory]
     [InlineData(@"path C:\Users\owner\file.txt", @"C:\Users\***")]
     [InlineData(@"path C:\\Users\\owner\\file.txt", @"C:\\Users\\***")]
