@@ -38,3 +38,9 @@
 اگر workflow کی اجازت بھی رکے تو repository owner اپنے GitHub browser میں **Settings → Actions → General** میں Actions کی اجازت دیکھے؛پھر GitHub App کی repository access/درکار permission update دیکھے۔ Organization policy ہو تو administrator درکار ہو سکتا ہے۔ صرف repository workflow کے `GITHUB_TOKEN` کو write دینے سے Arena integration کے اس settings endpoint کا403 لازماً حل نہیں ہوتا؛ہمیں validation کے لیے contents:read ہی چاہیے۔ کوئی password/token chat میں نہیں دینا۔ اصل authentication error آئے تب Arena میں GitHub connection دوبارہ درست کرنا ہوگا؛اس endpoint403 کو پورا connection خراب ہونا نہیں کہتے۔
 
 Windows پر local build/test/packing کا راستہ اس403 سے آزاد ہے؛[محفوظ طریقہ](GUIDE-ACCEPTED-INSTALLER-READINESS-URDU.md)۔ Installer کے لیے Inno Setup6 build PC پر درکار؛test installation صرف الگ VM/spare PC پر۔
+
+### اصل workflow کوشش1
+
+Workflow کا push کامیاب ہوا: `cf1b57c935e1d7c8e452868148a9f1a44dfa3f42`۔ GitHub نے اسے فعال کر کے Windows run **46369801069** شروع کیا۔ اس سے ثابت ہوا کہ settings endpoint کا403 workflow-write/run کی رکاوٹ نہیں۔
+
+پہلی کوشش49s میں repository-check step پر ناکام؛C# restore/build/test تک نہیں پہنچی،لہٰذا اسے ایپ build یا4131 suite کی نئی ناکامی نہیں کہتے۔ تفصیلی logs کا redirect `results-receiver.actions.githubusercontent.com` اس ماحول کی outbound host حد سے نہیں کھل سکا؛Checks API نے صرف exit1 بتایا۔ اگلی کوشش میں UTF-8 output مقرر اور اصل check/build/test کے نتائج GitHub annotations میں بھی رکھے،تاکہ allowed API سے اصل وجہ پڑھی جا سکے۔ کوئی check ہٹایا/کمزور نہیں کیا؛exit code برقرار۔ ابھی اصل static failure کی وجہ ثابت نہیں،قیاس سے application code نہیں بدلا۔

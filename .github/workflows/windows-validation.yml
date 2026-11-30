@@ -25,6 +25,8 @@ jobs:
     name: Release build and synthetic tests
     runs-on: windows-2022
     timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -38,16 +40,51 @@ jobs:
       - name: Repository checks
         shell: pwsh
         run: |
-          python tools/check_repo.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check_repo.py 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error::$message"
+            }
+            exit $code
+          }
           python tools/build_rules_matrix.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore solution
-        run: dotnet restore Area11.sln
+        shell: pwsh
+        run: |
+          dotnet restore Area11.sln 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error::$message"
+            }
+            exit $code
+          }
       - name: Build Core, Tests and Desktop in Release
-        run: dotnet build Area11.sln --no-restore -c Release
+        shell: pwsh
+        run: |
+          dotnet build Area11.sln --no-restore -c Release 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 8 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
       - name: Test synthetic databases only
-        run: dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults
+        shell: pwsh
+        run: |
+          dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 20 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
       - name: Retain test results
         if: always()
         uses: actions/upload-artifact@v4
