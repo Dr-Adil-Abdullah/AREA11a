@@ -70,28 +70,54 @@ Bulk کے موجودہ summary-format میں ہر شخص کے صرف تین مت
 
 **Product history کی کھلی اسکرین پر فوری permission-change masking اوراس کے DataGridColumn binding کی الگ سابق آڈٹ اصلاح ابھی اس حصے میں نہیں ہوئی۔** اسےاس کام یاCore tests سےمکملنہ کہیں؛وہ اگلا الگ منظورشدہ مرحلہ ہے۔ یہاں باہرکےراستےتازہreadاورہمیشہبغیرprofitہیں۔ پوری ایپ کی تمام کھلی windows کی فوری masking کا دعویٰنہیں۔
 
-## جانچ،ابتدائی دریافتیں اورحدود
+## جانچ اور ابتدائی دریافتیں
 
-- ۴۴اضافی public C# cases:۱۲مدت کے،۳۲اصلisolatedDB/read/render/permissionکے۔ تمامپرانےC#tests اصل؛پہلےدوحصوںکےtests بھیاصل۔ متوقع۴۲۰۳،اصلWindowsنتیجہملنےتکPASSنہیں۔
-- ۲۲نئیin-memoryمنفیsource mutations:ممنوعہfield،اجازتہٹانا،datesکیشمولیتبدلنا،پہلے/بعدمیںتفصیل،غلطnetبعدوالیwholebalance،weekoff-by-one،consent/cancel/rebuildbypass،internalreport/CSVباہرلیجانا،singlebillکیIDبدلنا۔
-- تمام۳۹اصلmigrations پرنئیسروسکی۹اصلread SQLqueries الگPythonSQLiteمیںچلیں؛حدود،منتخبانٹریز/مجموعے،costnullاورDBunchangedکاثبوت۔ Pythonreference،نہC#/Dapper/session/WPFکاثبوت۔
-- ابتدائیcheckerنےUNIONکیبعدوالیSELECTsمیںaliasنہہونےپرشکایتکی؛واضحaliasesلگائے،اصلSQLنتیجےکیفیلڈپہچانزیادہصافہوئی۔
-- constructor-aritycheckerپہلےoverloadکیگنتیلیتاتھا؛دونوںPreviewconstructorsمیںایکساںoptionalrebuildsignatureکیا۔ testcasehelperکیdynamictableSQLکوواضحfixture-onlyswitchکیا۔
-- پرانےدوprofilestaticcontractsfullinternalPageمانگتےتھے؛ابانہیجگہوںپرcurrent-access+نئیexternalrouteلازم،اورالگجامعboundarychecker۔ اصلposting/cost/session/financialtestsکیحفاظتکمزوریاskipنہیںکی۔
+- **۴۴ اضافی عوامی C# ٹیسٹ:** مدت کے۱۲،اوراصل الگ عارضی ڈیٹابیس،ڈیٹا،رینڈرنگ اوراجازت کے۳۲۔ تمام۱۸۶ پرانی C# ٹیسٹ فائلیں اصل؛اب۱۸۸ فائلیں۔ پہلےدوحصوںکےٹیسٹ بھی اصل۔
+- **۲۲ منفی سورس تبدیلیاں:** ممنوعہ خانہ شامل کرنا،اجازت ہٹانا،مدت کی شمولیت بدلنا،بعد کے عدد کو مکمل بقایا بنانا،ہفتے میں اضافی دن،منسوخی یا تازہ پڑھائی سے بچنا،اندرونی رپورٹ یاCSV باہر لے جانا،بل کی شناخت بدلنا،اوراصل history-mismatch تنبیہ چھپانا۔ سب صرف یادداشت میں؛ایپ کی فائلیں بدل کرجانچ نہیں کی۔
+- تمام۳۹ اصل migrations پر نئی سروس کی۹ اصل read SQL queries الگ Python SQLite میں چلیں۔ حدود،منتخب انٹریز اورمجموعے،اجازت نہ ہونے پر نرخ null،اورپوری ڈیٹابیس کی مطابقت جانچی۔ یہ Python حوالہ جاتی جانچ ہے،C#/Dapper/session/WPF کا بدل نہیں۔
+- ابتدائی checker نے UNION کی بعد والی SELECTs میں غیرصریح ناموں پرشکایت کی؛واضح aliases لگائے۔ Constructor-arity checker پہلے overload کی گنتی لیتا تھا؛دونوں Preview constructors میں یکساں optional rebuild signature کیا۔ نئے ٹیسٹ معاون کی dynamic-table SQL کو واضح عارضی جدولوں کے switch سے بدلا۔
+- پرانے دو profile contracts پوری اندرونی Page دوبارہ پڑھنے کو لازم کہتے تھے؛اب انہی جگہوں پر تازہ اجازت اورالگ بیرونی راستہ لازم ہے،ساتھ الگ جامع boundary checker۔ اصل posting،cost،session اورمالی جانچوں کو نہ ہٹایا،نہ skip کیا۔
 
-⏳ اس ابتدائی اندراج پر نئی Windows build/tests نامعلوم۔ WPF window،typed dates،Cancel/Esc،ہر Preview Print پرنیاprompt،selectionpin،RTL/DPI،اصلیپرنٹر/واٹسایپ اوردستیPDFattachmentکیعملیقبولیتالگباقی۔ یہاںدکانکےڈیٹا،پرنٹریاانسٹالرکوہاتھ نہیں لگایا۔
+## پہلی اصل ونڈوز جانچ — ناکامی محفوظ ہے
+
+پہلی جانچ [46404251800](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46404251800)،HEAD `8e5eb53b2ddd9cf3f0f7fbebf727851af6c26eb8`،job141798338870: **بلڈ میں۱خرابی،۳۴انتباہات،۲۴٫۵۲سیکنڈ؛ٹیسٹ مرحلہ نہیں چلا۔**
+
+اصل خرابی `ExternalDocumentTests.cs:35` پرCS1503 تھی:نیا معاون double دے رہا تھا،پرانا `TestData.Cart` صحیح عدد لیتا ہے۔ نئے Bill test-helper کی مقدار int کی؛اس کےتمام استعمال صحیح اعداد تھے۔ پرانے معاون،اصل SaleService یا آئندہ اعشاری مقدار کے فیچر کو نہیں بدلا۔ جامد checker اس قسم کی خرابی کے لیے مکمل compiler نہیں تھا۔ اسے کامیاب بلڈ یا ایپ کے چلنے کا ثبوت نہیں کہتے۔
+
+اسی جائزے میں اصل کھاتے کی history-mismatch تنبیہ بھی نئے بیان میں برقرار رکھی:مکمل replay کےبعد محفوظ رقم سے اندر موازنہ؛باہر صرف `HistoryNeedsReview` اورمتن،محفوظ تقابلی رقم کا کوئی خانہ نہیں۔ مستقبل کی انٹریز صرف اس اصل مطابقت کے لیے اندر replay ہوتی ہیں،ان کی رقم یااشیا منتخب یا بعد والے بیرونی حصے میں نہیں جاتیں۔ دو اضافی گاہک/سپلائر ٹیسٹ؛اب نئے ٹیسٹ۴۴ اورکل۴۲۰۳ ہیں۔ کوئی مالی posting،migration یا کھاتہ خود درست کرنے کا نیا اصول نہیں بنایا۔
+
+پہلی مقامی۱۳۸ جانچیں کامیاب تھیں اورالگ نقل کی۱۰۷۵ فائلیں بھی اصل رہیں؛اس کےباوجود compiler نے مذکورہ خرابی پکڑی۔ اصل ونڈوز دوبارہ چلانا اسی لیے لازم تھا۔
+
+## حتمی اصل نتیجہ — حصہ۳
+
+✅ دوسری اصل ونڈوز جانچ [46404867029](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46404867029)،job `141800472112`،جانچا گیاHEAD `c56afc716921a4a3d0c447189d19c02bec53e8cf`:
+
+- Core،Tests اورDesktop کی ریلیز بلڈ کامیاب: **صفر خرابیاں،۳۴ انتباہات،۲۴٫۰۵ سیکنڈ۔**
+- **۴۲۰۳ ٹیسٹ کامیاب،صفر ناکام،صفر چھوڑے گئے؛۱منٹ۴۱سیکنڈ۔** اس میں پرانے۴۱۵۹ اوراس حصےکےنئے۴۴ شامل ہیں۔
+- **۱۵۳ مرکزی جامد جانچیں کامیاب؛تمام۱۳۸ Python جانچیں دوبارہ کامیاب۔** نئے۲۲ منفی سورس تجربے اور۹ اصل SQL منصوبے بھی شامل۔
+- الگ جانچی گئی نقل کی **۱۰۷۵ فائلوں کےSHA256 بعد میں بھی وہی**۔ git-history پر منحصر native-guide checker اصل checkout پر صرف پڑھنے کے لیے چلا؛وہ بھی کامیاب۔
+- قاعدوں کی matrix،دوبارہ بنائی گئی printable checklist اور `git diff --check` بھی کامیاب۔
+
+۳۴ انتباہات ختم نہیں ہوئے۔ پہلی ناکامی کی compiler خرابی اور اس کی محدود درستگی اوپر درج ہے؛اسے لاگ سے غائب نہیں کیا۔ آخری دستاویزی checkpoint ایپ،ٹیسٹ یاٹولز کا جانچا ہوا کوڈ نہیں بدلتا۔
+
+## عملی قبولیت اورالگ باقی کام
+
+⏳ Windows کی اصل اسکرین پر نئی owned window،غلط typed تاریخ،Cancel/Esc،ہر Preview Print پر نیا سوال،تاریخ بدلنے پر تازہ preview،انتخاب کی محفوظ شناخت،RTL/DPI،بڑی تاریخ کی کارکردگی،حقیقی thermal printer،واٹس ایپ اوردستی پی ڈی ایف منسلک کرنا الگ جانچ ہیں۔ C# suite کو ان UI کلکس کا ثبوت نہیں کہتے۔ پی ڈی ایف کے موجودہ Courier/اردو رسم الخط کی حد اس حصے نے حل نہیں کی۔ دکان کا اصل ڈیٹا،پرنٹر یاانسٹالر نہیں چلایا۔
+
+Product history کی پہلےسےکھلی اسکرین پر فوراً permission-change masking اوراس کےDataGridColumn binding کا سابق مسئلہ اگلا الگ مرحلہ ہے۔ یہاں ہر نیا بیرونی راستہ تازہ اجازت کے ساتھ ہمیشہ پرافٹ کےبغیر ہے؛تمام کھلی اندرونی windows کی فوری masking مکمل ہونے کا دعویٰ نہیں۔
+
+مکمل editable کاروباری workbook،backup اورcloud mirror کو اس بیان والے نئے DTO میں تبدیل نہیں کیا؛ان کے پہلےسےمقرر اونر،الگ cost/profit اورbulk-data permissions کے اصول اصل ہیں۔ یہ کاروباری ڈیٹا کے انتظامی راستے ہیں،نئے بیرونی کاغذ/بیان کے راستے نہیں۔
 
 ## محفوظ فائلیں اوررکنے کی حد
 
-حصہ۱کی `PosView.xaml`،`PosViewModel.cs`اورcartchecker؛حصہ۲کی `WhatsAppService.cs`،`PdfExportSafetyTests.cs`،اسکےcheckerاوراسcheckpointکےWhatsAppTests؛مالیpostingservices،۳۹SQLmigrations،گائیڈcontent/design اورsinglebillroutes اصلرہنےکیالگdiffتصدیقلازم۔ لازمیreleaseversion۰٫۱۶۳٫۰Hoya،رنگ/آئیکن/رَنرہمآہنگکرناپرانےحصوںکےbehaviorکیترمیمنہیں۔
+الگ diff سے درج ذیل اصل ہیں:
 
-**اس حصے کی اصل جانچ اورلاگ دینےکےبعدرکناہے۔ مقداریااگلامرحلہخودسےشروعنہیںکرنا۔**
+- حصہ۱ کی `PosView.xaml`،`PosViewModel.cs` اورcart checker؛
+- حصہ۲ کی `WhatsAppService.cs`،`PdfExportSafetyTests.cs`،اس کا checker اورWhatsAppTests؛
+- تمام پرانی۱۸۶ C# test files؛تمام پہلےسےموجود۸۱ Core service files؛تمام۳۹ SQL migrations؛
+- گائیڈ کا مواد،ڈیزائن،سورس اورپسند؛اصل single-bill،return/collection receipt،handover اورorder-pad routes؛
+- `WhatsAppFlow.cs` اورپی ڈی ایف فائل بنانے کا منظورشدہ راستہ۔
 
+نئی سروس اضافی ہے؛کل۸۲ service files۔ لازمی ریلیز شناخت۰٫۱۶۳٫۰Hoya،رنگ،آئیکن اوررَنر کی ہم آہنگی پہلےدوحصوںکےعملی کوڈ کی تبدیلی نہیں۔ اسی برانچ پرcommit/push اورریموٹ فائلوں کی آزاد مطابقت آخری checkpoint میں جانچی جاتی ہے۔
 
-## پہلی اصل ونڈوز جانچ — ناکامی محفوظ،اسے کامیابی نہ کہیں
-
-run [46404251800](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46404251800)،HEAD `8e5eb53b2ddd9cf3f0f7fbebf727851af6c26eb8`،job141798338870: ریلیز بلڈ میں۱خرابی،۳۴انتباہات،۲۴٫۵۲سیکنڈ؛ٹیسٹ مرحلہنہیںچلا۔ اصلخرابی `ExternalDocumentTests.cs:35` پرCS1503،doubleکوپرانے `TestData.Cart` کےintمیںنہیںدےسکتےتھے۔ نئےBilltesthelperکیqtyکوانٹکیا؛اسکےتماماستعمالصحیحاعدادتھے۔ پرانےTestData.Cart،اصلSaleServiceاورمقدارکےمطلوبہآئندہفیچرکونہیںبدلا۔ صرفsourcecheckerاسقسمکیخرابیکمکملcompilerنہیںتھا۔
-
-اسجائزےمیںاصلکھاتےکیhistory-mismatchتنبیہبھیبیرونیبیانمیںبرقراررکھی:پوریreplayکےبعدstoredرقمسےاندرموازنہ،باہرصرف `HistoryNeedsReview` booleanاورتنبیہ؛وہstoredرقمبیرونیمدلکاحصہنہیں۔ مستقبلکیانٹریزصرفاساصلreconciliationکےلیےاندرreplayہوتیہیں،انکےاعدادیااشیاکیانٹریزمنتخب/بعدکیبیرونیدستاویزمیںنہیںجاتیں۔ دواضافیcustomer/supplierregressions؛اب۴۴نئےcases،کل۴۲۰۳متوقع۔ یہکوئینیاposting/migrationیاغلطکھاتہخوددرستکرنےکااصولنہیں۔
-
-ابتدائی۱۳۸Pythoncheckersسبکامیاباور۱۰۷۵archivefilesاصلرہے؛نئیحتمیWindowsجانچابھیلازم۔
+**حصہ۳ کے بعد رک گئے۔ مقدار،فوری ہسٹری masking یاکوئی اگلا مرحلہ خود سے شروع نہیں کیا۔**
