@@ -27,3 +27,15 @@ Git/APItimestampsاورفراہم کردہ موجودہ تاریخ میں فرق
 |---|---|
 |`portion-1-windows-run.json`|`d5c92cee1520471369360b1f67578fc216058a1e62e51678869138d46760e880`|
 |`portion-1-windows-annotations.json`|`003e2b087afd3473b7216ddb7ecb53960f47d24d3bcb7380d5054e09115e9be7`|
+
+## حصہ ۲ کی تازہ وینڈوز رن کی نقلیں (۳۰ نومبر ۲۰۲۶)
+
+مالک کے «نیکسٹ» پر حصہ ۲ مکمل کرنے کے بعد [وینڈوز رن 46484611109](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46484611109)،جاب `142080714069`،head `60b4ad8` — **0 errors/32 warnings؛4314 PASS/0 FAIL/0 SKIP؛۱۱/۱۱ WPF صفحہ ساز PASS**۔ اس سے پہلے dispatch [رن 46483481922](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46483481922) (head `ed23b9d`) 4313 PASS — لکھائی-خرابی ٹیسٹ شامل کرنے پر دوبارہ dispatch اور 4314 کی تکمیل؛حتمی ثبوت اسی رن کو سمجھا جائے:
+
+- [رن/جاب نتیجہ](portion-2-windows-run.json) (conclusion/headSha/steps؛14 دن artifact retention)
+- [Check-run annotations](portion-2-windows-annotations.json) — tail؛اس میں بھی CI کے Node/analyser انتباہ compiler warnings میں شمار نہ کریں
+
+|فائل|SHA-256|
+|---|---|
+|`portion-2-windows-run.json`|`a1e9288dbc0d60cf620cfde82b13a2b4d8c4cc7ff0c3c59c411ea8a83c93cf17`|
+|`portion-2-windows-annotations.json`|`d3e5618a3a660abdfc1081f82ba4a711fc877b9c8e7dc9558e0b4166622bea28`|
