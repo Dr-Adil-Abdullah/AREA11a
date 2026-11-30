@@ -73,6 +73,10 @@
 
 **گنتی صاف:** ۴ (tail notices) + ۱۰ (warning annotations) = **۱۴ compiler warnings مقامی طور پر موجود ہیں**؛۱ CI Node انتباہ (شمار میں نہیں)؛**≈۱۸ compiler warnings کی مقام وار تفصیل محفوظ نقل میں موجود نہیں** — ورک فلو صرف بلڈ کے آخری ۸ سطریں notice کے طور پر echo کرتا ہے اور TRX/مکمل خام آؤٹ پٹ ان API نقلوں میں نہیں؛[اصل رن](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46454344106) کی artifact retention ۱۴ دن تھی۔ باقی ۱۸ اندازے سے پُر **نہیں** کیے گئے۔ اگر مالک چاہے تو اصل لاگ کھول کر ایک بار الگ «وارننگ سنچری» بنائی جا سکتی ہے — اجازت درکار۔
 
+### تازہ رن 46480810277 سے اضافی مقامات (۳۰ نومبر ۲۰۲۶)
+
+اسی (نامکمل) دستاویزی کوڈ پر [دوبارہ dispatched Windows رن 46480810277](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46480810277) (head `be00e72`) میں یہی pattern دہرایا گیا:بلڈ `0 Error(s)`/`32 Warning(s)`/`Time Elapsed 00:00:22.35`؛مرکزی ٹیسٹ `4293 PASS/0 FAIL/0 SKIP (1m42s)`؛۱۱/۱۱ WPF صفحہ ساز جانچیں PASS۔ اس رن کی [محفوظ annotations نقل](evidence/portion-1-windows-annotations.json) (۱۱ warning + ۲۱ notice) میں ۱۰ code warnings میں سے **۸ وہی** ہیں جو اوپر درج ہیں (`SessionTelemetryOutcomeTests:12`, `PhotoTests:435`, `TimeCorrectionTests:130/279`, `CatalogUnitTests:105`, `ImportService:585`, `TimeCorrectionService:169`, `SingleInstanceGuard:68`)؛بلڈ tail notices پھر وہی ۴ دکھاتی ہیں (`PurchasesViewModel:837/838` CS8601،`SaleHistoryView.xaml.cs:26` CS0108،`ReturnsView.xaml.cs:19` CS0108)۔ **بقیہ ۲ analyzer انتباہات رن کے مختصر tail میں الگ آئے:`CatalogUnitTests.cs:185` اور `BookCheckTests.cs:372` — دونوں xUnit2031 (`Where` کے بعد `Assert.Single`؛فلٹرنگ والا اوورلوڈ استعمال کریں)**۔ پچھلے رن کے tail میں اس کے بجائے `TransactionPermissionTests:145/171` (xUnit1031) نظر آئے تھے۔ **کوڈ ایک ہی تھا (صرف دستاویز بدلی)**؛دونوں محفوظ نقلوں کا اتحاد **۱۶ compiler-warning مقامات** دیتا ہے (۸ مشترک + ۲ + ۲ analyzer متبادل + ۴ tail)؛یعنی **≈۱۶ کی تفصیل اب بھی کسی محفوظ نقل میں موجود نہیں**۔ یہ فرق اس بات کا ثبوت ہے کہ محفوظ نقلیں جزوی اور tail-انتخاب والی ہیں؛دونوں رنز میں `32 Warning(s)` کی کل گنتی یکساں ہے — مکمل ۳۲ کی مقام وار فهرست ہمیشہ Windows مشین کے مکمل لاگ میں ہی موجود ہوگی۔
+
 ## بندشوں (shutdown/close) کے راستے — مقام وار فہرست
 
 کوئی کوڈ نہیں بدلا؛یہ موجودہ ۰٫۱۶۶٫۰ میں موجود بندش/بندش-بحالی کے سطری راستے ہیں:
@@ -103,7 +107,7 @@
 |کوڈ بعینہٖ پہلے جیسا|`gh api compare 3ca46eb…a914549`|✅ ۲۸ فائلیں،سب دستاویزی؛صفر کوڈ|
 |۹۴ سطری حوالے|python اسکرپٹ،`os.path` + سطر گنتی|✅ سب موجود؛۰ غائب/غلط|
 |۱۲ فائل SHA-256|`sha256sum` پر Local tree|✅ اوپر جدول؛مستقبل کی جانچ کے لیے معیار|
-|اصل ونڈوز سوئٹ اور ریلیز بلڈ|`windows-validation.yml` (workflow_dispatch)|⚠️ پہلے کاوش ناکام:ریموٹ پر `arena/5ed934d6-area11a` کا ref موجود نہیں تھا (HTTP 422)؛کمٹ/پش کے بعد دوبارہ dispatch کیا گیا — نتیجہ نیچے "نتیجہ (بعد از رن)" میں درج ہوگا|
+|اصل ونڈوز سوئٹ اور ریلیز بلڈ|`windows-validation.yml` (workflow_dispatch)|✅ پہلے کاوش ناکام:ریموٹ پر `arena/5ed934d6-area11a` کا ref موجود نہیں تھا (HTTP 422)؛کمٹ `be00e72` پش کے بعد dispatch ہوا → **رن 46480810277 کامیاب** (حوالہ: نیچے «نتیجہ (بعد از رن)»)|
 
 ## عملی قبولیت جو کھلی رہی (وعدہ نہیں)
 
@@ -111,10 +115,17 @@
 
 ## اس حصے میں تبدیلی کی حد
 
-اس حصے میں **کوئی کوڈ،ٹیسٹ،ورژن،مائگریشن یاگائیڈ فائل نہیں بدلی**؛صرف دستاویزات (یہ فائل،HANDOFF.md،REMAINING-16-PORTIONS-URDU.md،CURRENT-STATUS-AND-EVIDENCE-URDU.md،AGENTS.md) تازہ ہوئیں۔
+اس حصے میں **کوئی کوڈ،ٹیسٹ،ورژن،مائگریشن یاگائیڈ فائل نہیں بدلی**؛صرف دستاویزات (یہ فائل،HANDOFF.md،REMAINING-16-PORTIONS-URDU.md،CURRENT-STATUS-AND-EVIDENCE-URDU.md،AGENTS.md) اور`docs/evidence/` میں دو نئی محفوظ نقلیں (`portion-1-windows-run.json`،`portion-1-windows-annotations.json`) شامل ہوئیں۔
 
-## نتیجہ (بعد از رن)
+## نتیجہ (بعد از رن — ۳۰ نومبر ۲۰۲۶)
 
-_(workflow چلنے کے بعد اس حصے میں رن کا نمبر،حتمی نتیجہ اورانتباہات بھرے جائیں گے؛جب تک یہاں نتیجہ نہ بھرے،«مکمل ونڈوز دوڑ» کا دعویٰ نہیں کیا جائے گا۔)_
+[وینڈوز رن 46480810277](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46480810277)،جاب `142067302085`،head `be00e72` (صرف دستاویزی کمٹ؛کوڈ وہی `3ca46eb` کی طرح — صفر کوڈ تبدیلی):
+
+- بلڈ:**صفر خرابیاں،۳۲ انتباہات**،`Time Elapsed 00:00:22.35`؛صفر خرابیوں والی Release بلڈ کور/ٹیسٹ/ڈیسک ٹاپ تینوں۔
+- مرکزی سی شارپ سوئٹ:**4293 PASS / 0 FAIL / 0 SKIP** (`Area11.Tests.dll` net10.0،1m42s)۔
+- الگ **۱۱ جانچوں والا WPF صفحہ ساز قدم:سب PASS** (صفحہ بندی/متن کا محدود ثبوت؛نئے بٹن یاپرنٹر کا ثبوت نہیں)۔
+- Repository checks:**کامیاب**۔
+- کل دورانیہ ۳m22s؛artifact retention ۱۴ دن؛[رن/جاب JSON نقل](evidence/portion-1-windows-run.json) اور[annotations نقل](evidence/portion-1-windows-annotations.json) (دونوں SHA-256 نیچے README میں)۔
+- **یہ جانچا کوڈ اس دستاویزی حصے میں بدلا نہیں گیا**؛رن صرف یہ ثابت کرتا ہے کہ موجودہ tree صاف بلڈ/ٹیسٹ کرتی ہے — عملی قبولیت (اصل پرنٹر/دوسرا کاؤنٹر/row-click/آلات) پھر بھی کھلی ہے۔
 
 **رک جاؤ:حصہ ۱ کے بعد حصہ ۲ فقط مالک کے «نیکسٹ» پر — اس رپورٹ میں کوئی خودکار پیش قدمی نہیں۔**

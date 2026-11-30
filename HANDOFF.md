@@ -27,6 +27,7 @@
 ## ۵۔ اصل ثبوت کا راستہ
 
 - [جانچا کمٹ/اصل رن/نتائج،سطور۵۷–۶۶](docs/WINDOWS-DIRECT-PRINT-PART5-CONTINUATION-URDU.md#L57)؛[اصل ونڈوز رن۴۶۴۵۴۳۴۴۱۰۶](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46454344106)۔
+- حصہ ۱ کی تازہ دوڑ:[وینڈوز رن 46480810277،۴۲۹۳ PASS،۰ خرابی/۳۲ انتباہ،۱۱/۱۱ صفحہ ساز PASS؛جاب 142067302085](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46480810277)؛[رن/annotations نقلیں](docs/evidence/README-URDU.md)۔
 - [باقی حقیقی بٹن/ڈرائیور/پرنٹر/preview حدود،سطور۷۲–۸۰](docs/WINDOWS-DIRECT-PRINT-PART5-CONTINUATION-URDU.md#L72)؛[ایک سیکنڈ کا دوری وقفہ،سطر۳۵](dotnet/Area11.Desktop/Views/ProductHistoryWindow.xaml.cs#L35)۔
 - [اصل محفوظ API ثبوت اور اس کی حدود](docs/evidence/README-URDU.md)،[صرف ریپو سے چھ سوالوں کی خود جانچ](docs/HANDOFF-SELF-TEST-URDU.md)۔ یہ حوالگی نئی ونڈوز رن نہیں۔
 
