@@ -241,7 +241,7 @@
                                                VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox Grid.Column="1" Width="110"
                                              Text="{Binding StatementMonth, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="For the monthly statement: 2026-10. Empty prints every movement." />
+                                             ToolTip="Seeds a custom date range, e.g. 2026-10. You must confirm dates and the external-document warning. Empty never means all history." />
                                     <Button Grid.Column="2" Content="Month statement" Style="{StaticResource GhostButton}"
                                             Command="{Binding MonthStatementCommand}" Margin="8,0,0,0" />
                                     <Button Grid.Column="4" Content="Receipt (last collection)" Style="{StaticResource GhostButton}"
@@ -258,9 +258,9 @@
                                     <Button Content="WhatsApp statement…" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Command="{Binding WhatsAppStatementCommand}"
                                             ToolTip="Send this statement on WhatsApp (PDF prepared for attaching by hand)" />
-                                    <Button Content="WhatsApp nudge" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    <Button Content="WhatsApp account" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Command="{Binding WhatsAppProfileCommand}"
-                                            ToolTip="Send a short who-owes-what message on WhatsApp" />
+                                            ToolTip="Choose a period and confirm the warning; share the external account, never the internal profile." />
                                 </StackPanel>
                         </StackPanel>
                         </Border>

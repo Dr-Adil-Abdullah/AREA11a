@@ -1,4 +1,5 @@
 using Area11.Core.Models;
+using Area11.Core.Utils;
 
 namespace Area11.Desktop.ViewModels;
 
@@ -11,25 +12,29 @@ public sealed class PrintPreviewViewModel : ObservableObject
 {
     private readonly AppServices _services;
     private readonly ReceiptDocument? _document;
-    private readonly BulkPrintJob? _job;
+    private BulkPrintJob? _job;
+    private readonly Func<ServiceResult<BulkPrintJob>>? _rebuildExternal;
+    private string _previewText = string.Empty;
 
     private string _statusText = string.Empty;
     private bool _isStatusError;
 
-    public PrintPreviewViewModel(AppServices services, ReceiptDocument document)
+    public PrintPreviewViewModel(AppServices services, ReceiptDocument document, Func<ServiceResult<BulkPrintJob>>? rebuildExternal = null)
     {
         _services = services;
         _document = document ?? throw new ArgumentNullException(nameof(document));
+        _rebuildExternal = rebuildExternal;
 
         Title = "Preview - " + _document.Title;
         PreviewText = _document.PlainText;
         PrintCommand = new RelayCommand(Print);
     }
 
-    public PrintPreviewViewModel(AppServices services, BulkPrintJob job)
+    public PrintPreviewViewModel(AppServices services, BulkPrintJob job, Func<ServiceResult<BulkPrintJob>>? rebuildExternal = null)
     {
         _services = services;
         _job = job ?? throw new ArgumentNullException(nameof(job));
+        _rebuildExternal = rebuildExternal;
 
         Title = "Preview - " + job.Title + " (" + job.Documents.Count + ")";
         PreviewText = Combine(job);
@@ -51,7 +56,7 @@ public sealed class PrintPreviewViewModel : ObservableObject
     }
 
     /// <summary>The paper text, cut to the printer's width - monospaced on the screen.</summary>
-    public string PreviewText { get; }
+    public string PreviewText { get => _previewText; private set => SetProperty(ref _previewText, value); }
 
     public RelayCommand PrintCommand { get; }
 
@@ -76,6 +81,19 @@ public sealed class PrintPreviewViewModel : ObservableObject
 
     private void Print()
     {
+        if (_rebuildExternal is not null)
+        {
+            var fresh = _rebuildExternal(); // New period confirmation and current authorization for EVERY click.
+            if (!fresh.Ok || fresh.Value is null)
+            {
+                _job = null;
+                PreviewText = string.Empty;
+                SetStatus(fresh.Error ?? "The external statements could not be rebuilt. Nothing was printed.", true);
+                return; // Never fall back to the cached document after cancellation/access failure.
+            }
+            _job = fresh.Value;
+            PreviewText = Combine(_job);
+        }
         var printed = _job is null
             ? _services.Printer.Print(_document!)
             : _services.Printer.PrintBulk(_job);

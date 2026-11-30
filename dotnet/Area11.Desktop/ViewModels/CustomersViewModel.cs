@@ -646,34 +646,14 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void PrintStatement()
     {
         if (!UpdateAccess()) return;
-        // Portion 11: with `printer.defaultBulk` on and several customers ticked, the main button
-        // prints the whole ticked set; otherwise it prints the open customer, as it always has.
         if (_printSelection.Count > 1 && _services.Settings.GetBool("printer.defaultBulk", false))
         {
             PrintBulk(_printSelection.Select(row => row.Id).ToList());
             return;
         }
-
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var statement = _services.Ledger.Statement(_user, Selected.Id);
-
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The statement could not be prepared.", true);
-            return;
-        }
-
-        var document = statement.Value;
-        var printed = _services.Printer.Print(document);
-
-        SetStatus(printed.Ok
-            ? "Statement for " + Selected.Name + " sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, new[] { Selected.Id }, supplier: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>The explicit bulk button: always the ticked customers, whatever the setting says.</summary>
@@ -691,17 +671,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private void PrintBulk(List<int> ids)
     {
-        var job = _services.Ledger.BuildBulkStatements(_user, ids);
-        if (!job.Ok || job.Value is null)
-        {
-            SetStatus(job.Error ?? "The statements could not be prepared.", true);
-            return;
-        }
-
-        var printed = _services.Printer.PrintBulk(job.Value);
-        SetStatus(printed.Ok
-            ? "Printed " + ids.Count + " statements."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        if (!UpdateAccess()) return;
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>
@@ -711,33 +683,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void Preview()
     {
         if (!UpdateAccess()) return;
-        if (_printSelection.Count > 1)
-        {
-            var job = _services.Ledger.BuildBulkStatements(_user, _printSelection.Select(row => row.Id).ToList());
-            if (!job.Ok || job.Value is null)
-            {
-                SetStatus(job.Error ?? "The statements could not be prepared.", true);
-                return;
-            }
-
-            PrintPreviewDoor.ShowBulk(_services, job.Value);
-            return;
-        }
-
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var statement = _services.Ledger.Statement(_user, Selected.Id);
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The statement could not be prepared.", true);
-            return;
-        }
-
-        PrintPreviewDoor.Show(_services, statement.Value);
+        var ids = _printSelection.Count > 1 ? _printSelection.Select(row => row.Id).ToArray()
+            : Selected is not null ? new[] { Selected.Id } : Array.Empty<int>();
+        if (ids.Length == 0) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: false, preview: true);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>
@@ -747,73 +697,28 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void SendStatementOnWhatsApp()
     {
         if (!UpdateAccess()) return;
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var statement = _services.Ledger.Statement(_user, Selected.Id);
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The statement could not be prepared.", true);
-            return;
-        }
-
-        var sent = WhatsAppFlow.Send(_services, Selected.Phone, statement.Value.PlainText,
-            statement.Value.Title, statement.Value.Lines.Select(line => line.Text),
-            "statement-" + Selected.Name + ".pdf");
-        SetStatus(sent.Message, !sent.Ok);
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
-    /// <summary>The short khata nudge to WhatsApp: who owes what, in one message, no file.</summary>
+    /// <summary>The profile action shares the same confirmed, bounded external account; no cached whole-account nudge.</summary>
     private void SendProfileOnWhatsApp()
     {
         if (!UpdateAccess()) return;
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var page = _services.Ledger.Page(_user, Selected.Id);
-        if (!page.Ok || page.Value is null)
-        {
-            ClearSensitiveData();
-            SetStatus(page.Error ?? "The current customer account could not be loaded.", true);
-            return;
-        }
-        var summary = page.Value.Summary;
-        var text = _services.WhatsApp.BuildCustomerProfile(
-            summary.Name, summary.Phone, summary.BalancePaisa, summary.CreditLimitPaisa);
-        var sent = WhatsAppFlow.Send(_services, summary.Phone, text,
-            "Profile", Enumerable.Empty<string>(), "profile.pdf", withPdf: false);
-        SetStatus(sent.Message, !sent.Ok);
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
-    /// <summary>The month's statement (F-49): one month between an opening and a closing balance.</summary>
+    /// <summary>The old month field seeds a fresh explicit external period confirmation.</summary>
     private void PrintMonthStatement()
     {
         if (!UpdateAccess()) return;
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var statement = _services.Ledger.Statement(_user, Selected.Id, StatementMonth);
-
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The monthly statement could not be prepared.", true);
-            return;
-        }
-
-        var printed = _services.Printer.Print(statement.Value);
-
-        SetStatus(printed.Ok
-            ? "Monthly statement for " + Selected.Name + " (" + StatementMonth.Trim() + ") sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        if (Selected is null) { SetStatus("Pick a customer first.", true); return; }
+        // The old month field seeds an explicit custom range; confirmation/warning is still mandatory.
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, new[] { Selected.Id }, supplier: false, seedMonth: StatementMonth);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>Prints the slip of the last collection on this page.</summary>

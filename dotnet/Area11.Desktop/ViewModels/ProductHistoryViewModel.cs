@@ -138,42 +138,25 @@ public sealed class ProductHistoryViewModel : ObservableObject
 
     private void Print()
     {
-        var document = _services.ProductHistory.BuildDocument(_user, _productId);
-        if (!document.Ok || document.Value is null)
-        {
-            SetStatus(document.Error ?? "The history could not be prepared.", true);
-            return;
-        }
-
-        var printed = _services.Printer.Print(document.Value);
-        SetStatus(printed.Ok
-            ? "History sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        var result = ExternalDocumentDoor.Product(_services, _user, _productId, share: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
     private void SendOnWhatsApp()
     {
-        var document = _services.ProductHistory.BuildDocument(_user, _productId);
-        if (!document.Ok || document.Value is null)
-        {
-            SetStatus(document.Error ?? "The history could not be prepared.", true);
-            return;
-        }
-
-        // No phone is known here, so the owner picks the contact after the app opens.
-        var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "history-" + ProductName + ".pdf");
-        SetStatus(sent.Message, !sent.Ok);
+        var result = ExternalDocumentDoor.Product(_services, _user, _productId, share: true);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>The story as a CSV file, the Audit precedent: BOM so Excel reads every name.</summary>
     private void SaveCsv()
     {
-        var csv = _services.ProductHistory.BuildCsv(_user, _productId);
-        if (!csv.Ok || csv.Value is null)
+        var period = ExternalDocumentDoor.ChoosePeriod();
+        if (period is null) { SetStatus("Cancelled. No file was saved.", false); return; }
+        var data = _services.ExternalDocuments.Product(_user, _productId, period, csv: true);
+        if (!data.Ok || data.Value is null)
         {
-            SetStatus(csv.Error ?? "The history CSV could not be prepared.", true);
+            SetStatus(data.Error ?? "The external history CSV could not be prepared.", true);
             return;
         }
 
@@ -194,16 +177,16 @@ public sealed class ProductHistoryViewModel : ObservableObject
 
         try
         {
-            csv = _services.ProductHistory.BuildCsv(_user, _productId);
-            if (!csv.Ok || csv.Value is null)
+            data = _services.ExternalDocuments.Product(_user, _productId, period, csv: true);
+            if (!data.Ok || data.Value is null)
             {
-                SetStatus(csv.Error ?? "The history CSV could not be prepared.", true);
+                SetStatus(data.Error ?? "The external history CSV could not be prepared.", true);
                 return;
             }
-            File.WriteAllText(dialog.FileName, csv.Value, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            File.WriteAllText(dialog.FileName, Area11.Core.Services.ExternalDocumentService.ProductCsv(data.Value), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
             IsStatusError = false;
-            StatusText = (Purchases.Count + Sales.Count).ToString(CultureInfo.InvariantCulture)
+            StatusText = data.Value.Entries.Count.ToString(CultureInfo.InvariantCulture)
                 + " line(s) saved to " + dialog.FileName;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

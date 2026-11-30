@@ -245,45 +245,25 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>
-    /// The open period on paper. The profit lines travel only for eyes the service allows -
-    /// the document builder honours the same `profit` permission the screen does.
+    /// External paper has its own explicit period and allowlisted data. Internal report numbers
+    /// remain on the screen behind the existing owner-delegated permission gate.
     /// </summary>
     private void PrintReport()
     {
-        var document = _services.Reports.BuildDocument(_range, _user);
-        if (!document.Ok || document.Value is null)
-        {
-            IsStatusError = true;
-            StatusText = document.Error ?? "The report could not be prepared.";
-            return;
-        }
-
-        var printed = _services.Printer.Print(document.Value);
-        IsStatusError = !printed.Ok;
-        StatusText = printed.Ok
-            ? "Sales report sent to the printer (" + Area11.Core.Services.ReportService.RangeLabel(_range) + ")."
-            : "The printer did not answer: " + printed.Error;
+        var result = ExternalDocumentDoor.Sales(_services, _user, share: false);
+        IsStatusError = !result.Ok;
+        StatusText = result.Message;
     }
 
     /// <summary>
-    /// The open period to WhatsApp: the report text in the message, the same report as a PDF file.
-    /// The profit lines travel only for eyes the service allows - the same gate as the print.
+    /// The external sales summary: new period/warning, separate data, same safe text and PDF.
+    /// This does not serialize the internal report, even for the owner.
     /// </summary>
     private void SendOnWhatsApp()
     {
-        var document = _services.Reports.BuildDocument(_range, _user);
-        if (!document.Ok || document.Value is null)
-        {
-            IsStatusError = true;
-            StatusText = document.Error ?? "The report could not be prepared.";
-            return;
-        }
-
-        var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "sales-report-" + Area11.Core.Services.ReportService.RangeLabel(_range) + ".pdf");
-        IsStatusError = !sent.Ok;
-        StatusText = sent.Message;
+        var result = ExternalDocumentDoor.Sales(_services, _user, share: true);
+        IsStatusError = !result.Ok;
+        StatusText = result.Message;
     }
 
     private void Load()

@@ -8385,10 +8385,9 @@ def check_supplier_accounting_exception():
     if vm.count('CostKnown = fresh.CostKnown') != 2 or 'if (!row.CostKnown)' in vm:
         FAILURES.append('Both Supplier tray paths must preserve fresh known flags without requiring cost')
     profile = vm.split('private void SendProfileOnWhatsApp()', 1)[1].split('private void SearchProducts()', 1)[0]
-    for token in ('if (!UpdateAccess()) return;', '_services.SupplierLedger.Page(_user, Selected.Id)',
-                  'var summary = page.Value.Summary;', 'BuildSupplierProfile(summary.Name, summary.Agency, summary.PayablePaisa)'):
+    for token in ('if (!UpdateAccess()) return;', 'ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: true)'):
         if token not in profile:
-            FAILURES.append(f'Supplier profile sharing must rebuild current account before output: {token}')
+            FAILURES.append(f'Supplier profile must use the fresh authorized period-bounded external account: {token}')
     if 'BuildSupplierProfile(Selected.' in profile:
         FAILURES.append('Supplier profile must not share cached financial summary')
     view = (DOTNET / 'Area11.Desktop/Views/SuppliersView.xaml.cs').read_text()
@@ -8449,9 +8448,8 @@ def check_customer_current_boundaries():
                   'CanPrintReceipt = false;', 'OnPropertyChanged(nameof(IsNotAllowed))'):
         if token not in customer: FAILURES.append(f'Customer stale UI cleanup contract missing {token}')
     profile = customer.split('private void SendProfileOnWhatsApp()',1)[1].split('private void PrintMonthStatement()',1)[0]
-    for token in ('if (!UpdateAccess()) return;', '_services.Ledger.Page(_user, Selected.Id)',
-                  'summary.Name, summary.Phone, summary.BalancePaisa, summary.CreditLimitPaisa'):
-        if token not in profile: FAILURES.append(f'Customer profile must re-read current account: {token}')
+    for token in ('if (!UpdateAccess()) return;', 'ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false)'):
+        if token not in profile: FAILURES.append(f'Customer profile must use the fresh authorized period-bounded external account: {token}')
     doctors = (DOTNET / 'Area11.Desktop/ViewModels/DoctorsViewModel.cs').read_text()
     for token in ('public void RefreshAccess()', '_services.Reps.CheckAccess(_user)', 'SelectedCompany = null;',
                   'Doctors.Clear();', 'Customers.Clear();', 'previous.Profit != _access.Profit', 'if (!CanEditReps) return;'):
@@ -11305,6 +11303,16 @@ def check_pdf_export_safety():
     REPORT.append('PDF export: UTC+random suffix, exclusive .partial, flush/close before no-replace publish, bounded name-collision retry, owned cleanup and clear failures; runtime evidence separate')
 
 
+def check_external_document_boundaries():
+    """External data/output boundary; Windows UI and actual C# evidence remain separate."""
+    from check_external_documents_source_negative import main as check_external_contract
+    try:
+        check_external_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('External document boundary: ' + str(error))
+    REPORT.append('External documents: separate allowlisted data, required day/seven/custom dates, before scalar/selected details/after scalar, current auth and mandatory per-action warning; UI acceptance separate')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11455,6 +11463,7 @@ def main() -> int:
     check_guide_approved_part2()
     check_selected_cart_removal()
     check_pdf_export_safety()
+    check_external_document_boundaries()
     check_csharp_grammar()
 
     if not quiet:

@@ -1,5 +1,6 @@
 using System.Windows;
 using Area11.Core.Models;
+using Area11.Core.Utils;
 using Area11.Desktop.ViewModels;
 using Area11.Desktop.Views;
 
@@ -14,10 +15,10 @@ internal static class PrintPreviewDoor
         ShowWindow(services, new PrintPreviewViewModel(services, document));
     }
 
-    public static void ShowBulk(AppServices services, BulkPrintJob job)
+    public static void ShowBulk(AppServices services, BulkPrintJob job, Func<ServiceResult<BulkPrintJob>>? rebuildExternal = null)
     {
         ArgumentNullException.ThrowIfNull(job);
-        ShowWindow(services, new PrintPreviewViewModel(services, job));
+        ShowWindow(services, new PrintPreviewViewModel(services, job, rebuildExternal));
     }
 
     private static void ShowWindow(AppServices services, PrintPreviewViewModel viewModel)
