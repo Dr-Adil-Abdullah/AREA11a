@@ -30,7 +30,7 @@ def run():
         '_services.Auth.SetActive(_user, form.UserId, !form.Active, form.EditVersion)',
         'if (!result.NoCommitConfirmed) ClearStaffData();', 'acknowledged = true;', '_resetStaffSecret = string.Empty;',
         'var saved = result.StaffEdit;', '_selectedUser = saved;', '_pricingVersion = null;',
-        'finally { _savingStaff = false; }')
+        'finally { _savingStaff = false; _services.NotifyHistoryAccessChanged(); }')
     originals = {p: p.read_bytes() for p, _ in cases}
     try:
         checks.check_staff_edit_boundaries(); assert not checks.FAILURES, checks.FAILURES

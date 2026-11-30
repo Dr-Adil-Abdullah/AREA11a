@@ -1152,7 +1152,7 @@ public sealed class SettingsViewModel : ObservableObject
         if (!_startupAttempt.Ready) { SetStatus(_startupSaveHint, true); return; }
         _savingSettings = true;
         try { SaveCore(); }
-        finally { _savingSettings = false; }
+        finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }
     }
 
     private void SaveCore()
@@ -1772,7 +1772,7 @@ public sealed class SettingsViewModel : ObservableObject
             SetStatus(acknowledged ? "SAVED. The account was changed but the page could not refresh. Reopen Staff and verify."
                 : "Staff account saving is unconfirmed. Refresh and verify before retrying.", true);
         }
-        finally { _savingStaff = false; }
+        finally { _savingStaff = false; _services.NotifyHistoryAccessChanged(); }
     }
 
     /// <summary>
@@ -1995,7 +1995,7 @@ public sealed class SettingsViewModel : ObservableObject
             SetStatus(acknowledged ? "SAVED. Permissions were stored but the page could not refresh. Reopen Staff."
                 : "Permission saving is unconfirmed. Reload and verify before retrying.", true);
         }
-        finally { _savingPermission = false; }
+        finally { _savingPermission = false; _services.NotifyHistoryAccessChanged(); }
     }
 
     // ----------------------------- Helpers ------------------------------

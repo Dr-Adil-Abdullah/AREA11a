@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Area11.Core.Models;
+using Area11.Core.Services;
 using Area11.Core.Utils;
 
 namespace Area11.Desktop.ViewModels;
@@ -21,9 +22,9 @@ public sealed class ProductHistoryViewModel : ObservableObject
     private readonly User _user;
     private readonly int _productId;
 
-    private string _totalsText = string.Empty;
-    private string _profitText = string.Empty;
-    private bool _profitVisible;
+    private readonly ProductHistoryLiveState _history;
+    private bool _watchingAccess;
+    private bool _accessError;
     private string _statusText = string.Empty;
     private bool _isStatusError;
 
@@ -40,7 +41,14 @@ public sealed class ProductHistoryViewModel : ObservableObject
         WhatsAppCommand = new RelayCommand(SendOnWhatsApp);
         SaveCsvCommand = new RelayCommand(SaveCsv);
 
-        Load();
+        var access = new ProductHistoryAccessService(services.Database, services.Permissions, services.Settings);
+        _history = new ProductHistoryLiveState(() =>
+        {
+            if (!ReferenceEquals(services.CurrentUser, user) || !services.CheckInteractiveSession())
+                return ServiceResult<ProductHistoryAccess>.Fail("Sign in again before reading history.");
+            return access.Read(user);
+        }, () => services.ProductHistory.Load(user, productId));
+        _history.Changed += HistoryChanged;
     }
 
     /// <summary>The window title carries the shop's app name (v0.69.0, de-workshop).</summary>
@@ -59,30 +67,15 @@ public sealed class ProductHistoryViewModel : ObservableObject
 
     public string ProductName { get; }
 
-    public ObservableCollection<ProductPurchaseRow> Purchases { get; } = new();
+    public ObservableCollection<ProductPurchaseRow> Purchases => _history.Purchases;
 
-    public ObservableCollection<ProductSaleRow> Sales { get; } = new();
+    public ObservableCollection<ProductSaleRow> Sales => _history.Sales;
 
-    /// <summary>Bought X / sold Y - numbers everyone on this page may see.</summary>
-    public string TotalsText
-    {
-        get => _totalsText;
-        private set => SetProperty(ref _totalsText, value);
-    }
+    public string TotalsText => _history.TotalsText;
 
-    /// <summary>The earned margin, or "hidden" when the gate refuses it.</summary>
-    public string ProfitText
-    {
-        get => _profitText;
-        private set => SetProperty(ref _profitText, value);
-    }
+    public string ProfitText => _history.ProfitText;
 
-    /// <summary>True when the per-line profit column may be seen at all.</summary>
-    public bool ProfitVisible
-    {
-        get => _profitVisible;
-        private set => SetProperty(ref _profitVisible, value);
-    }
+    public bool ProfitVisible => _history.ProfitVisible;
 
     public RelayCommand PrintCommand { get; }
 
@@ -102,37 +95,51 @@ public sealed class ProductHistoryViewModel : ObservableObject
         private set => SetProperty(ref _isStatusError, value);
     }
 
-    private void Load()
+    public void StartWatchingAccess()
     {
-        Purchases.Clear();
-        Sales.Clear();
-
-        var loaded = _services.ProductHistory.Load(_user, _productId);
-        if (!loaded.Ok || loaded.Value is null)
+        if (!_watchingAccess)
         {
-            SetStatus(loaded.Error ?? "The history could not be read.", true);
-            return;
+            _services.HistoryAccessChanged += AccessChanged;
+            _watchingAccess = true;
         }
+        RefreshAccess();
+    }
 
-        var history = loaded.Value;
-        foreach (var row in history.Purchases)
+    public void StopWatchingAccess()
+    {
+        if (_watchingAccess) _services.HistoryAccessChanged -= AccessChanged;
+        _watchingAccess = false;
+        ClearSensitiveData();
+    }
+
+    public void ClearSensitiveData() => _history.Clear();
+
+    public void RefreshAccess()
+    {
+        if (_watchingAccess) _history.RefreshAccess();
+    }
+
+    private void AccessChanged()
+    {
+        // Revoke first even when the subsequent verification/read fails.
+        ClearSensitiveData();
+        RefreshAccess();
+    }
+
+    private void HistoryChanged()
+    {
+        OnPropertyChanged(nameof(TotalsText));
+        OnPropertyChanged(nameof(ProfitText));
+        OnPropertyChanged(nameof(ProfitVisible));
+        if (_history.Error.Length > 0)
         {
-            Purchases.Add(row);
+            _accessError = true;
+            SetStatus(_history.Error, true);
         }
-
-        foreach (var row in history.Sales)
+        else if (_accessError)
         {
-            Sales.Add(row);
-        }
-
-        TotalsText = "Bought " + history.BoughtQtyLabel + " (" + history.BoughtTotalLabel + ")"
-            + "  ·  Sold before bill Extra Discount " + history.SoldQtyLabel + " (" + Money.Format(history.SoldPaisa) + ")";
-        ProfitText = history.CanSeeProfit ? Money.Format(history.ProfitPaisa) : "hidden";
-        ProfitVisible = history.CanSeeProfit;
-
-        if (!history.HasPurchases && !history.HasSales)
-        {
-            SetStatus("Nothing bought or sold yet - the story starts with the first bill.", false);
+            _accessError = false;
+            SetStatus(string.Empty, false);
         }
     }
 

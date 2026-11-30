@@ -6305,7 +6305,7 @@ def check_permission_edit_boundaries() -> None:
           '_services.Permissions.ResetToRoleDefaults(', 'acknowledged = true;', '_permissionEdit = result.PermissionEdit;',
           'ShowPermissions(_permissionEdit);')
     need(ui, 'if (!result.NoCommitConfirmed) { _permissionEdit = null; ClearPermissionRows(); }',
-         'SAVED. Permissions were stored but the page could not refresh.', 'finally { _savingPermission = false; }')
+         'SAVED. Permissions were stored but the page could not refresh.', 'finally { _savingPermission = false; _services.NotifyHistoryAccessChanged(); }')
     if 'LoadPermissions();' in ui or 'LoadEditForm(' in ui: FAILURES.append('Permission save/reset must not rebase through a new read')
     need(vm.split('private void ClearStaffData()',1)[-1].split('private void LoadPermissions()',1)[0], '_permissionEdit = null;')
     tests = read('Area11.Tests/PermissionEditConcurrencyTests.cs')
@@ -7449,7 +7449,8 @@ def check_snapshot_read_boundaries():
     if re.search(r'public List<ReportDayRow> Days\(', report) or 'Days(ReportRange range, User? user)' not in report:
         FAILURES.append('Public daily rows must require reader and return checked result')
     vm = (DOTNET / 'Area11.Desktop/ViewModels/ProductHistoryViewModel.cs').read_text()
-    if 'history.BoughtTotalLabel' not in vm or 'Money.Format(history.BoughtPaisa)' in vm:
+    projection = (core / 'Services/ProductHistoryLiveState.cs').read_text()
+    if 'history.BoughtTotalLabel' not in projection or 'Money.Format(history.BoughtPaisa)' in vm + projection:
         FAILURES.append('History screen summary must distinguish hidden purchase money from zero')
     tests = (DOTNET / 'Area11.Tests/SnapshotReadBoundaryTests.cs').read_text()
     for name in ('AnonymousSnapshotAndHistoryExportReadsRefuse', 'InactiveDatabaseOwnerCannotUseSnapshotOrExportDefaults',
@@ -9662,7 +9663,7 @@ def check_staff_edit_boundaries():
                 'if (!result.NoCommitConfirmed) ClearStaffData();', 'acknowledged = true;', '_resetStaffSecret = string.Empty;',
                 'var saved = result.StaffEdit;', '_selectedUser = saved;', '_permissionEdit = null;', '_pricingVersion = null;',
                 'Users[index] = saved;', 'ClearPermissionRows();', 'SAVED. The account was changed but the page could not refresh.',
-                'finally { _savingStaff = false; }'], 'Staff checked handoff/UI outcome')
+                'finally { _savingStaff = false; _services.NotifyHistoryAccessChanged(); }'], 'Staff checked handoff/UI outcome')
     for forbidden in ('LoadUsers(', 'LoadPermissions(', 'LoadPricing(', 'person.IsOwner', '!person.Active'):
         if forbidden in save: FAILURES.append('Staff save must not rebase or derive intent from mutable picker: ' + forbidden)
     order(save, '_savingStaff = true;', 'UpdateStaffAccess()', 'Staff guard before callbacks')
@@ -10291,7 +10292,7 @@ def check_startup_registry_outcomes():
     vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
     save = vm.split('    private void Save()\n', 1)[1].split('    private void SaveCore()', 1)[0]
     need(save, ['if (_savingSettings) return;', 'if (!_startupAttempt.Ready)', '_savingSettings = true;',
-                'try { SaveCore(); }', 'finally { _savingSettings = false; }'], 'Save reentry/outcome guard')
+                'try { SaveCore(); }', 'finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }'], 'Save reentry/outcome guard')
     ui = vm.split('    private bool TrySaveStartupChoice(', 1)[1].split('    private void SetStartupSaveHint(', 1)[0]
     need(ui, ['if (!_startupAttempt.TryBegin()) return false;', '_services.CheckInteractiveSession()',
          '_services.Startup.SetModeChecked(_user, wanted, Environment.ProcessPath ?? string.Empty, form)',
@@ -10392,7 +10393,7 @@ def check_main_settings_outcomes():
     vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
     outer = vm.split('    private void Save()\n', 1)[1].split('    private void SaveCore()', 1)[0]
     need(outer, ['if (_savingSettings) return;', 'if (!_mainSettingsAttempt.Ready) { SetStatus(_mainSettingsHint, true); return; }',
-                 '_savingSettings = true;', 'finally { _savingSettings = false; }'], 'entry')
+                 '_savingSettings = true;', 'finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }'], 'entry')
     core = vm.split('    private void SaveCore()\n', 1)[1].split('    public string MainSettingsHint', 1)[0]
     need(core, ['_services.CheckInteractiveSession()', 'var startupChoice = SelectedStartupMode;',
         'var focusChoice = FocusGuardEnabled;', 'var canChangeStartup = CanChangeStartup;',
@@ -11313,6 +11314,15 @@ def check_external_document_boundaries():
     REPORT.append('External documents: separate allowlisted data, required day/seven/custom dates, before scalar/selected details/after scalar, current auth and mandatory per-action warning; UI acceptance separate')
 
 
+def check_product_history_live_boundaries():
+    from check_product_history_live_source_negative import main as check_live_contract
+    try:
+        check_live_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Product history live masking: ' + str(error))
+    REPORT.append('Product history live screen: disposable scrubbed cache, fresh session/module/independent gates, local notifications, one-second remote poll and explicit closed-default column; WPF/manual acceptance separate')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -11464,6 +11474,7 @@ def main() -> int:
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()
+    check_product_history_live_boundaries()
     check_csharp_grammar()
 
     if not quiet:

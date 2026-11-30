@@ -69,8 +69,8 @@
                             <DataGridTextColumn Header="Buyer" Binding="{Binding BuyerLabel, Mode=OneWay}" Width="*" />
                             <DataGridTextColumn Header="Qty" Binding="{Binding QtyLabel, Mode=OneWay}" Width="70" />
                             <DataGridTextColumn Header="Before Extra" Binding="{Binding TotalLabel, Mode=OneWay}" Width="90" />
-                            <DataGridTextColumn Header="Profit" Binding="{Binding ProfitLabel, Mode=OneWay}" Width="90"
-                                                Visibility="{Binding DataContext.ProfitVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                            <DataGridTextColumn x:Name="ProfitColumn" Header="Profit" Binding="{Binding ProfitLabel, Mode=OneWay}" Width="90"
+                                                Visibility="Collapsed" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

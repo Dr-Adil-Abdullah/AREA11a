@@ -25,7 +25,7 @@ def run():
         '_services.Permissions.Set(_user, target.Id, toggle.Module, toggle.Allowed, form.EditVersion)',
         'acknowledged = true;', '_permissionEdit = result.PermissionEdit;',
         'if (!result.NoCommitConfirmed) { _permissionEdit = null; ClearPermissionRows(); }',
-        'finally { _savingPermission = false; }', 'try { toggle.Allowed = _permissionEdit.Values[toggle.Module]; }')
+        'finally { _savingPermission = false; _services.NotifyHistoryAccessChanged(); }', 'try { toggle.Allowed = _permissionEdit.Values[toggle.Module]; }')
     originals = {p: p.read_bytes() for p, _ in cases}
     try:
         checks.check_permission_edit_boundaries(); assert not checks.FAILURES, checks.FAILURES

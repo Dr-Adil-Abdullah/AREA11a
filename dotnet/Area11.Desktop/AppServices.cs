@@ -275,7 +275,21 @@ public sealed class AppServices
     {
         Database.Sessions.Revoke(CurrentUser);
         CurrentUser = null;
+        NotifyHistoryAccessChanged();
         SessionWatch.Stop();
+    }
+
+    // Local settings/staff writers notify open history without waiting for its remote-access timer.
+    public event Action? HistoryAccessChanged;
+
+    public void NotifyHistoryAccessChanged()
+    {
+        if (HistoryAccessChanged is not { } handlers) return;
+        foreach (Action handler in handlers.GetInvocationList())
+        {
+            try { handler(); }
+            catch (Exception exception) { Log.Error("History access refresh failed.", exception); }
+        }
     }
 
     private bool _authenticationLost;
@@ -298,6 +312,7 @@ public sealed class AppServices
                 TimeSource.Now, Settings.GetInt("session.idleHours", 2)).Expired;
         if (valid) return true;
         _authenticationLost = true;
+        NotifyHistoryAccessChanged();
         AuthenticationLost?.Invoke();
         return false;
     }

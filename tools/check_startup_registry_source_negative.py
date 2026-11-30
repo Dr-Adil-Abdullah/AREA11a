@@ -40,7 +40,7 @@ def run():
         'key.DeleteValue(ValueName, throwOnMissingValue: false)', 'if (!Capture(root).Matches(replacement))')
     vm = 'Area11.Desktop/ViewModels/SettingsViewModel.cs'
     add(vm, 'if (_savingSettings) return;', 'if (!_startupAttempt.Ready)', 'try { SaveCore(); }',
-        'finally { _savingSettings = false; }', 'var startupChoice = SelectedStartupMode;',
+        'finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }', 'var startupChoice = SelectedStartupMode;',
         'if (!_startupAttempt.TryBegin()) return false;',
         '_services.Startup.SetModeChecked(_user, wanted, Environment.ProcessPath ?? string.Empty, form)',
         'serviceFailure = saved.Error;', '_startupAttempt.ObserveFailure(saved);',
