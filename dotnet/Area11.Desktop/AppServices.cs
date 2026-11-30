@@ -268,6 +268,7 @@ public sealed class AppServices
         if (!ReferenceEquals(CurrentUser, user)) Database.Sessions.Revoke(CurrentUser);
         CurrentUser = user;
         _authenticationLost = false;
+        NotifyHistoryAccessChanged();
         Log.Info($"Signed in: {user.Name} ({user.RoleLabel}).");
     }
 

@@ -44,6 +44,8 @@ def contract(s):
                   'PreviewKeyDown +=', 'PreviewMouseDown +=', 'PreviewMouseWheel +=', 'PreviewTextInput +=',
                   '_viewModel.StopWatchingAccess();'):
         assert token in window, 'window lifecycle: ' + token
+    assert 'if (!IsActive) return;' in window, 'never load an inactive window'
+    assert 'CurrentUser = user;\n        _authenticationLost = false;\n        NotifyHistoryAccessChanged();' in s['app'], 'replacement login notification'
     assert s['settings'].count('_services.NotifyHistoryAccessChanged();') == 3, 'all three local writers'
     assert 'CurrentUser = null;\n        NotifyHistoryAccessChanged();' in s['app'], 'logout notification'
     assert '_authenticationLost = true;\n        NotifyHistoryAccessChanged();' in s['app'], 'lost authentication notification'
@@ -69,6 +71,8 @@ def main():
         ('vm', 'ReferenceEquals(services.CurrentUser, user)', 'true'),
         ('vm', 'if (_watchingAccess) _history.RefreshAccess();', '_history.RefreshAccess();'),
         ('vm', '_services.HistoryAccessChanged -= AccessChanged;', ''),
+        ('window', 'if (!IsActive) return;', ''),
+        ('app', 'CurrentUser = user;\n        _authenticationLost = false;\n        NotifyHistoryAccessChanged();', 'CurrentUser = user;\n        _authenticationLost = false;'),
         ('window', 'Source = viewModel,', ''),
         ('window', 'FallbackValue = Visibility.Collapsed', 'FallbackValue = Visibility.Visible'),
         ('window', 'Deactivated +=', 'ContentRendered +='),

@@ -47,6 +47,7 @@ public partial class ProductHistoryWindow : Window
 
     private void ResumeAccess()
     {
+        if (!IsActive) return; // Loaded can precede activation; never publish into an inactive window.
         _viewModel.StartWatchingAccess();
         _accessTimer.Start();
     }
