@@ -170,6 +170,16 @@ public sealed class ProductHistoryLiveStateTests
         Assert.True(result.Ok, result.Error); return Assert.IsType<User>(result.Value);
     }
     private static ProductHistoryAccessService Access(TestDatabase t) => new(t.Database, TestData.Permissions(t), t.Settings);
+    private static SaleService Sales(TestDatabase t, User owner)
+    {
+        // The legacy TestData.Sales helper opens the drawer with an unleased fixture actor.
+        // These tests intentionally enable sessions: use the REAL authenticated owner throughout.
+        var opened = TestData.Shifts(t).Open(owner, 0, "live history fixture");
+        Assert.True(opened.Ok, opened.Error);
+        return new SaleService(t.Database, t.Audit, new NumberingService(t.Settings),
+            t.Settings, TestData.Permissions(t), t.Log);
+    }
+
 
     [Fact]
     public void RealEnabledSessionAcceptsOwnerButNotForgedObject()
@@ -229,7 +239,7 @@ public sealed class ProductHistoryLiveStateTests
     {
         using var t = new TestDatabase(); var owner = Login(t);
         var id = TestData.AddProduct(t);
-        var sale = TestData.Sales(t).Create(TestData.Cart(id), owner);
+        var sale = Sales(t, owner).Create(TestData.Cart(id), owner);
         Assert.True(sale.Ok, sale.Error);
         var history = new ProductHistoryService(t.Database, t.Settings, TestData.Permissions(t), t.Log);
         var state = new ProductHistoryLiveState(() => Access(t).Read(owner), () => history.Load(owner, id));
@@ -241,7 +251,7 @@ public sealed class ProductHistoryLiveStateTests
     [Fact]
     public void ProductModuleRevocationDeniesReaderRatherThanKeepingRows()
     {
-        using var t = new TestDatabase(); var user = TestData.Cashier(t);
+        using var t = new TestDatabase(); var user = TestData.AddUser(t, "salesman");
         Assert.True(Access(t).Read(user).Ok);
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, user.Id, Modules.Products, false).Ok);
         Assert.False(Access(t).Read(user).Ok);
@@ -266,7 +276,7 @@ public sealed class ProductHistoryLiveStateTests
             }
         }, owner);
         Assert.True(buy.Ok, buy.Error);
-        var sale = TestData.Sales(t).Create(TestData.Cart(id), owner); Assert.True(sale.Ok, sale.Error);
+        var sale = Sales(t, owner).Create(TestData.Cart(id), owner); Assert.True(sale.Ok, sale.Error);
         var history = new ProductHistoryService(t.Database, t.Settings, TestData.Permissions(t), t.Log);
         var state = new ProductHistoryLiveState(() => Access(t).Read(owner), () => history.Load(owner, id));
         state.RefreshAccess(); Assert.Empty(state.Error);
