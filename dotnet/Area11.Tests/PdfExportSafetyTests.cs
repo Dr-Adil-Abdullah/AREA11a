@@ -304,8 +304,8 @@ public sealed class PdfExportSafetyTests
             return (Index: i, Result: service.PreparePdf("Bill", new[] { "request " + i }, "bill.pdf"));
         })).ToArray();
         start.Set(); var results = await Task.WhenAll(tasks);
-        var winner = Assert.Single(results.Where(item => item.Result.Ok));
-        var refused = Assert.Single(results.Where(item => !item.Result.Ok));
+        var winner = Assert.Single(results, item => item.Result.Ok);
+        var refused = Assert.Single(results, item => !item.Result.Ok);
         Assert.Null(refused.Result.Value);
         Assert.Equal(PdfWriter.Write("Bill", new[] { "request " + winner.Index }), File.ReadAllBytes(winner.Result.Value!));
         Assert.Single(f.Files()); Assert.Empty(Directory.GetFiles(f.Folder, "*.partial"));

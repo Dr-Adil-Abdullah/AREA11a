@@ -61,3 +61,10 @@
 ## اگلا کام
 
 حصہ ۳ میں الگ بیرونی ڈیٹا، لازمی مدت اور وارننگ؛ ایک بل کی اپنی شناخت اور موجودہ مالی اجازت محفوظ۔ تمام بیرونی کھاتہ راستوں کی فہرست ضروری؛ صرف ایک بٹن درست کرکے پورے نظام کی رازداری مکمل نہیں کہیں گے۔ **ابھی یہ حصہ شروع نہیں کیا؛ حصہ ۲ کے نتائج دے کر رکنا ہے۔**
+
+
+## پہلی اصل Windows جانچ اور محدود follow-up
+
+پہلی run [46382513452](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46382513452)،HEAD `079eb6c555308773bc75e18736cfc4666889ef88`: Release build کامیاب،صفر errors،۳۶ warnings،۲۴٫۳۴ seconds؛۴۱۵۹ passed،صفر failed،صفر skipped،۲ منٹ۵۴ سیکنڈ۔ یہ نئی تبدیلی کا اصل نتیجہ ہے،پرانا۴۱۳۱نہیں۔ مقامی۱۳۶ checkerبھی کامیاب؛isolated archiveکے۱۰۶۵فائلوں میں کوئی تبدیلی نہیں۔
+
+اس build میں سابق۳۴کےمقابلےمیںدواضافیwarnings نظرآئے۔ نئےدوassertionsمیں `Assert.Single(results.Where(...))` کےبجائےبراہِراستpredicateوالا `Assert.Single(results, ...)` کیا؛یہی xUnit2031کی تجویزہے۔ اصلدو-thread تصادم ٹیسٹ اوراسکےتمامassertions برقرار؛applicationcodeکوچھیڑےبغیرنئیWindowsجانچلازم۔ دونوںاضافیwarningsکےexactloglines دستیابannotationtailمیںنہیںآئے؛اسلیےاصلسببکیقطعیlogتصدیقکادعویٰنہیں۔ حتمیwarningcountاگلیrunسےلیںگے،اندازہنہیں۔
