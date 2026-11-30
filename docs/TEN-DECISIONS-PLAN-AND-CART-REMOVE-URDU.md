@@ -74,3 +74,14 @@
 3. اعشاریunit کے +/− پرowner-definedstep یاایک منتخبunit،باقیfraction typing سے؟
 
 ان جوابات کےبغیرمتعلقہحصہشروعنہیں۔ اس checkpoint کےبعدرکناہے؛اگلاحصہخودسےشروعنہیں۔
+
+
+## اصل تصدیقی نتیجہ — پہلا حصہ، مزید کام شروع نہیں ہوا
+
+✅ مقامی مکمل151 static checks کامیاب؛یہ compile/runtime کا بدل نہیں۔ تمام135 Python regression/source/SQLite checkers کامیاب،جن میں15 نئی in-memory negative mutations شامل؛isolated git archive کے1062 files کےSHA256 بعد میں بھی وہی۔ Native guide checker اپنے git-history dependency کی وجہ سے اصل checkout پر read-only چلا؛وہ بھی کامیاب۔
+
+✅ اسی code کے Windows Release validation کی دو اصل runs کامیاب۔ آخری tested HEAD `4464dd2a241eeb2fd50592cd28c45dc796cae0ce`،run [46375735074](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46375735074)،job141704377384: Core/Tests/Desktop build **0 errors،34 warnings،22.39seconds**؛**4131 passed،0 failed،0 skipped،1m39s**۔ Check API کی اصل annotations سے تعداد لی؛نہ پرانا4131 اس تبدیلی کا ثبوت بنایا،نہwarnings چھپائیں۔ پہلی run46375696119 بھی کامیاب:0errors34warnings31.36s،4131PASS2m21s۔ آخری documentation checkpoint نے application code نہیں بدلا۔
+
+⏳ Windows پر اصل WPF row interaction ابھی الگ قبولیت ہے: کم ازکم تین rows میں پہلی/درمیانی/آخری select کرکےRemove،کوئی انتخاب نہیں،Ctrl/Shift selection،empty cart،price/discount totals،blocked/revoked session اورbusy state۔ اس suite کے4131 cases کوان نئے UI clicks کےtests نہیں کہیں گے۔ Printer/installer/live shop نہ چلائے،نہبنائے۔
+
+رپورٹ پررک گئے؛اگلا منصوبہ منفردPDF ہے،مگرخودسےشروعنہیںکیا۔

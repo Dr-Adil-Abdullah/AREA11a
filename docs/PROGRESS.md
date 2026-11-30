@@ -1,6 +1,6 @@
 # PROGRESS - the feature board (what is done, what is next)
 
-> **⏳ PT-121 — مالک کے دس فیصلوں کا مشترک منصوبہ؛صرف پہلا محدود حصہ:** v0.161.0 Fittonia میں Remove صرف منتخب cart row ہٹاتا ہے؛null/stale/busy/current-access پر انکار،اصل quote اورتمام185 C# testfiles/4131cases/39SQL/81services محفوظ۔ [رائے،ترتیب،باقی سوال اورجانچ](TEN-DECISIONS-PLAN-AND-CART-REMOVE-URDU.md)۔ Guide content/design اصل؛نیا Next/Previous/right-click صرف آئندہ محدود اجازت،ابھی نہیں بنایا۔ سابق v0.160.1 کا4131PASS ثابت؛نئے Windows نتیجے کی اصل تصدیق رپورٹ میں۔ اس حصےکےبعدرکیں،باقیحصےخودسےشروعنہکریں۔
+> **⏳ PT-121 — مالک کے دس فیصلوں کا مشترک منصوبہ؛صرف پہلا محدود حصہ:** v0.161.0 Fittonia میں Remove صرف منتخب cart row ہٹاتا ہے؛null/stale/busy/current-access پر انکار،اصل quote اورتمام185 C# testfiles/4131cases/39SQL/81services محفوظ۔ [رائے،ترتیب،باقی سوال اورجانچ](TEN-DECISIONS-PLAN-AND-CART-REMOVE-URDU.md)۔ Guide content/design اصل؛نیا Next/Previous/right-click صرف آئندہ محدود اجازت،ابھی نہیں بنایا۔ ✅ نئی Windows run46375735074 کامیاب:0errors/34warnings،4131PASS/0FAIL/0SKIP؛135Python checks کامیاب۔ ⏳ اصل WPF row-click قبولیت الگ باقی۔ اس حصےکےبعدرکیں،باقیحصےخودسےشروعنہکریں۔
 
 
 > **✅ PT-120 — نئی اصل Windows Release build/tests کامیاب:** 0 errors/34 warnings؛4131 PASS/0 FAIL/0 SKIP،2m17s؛run46370028069۔ مالک کی گائیڈ قبولیت برقرار؛134 Python scripts بھی کامیاب۔ [نتیجہ،باقی جامع کام اور403 کی وضاحت](COMPLETION-AND-403-CLARIFICATION-URDU.md)۔ Settings endpoint کا403 workflow چلانے کی رکاوٹ نہیں؛⏳ پوری ایپ کی آخری تکمیل/عملی قبولیت اورinstaller ابھی باقی۔
