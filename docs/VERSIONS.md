@@ -382,6 +382,8 @@ table below**; a shade listed there has been used and must not come back.
 
 ## Notes for the next agent
 
+- **Post-release verification, v0.164.0 Pilea:** final code `e1a9fecb106d02fac6a40180d6225ea8efd4971f`, Windows run46408667007/job141815272092: Core/Tests/Desktop Release build **0 errors/34 warnings/30.78s**; **4242 PASS/0 FAIL/0 SKIP/2m20s**. 39 additive cases;139 Python/154 static checks;27 new negative mutations. Initial new-fixture session failure and corrected reruns retained in [اصل نتیجہ اورحدود](PRODUCT-HISTORY-LIVE-MASK-PART4-URDU.md). WPF/manual multi-counter/DPI acceptance remains separate;parts1–3 and original financial services/tests/migrations unchanged. Release row remains the original publication record.
+
 - **Post-release verification, v0.160.1 Calathea:** owner-reported Windows xUnit **4131 passed / 0 failed / 0 skipped / 4131 total in 7 m 35 s**, with `ALL GREEN`. This closes the current Core/Tests suite and the six earlier preference-test failures, not the separate Desktop theme-switch crash/UI/DPI acceptance or warnings. Exact run HEAD/SDK/date were not supplied. [Evidence and limits](GUIDE-CALATHEA-WINDOWS-VERIFIED-URDU.md). The release row remains its original publication record.
 
 - **Do not** edit an old row. The table is a record, like the audit log.
