@@ -24,6 +24,11 @@ public partial class ExternalPeriodWindow : Window
                 StartPicker.SelectedDate = EndPicker.SelectedDate = null;
                 ErrorLabel.Text = "مہینہ درست نہیں؛ نیچے مکمل آغاز اور اختتام منتخب کریں۔";
             }
+            else if (month > today)
+            {
+                StartPicker.SelectedDate = EndPicker.SelectedDate = null;
+                ErrorLabel.Text = "آج کے بعد کا مہینہ نہیں؛ درست آغاز اور اختتام منتخب کریں۔";
+            }
             else
             {
                 var last = new DateTime(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));

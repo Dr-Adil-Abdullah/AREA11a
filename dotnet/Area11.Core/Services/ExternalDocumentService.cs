@@ -36,8 +36,8 @@ public sealed class ExternalDocumentService
             {
                 LedgerReadAccess.Require(_db, connection, _permissions, user, supplier ? Modules.Suppliers : Modules.Customers);
                 var partner = _db.QuerySingle<ExternalPartnerRow>(connection, supplier
-                    ? "SELECT name, phone, opening_balance_paisa AS openingPaisa FROM suppliers WHERE id=@id;"
-                    : "SELECT name, phone, IFNULL(opening_balance_paisa,0) AS openingPaisa FROM customers WHERE id=@id;", new { id });
+                    ? "SELECT name, phone, opening_balance_paisa AS openingPaisa, balance_paisa AS storedPaisa FROM suppliers WHERE id=@id;"
+                    : "SELECT name, phone, IFNULL(opening_balance_paisa,0) AS openingPaisa, balance_paisa AS storedPaisa FROM customers WHERE id=@id;", new { id });
                 if (partner is null) throw new ValidationException("That account was not found.");
                 var events = ReadAccountEvents(connection, id, supplier);
                 var running = partner.OpeningPaisa;
@@ -48,11 +48,13 @@ public sealed class ExternalDocumentService
                 {
                     if (item.Date.Length < 10 || !DateOnly.TryParseExact(item.Date[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
                         throw new ValidationException("An account entry has an invalid date. Verify its history before sharing.");
-                    if (day > period.AsOf) continue; // Explicit as-of boundary, not the stored all-date balance.
                     var before = running;
                     running = checked(running + item.DebitPaisa - item.CreditPaisa);
                     // Preserve the original customer return replay clamp, not a new debt policy.
                     if (!supplier && item.Kind == "return" && item.CreditPaisa > 0 && running < 0) running = 0;
+                    // Replay future rows ONLY to retain the old stored-vs-history warning. None
+                    // of their details/amounts enters the selected or subsequent external section.
+                    if (day > period.AsOf) continue;
                     var change = checked(running - before);
                     if (day < period.Start) { previous = running; continue; }
                     if (day > period.End) { after = checked(after + change); continue; }
@@ -72,7 +74,7 @@ public sealed class ExternalDocumentService
                     Period = period, Name = partner.Name, Phone = partner.Phone, IsSupplier = supplier,
                     PreviousBalancePaisa = previous, SubsequentChangePaisa = after,
                     BillsPaisa = bills, ReturnsPaisa = returns, PaymentsPaisa = payments,
-                    SelectedChangePaisa = selected, Entries = entries.AsReadOnly()
+                    SelectedChangePaisa = selected, HistoryNeedsReview = running != partner.StoredPaisa, Entries = entries.AsReadOnly()
                 });
             });
         }
@@ -243,6 +245,7 @@ ORDER BY date, code;", new { id, from = period.FromDate, until = period.UntilDat
         writer.Add("After " + data.Period.ToDate + " through " + data.Period.AsOfDate + "; no entries shown.");
         writer.Pair("Later net change", Signed(data.SubsequentChangePaisa));
         writer.Add("+ increases debt; - reduces debt. Before/after entries are NOT in this document.");
+        if (data.HistoryNeedsReview) writer.Add("NOTE: stored khata differs from history. Verify the account before relying on these amounts.");
         return writer.Document;
     }
 
@@ -257,6 +260,7 @@ ORDER BY date, code;", new { id, from = period.FromDate, until = period.UntilDat
             writer.Pair("Previous balance", Money.Fixed(account.PreviousBalancePaisa));
             writer.Pair("Selected net change", Signed(account.SelectedChangePaisa));
             writer.Pair("Later net change", Signed(account.SubsequentChangePaisa));
+            if (account.HistoryNeedsReview) writer.Add("NOTE: verify stored khata against history.");
         }
         writer.Add("Summary only; details are in individual statements. Later amount is change, not total due.");
         return new BulkPrintJob { Title = writer.Document.Title, Summary = writer.Document,
@@ -313,6 +317,7 @@ ORDER BY date, code;", new { id, from = period.FromDate, until = period.UntilDat
         public string Name { get; set; } = string.Empty;
         public string? Phone { get; set; }
         public long OpeningPaisa { get; set; }
+        public long StoredPaisa { get; set; }
     }
     private sealed class ExternalAccountEventRow
     {

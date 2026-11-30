@@ -71,6 +71,7 @@ public sealed class ExternalAccountStatement
     public long ReturnsPaisa { get; init; }
     public long PaymentsPaisa { get; init; }
     public long SelectedChangePaisa { get; init; }
+    public bool HistoryNeedsReview { get; init; }
     public IReadOnlyList<ExternalAccountEntry> Entries { get; init; } = Array.Empty<ExternalAccountEntry>();
 }
 

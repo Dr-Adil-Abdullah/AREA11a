@@ -72,8 +72,8 @@ Bulk کے موجودہ summary-format میں ہر شخص کے صرف تین مت
 
 ## جانچ،ابتدائی دریافتیں اورحدود
 
-- ۴۲اضافی public C# cases:۱۲مدت کے،۳۰اصلisolatedDB/read/render/permissionکے۔ تمامپرانےC#tests اصل؛پہلےدوحصوںکےtests بھیاصل۔ متوقع۴۲۰۱،اصلWindowsنتیجہملنےتکPASSنہیں۔
-- ۲۱نئیin-memoryمنفیsource mutations:ممنوعہfield،اجازتہٹانا،datesکیشمولیتبدلنا،پہلے/بعدمیںتفصیل،غلطnetبعدوالیwholebalance،weekoff-by-one،consent/cancel/rebuildbypass،internalreport/CSVباہرلیجانا،singlebillکیIDبدلنا۔
+- ۴۴اضافی public C# cases:۱۲مدت کے،۳۲اصلisolatedDB/read/render/permissionکے۔ تمامپرانےC#tests اصل؛پہلےدوحصوںکےtests بھیاصل۔ متوقع۴۲۰۳،اصلWindowsنتیجہملنےتکPASSنہیں۔
+- ۲۲نئیin-memoryمنفیsource mutations:ممنوعہfield،اجازتہٹانا،datesکیشمولیتبدلنا،پہلے/بعدمیںتفصیل،غلطnetبعدوالیwholebalance،weekoff-by-one،consent/cancel/rebuildbypass،internalreport/CSVباہرلیجانا،singlebillکیIDبدلنا۔
 - تمام۳۹اصلmigrations پرنئیسروسکی۹اصلread SQLqueries الگPythonSQLiteمیںچلیں؛حدود،منتخبانٹریز/مجموعے،costnullاورDBunchangedکاثبوت۔ Pythonreference،نہC#/Dapper/session/WPFکاثبوت۔
 - ابتدائیcheckerنےUNIONکیبعدوالیSELECTsمیںaliasنہہونےپرشکایتکی؛واضحaliasesلگائے،اصلSQLنتیجےکیفیلڈپہچانزیادہصافہوئی۔
 - constructor-aritycheckerپہلےoverloadکیگنتیلیتاتھا؛دونوںPreviewconstructorsمیںایکساںoptionalrebuildsignatureکیا۔ testcasehelperکیdynamictableSQLکوواضحfixture-onlyswitchکیا۔
@@ -86,3 +86,12 @@ Bulk کے موجودہ summary-format میں ہر شخص کے صرف تین مت
 حصہ۱کی `PosView.xaml`،`PosViewModel.cs`اورcartchecker؛حصہ۲کی `WhatsAppService.cs`،`PdfExportSafetyTests.cs`،اسکےcheckerاوراسcheckpointکےWhatsAppTests؛مالیpostingservices،۳۹SQLmigrations،گائیڈcontent/design اورsinglebillroutes اصلرہنےکیالگdiffتصدیقلازم۔ لازمیreleaseversion۰٫۱۶۳٫۰Hoya،رنگ/آئیکن/رَنرہمآہنگکرناپرانےحصوںکےbehaviorکیترمیمنہیں۔
 
 **اس حصے کی اصل جانچ اورلاگ دینےکےبعدرکناہے۔ مقداریااگلامرحلہخودسےشروعنہیںکرنا۔**
+
+
+## پہلی اصل ونڈوز جانچ — ناکامی محفوظ،اسے کامیابی نہ کہیں
+
+run [46404251800](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46404251800)،HEAD `8e5eb53b2ddd9cf3f0f7fbebf727851af6c26eb8`،job141798338870: ریلیز بلڈ میں۱خرابی،۳۴انتباہات،۲۴٫۵۲سیکنڈ؛ٹیسٹ مرحلہنہیںچلا۔ اصلخرابی `ExternalDocumentTests.cs:35` پرCS1503،doubleکوپرانے `TestData.Cart` کےintمیںنہیںدےسکتےتھے۔ نئےBilltesthelperکیqtyکوانٹکیا؛اسکےتماماستعمالصحیحاعدادتھے۔ پرانےTestData.Cart،اصلSaleServiceاورمقدارکےمطلوبہآئندہفیچرکونہیںبدلا۔ صرفsourcecheckerاسقسمکیخرابیکمکملcompilerنہیںتھا۔
+
+اسجائزےمیںاصلکھاتےکیhistory-mismatchتنبیہبھیبیرونیبیانمیںبرقراررکھی:پوریreplayکےبعدstoredرقمسےاندرموازنہ،باہرصرف `HistoryNeedsReview` booleanاورتنبیہ؛وہstoredرقمبیرونیمدلکاحصہنہیں۔ مستقبلکیانٹریزصرفاساصلreconciliationکےلیےاندرreplayہوتیہیں،انکےاعدادیااشیاکیانٹریزمنتخب/بعدکیبیرونیدستاویزمیںنہیںجاتیں۔ دواضافیcustomer/supplierregressions؛اب۴۴نئےcases،کل۴۲۰۳متوقع۔ یہکوئینیاposting/migrationیاغلطکھاتہخوددرستکرنےکااصولنہیں۔
+
+ابتدائی۱۳۸Pythoncheckersسبکامیاباور۱۰۷۵archivefilesاصلرہے؛نئیحتمیWindowsجانچابھیلازم۔

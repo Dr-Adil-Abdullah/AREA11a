@@ -36,6 +36,7 @@ def contract(s):
     assert service.index(before) < service.index(after) < service.index('Goods = ReadSelectedGoods('), 'no outside details are queried/projected'
     assert 'item.CreditPaisa > 0 && running < 0) running = 0;' in service, 'customer return replay clamp'
     assert 'PreviousBalancePaisa = previous, SubsequentChangePaisa = after' in service, 'only allowed outside scalars'
+    assert 'HistoryNeedsReview = running != partner.StoredPaisa' in service and 'if (data.HistoryNeedsReview)' in service, 'existing history mismatch warning retained without stored amount disclosure'
     assert 'period.AsOfDate != Clock.Today()' in service, 'expired consent fails closed'
     assert 'end.AddDays(-6)' in models and 'if (start > end)' in models and 'end > today' in models, 'date semantics'
     assert 'if (!Enum.IsDefined(choice))' in models, 'no unknown/all-time choice'
@@ -79,6 +80,7 @@ def main():
         ('service', 'PreviousBalancePaisa = previous', 'PreviousBalancePaisa = running'),
         ('service', 'item.CreditPaisa > 0 && running < 0) running = 0;', 'item.CreditPaisa > 0 && running < 0) running = -1;'),
         ('service', 'period.AsOfDate != Clock.Today()', 'false'),
+        ('service', 'HistoryNeedsReview = running != partner.StoredPaisa', 'HistoryNeedsReview = false'),
         ('models', 'end.AddDays(-6)', 'end.AddDays(-7)'),
         ('models', 'if (!Enum.IsDefined(choice))', 'if (false)'),
         ('door', 'if (period is null)', 'if (false)'),

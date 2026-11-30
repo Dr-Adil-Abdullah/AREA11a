@@ -29,7 +29,7 @@ public sealed class ExternalDocumentTests
         };
         t.Database.Tx(c => t.Database.Execute(c, sql, new { at = Stamp(offset, time), id }));
     }
-    private static SaleResult Bill(TestDatabase t, int customer, string name, double qty, int day, string method = "credit")
+    private static SaleResult Bill(TestDatabase t, int customer, string name, int qty, int day, string method = "credit")
     {
         var product = TestData.AddProduct(t, costPaisa: 10000, retailPaisa: 20000, name: name);
         var saved = TestData.Sales(t).Create(TestData.Cart(product, qty: qty, method: method, customerId: customer), TestData.Owner);
@@ -76,6 +76,7 @@ public sealed class ExternalDocumentTests
         Assert.Equal(90000L, data.PreviousBalancePaisa); Assert.Equal(15000L, data.SubsequentChangePaisa);
         Assert.Equal(60000L, data.BillsPaisa); Assert.Equal(20000L, data.ReturnsPaisa); Assert.Equal(10000L, data.PaymentsPaisa);
         Assert.Equal(30000L, data.SelectedChangePaisa); Assert.Equal(3, data.Entries.Count);
+        Assert.False(data.HistoryNeedsReview);
         Assert.Contains(data.Entries, e => e.Kind == "bill" && e.Goods.Any(g => g.Name == "selected-medicine"));
         Assert.Contains(data.Entries, e => e.Kind == "return" && e.Goods.Count == 1);
         var json = JsonSerializer.Serialize(data);
@@ -372,6 +373,23 @@ public sealed class ExternalDocumentTests
         var service = Documents(t); var doc = service.AccountPaper(service.Customer(TestData.Owner, id, Period()).Value!);
         Assert.Equal(width == 80 ? 48 : 32, doc.Width); Assert.All(doc.Lines, line => Assert.True(line.Text.Length <= doc.Width));
         Assert.Contains(name, doc.PlainText.Replace(Environment.NewLine, string.Empty));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExistingHistoryMismatchWarningIsPreservedWithoutExposingTheStoredAmount(bool supplier)
+    {
+        using var t = new TestDatabase();
+        var id = supplier ? TestData.AddSupplier(t) : TestData.AddCustomer(t);
+        t.Database.Tx(c => t.Database.Execute(c, supplier
+            ? "UPDATE suppliers SET balance_paisa=99999999 WHERE id=@id;"
+            : "UPDATE customers SET balance_paisa=99999999 WHERE id=@id;", new { id }));
+        var service = Documents(t);
+        var result = supplier ? service.Supplier(TestData.Owner, id, Period()) : service.Customer(TestData.Owner, id, Period());
+        Assert.True(result.Ok, result.Error); Assert.True(result.Value!.HistoryNeedsReview);
+        Assert.DoesNotContain("99999999", JsonSerializer.Serialize(result.Value));
+        Assert.Contains("NOTE:", service.AccountPaper(result.Value).PlainText);
     }
 
     [Fact]
