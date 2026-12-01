@@ -1272,8 +1272,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
         // The owner-chosen appearance (v0.172.0, D-126). One of the eight AppTheme keys; the phone
-        // home is the registry in Area11.Core/Utils/AppTheme.cs. Marigold Light keeps the release look.
-        Text("appearance.theme", "marigold-light");
+        // home is the registry in Area11.Core/Utils/AppTheme.cs. Poppy Light keeps the release look.
+        Text("appearance.theme", "poppy-light");
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

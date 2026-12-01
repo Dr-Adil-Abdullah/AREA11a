@@ -6,8 +6,9 @@ namespace Area11.Core.Utils;
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
 /// Four palettes × two modes (light / dark) = eight choices. Poppy (the 0.171.0 identity) and the
-/// new Marigold release colour are both here, and the release default is
-/// <see cref="DefaultKey"/> (Marigold — Light). Receipt / PDF output, the guide's own theme and
+/// Marigold and the release colour Poppy are both here, and the release default is
+/// <see cref="DefaultKey"/> (Poppy — Light; owner's ruling 2026-12-01: Poppy stays the
+/// release colour and the default, with Marigold/Neem/Neel as new coordinated choices). Receipt / PDF output, the guide's own theme and
 /// the fixed dark sidebar are deliberately out of scope.
 ///
 /// The registry carries the hex colours as plain text so this file stays framework-free (Core has
@@ -32,8 +33,8 @@ public static class AppThemes
     /// <summary>The settings key that stores the choice. Owner-only, audited (the Settings path).</summary>
     public const string ThemeKey = "appearance.theme";
 
-    /// <summary>The shipped default: the 0.172.0 release colour, light appearance.</summary>
-    public const string DefaultKey = "marigold-light";
+    /// <summary>The shipped default: the release colour (Poppy), light appearance — owner's ruling 2026-12-01.</summary>
+    public const string DefaultKey = "poppy-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent) => new(
@@ -72,10 +73,10 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
-        new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("poppy-light", "poppy", "Poppy — Light", "Light", Light(Poppy)),
         new("poppy-dark", "poppy", "Poppy — Dark", "Dark", Dark(Poppy)),
+        new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
+        new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
         new("neem-dark", "neem", "Neem — Dark", "Dark", Dark(Neem)),
         new("neel-light", "neel", "Neel — Light", "Light", Light(Neel)),
@@ -112,7 +113,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Marigold — Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Poppy Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 

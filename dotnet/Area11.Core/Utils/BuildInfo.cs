@@ -22,16 +22,16 @@ public static class BuildInfo
     public const string Version = "0.172.0";
 
     /// <summary>The colour of this version, in one word - also the name of the release.</summary>
-    public const string CodeName = "Marigold";
+    public const string CodeName = "Poppy";
 
     /// <summary>The exact brand colour of this version (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#B45309";
+    public const string BrandHex = "#8A3324";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#92400E";
+    public const string BrandDarkHex = "#57200F";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#FBF0DF";
+    public const string BrandSoftHex = "#F6EFEC";
 
     public const string ReleasedOn = "2026-12-01";
 

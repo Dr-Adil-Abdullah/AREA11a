@@ -32,14 +32,14 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void DefaultIsMarigoldLightWithTheReleaseBrandHex()
+    public void DefaultIsPoppyLightWithTheReleaseBrandHex()
     {
-        Assert.Equal("marigold-light", AppThemes.DefaultKey);
+        Assert.Equal("poppy-light", AppThemes.DefaultKey);
         Assert.Equal(AppThemes.DefaultKey, AppThemes.Default.Key);
-        Assert.Equal("#B45309", AppThemes.Default.Colors.Brand);
-        Assert.Equal("#B45309", BuildInfo.BrandHex);
-        Assert.Equal("#92400E", AppThemes.Default.Colors.BrandDark);
-        Assert.Equal("#FBF0DF", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("#8A3324", AppThemes.Default.Colors.Brand);
+        Assert.Equal("#8A3324", BuildInfo.BrandHex);
+        Assert.Equal("#57200F", AppThemes.Default.Colors.BrandDark);
+        Assert.Equal("#F6EFEC", AppThemes.Default.Colors.BrandSoft);
     }
 
     [Fact]
@@ -108,11 +108,11 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void SettingsDefaultsKnowAppearanceThemeAsMarigoldLight()
+    public void SettingsDefaultsKnowAppearanceThemeAsPoppyLight()
     {
         using var test = new TestDatabase();
         Assert.Contains("appearance.theme", SettingsService.KnownKeys);
-        Assert.Equal("marigold-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -122,9 +122,9 @@ public sealed class AppThemeTests
         Assert.True(test.Settings.Set("appearance.theme", "neel-dark", Owner).Ok);
         test.Settings.Reload();
         Assert.Equal("neel-dark", test.Settings.GetString("appearance.theme"));
-        Assert.True(test.Settings.Set("appearance.theme", "marigold-light", Owner).Ok);
+        Assert.True(test.Settings.Set("appearance.theme", "poppy-light", Owner).Ok);
         test.Settings.Reload();
-        Assert.Equal("marigold-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class AppThemeTests
         var manager = TestData.AddUser(test, "manager");
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", manager).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", TestData.Cashier(test)).Ok);
-        Assert.Equal("marigold-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "banana", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "MARIGOLD-DARK ", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "popy-light", Owner).Ok);
-        Assert.Equal("marigold-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class AppThemeTests
     {
         using var test = new TestDatabase();
         Assert.False(test.Settings.SetUiOnly("appearance.theme", "neem-dark").Ok);
-        Assert.Equal("marigold-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]

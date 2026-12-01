@@ -1,11 +1,11 @@
-# حصہ ۶ — پوری ایپ تھیم (v0.172.0 Marigold) — PT-132 / D-126
+# حصہ ۶ — پوری ایپ تھیم (v0.172.0 Poppy) — PT-132 / D-126
 
 **تاریخ:** ۱ دسمبر ۲۰۲۶ · برانچ `arena/5ed934d6-area11a` · نسخہ **۰٫۱۷۲٫۰ — Marigold** (`#B45309`)
 **مالک کی اجازت:** «نیکسٹ» — حصہ ۶، ۱ دسمبر ۲۰۲۶۔ اصول (D-126) مالک کے چار جوابات پر درج:
 
-1. **رنگ:** چار palette — **Marigold** (نئی release colour، ڈیفالٹ)، **Poppy** (0.171.0)، **Neem** (سبز)، **Neel** (نیل) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**۔
+1. **رنگ:** چار palette — **Poppy** (`#8A3324`؛ رہائی کا رنگ، ڈیفالٹ — **مالک کا حکم 2026-12-01**)، **Marigold** (`#B45309`)، **Neem** (`#047857`)، **Neel** (`#1D4ED8`) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**؛ نام یہی (مالک کی تصدیق)؛ dark rail مستقل dark (مالک کی تصدیق)۔
 2. **شکل:** مکمل **Dark mode** شامل (تمام صفحے، گرڈ، ڈائیلاگ، بٹن، منتخب قطار theme-aware) — رسید/پی ڈی ایف اب بھی white paper۔
-3. **محفوظ بحالی:** ترجیح کاروباری DB میں (`appearance.theme`)؛ **صرف مالک**؛ ری اسٹارٹ پر محفوظ انتخاب بحال؛ corrupt/گم row ⇒ خاموش ڈیفالٹ (Marigold Light)، **row کبھی read پر rewrite نہیں ہوتی**۔
+3. **محفوظ بحالی:** ترجیح کاروباری DB میں (`appearance.theme`)؛ **صرف مالک**؛ ری اسٹارٹ پر محفوظ انتخاب بحال؛ corrupt/گم row ⇒ خاموش ڈیفالٹ (Poppy Light)، **row کبھی read پر rewrite نہیں ہوتی**۔
 4. **Scope:** spec جیسا + مکمل گرڈ/ہیڈر/منتخب قطار/field/hover/scrim/ghost کی ہارڈ کوڈڈ hexes نئے theme tokens میں بدلیاں — WCAG AA (≥4.5) har pair پر test-pinned۔
 
 ---
@@ -51,7 +51,7 @@ Registry (۸ unique canonical)، default = marigold-light + BuildInfo hex sync،
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - صرف **Linux sandbox** — `dotnet` CLI نہیں؛ Windows compile/build/CI ابھی نئے push پر چلے گا۔
-- **Physical acceptance آپ کے PC پر:** تمام ۸ swatches پر کلک، open بع open live flip، restart پر saved theme واپسی، dark mode میں سبھی صفحے/گرڈ/ڈائیلاگ (incl. Ctrl+Tab، open dialogs)، WCAG دیکھ کر، رسید سفید رہنا، Settings refresh پر واپسی، corrupt row (مشین سے حذف کر کے test) ⇒ Marigold Light بغیر crash۔
+- **Physical acceptance آپ کے PC پر:** تمام ۸ swatches پر کلک، open بع open live flip، restart پر saved theme واپسی، dark mode میں سبھی صفحے/گرڈ/ڈائیلاگ (incl. Ctrl+Tab، open dialogs)، WCAG دیکھ کر، رسید سفید رہنا، Settings refresh پر واپسی، corrupt row (مشین سے حذف کر کے test) ⇒ Poppy Light بغیر crash۔
 
 **مالی فارمولے/quote/posting/D-93/تاریخی بل/ڈرافٹس — سب اصل۔** Installer Phase 6 غیر مجاز۔ حصہ ۷ (کاؤنٹر/پروفائل/سپلائر چھانٹی/تاریخ) کا نیا «کاروباری تاریخ کا محفوظ منظور شدہ مستقل رویہ» اپنا الگ مالک فیصلہ مانگتا ہے — **پوچھے بغیر شروع نہیں ہوگا۔**
 
@@ -59,5 +59,5 @@ Registry (۸ unique canonical)، default = marigold-light + BuildInfo hex sync،
 
 - Dark rail (sidebar) ہمیشہ dark رہتا ہے — دونوں modes میں مستقل (design فیصلہ، "پہلے کا theme" انجن مستقل)۔
 - ComboBox کے dropdown popup کا background OS پیش کرتا ہے (WPF limitation، pure dark نہیں ہوگا) — اگلا revision میں ضرور دیکھیں؛ contrast مشف ہے کیونکہ item text FieldBrush پر ہے۔
-- ہر rolling release → نیا رنگی release name (۱) برقرار ہے؛ ۰٫۱۷۲٫۰ کا ڈیفالٹ appearance = Marigold Light۔
+- ہر rolling release → نیا رنگی release name (۱) برقرار ہے؛ ۰٫۱۷۲٫۰ کا ڈیفالٹ appearance = Poppy Light۔
 - ۰٫۱۶۳٫۰ کا پرانے release note میں DB fallback (v0.163.0 کا قدیمی claim) دیکھ کر دھیان رکھیں — AppThemes.Normalize warnings صرف logs میں، UI میں نہیں۔
