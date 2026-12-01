@@ -54,6 +54,27 @@ internal static class Program
             catch (InvalidOperationException) { refused = true; }
             Check(refused, "invalid driver size refused");
             Check(source.Copies == 2 && source.Lines.Count == 2 && source.Lines[0].Text == "اردو نام", "source receipt unchanged");
+
+            // Portion 9: طویل اردو + مخلوط متن + تالمی/مجموعے — the exact page maker the preview hosts.
+            var statement = new ReceiptDocument
+            {
+                Copies = 1,
+                Lines = Enumerable.Range(1, 120).Select(i => new ReceiptLine($"میٹرکس قطار {i} — Paracetamol 500mg", ReceiptAlign.Right))
+                    .Concat(new[]
+                    {
+                        new ReceiptLine("Metry: Total items", ReceiptAlign.Left),
+                        new ReceiptLine("کل: Rs 1,234.50 — TOTAL", ReceiptAlign.Right, bold: true, doubleHeight: true)
+                    }).ToList()
+            };
+            var statementPaper = WindowsDocumentPrinter.Build(new[] { statement }, 740, 1040);
+            var statementPaginator = ((IDocumentPaginatorSource)statementPaper).DocumentPaginator;
+            statementPaginator.ComputePageCount();
+            Check(statementPaginator.IsPageCountValid && statementPaginator.PageCount >= 3, "long Urdu statement paginates with totals");
+            Check(statementPaper.Background == Brushes.White && statementPaper.Foreground == Brushes.Black, "long statement keeps white paper");
+            var allParagraphs = statementPaper.Blocks.Cast<Section>().SelectMany(section => section.Blocks.OfType<Paragraph>()).ToList();
+            Check(allParagraphs.Any(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("کل: Rs 1,234.50", StringComparison.Ordinal) && paragraph.FontWeight == FontWeights.Bold), "bold total line renders intact");
+            Check(allParagraphs.Any(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("Metry: Total items", StringComparison.Ordinal) && paragraph.FlowDirection == FlowDirection.LeftToRight), "mixed-language line keeps ITS direction");
+            Check(allParagraphs.Count(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("میٹرکس قطار", StringComparison.Ordinal)) == 120, "no table row lost on wrap");
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }
