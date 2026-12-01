@@ -71,5 +71,7 @@
 | CodeName | Lantana |
 | Colour | Poppy `#8A3324` (برقرار — D-126) |
 | Static | `tools/check_repo.py` 156/156 (اس ہی کمٹ پر) |
-| Windows CI | **pending at publication; id درج بعد میں** — کبھی پہلے سے سبز نہ کہیں |
+| Windows CI | **46711014159 سبز** (commit `cba0bb1`) — Release build + synthetic tests قدم کامیاب؛ حقیقی کل تعداد لوگ EOF کی وجہ سے ظاہر نہیں (4383 صرف متوقع) |
 | Physical acceptance | کھلی (مالک کا اصل PC) |
+
+- **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔

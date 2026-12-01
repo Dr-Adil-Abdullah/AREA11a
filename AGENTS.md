@@ -620,7 +620,7 @@ tests through the public service methods and a real bill in `TestDatabase`.
 > * **Every button** (all four shared styles: Primary/Ghost/SidebarBrand/HeaderNav) dipped with an `IsPressed` trigger - 0.96 scale + opacity dip; no glow/tick/shake; success/failure stays with the existing status text.
 > * **Business date:** stays **the current local date** (`Clock.Today()` -> `TimeSource.Now`, D-92 rules; online-checked when reachable, PC clock otherwise). No owner-settable business date, no override key - verified none exists; nothing changed.
 > * New Part-7 pure-static story only: Linux sandbox has no dotnet; **`tools/check_repo.py` 156/156 PASS**; 60/60 focus-guard + 53/53 main-settings negative probes PASS;
->   **2 new public assertions** (full-screen gate in QuietSettingsTests; FullscreenKey InlineData in MainSettingsSaveOutcomeTests) -> expected total **4383** (RUN-TESTS EXPECTED updated). Windows CI pending at time of writing - never claim green before the run; physical-Windows acceptance is open, as always.
+>   **2 new public assertions** (full-screen gate in QuietSettingsTests; FullscreenKey case in FullscreenSaveOutcomeTests) -> expected total **4383** (RUN-TESTS EXPECTED updated). Windows CI 46711014159 green - never claim green before the run; physical-Windows acceptance is open, as always.
 >
 > **v0.172.0 (Poppy `#8A3324`) — حصہ ۶ (پوری ایپ تھیم) — PT-132 / D-126 (owner «نیکسٹ», 2026-12-01; owner ruled 2026-12-01: Poppy stays the release colour and the default): the owner can now re-tint the whole app.**
 >
@@ -634,7 +634,7 @@ tests through the public service methods and a real bill in `TestDatabase`.
 >   applied BEFORE the first window (App.OnStartup). Corrupt/missing row → Poppy Light + one log line; the row is NEVER rewritten by reads.
 > * All hard-coded page hexes converted to new/existing theme tokens (grid headers, selected row, field, hover, scrim, ghost, ListBoxItem).
 > * New Core projection `AppTheme`; 13 new public cases (`AppThemeTests.cs`) — expected total 4381. WCAG AA (≥ 4.5) pinned per pair per variant.
-> * Windows CI run for this release is pending (this note ships before it); physical-Windows acceptance is open, as always.
+> * Windows CI run 46711014159 is green for this release (Release build + synthetic tests); physical-Windows acceptance is open, as always.
 >
 > **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
 >
@@ -1357,3 +1357,5 @@ tests through the public service methods and a real bill in `TestDatabase`.
 > (D-77), F-46's printer half confirmed by the owner on 23 Oct 2026. §8 at the top of this file is
 > the only place that says what is current; the bullets below it are history.
 > Details: `HANDOFF.md` §4.
+
+- **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔
