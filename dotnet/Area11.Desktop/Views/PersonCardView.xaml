@@ -31,7 +31,7 @@
 
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Name, ElementName=CardRoot}" Style="{StaticResource SectionTitle}" FontSize="16" />
-                <TextBlock Text="{Binding Caption, ElementName=CardRoot}" Style="{StaticResource FieldHint}" Margin="0,2,0,0">
+                <TextBlock Text="{Binding Caption, ElementName=CardRoot}" Margin="0,2,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">
                             <Style.Triggers>
@@ -42,7 +42,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding DetailLine, ElementName=CardRoot}" Style="{StaticResource FieldHint}">
+                <TextBlock Text="{Binding DetailLine, ElementName=CardRoot}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">
                             <Style.Triggers>
@@ -53,7 +53,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding DetailLine2, ElementName=CardRoot}" Style="{StaticResource FieldHint}">
+                <TextBlock Text="{Binding DetailLine2, ElementName=CardRoot}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">
                             <Style.Triggers>
@@ -69,7 +69,7 @@
             <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="14,0,0,0">
                 <TextBlock Text="{Binding Metric, ElementName=CardRoot}" Style="{StaticResource MetricValue}" HorizontalAlignment="Right" />
                 <TextBlock Text="{Binding MetricLabel, ElementName=CardRoot}" Style="{StaticResource MetricLabel}" HorizontalAlignment="Right" />
-                <TextBlock Text="{Binding MetricHint, ElementName=CardRoot}" Style="{StaticResource FieldHint}" HorizontalAlignment="Right">
+                <TextBlock Text="{Binding MetricHint, ElementName=CardRoot}" HorizontalAlignment="Right">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">
                             <Style.Triggers>
