@@ -621,6 +621,7 @@ tests through the public service methods and a real bill in `TestDatabase`.
 > * **Business date:** stays **the current local date** (`Clock.Today()` -> `TimeSource.Now`, D-92 rules; online-checked when reachable, PC clock otherwise). No owner-settable business date, no override key - verified none exists; nothing changed.
 > * New Part-7 pure-static story only: Linux sandbox has no dotnet; **`tools/check_repo.py` 156/156 PASS**; 60/60 focus-guard + 53/53 main-settings negative probes PASS;
 >   **2 new public assertions** (full-screen gate in QuietSettingsTests; FullscreenKey case in FullscreenSaveOutcomeTests) -> expected total **4383** (RUN-TESTS EXPECTED updated). Windows CI 46711014159 green - never claim green before the run; physical-Windows acceptance is open, as always.
+>   Owner rulings (2026-12-01, in reply to "next"): the `check_repo.py` PersonCardView DependencyProperty-aware edit is **kept with owner approval**; Part 7 physical acceptance happens BEFORE Part 9; Part 9 starts only after the open-limits list is answered — see `docs/PART-7-ACCEPTANCE-URDU.md` and `docs/PART-9-OPEN-LIMITS-URDU.md`.
 >
 > **v0.172.0 (Poppy `#8A3324`) — حصہ ۶ (پوری ایپ تھیم) — PT-132 / D-126 (owner «نیکسٹ», 2026-12-01; owner ruled 2026-12-01: Poppy stays the release colour and the default): the owner can now re-tint the whole app.**
 >
