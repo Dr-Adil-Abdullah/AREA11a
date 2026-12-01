@@ -22,6 +22,7 @@
 - default palette अब Marigold (release identity, check_repo: Theme.xaml == BuildInfo)۔
 - `MutedBrush` #6B7280 → **#5F6873** (contrast 4.42 → 5.17 on canvas)؛ `DangerBrush` #DC2626 → **#B91C1C** (4.41 → 5.91 on soft)۔
 - نئی implicit styles: `DataGridColumnHeader` (header رنگ/حد)، `DataGridRow` (hover + selected)، `DataGridCell` (selected foreground)، `ListBoxItem` (hover + selected) — تمام ہارڈ کوڈڈ hexes ختم۔
+- **BrandDark بمقابلہ BrandEmphasis الگ:** hover کے پر white AA (deep shade, دونوں modes)، soft پر emphasis کے لیے Light میں گہرا / Dark میں ہلکا shade — دونوں chips کی AA برقرار؛ light mode میں دونوں ایک ہی رنگ (pixel-identical)۔
 - Input styles (TextBox/PasswordBox/ComboBox) اب `FieldBrush`/`TextBrush`؛ DataGrid `SurfaceBrush`۔
 
 ### ۳) Runtime applicator — `AppThemePainter.cs`
@@ -38,12 +39,15 @@
 `AuditView` (×2), `PosView` (unit-price box, rowspan scrim), `ShellWindow` (کاؤنٹر ComboBox), `ExternalPeriodWindow` (warning border, danger text) — سب `GhostHoverBrush`/`ScrimBrush`/`FieldBrush`/`WarningBrush`/`DangerBrush`۔ باقی بچ جانے والے hexes **fixed dark rail** (sidebar/notices/bell badge) ہیں — دونوں modes میں مستقل؛ رسید views میں کوئی hex نہیں ملا تھا۔
 
 ### ۶) نیا Core projection کے ۱۳ public cases (`AppThemeTests.cs`)
+(`BrandEmphasis` chips اور status lines کا foreground ہے — owner-visible text کبھی button-hover shade پر نہیں لیٹا۔)
+
 Registry (۸ unique canonical)، default = marigold-light + BuildInfo hex sync، Normalize (missing/junk/quotes/case)، **WCAG AA (≥4.5)** ہر annotated pair×8 variants، settings default + owner save/reload، manager/cashier refusal، junk refused + row preserved، SetUiOnly refusal، corrupt row read-only (۲ shapes)۔ **کل cases: ۴۳۸۱** (4368 + 13)۔
 
 ---
 
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
+- **Windows CI 46692235527 — کامیاب** (Release build + **4381/4381 cases، SKIP 0**، ۰ errors/۳۲ warnings؛ اس سے پہلے 46690549211 دو failing tests کے ساتھ سرخ تھا — emphasis-on-soft کو الگ `BrandEmphasis` token میں بانٹ دیا گیا، دونوں tests کامیاب)۔
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - صرف **Linux sandbox** — `dotnet` CLI نہیں؛ Windows compile/build/CI ابھی نئے push پر چلے گا۔
