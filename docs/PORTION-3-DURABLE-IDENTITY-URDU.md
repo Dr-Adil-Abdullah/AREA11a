@@ -70,9 +70,17 @@
 // ٹٹول (لوکل): tools/check_repo.py → 156/156 OK (526 C# files, static members 0)
 ```
 
-## اصل ونڈوز بلڈ/لاگ
+## اصل ونڈوز بلڈ/لاگ (حتمی)
 
-- commit → `arena/5ed934d6-area11a`؛ملازمین کی صف وہی ہے جو ریپو میں درج ہے — رن کا تازہ dispatch، اصل اعداد (FAILED/PASSED) ہینڈ آف اور `docs/evidence/README-URDU.md` میں لکھے گئے (ضمیمہ بعد از CI)۔
+- commit `b97cbf3` پر پہلا dispatch [رن 46567079450](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46567079450) — **build FAILED: 2 compiler errors** (pattern variable `id` کا ٹکراؤ؛`List<int>`/`int[]` ناہمواری) — دونوں `ProductService.cs` میں میرے کوڈ کی تھیں؛کوئی عملی دکان/مالی کام کا اثر نہیں۔
+- درستگی کے بعد دوبارہ dispatch [رن 46567323166](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46567323166)،جاب `142369470759`،head `be691b0` (commit `be691b03ab21f0127236bbdceddff51bb38ef3d1`): **۰ خرابیاں،۳۲ انتباہات؛4326 PASS / 0 FAIL / 0 SKIP**؛الگ ۱۱ WPF صفحہ ساز قدم سب PASS؛Repository checks اور C# grammar (526 files) OK؛`tools/check_repo.py` 156/156۔
+- ۳۲ انتباہات وہی سابق فہرست (tail-echo بدلتا ہے؛جزوی chip value ہر رن میں بدل سکتی ہے)؛ حصہ ۱ کی معلوم حد برقرار (≈۱۶ مقامات Windows مشین کے مکمل لاگ میں)۔
+- محفوظ نقلیں: [portion-3-windows-run.json](evidence/portion-3-windows-run.json)،[portion-3-windows-annotations.json](evidence/portion-3-windows-annotations.json) (SHA-256 `docs/evidence/README-URDU.md` میں)؛14 دن artifact retention۔
+
+## کمٹس
+
+- `b97cbf3` — حصہ ۳ نفاذ + ورژن (v0.168.0)؛`be691b0` — compiler خطائیں درست
+- `arena/5ed934d6-area11a` ریموٹ پر سنک؛ورکنگ ٹری صاف
 
 ## حدود — عملی قبولیت کھلی
 
