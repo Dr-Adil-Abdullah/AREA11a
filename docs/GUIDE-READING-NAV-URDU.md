@@ -27,7 +27,7 @@
 
 - WPF/Windows پر عملی دیکھنا: DPI، لے آؤٹ، لمبے عنوانات، رنگ، راست کلک، Shift+F10/Apps، اور keyboard focus۔
 - 96 موضوعات پر «پچھلا/اگلا» کا مکمل سلسلہ اور حدود (first/last) کی عملی درستگی۔
-- Windows CI (Release build + مکمل test suite) — sandbox میں **نہیں چلا**؛ یہ رپورٹ کچھ بھی pass ثابت نہیں کرتی جو Windows پر ثابت نہ ہوا ہو۔ متوقع کل cases **4351** (4343 + 8)، جو Windows چلانے پر ہی تصدیق ہو سکتے ہیں۔
+- Windows CI — push (bb38aaa) کے بعد **رن 46676105222 کامیاب** (conclusion: success)۔ اس Linux sandbox میں خود **نہیں چلا**؛ compile/ٹیسٹ کا ثبوت صرف CI/Windows پر ہے۔ متوقع کل cases **4351** (4343 + 8)؛ exact شمار کی تصدیق CI رن کے ریکارڈ اور مالک کی عملی نگرانی سے ہوتی ہے۔
 - `dotnet` CLI اس Linux sandbox میں موجود نہیں؛ یہاں کوئی compile/test نہیں ہوا۔
 
 ## قواعد برقرار اور static پڑتال

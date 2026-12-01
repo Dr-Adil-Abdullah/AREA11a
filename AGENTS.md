@@ -606,7 +606,8 @@ tests through the public service methods and a real bill in `TestDatabase`.
 >   «راستہ (path) کاپی کریں»; clipboard failure degrades to a status message, never a crash. The FlowDocument/Reader copy/paste code path is unchanged by this change.
 > * Colour/theme/content of the app are unchanged apart from the mandated per-release brand colour: Gardenia `#215967`,
 >   dark `#163C47`, soft `#E7F1F3` (icon regenerated via tools/make_icon.py). No financial formula, SQL migration or business
->   rule changed. Windows acceptance (owner's PC) and the reading bar measurements are open, as always.
+>   rule changed. Windows CI green (run 46676105222, conclusion success); physical acceptance (owner's PC, DPI/layout/focus)
+>   and the reading bar measurements are open, as always.
 >
 > **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI green (runs 46631066984 + 46631077159, conclusion success).**
 >
