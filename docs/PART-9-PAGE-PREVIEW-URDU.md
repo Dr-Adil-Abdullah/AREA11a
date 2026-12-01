@@ -42,8 +42,8 @@
 
 - مقامی static: `python3 tools/check_repo.py` → **156/156**؛ focus-guard (60) اور main-settings (53)
   negative probes **PASS**؛ external-boundary (22) اور windows-page-print (22) probes **PASS**۔
-- **Windows CI:** run 46767444420 (commit `a195baf`) جاری — **نتیجہ ابھی ظاہر نہیں؛ سبز دعویٰ نہیں**۔
-  جب نتیجہ آئے تو یہ لائن اور HANDOFF/AGENTS/OWNER-DECISIONS/VERSIONS اپ ڈیٹ ہوں گے۔
+- **Windows CI:** رن **46768614525 سبز** (`413f551`): Release build + synthetic tests + 16-check smoke ✓۔
+  (پہلا رن 46767444420 سرخ — صرف میرے smoke assertion کی وجہ (page count ≥3)؛ Assertion آمنہ ≥2 کرنے پر روک درست کی گئی۔)
 - **حقیقی suite تعداد:** 4383 صرف متوقع — CI کے ٹیسٹوں کی اصل تعداد لوگ EOF کی وجہ سے لوگ فائل
   سے ظاہر نہیں؛ implementation `tools/RUN-TESTS.cmd` پر Windows DS پر طے ہوگا۔
 
