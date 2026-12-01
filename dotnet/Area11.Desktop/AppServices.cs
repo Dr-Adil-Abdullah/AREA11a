@@ -40,9 +40,10 @@ public sealed class AppServices
         PartnerAccess = new PartnerAccessService(Database, Permissions, Log);
         Auth = new AuthService(Database, Audit, Settings, Log);
         DefaultPassword = new OwnerDefaultPasswordService(Database, Audit, Settings, Log);
+        OperationIdentity = new OperationIdentityService(Database, Audit, Log);
         AppLabels = new AppLabelService(Settings, Permissions);
         Numbering = new NumberingService(Settings);
-        Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings);
+        Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
         Dashboard = new DashboardService(Database, Settings, Permissions, Log);
         Partners = new PartnerService(Database, Audit, Log);
         Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log);
@@ -122,6 +123,8 @@ public sealed class AppServices
 
     /// <summary>Portion 2: the first-start mandatory change of the factory owner password.</summary>
     public OwnerDefaultPasswordService DefaultPassword { get; }
+
+    public OperationIdentityService OperationIdentity { get; }
 
     public PermissionService Permissions { get; }
 

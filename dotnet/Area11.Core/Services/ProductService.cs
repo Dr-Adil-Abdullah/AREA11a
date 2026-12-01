@@ -70,10 +70,12 @@ ORDER BY p.name COLLATE NOCASE;";
     private readonly string? _photosFolder;
     private readonly PermissionService _permissions;
     private readonly SettingsService? _settings;
+    private readonly OperationIdentityService? _identity;
 
     /// <param name="photosFolder">Tests pass their own folder; the shop uses %ProgramData%\Area11\photos.</param>
     public ProductService(Database db, AuditService audit, LogService log, string? photosFolder = null,
-        PermissionService? permissions = null, SettingsService? settings = null)
+        PermissionService? permissions = null, SettingsService? settings = null,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -81,6 +83,7 @@ ORDER BY p.name COLLATE NOCASE;";
         _photosFolder = photosFolder;
         _permissions = permissions ?? new PermissionService(db, log, audit);
         _settings = settings;
+        _identity = identity;
     }
 
     private PhotoService Photos() =>
@@ -347,7 +350,7 @@ WHERE p.active = 1
     /// required photo field sees it; confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> Create(User actor, ProductPatch input, IReadOnlyDictionary<int, string?>? customValues = null,
-        string? stagedPhotoPath = null)
+        string? stagedPhotoPath = null, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
@@ -396,6 +399,31 @@ WHERE p.active = 1
         {
             strengthUnit = string.Empty;
         }
+
+        var identity = operationId is { Length: > 0 } id && _identity is not null
+            ? _identity.BeginComposed(operationId, OperationIdentityService.OperationProductCreate,
+                CanonicalProductContent(input, customValues, staged), TrimNoteForIdentity(name))
+            : null;
+
+        if (identity is not null && identity.Kind != OperationIdentityBeginKind.Proceed)
+        {
+            return identity.Kind switch
+            {
+                OperationIdentityBeginKind.AlreadyCommitted =>
+                    ServiceResult<int>.Success(ParseCommittedId(identity.ResultJson),
+                        new[] { "This product was already saved earlier; the save was not repeated." }),
+                OperationIdentityBeginKind.VerificationRequired =>
+                    new ServiceResult<int> { Error = "An interrupted save of this product was never verified. Ask the owner or manager to verify it before trying again.",
+                        NoCommitConfirmed = true },
+                OperationIdentityBeginKind.ResolvedAlready =>
+                    new ServiceResult<int> { Error = "An interrupted save of this product was already verified and closed. Open a fresh editor to enter it again.",
+                        NoCommitConfirmed = true },
+                _ => new ServiceResult<int> { Error = identity.Error ?? "That save is refused.",
+                    NoCommitConfirmed = true }
+            };
+        }
+
+        var useIdentity = identity is not null;
 
         string? stagedCopy = null;
         try
@@ -479,6 +507,13 @@ VALUES
                 _audit.Record(connection, actor, "Inventory", "product_create", "products", newId.ToString(),
                     newValue: $"{{\"name\":\"{name}\",\"retailPaisa\":{input.RetailPaisa ?? 0}}}");
 
+                if (useIdentity && operationId is not null)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId,
+                        System.Text.Json.JsonSerializer.Serialize(new { id = newId }));
+                }
+
                 return newId;
             }, outcome);
 
@@ -487,6 +522,7 @@ VALUES
         catch (ValidationException exception)
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -494,12 +530,14 @@ VALUES
         catch (SqliteException exception) when (exception.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "That barcode already belongs to another product."
                 : "The record outcome is unconfirmed. Verify records and gallery before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             _log.Error("A product could not be created.", exception);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "The product was not saved. Any leftover photo copy is logged."
                 : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
@@ -2554,6 +2592,69 @@ LIMIT 4;", new { id = newId, name });
         catch
         {
             return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>Deterministic payload the durable identity is bound to. Object property order and
+    /// invariant JSON make the SHA-256 stable across retries of the same entered details.</summary>
+    private static string CanonicalProductContent(ProductPatch input,
+        IReadOnlyDictionary<int, string?>? customValues, string? stagedPhotoPath)
+    {
+        var custom = customValues is null
+            ? "null"
+            : string.Join(",", customValues.OrderBy(pair => pair.Key)
+                .Select(pair => pair.Key.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (pair.Value ?? string.Empty)));
+
+        var payload = new
+        {
+            name = (input.Name ?? string.Empty).Trim(),
+            generic = input.Generic ?? string.Empty,
+            brand = input.Brand ?? string.Empty,
+            barcode = (input.Barcode ?? string.Empty).Trim(),
+            categoryId = input.CategoryId,
+            companyId = input.CompanyId,
+            genericFormulaId = input.GenericFormulaId,
+            brandId = input.BrandId,
+            clearGenericFormula = input.ClearGenericFormula,
+            clearBrand = input.ClearBrand,
+            preferredSupplierId = input.PreferredSupplierId,
+            clearPreferredSupplier = input.ClearPreferredSupplier,
+            rackNo = input.RackNo ?? string.Empty,
+            room = input.Room ?? string.Empty,
+            packSizeLabel = PackagingPolicy.CleanPackSize(input.PackSizeLabel) ?? string.Empty,
+            baseUnit = NormalizeUnitName(input.BaseUnit) is { Length: > 0 } cleanBase ? cleanBase : "tablet",
+            strengthValue = input.StrengthValue ?? 0,
+            strengthUnit = NormalizeUnitName(input.StrengthUnit),
+            boxStrips = input.BoxStrips ?? 0,
+            stripTablets = input.StripTablets ?? 0,
+            costPaisa = input.CostPaisa ?? 0,
+            retailPaisa = input.RetailPaisa ?? 0,
+            vipPaisa = input.VipPaisa ?? 0,
+            doctorPaisa = input.DoctorPaisa ?? 0,
+            reorderLevel = input.ReorderLevel ?? 0,
+            trackExpiry = input.TrackExpiry,
+            categoryTagIds = (input.CategoryTagIds ?? Array.Empty<int>()).OrderBy(id => id).ToArray(),
+            custom,
+            stagedPhotoPath = NullIfEmpty(stagedPhotoPath) ?? string.Empty
+        };
+
+        return System.Text.Json.JsonSerializer.Serialize(payload);
+    }
+
+    private static string TrimNoteForIdentity(string name) =>
+        name.Trim().Length <= 80 ? name.Trim() : name.Trim()[..80];
+
+    private static int ParseCommittedId(string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson)) return 0;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(resultJson);
+            return document.RootElement.TryGetProperty("id", out var id) && id.TryGetInt32(out var value) ? value : 0;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return 0;
         }
     }
 

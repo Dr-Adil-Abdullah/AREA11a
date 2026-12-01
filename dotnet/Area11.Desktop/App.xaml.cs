@@ -108,6 +108,13 @@ public partial class App : Application
             CommandGuard.Sink = (message, exception) => _services!.Log.Error(message, exception);
             RunTrail.Step("database ready");
 
+            // Portion 3: every write attempt that never reached a verified outcome (crash, killed
+            // app, lost power) is recognized here, before anyone signs in. Pending rows are marked
+            // unknown and never retried on their own; the owner or manager verifies them at the
+            // shell door. Nothing is deleted.
+            var interrupted = _services.OperationIdentity.MarkInterrupted();
+            if (interrupted > 0) RunTrail.Step("operation identity: " + interrupted + " interrupted write(s) pending owner verification");
+
             // Best-effort shared markers: audit + startup stamps are atomic, but neither a
             // particular PC nor a forced close can be proved. Failure must not look like success.
             var previousRun = _services.Focus.CheckPreviousRunChecked();
@@ -280,6 +287,48 @@ public partial class App : Application
     }
 
     /// <summary>Ends this session and shows a fresh sign-in window; the old one is closed for good.</summary>
+    /// <summary>Portion 3: one question per interrupted durable operation. Unverified rows stay
+    /// closed; the owner's "yes" closes the row forever without repeating anything, the owner's
+    /// "no" re-arms it for a safe retry. A cashier cannot answer this; the owner answers at the
+    /// next sign-in of an owner or manager.</summary>
+    private void VerifyInterruptedOperations(User user)
+    {
+        var pending = _services!.OperationIdentity.Unresolved();
+        if (pending.Count == 0) return;
+
+        if (!user.CanManage)
+        {
+            _services.Log.Info("Operation identity: " + pending.Count
+                + " interrupted write(s) are waiting for the owner or a manager to verify.");
+            RunTrail.Step("operation identity: waiting for owner verification (" + pending.Count + ")");
+            return;
+        }
+
+        foreach (var row in pending)
+        {
+            var detail = row.CreatedAt
+                + " — " + row.Operation
+                + (string.IsNullOrWhiteSpace(row.Note) ? string.Empty : " — «" + row.Note + "»");
+            var answer = MessageBox.Show(
+                "دکان میں ایک ادھورا محفوظ عمل ملا (ایپ بند/کرش کی وجہ سے):\n\n" + detail
+                + "\n\nکیا یہ آئٹم پروڈکٹ لسٹ میں موجود ہے؟\n"
+                + "ہاں = موجود ہے۔ دوبارہ نہیں بنے گا۔\n"
+                + "نہیں = نہیں ملی۔ دوبارہ کوشش کی منظوری دیں۔",
+                ShopAppName(), MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var verified = _services.OperationIdentity.ResolveVerified(user, row.OperationId, answer == MessageBoxResult.Yes);
+            if (!verified.Ok)
+            {
+                MessageBox.Show(
+                    verified.Error ?? "The verification could not be saved. The interrupted operation stays closed.",
+                    ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                RunTrail.Step("operation identity: owner verified " + (answer == MessageBoxResult.Yes ? "present" : "absent") + " — " + row.OperationId);
+            }
+        }
+    }
+
     private void ReturnToSignIn()
     {
         _services!.SignOut();
@@ -304,6 +353,11 @@ public partial class App : Application
         {
             return;
         }
+
+        // Portion 3: an interrupted write is never retried by the app. The owner or manager
+        // answers one question per interrupted item before the shop opens; staff pass with a log
+        // line only. No answer ever silently clears or repeats the saved work.
+        VerifyInterruptedOperations(user);
 
         var viewModel = new ShellViewModel(_services!, user);
         var shell = new ShellWindow { DataContext = viewModel };

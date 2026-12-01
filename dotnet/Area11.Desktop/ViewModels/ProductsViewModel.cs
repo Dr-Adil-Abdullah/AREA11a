@@ -754,6 +754,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private EditVersion? _editVersion;
 
+    /// <summary>Portion 3: durable identity of the create attempt this fresh editor represents.</summary>
+    private string _operationId = Guid.NewGuid().ToString("N");
+
     private void BeginEditProduct()
     {
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
@@ -811,6 +814,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _editorAccessLost = !loadFields;
         OnPropertyChanged(nameof(CanSaveEditor));
         _editingId = null;
+        _operationId = Guid.NewGuid().ToString("N");
         _editVersion = null;
         _selectedProduct = null;
         OnPropertyChanged(nameof(SelectedProduct));
@@ -1018,7 +1022,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             if (isNew)
             {
                 writeStarted = true;
-                var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave());
+                // Portion 3: this editor holds one durable identity for the create in progress.
+                var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave(), _operationId);
                 saveWarnings = created.Warnings;
                 if (!created.Ok || created.Value <= 0)
                 {
