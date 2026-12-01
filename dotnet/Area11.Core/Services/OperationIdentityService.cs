@@ -27,8 +27,31 @@ public sealed class OperationIdentityService
     /// <summary>Settings key holding this shop's own durable identity. Generated once, never changed.</summary>
     public const string ShopKeyName = "shop.instance_id";
 
-    /// <summary>Operation kind for the wired exemplar page this portion.</summary>
+    /// <summary>Operation kind for the wired exemplar page of Portion 3.</summary>
     public const string OperationProductCreate = "product.create";
+
+    /// <summary>Operation kinds for the direct money routes wired in Portion 4 (حصہ ۴).</summary>
+    public const string OperationReturnCreate = "return.create";
+    public const string OperationCollectionCreate = "collection.create";
+    public const string OperationSupplierPaymentCreate = "payment.create";
+    public const string OperationExpenseCreate = "expense.create";
+    public const string OperationDrawingCreate = "drawing.create";
+
+    /// <summary>
+    /// The one question the startup verification shows for an interrupted operation, in the
+    /// shop's own words. The owner answers yes/no per interrupted request; an unknown kind
+    /// keeps the generic wording so a new route can never masquerade as an old one.
+    /// </summary>
+    public static string VerificationQuestion(string? operation) => (operation ?? string.Empty).Trim() switch
+    {
+        OperationProductCreate => "کیا یہ آئٹم پروڈکٹ لسٹ میں موجود ہے؟",
+        OperationReturnCreate => "کیا یہ واپسی واپسیوں کی لسٹ میں درج ہے؟",
+        OperationCollectionCreate => "کیا یہ وصولی گاہک کے کھاتے میں درج ہے؟",
+        OperationSupplierPaymentCreate => "کیا یہ ادائیگی سپلائر کے کھاتے میں درج ہے؟",
+        OperationExpenseCreate => "کیا یہ خرچ خرچوں کی لسٹ میں درج ہے؟",
+        OperationDrawingCreate => "کیا یہ مال نکلنا ریکارڈ میں درج ہے؟",
+        _ => "کیا یہ عمل ریکارڈ میں مکمل درج ہے؟"
+    };
 
     private readonly Database _db;
     private readonly AuditService _audit;

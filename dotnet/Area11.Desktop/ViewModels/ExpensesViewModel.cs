@@ -31,6 +31,11 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     private readonly PostingAttemptGuard _posting = new();
     private bool _postingInProgress;
 
+    /// <summary>Portion 4: durable identities, one per posting flow on this page.</summary>
+    private string _expenseOperationId = Guid.NewGuid().ToString("N");
+    private string _cashDrawingOperationId = Guid.NewGuid().ToString("N");
+    private string _goodsDrawingOperationId = Guid.NewGuid().ToString("N");
+
     private string _title = string.Empty;
     private string _amountText = string.Empty;
     private string _expenseNote = string.Empty;
@@ -370,7 +375,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value)
         };
 
-        var result = _services.CashOut.AddExpense(_user, input);
+        var result = _services.CashOut.AddExpense(_user, input, _expenseOperationId);
 
         if (!result.Ok)
         {
@@ -380,6 +385,8 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         }
 
         _posting.AcknowledgeCommit();
+        // The committed identity is consumed; the next expense is a fresh request.
+        _expenseOperationId = Guid.NewGuid().ToString("N");
         if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
 
@@ -422,7 +429,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             Type = "cash",
             AmountPaisa = Money.ToPaisa(rupees),
             Note = DrawingNote
-        });
+        }, _cashDrawingOperationId);
 
         if (!result.Ok)
         {
@@ -432,6 +439,8 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         }
 
         _posting.AcknowledgeCommit();
+        // The committed identity is consumed; the next cash drawing is a fresh request.
+        _cashDrawingOperationId = Guid.NewGuid().ToString("N");
         if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
         DrawingAmountText = string.Empty;
@@ -470,7 +479,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             QtyEntered = qty,
             Unit = Unit,
             Note = DrawingNote
-        });
+        }, _goodsDrawingOperationId);
 
         if (!result.Ok)
         {
@@ -480,6 +489,8 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         }
 
         _posting.AcknowledgeCommit();
+        // The committed identity is consumed; the next goods drawing is a fresh request.
+        _goodsDrawingOperationId = Guid.NewGuid().ToString("N");
         if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
         QtyText = string.Empty;

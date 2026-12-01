@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -38,14 +39,17 @@ public sealed class ExpenseService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
 
+    private readonly OperationIdentityService? _identity;
+
     public ExpenseService(Database db, AuditService audit, SettingsService settings,
-        PermissionService permissions, LogService log)
+        PermissionService permissions, LogService log, OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     public static string CategoryLabel(string? category) => ExpenseCategoryService.Label(category);
@@ -53,7 +57,7 @@ public sealed class ExpenseService
     // ------------------------------------------------------------------ expenses
 
     /// <summary>Records money the shop spent. Cash / shifts permission: it is the drawer's money.</summary>
-    public ServiceResult<ExpenseResult> AddExpense(User? user, ExpenseInput input)
+    public ServiceResult<ExpenseResult> AddExpense(User? user, ExpenseInput input, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Cash))
@@ -86,6 +90,30 @@ public sealed class ExpenseService
         {
             return new ServiceResult<ExpenseResult> { Error =
                 "Unknown expense category '" + wanted + "'. Add it in Expenses, Manage categories.", NoCommitConfirmed = true };
+        }
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var canonical = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                category = wanted,
+                title,
+                amountPaisa = input.AmountPaisa,
+                note = (input.Note ?? string.Empty).Trim(),
+                custom = CanonicalAnswers(input.CustomAnswers)
+            }, Json.WriterOptions);
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationExpenseCreate,
+                canonical, TrimIdentityNote(title));
+            var replay = ReplayExpense(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return RefusedExpense(identity);
+            }
         }
 
         try
@@ -126,11 +154,17 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
                     Kind = KindExpense,
                     AmountPaisa = input.AmountPaisa
                 };
-
                 if (OpenShift(connection) is null)
                 {
                     saved.Warnings.Add("No shift is open, so this money is recorded as shop cost "
                         + "but no drawer count will show it. Open the shift first if it came out of the till.");
+                }
+
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
                 }
 
                 return saved;
@@ -140,12 +174,14 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An expense could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -158,7 +194,7 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
     /// The owner takes money or goods out of his own shop. **Owner only**: this line reduces what the
     /// business owns, and no cashier may decide that.
     /// </summary>
-    public ServiceResult<DrawingResult> AddDrawing(User? user, DrawingInput input)
+    public ServiceResult<DrawingResult> AddDrawing(User? user, DrawingInput input, string? operationId = null)
     {
         if (user is null || !user.IsOwner)
         {
@@ -172,12 +208,57 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
 
         var type = (input.Type ?? "cash").Trim().ToLowerInvariant();
 
+        // Cheap checks first, exactly like the other money routes: an invalid request must never
+        // leave a durable pending identity behind for the owner to verify by mistake.
+        if (type == "goods")
+        {
+            if (input.ProductId <= 0)
+            {
+                return new ServiceResult<DrawingResult> { Error = "Choose the medicine the owner took.", NoCommitConfirmed = true };
+            }
+
+            if (!double.IsFinite(input.QtyEntered) || input.QtyEntered <= 0)
+            {
+                return new ServiceResult<DrawingResult> { Error = "The quantity must be more than zero.", NoCommitConfirmed = true };
+            }
+        }
+        else if (input.AmountPaisa <= 0)
+        {
+            return new ServiceResult<DrawingResult> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
+        }
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var canonical = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                type,
+                amountPaisa = input.AmountPaisa,
+                productId = input.ProductId,
+                batchId = input.BatchId ?? 0,
+                qtyEntered = input.QtyEntered.ToString("R", CultureInfo.InvariantCulture),
+                unit = (input.Unit ?? "unit").Trim().ToLowerInvariant(),
+                note = (input.Note ?? string.Empty).Trim()
+            }, Json.WriterOptions);
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationDrawingCreate,
+                canonical, TrimIdentityNote(type == "goods" ? "Owner takes goods" : "Owner takes cash"));
+            var replay = ReplayDrawing(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return RefusedDrawing(identity);
+            }
+        }
+
         return type == "goods"
-            ? AddGoodsDrawing(user, input)
-            : AddCashDrawing(user, input);
+            ? AddGoodsDrawing(user, input, operationId, useIdentity)
+            : AddCashDrawing(user, input, operationId, useIdentity);
     }
 
-    private ServiceResult<DrawingResult> AddCashDrawing(User user, DrawingInput input)
+    private ServiceResult<DrawingResult> AddCashDrawing(User user, DrawingInput input, string? operationId, bool useIdentity)
     {
         var outcome = new TransactionOutcome();
         if (input.AmountPaisa <= 0)
@@ -215,10 +296,16 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                     AmountKnown = true,
                     AmountPaisa = input.AmountPaisa
                 };
-
                 if (OpenShift(connection) is null)
                 {
                     saved.Warnings.Add("No shift is open, so this drawing will not appear in any drawer count.");
+                }
+
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
                 }
 
                 return saved;
@@ -228,12 +315,14 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An owner drawing could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -244,7 +333,7 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
     /// Medicine taken by the owner: stock leaves the chosen batch, valued at **cost**, and no money
     /// moves. D-93 refuses a quantity that would take the batch or product below zero.
     /// </summary>
-    private ServiceResult<DrawingResult> AddGoodsDrawing(User user, DrawingInput input)
+    private ServiceResult<DrawingResult> AddGoodsDrawing(User user, DrawingInput input, string? operationId, bool useIdentity)
     {
         var outcome = new TransactionOutcome();
         if (input.ProductId <= 0)
@@ -269,11 +358,18 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                     value.AmountKnown = canSeeCost;
                     if (!canSeeCost) value.AmountPaisa = 0;
                 }
+                if (useIdentity && saved.Value is not null)
+                {
+                    // Atomic with the business write: the committed result IS what the caller acknowledged.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved.Value, Json.WriterOptions));
+                }
                 return saved;
             }, outcome);
 
             if (!result.Ok || result.Value is null)
             {
+                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
                 return result;
             }
 
@@ -281,12 +377,14 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("A goods drawing could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -376,6 +474,74 @@ VALUES(@at, 'goods', @value, @note, @userId, @at);",
 
         return ServiceResult<DrawingResult>.Success(saved);
     }
+
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationDrawingCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>Stable, order-independent rendering of the owner's own answers for the identity hash.</summary>
+    private static string CanonicalAnswers(Dictionary<int, string?>? answers) =>
+        answers is null
+            ? "null"
+            : string.Join(",", answers.OrderBy(pair => pair.Key).Select(pair =>
+                pair.Key.ToString(CultureInfo.InvariantCulture) + ":" + (pair.Value ?? string.Empty).Trim()));
+
+    /// <summary>The stored result of an earlier committed expense, if this identity already won.</summary>
+    private static ServiceResult<ExpenseResult>? ReplayExpense(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        ExpenseResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<ExpenseResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        value ??= new ExpenseResult();
+        value.Warnings.Add("This expense was already saved earlier; it was not saved again.");
+        return ServiceResult<ExpenseResult>.Success(value);
+    }
+
+    private static ServiceResult<ExpenseResult> RefusedExpense(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<ExpenseResult> { Error = "An interrupted save of this expense was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<ExpenseResult> { Error = "An interrupted save of this expense was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<ExpenseResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
+
+    /// <summary>The stored result of an earlier committed owner drawing, if this identity already won.</summary>
+    private static ServiceResult<DrawingResult>? ReplayDrawing(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        DrawingResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<DrawingResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        value ??= new DrawingResult();
+        value.Warnings.Add("This owner's drawing was already recorded earlier; it was not recorded again.");
+        return ServiceResult<DrawingResult>.Success(value);
+    }
+
+    private static ServiceResult<DrawingResult> RefusedDrawing(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<DrawingResult> { Error = "An interrupted save of this drawing was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<DrawingResult> { Error = "An interrupted save of this drawing was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<DrawingResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
 
     // ------------------------------------------------------------------ reading
 

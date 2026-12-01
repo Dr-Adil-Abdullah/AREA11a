@@ -595,6 +595,22 @@ tests through the public service methods and a real bill in `TestDatabase`.
 
 ## 8. Current state (update this line if you finish a phase)
 
+> **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI pending in this handoff.**
+>
+> * Scope by owner's decision («نیکسٹ»): the DIRECT money routes only — ReturnService.Create, CustomerLedgerService.Collect,
+>   SupplierLedgerService.Pay, ExpenseService.AddExpense, ExpenseService.AddDrawing (cash + goods). Sale, purchase, stock-take
+>   and stock-minus review are **not** in this portion (deferred). Document drafts untouched and still authoritative; the
+>   durable identity runs alongside, never instead of them; financial formulas, historical bills and committed identities
+>   are unchanged.
+> * Every wired route: BeginComposed (own Tx A) before the business transaction; the write + `Complete` commit atomically
+>   in that same transaction; the stored result replays (original code/receipt, "not saved again" warning) on any retry with
+>   the same identity; different details are refused; confirmed rollback marks the identity `failed` (retry allowed) — rollback leaves it pending, it never lies about committed data; the startup sweep (part 3) marks it `unknown` and only
+>   the owner/manager resolves it — with per-operation wording in the sign-in prompt now.
+> * The checker is unchanged: the counter-integrity gate keeps its literal `return Save(connection, input, reader);` requirement —
+>   a local bridge in `ReturnService.Create` forwards the operation identity into `SaveCore` so the Tx → RequirePostingReader → Save order is intact.
+> * Sale = Build 0.169.0 Heliotrope (colour/icon/Theme/Directory.Build.props/RUN-TESTS/SEND-REPORT/START-AREA11.bat all bumped together).
+>   §8's Tourmaline line below remains the historical Phase-1 record.
+
 > **v0.39.0 (Tourmaline `#7A1F5C`) - D-99 master checklist Phase 1 schema/data contracts; 918 written cases in 71 files and 57 static checks.**
 >
 > * **Approved scope:** Q1=A local draft-only incomplete records, Q2=C preferred+historical suppliers,

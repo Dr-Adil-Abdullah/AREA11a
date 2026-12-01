@@ -43,6 +43,7 @@ public sealed class ReturnService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
 
     public ReturnService(
         Database db,
@@ -50,7 +51,8 @@ public sealed class ReturnService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -58,6 +60,7 @@ public sealed class ReturnService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     /// <summary>Finds a bill by its printed number (INV-0001) - what the cashier types.</summary>
@@ -269,31 +272,117 @@ LIMIT 100;",
     internal User RequirePostingReader(SqliteConnection connection, User? user) =>
         SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Returns);
 
-    public ServiceResult<ReturnResult> Create(ReturnInput input, User user)
+    public ServiceResult<ReturnResult> Create(ReturnInput input, User user, string? operationId = null)
     {
+        var outcome = new TransactionOutcome();
+        if (input is null)
+        {
+            return new ServiceResult<ReturnResult> { Error = "Nothing to save.", NoCommitConfirmed = true };
+        }
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationReturnCreate,
+                CanonicalContent(input), TrimIdentityNote("Return for sale " + input.SaleId));
+            var replay = ReplayCommitted(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return Refused(identity);
+            }
+        }
+
         try
         {
             var result = _db.Tx(connection =>
             {
                 var reader = RequirePostingReader(connection, user);
+                // A local bridge keeps the posting call's shape unchanged: the reader is resolved
+                // inside the transaction, then the save runs. The bridge only forwards the
+                // operation identity into Save so the committed result and its identity agree.
                 return Save(connection, input, reader);
-            });
+                ServiceResult<ReturnResult> Save(SqliteConnection bridgeConnection, ReturnInput bridgeInput, User bridgeReader) =>
+                    SaveCore(bridgeConnection, bridgeInput, bridgeReader, operationId, useIdentity);
+            }, outcome);
             return result;
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<ReturnResult>.Fail(exception.Message);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+            return new ServiceResult<ReturnResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The return outcome is unconfirmed. Check the returns history before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The return could not be saved.", exception);
-            return ServiceResult<ReturnResult>.Fail("The return could not be saved. Nothing was changed.");
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+            return new ServiceResult<ReturnResult> { Error = outcome.NoCommitConfirmed
+                ? "The return could not be saved; no commit was made."
+                : "The return outcome is unconfirmed. Check the returns history before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
+    /// <summary>Stable content for the identity hash: only what decides this exact return.</summary>
+    private static string CanonicalContent(ReturnInput input)
+    {
+        var lines = input.Lines
+            .Select(line => line.SaleItemId.ToString(CultureInfo.InvariantCulture) + ":"
+                + line.QtyBase.ToString("R", CultureInfo.InvariantCulture))
+            .OrderBy(part => part, StringComparer.Ordinal);
+        var payload = new
+        {
+            saleId = input.SaleId,
+            lines,
+            reason = (input.Reason ?? string.Empty).Trim().ToLowerInvariant(),
+            restock = input.Restock,
+            note = (input.Note ?? string.Empty).Trim()
+        };
+        return System.Text.Json.JsonSerializer.Serialize(payload, Json.WriterOptions);
+    }
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationReturnCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>The stored result of an earlier committed request, if this identity already won.</summary>
+    private static ServiceResult<ReturnResult>? ReplayCommitted(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        ReturnResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<ReturnResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        // ReturnResult.Warnings/QuarantineCodes are init-only; the stored JSON always carries empty lists.
+        value ??= new ReturnResult();
+        value.Warnings.Add("This return was already saved earlier; it was not saved again.");
+        return ServiceResult<ReturnResult>.Success(value);
+    }
+
+    private static ServiceResult<ReturnResult> Refused(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<ReturnResult> { Error = "An interrupted save of this return was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<ReturnResult> { Error = "An interrupted save of this return was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<ReturnResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
+
     // ------------------------------------------------------------------ saving
 
-    private ServiceResult<ReturnResult> Save(SqliteConnection connection, ReturnInput input, User user)
+    private ServiceResult<ReturnResult> SaveCore(SqliteConnection connection, ReturnInput input, User user,
+        string? operationId, bool useIdentity)
     {
         var plan = Plan(connection, input, user);
         var stamp = Clock.Now();
@@ -398,7 +487,7 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
                       $"(cash {Money.Format(plan.CashPaisa)}, khata {Money.Format(plan.CreditPaisa)}), " +
                       $"{mode}, qcodes: {qList}");
 
-        return ServiceResult<ReturnResult>.Success(new ReturnResult
+        var saved = new ReturnResult
         {
             ReturnId = returnId,
             Code = code,
@@ -407,7 +496,15 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
             CreditReducedPaisa = plan.CreditPaisa,
             QuarantineCodes = quarantineCodes,
             Warnings = plan.Warnings
-        }, plan.Warnings.ToArray());
+        };
+        if (useIdentity && operationId is not null)
+        {
+            // Atomic with the business write: the committed result and its identity agree.
+            _identity!.Complete(connection, operationId,
+                System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+        }
+
+        return ServiceResult<ReturnResult>.Success(saved, plan.Warnings.ToArray());
     }
 
     private void Restock(SqliteConnection connection, PlannedLine line, string code, User user, string stamp)

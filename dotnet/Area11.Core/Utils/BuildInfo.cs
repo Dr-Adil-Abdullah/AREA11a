@@ -19,21 +19,21 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the window title and on the sign-in screen.</summary>
-    public const string Version = "0.168.0";
+    public const string Version = "0.169.0";
 
     /// <summary>The colour of this version, in one word - also the name of the release.</summary>
-    public const string CodeName = "Delphinium";
+    public const string CodeName = "Heliotrope";
 
     /// <summary>The exact brand colour of this version (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#46586B";
+    public const string BrandHex = "#463D63";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#2C3947";
+    public const string BrandDarkHex = "#2E2743";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#EDF1F5";
+    public const string BrandSoftHex = "#EEEBF5";
 
-    public const string ReleasedOn = "2026-11-30";
+    public const string ReleasedOn = "2026-12-01";
 
     /// <summary>"v0.2.0 · Purple" - the label the owner looks for.</summary>
     public static string Label => $"v{Version} · {CodeName}";

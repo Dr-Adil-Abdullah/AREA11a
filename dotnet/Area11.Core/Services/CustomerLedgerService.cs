@@ -34,19 +34,22 @@ public sealed class CustomerLedgerService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
 
     public CustomerLedgerService(
         Database db,
         AuditService audit,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     /// <summary>Collection methods the counter may use. "credit" is never one of them.</summary>
@@ -228,7 +231,8 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
     /// the drawer), and a negative khata would break the one promise this page makes - that the
     /// balance is the history.
     /// </summary>
-    public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note)
+    public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note,
+        string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -240,6 +244,30 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
         if (Array.IndexOf(CollectionMethods, cleanMethod) < 0)
         {
             return new ServiceResult<CollectionResult> { Error = "Choose cash, online or card. Credit is not a way of receiving money.", NoCommitConfirmed = true };
+        }
+
+        var canonicalNote = (note ?? string.Empty).Trim();
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationCollectionCreate,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    customerId,
+                    amountPaisa,
+                    method = cleanMethod,
+                    note = canonicalNote
+                }, Json.WriterOptions),
+                TrimIdentityNote("Collection from customer " + customerId));
+            var replay = ReplayCommitted(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return Refused(identity);
+            }
         }
 
         try
@@ -291,17 +319,25 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
                     details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
 
-                return ServiceResult<CollectionResult>.Success(new CollectionResult
+                var saved = new CollectionResult
                 {
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
                     Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
-                });
+                };
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+                return ServiceResult<CollectionResult>.Success(saved);
             }, outcome);
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -309,12 +345,44 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
         catch (Exception exception)
         {
             _log.Error("A customer collection for " + customerId + " could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed
                 ? "The collection was not recorded. Refresh before retrying."
                 : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationCollectionCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>The stored result of an earlier committed request, if this identity already won.</summary>
+    private static ServiceResult<CollectionResult>? ReplayCommitted(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        CollectionResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<CollectionResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This collection was already saved earlier; it was not received again.";
+        return ServiceResult<CollectionResult>.Success(value ?? new CollectionResult(), new[] { message });
+    }
+
+    private static ServiceResult<CollectionResult> Refused(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<CollectionResult> { Error = "An interrupted save of this collection was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<CollectionResult> { Error = "An interrupted save of this collection was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<CollectionResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
 
     /// <summary>
     /// The paper the customer takes home: every movement and the closing balance. Printed by the same

@@ -50,6 +50,7 @@ public sealed class SupplierLedgerService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
 
     public SupplierLedgerService(
         Database db,
@@ -57,7 +58,8 @@ public sealed class SupplierLedgerService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -65,6 +67,7 @@ public sealed class SupplierLedgerService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     // --------------------------------------------------------------------- reads
@@ -259,7 +262,8 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
     /// negative only through a credit note (goods sent back), never through a payment.
     /// </summary>
     public ServiceResult<SupplierPayment> Pay(
-        User? user, int supplierId, long amountPaisa, string? method, string? note)
+        User? user, int supplierId, long amountPaisa, string? method, string? note,
+        string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -271,6 +275,30 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
         if (Array.IndexOf(PaymentMethods, cleanMethod) < 0)
         {
             return new ServiceResult<SupplierPayment> { Error = "Choose cash, online or card.", NoCommitConfirmed = true };
+        }
+
+        var canonicalNote = (note ?? string.Empty).Trim();
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSupplierPaymentCreate,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    supplierId,
+                    amountPaisa,
+                    method = cleanMethod,
+                    note = canonicalNote
+                }, Json.WriterOptions),
+                TrimIdentityNote("Payment to supplier " + supplierId));
+            var replay = ReplayCommitted(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return Refused(identity);
+            }
         }
 
         try
@@ -330,17 +358,25 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
                     details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
 
-                return ServiceResult<SupplierPayment>.Success(new SupplierPayment
+                var saved = new SupplierPayment
                 {
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
                     Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
-                });
+                };
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+                return ServiceResult<SupplierPayment>.Success(saved);
             }, outcome);
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -348,12 +384,44 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
         catch (Exception exception)
         {
             _log.Error("A supplier payment for " + supplierId + " could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed
                 ? "The supplier payment was not recorded. Refresh before retrying."
                 : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationSupplierPaymentCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>The stored result of an earlier committed request, if this identity already won.</summary>
+    private static ServiceResult<SupplierPayment>? ReplayCommitted(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        SupplierPayment? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<SupplierPayment>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This supplier payment was already saved earlier; it was not paid again.";
+        return ServiceResult<SupplierPayment>.Success(value ?? new SupplierPayment(), new[] { message });
+    }
+
+    private static ServiceResult<SupplierPayment> Refused(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<SupplierPayment> { Error = "An interrupted save of this payment was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<SupplierPayment> { Error = "An interrupted save of this payment was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<SupplierPayment> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
 
     // ------------------------------------------------------------------ returning
 

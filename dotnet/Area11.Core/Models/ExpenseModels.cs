@@ -125,7 +125,7 @@ public sealed class ExpenseResult
 
     public long AmountPaisa { get; set; }
 
-    public List<string> Warnings { get; } = new();
+    public List<string> Warnings { get; set; } = new();
 
     public bool HasWarning => Warnings.Count > 0;
 
@@ -149,7 +149,7 @@ public sealed class DrawingResult
 
     public double StockAfterBase { get; set; }
 
-    public List<string> Warnings { get; } = new();
+    public List<string> Warnings { get; set; } = new();
 
     public bool HasWarning => Warnings.Count > 0;
 

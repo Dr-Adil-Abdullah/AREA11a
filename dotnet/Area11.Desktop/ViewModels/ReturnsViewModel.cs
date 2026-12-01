@@ -48,6 +48,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private string _quarantineCaption = "No goods are waiting for a decision.";
     private bool _busy;
     private bool _returnInProgress;
+
+    /// <summary>Portion 4: durable identity of the return save attempt this form state represents.</summary>
+    private string _returnOperationId = Guid.NewGuid().ToString("N");
     private bool _postingAllowed = true;
     private bool _checkingPostingAccess;
     private bool _lastQuarantineLoadSucceeded;
@@ -476,7 +479,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 SetStatus("Type how many units are coming back.", true);
                 return;
             }
-            var result = _services.Returns.Create(input, _user);
+            var result = _services.Returns.Create(input, _user, _returnOperationId);
             if (!result.Ok)
             {
                 if (!RefreshPostingAccess()) return;
@@ -484,6 +487,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 return;
             }
             var saved = result.Value;
+            // The committed identity is consumed; the next return is a fresh request.
+            _returnOperationId = Guid.NewGuid().ToString("N");
             // Invalidate the consumed bill before binding callbacks can enter another return.
             _saleId = 0;
             try

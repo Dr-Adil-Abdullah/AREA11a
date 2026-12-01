@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Area11.Core.Models;
+using Area11.Core.Services;
 using Area11.Core.Utils;
 using Area11.Desktop.ViewModels;
 using Area11.Desktop.Views;
@@ -311,9 +312,9 @@ public partial class App : Application
                 + (string.IsNullOrWhiteSpace(row.Note) ? string.Empty : " — «" + row.Note + "»");
             var answer = MessageBox.Show(
                 "دکان میں ایک ادھورا محفوظ عمل ملا (ایپ بند/کرش کی وجہ سے):\n\n" + detail
-                + "\n\nکیا یہ آئٹم پروڈکٹ لسٹ میں موجود ہے؟\n"
-                + "ہاں = موجود ہے۔ دوبارہ نہیں بنے گا۔\n"
-                + "نہیں = نہیں ملی۔ دوبارہ کوشش کی منظوری دیں۔",
+                + "\n\n" + OperationIdentityService.VerificationQuestion(row.Operation)
+                + "\nہاں = موجود ہے۔ دوبارہ نہیں ہوگا۔\n"
+                + "نہیں = نہیں ملا۔ دوبارہ کوشش کی منظوری دیں۔",
                 ShopAppName(), MessageBoxButton.YesNo, MessageBoxImage.Warning);
             var verified = _services.OperationIdentity.ResolveVerified(user, row.OperationId, answer == MessageBoxResult.Yes);
             if (!verified.Ok)

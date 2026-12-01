@@ -79,6 +79,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private bool _lastCustomerLoadSucceeded;
     private bool _collectInProgress;
     private readonly PostingAttemptGuard _collectionPosting = new();
+
+    /// <summary>Portion 4: durable identity of the collection attempt this form state represents.</summary>
+    private string _collectionOperationId = Guid.NewGuid().ToString("N");
     private string _editName = string.Empty;
     private string _editPhone = string.Empty;
     private string _editCategory = "Normal";
@@ -591,7 +594,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             var name = Selected.Name;
 
             if (!_collectionPosting.TryBegin()) return;
-            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note);
+            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note, _collectionOperationId);
 
             if (!result.Ok)
             {
@@ -602,6 +605,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             }
 
             _collectionPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            // The committed identity is consumed; the next collection is a fresh request.
+            _collectionOperationId = Guid.NewGuid().ToString("N");
+            var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var collection = result.Value!;
             // Clear the authored amount immediately after commit, before callbacks/printing.
             try
@@ -630,7 +636,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
                     ? PrintPaymentReceipt(collection.PaymentId)
                     : (true, "Press Receipt for the paper.");
                 SetStatus("SAVED. " + name + ": " + Money.Format(collection.AmountPaisa) + " received (" + collection.Code
-                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message, !printed.Ok);
+                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message + savedWarnings, !printed.Ok);
                 AmountText = string.Empty;
                 Note = string.Empty;
                 _collectionPosting.CompleteReset();

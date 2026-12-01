@@ -35,6 +35,9 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _payNote = string.Empty;
     private bool _payInProgress;
     private readonly PostingAttemptGuard _paymentPosting = new();
+
+    /// <summary>Portion 4: durable identity of the supplier payment attempt this form state represents.</summary>
+    private string _paymentOperationId = Guid.NewGuid().ToString("N");
     private bool _returnInProgress;
     private bool _lastSupplierLoadSucceeded;
     private string _productSearch = string.Empty;
@@ -519,7 +522,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             var name = Selected.Name;
 
             if (!_paymentPosting.TryBegin()) return;
-            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote);
+            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote, _paymentOperationId);
 
             if (!result.Ok)
             {
@@ -530,6 +533,9 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             }
 
             _paymentPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            // The committed identity is consumed; the next payment is a fresh request.
+            _paymentOperationId = Guid.NewGuid().ToString("N");
+            var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var payment = result.Value!;
             try
             {
@@ -551,7 +557,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                     return;
                 }
                 SetStatus("SAVED. " + name + ": " + Money.Format(payment.AmountPaisa) + " paid (" + payment.Code + "). Payable now "
-                          + Money.Format(payment.NewBalancePaisa) + ".", false);
+                          + Money.Format(payment.NewBalancePaisa) + "." + savedWarnings, false);
                 AmountText = string.Empty;
                 PayNote = string.Empty;
                 _paymentPosting.CompleteReset();

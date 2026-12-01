@@ -46,14 +46,14 @@ public sealed class AppServices
         Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
         Dashboard = new DashboardService(Database, Settings, Permissions, Log);
         Partners = new PartnerService(Database, Audit, Log);
-        Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log);
-        SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
+        SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Pricing = new PricingAllowanceService(Database, Audit, Log);
         Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log);
         Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log);
         Holds = new HoldCartService(Database, Audit, Numbering, Permissions, Sales, Log);
         Drafts = new DraftService(Database, Audit, Sales, Purchases, Permissions, Log);
-        Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Quarantine = new QuarantineService(Database, Audit, Permissions, Log);
         ReturnReceipts = new ReturnReceiptService(Database, Settings, Log, Permissions);
         // The paper two people sign when the drawer changes hands (F-55).
@@ -63,7 +63,7 @@ public sealed class AppServices
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
         Shifts = new ShiftService(Database, Audit, Permissions, Log);
-        CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log);
+        CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         ExpenseCategories = new ExpenseCategoryService(Database, Audit, Permissions, Log);
         Recovery = new RecoveryService(Database, Audit, Settings, Permissions, Log);
         Reports = new ReportService(Database, Settings, Permissions, Log);
