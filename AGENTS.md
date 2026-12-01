@@ -595,6 +595,19 @@ tests through the public service methods and a real bill in `TestDatabase`.
 
 ## 8. Current state (update this line if you finish a phase)
 
+> **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
+>
+> * Decision 6 (گائیڈ دو بٹن) — implemented only as scoped: a bottom reading bar with «پچھلا»/«اگلا» follows the authored
+>   depth-first reading order (new read-only Core projection `GuideReadingOrder`; structural Back untouched; Back Button
+>   stays the only Back). Bounds: first topic disables «پچھلا», last topic disables «اگلا»; Home shows both disabled.
+>   Reading order tests: 8 new public cases (candidate total 4351). Focus stays on the invoked button (or Back/reader at the boundary).
+> * Decision 7 (راستہ کا مینو) — implemented only as scoped: each breadcrumb chip keeps its exact left-click route; a separate
+>   ContextMenu (right-click, Shift+F10 or Application key) offers «یہاں جائیں» (same route), «عنوان کاپی کریں» and
+>   «راستہ (path) کاپی کریں»; clipboard failure degrades to a status message, never a crash. The FlowDocument/Reader copy/paste code path is unchanged by this change.
+> * Colour/theme/content of the app are unchanged apart from the mandated per-release brand colour: Gardenia `#215967`,
+>   dark `#163C47`, soft `#E7F1F3` (icon regenerated via tools/make_icon.py). No financial formula, SQL migration or business
+>   rule changed. Windows acceptance (owner's PC) and the reading bar measurements are open, as always.
+>
 > **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI green (runs 46631066984 + 46631077159, conclusion success).**
 >
 > * Scope by owner's decision («نیکسٹ»): the DIRECT money routes only — ReturnService.Create, CustomerLedgerService.Collect,
