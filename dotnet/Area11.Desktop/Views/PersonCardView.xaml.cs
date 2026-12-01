@@ -16,15 +16,15 @@ public sealed partial class PersonCardView : UserControl
         HasPhoto = false;
     }
 
-    public string Name
+    public string DisplayName
     {
-        get => (string)GetValue(NameProperty);
-        set => SetValue(NameProperty, value);
+        get => (string)GetValue(DisplayNameProperty);
+        set => SetValue(DisplayNameProperty, value);
     }
 
-    public static readonly DependencyProperty NameProperty =
-        DependencyProperty.Register(nameof(Name), typeof(string), typeof(PersonCardView),
-            new PropertyMetadata(string.Empty, OnNameChanged));
+    public static readonly DependencyProperty DisplayNameProperty =
+        DependencyProperty.Register(nameof(DisplayName), typeof(string), typeof(PersonCardView),
+            new PropertyMetadata(string.Empty, OnDisplayNameChanged));
 
     public string Caption
     {
@@ -119,7 +119,7 @@ public sealed partial class PersonCardView : UserControl
 
     public static readonly DependencyProperty HasPhotoProperty = HasPhotoPropertyKey.DependencyProperty;
 
-    private static void OnNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    private static void OnDisplayNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         ((PersonCardView)d).Initials = ComputeInitials(e.NewValue as string);
     }

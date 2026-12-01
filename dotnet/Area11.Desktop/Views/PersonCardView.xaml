@@ -30,7 +30,7 @@
             </Grid>
 
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Name, ElementName=CardRoot}" Style="{StaticResource SectionTitle}" FontSize="16" />
+                <TextBlock Text="{Binding DisplayName, ElementName=CardRoot}" Style="{StaticResource SectionTitle}" FontSize="16" />
                 <TextBlock Text="{Binding Caption, ElementName=CardRoot}" Margin="0,2,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">

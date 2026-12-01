@@ -91,7 +91,7 @@
                     <!-- head: the same shared person card suppliers and doctors show (D-127);
                          the Edit/Photos buttons stay exactly where they were, outside the card -->
                     <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                        <views:PersonCardView Name="{Binding NameText}"
+                        <views:PersonCardView DisplayName="{Binding NameText}"
                                               Caption="{Binding PhoneText}"
                                               Metric="{Binding BalanceText}" MetricLabel="udhaar"
                                               MetricHint="{Binding LimitText}"

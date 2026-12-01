@@ -80,7 +80,7 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                        <views:PersonCardView Name="{Binding NameText}"
+                        <views:PersonCardView DisplayName="{Binding NameText}"
                                               Metric="{Binding PayableText}" MetricLabel="{Binding PayableLabel}"
                                               DetailLine="{Binding ActivityText}"
                                               DetailLine2="{Binding LastPurchaseText}"
