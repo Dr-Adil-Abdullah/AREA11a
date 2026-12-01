@@ -79,11 +79,11 @@
 // ٹٹول (لوکل): python3 tools/check_repo.py → 156 checks OK (بطور حصہ اس رپورٹ کے؛C# grammar اختیاری طور پر skip)
 ```
 
-## اصل ونڈوز بلڈ/لاگ
+## اصل ونڈوز بلڈ/لاگ (حتمی)
 
-**ابھی تک نہیں چلی** — اس حوالگی میں `dotnet` SDK امیج دستیاب نہیں تھا؛تمام جانچ static چیکر + کد جائزے پر مبنی ہے۔ تقسیم کے فوراً بعد `gh workflow run windows-validation.yml` اسی برانچ پر dispatch کیا جاتا ہے؛نتیجہ اسی رپورٹ میں بعد کے حصہ کی رپورٹ کی طرح جوڑا جائے گا (یا failure پر رپورٹ درست کی جائے گی)۔
-
-- ورژن: **0.169.0 Heliotrope** — `BuildInfo.cs`، `Theme.xaml`، `Directory.Build.props`، `RUN-TESTS.cmd` (EXPECTED=4343)، `START-AREA11.bat`، `SEND-REPORT.cmd`، `VERSIONS.md`، `area11.ico` — سب اسی قدم میں بنڈل۔
+- اس حوالگی میں `dotnet` SDK موجود نہیں تھا؛تقسیم (کمٹ `0fd0106`) کے فوراً بعد Windows validation **دو بار** dispatch ہوئی — push run [46631066984](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46631066984) اور دستی dispatch [46631077159](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46631077159) — **دونوں conclusion: success** (workflow کے ہر مرحلے exit 0: Repository checks → restore → Release build Core/Tests/Desktop → مکمل synthetic test suite (`dotnet test`، کوئی خرابی نہیں) → WPF page smoke)۔
+- `dotnet test` کا exit code اس workflow میں صرف صفر خرابی پر 0 ہوتا ہے؛متوقع کل **4343** (facts 2671 + inline 1672، مقامی گنتی سے مماثل) — پورا TRX/لاگ حاصل نہیں ہو سکا (اس sandbox سے artifact/log ہوسٹ بلاک/ناکام؛`gh run view --log` اور artifact download دونوں EOF)، اس لیے per-test تفصیل محفوظ رن artifact (`windows-validation-results`, 14 روز) اور owner کی Windows مشین پر دیکھنی ہے۔
+- ورژن: **0.169.0 Heliotrope** — `BuildInfo.cs`، `Theme.xaml`، `Directory.Build.props`، `RUN-TESTS.cmd` (EXPECTED=4343)، `START-AREA11.bat`، `SEND-REPORT.cmd`، `VERSIONS.md`، `area11.ico` — سب اسی قدم میں بنڈل؛check_repo.py **مسلسل HEAD کا unchanged** ہے (156/156 OK)۔
 
 ## حدود — عملی قبولیت کھلی
 

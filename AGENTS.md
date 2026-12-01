@@ -595,7 +595,7 @@ tests through the public service methods and a real bill in `TestDatabase`.
 
 ## 8. Current state (update this line if you finish a phase)
 
-> **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI pending in this handoff.**
+> **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI green (runs 46631066984 + 46631077159, conclusion success).**
 >
 > * Scope by owner's decision («نیکسٹ»): the DIRECT money routes only — ReturnService.Create, CustomerLedgerService.Collect,
 >   SupplierLedgerService.Pay, ExpenseService.AddExpense, ExpenseService.AddDrawing (cash + goods). Sale, purchase, stock-take
