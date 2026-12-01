@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Area11 — مکمل فزیکل ٹیسٹ گائیڈ (تین حصے)</title>
+<style>
+:root{
+  --brand:#463D63;
+  --brand-2:#5C5278;
+  --brand-soft:#EFECF6;
+  --gold:#C9A227;
+  --gold-2:#E5C65B;
+  --bg1:#FBF7EE;
+  --bg2:#F3EDE1;
+  --ink:#2B2733;
+  --muted:#6E6779;
+  --green:#1E7A46;
+  --green-soft:#E7F4EC;
+  --red:#B3372E;
+  --red-soft:#FBEAE7;
+  --card:#ffffff;
+  --shadow:0 10px 30px rgba(70,61,99,.12);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:"Noto Nastaliq Urdu","Noto Naskh Arabic","Jameel Noori Nastaleeq","Segoe UI",Tahoma,serif;
+  background:linear-gradient(160deg,var(--bg1),var(--bg2));
+  color:var(--ink);
+  line-height:2.05;
+  padding-bottom:60px;
+}
+/* ===== اوپر ٹاسک بار ===== */
+.progressbar-wrap{
+  position:sticky;top:0;z-index:50;
+  backdrop-filter:blur(14px);
+  background:rgba(251,247,238,.85);
+  border-bottom:1px solid rgba(70,61,99,.18);
+  padding:10px 14px 12px;
+}
+.progressbar-inner{max-width:1020px;margin:0 auto}
+.progressbar-title{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-size:.92rem;color:var(--brand);font-weight:700;margin-bottom:6px;
+}
+.progressbar-title .reset{
+  border:1px solid var(--gold);color:var(--brand);background:#fff;
+  border-radius:999px;padding:3px 14px;font-size:.78rem;cursor:pointer;font-family:inherit;
+}
+.progressbar-title .reset:hover{background:var(--gold);color:#fff}
+.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.bar{
+  background:#fff;border:1px solid rgba(70,61,99,.18);border-radius:14px;
+  padding:7px 11px;box-shadow:0 2px 8px rgba(70,61,99,.06);
+}
+.bar .bar-head{display:flex;justify-content:space-between;font-size:.74rem;color:var(--muted);font-weight:700}
+.bar .bar-head b{color:var(--brand)}
+.track{height:10px;border-radius:999px;background:#E9E4D8;overflow:hidden;margin-top:5px}
+.fill{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--brand-2),var(--brand));transition:width .45s ease}
+.bar.overall .fill{background:linear-gradient(90deg,var(--gold-2),var(--gold))}
+/* ===== ہیرو ===== */
+header.hero{
+  max-width:1020px;margin:16px auto 0;padding:34px 28px 30px;
+  background:linear-gradient(135deg,var(--brand),var(--brand-2));
+  border-radius:22px;color:#fff;box-shadow:var(--shadow);
+  border:1px solid rgba(255,255,255,.25);position:relative;overflow:hidden;
+}
+header.hero::after{
+  content:"";position:absolute;left:-60px;top:-60px;width:260px;height:260px;border-radius:50%;
+  background:radial-gradient(circle,rgba(201,162,39,.35),transparent 70%);
+}
+header.hero h1{font-size:1.75rem;line-height:1.6;position:relative}
+header.hero p{opacity:.92;margin-top:6px;position:relative;font-size:.95rem}
+.pillrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;position:relative}
+.pill{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:4px 13px;font-size:.78rem}
+.pill b{color:var(--gold-2)}
+/* ===== حصہ عنوان ===== */
+main{max-width:1020px;margin:22px auto 0;padding:0 14px}
+.section{margin:26px 0 8px}
+.section-title{
+  display:flex;align-items:center;gap:12px;
+  background:var(--card);border-radius:18px;box-shadow:var(--shadow);
+  padding:16px 20px;border-right:8px solid var(--gold);
+}
+.section-num{
+  flex:0 0 auto;width:54px;height:54px;border-radius:16px;display:flex;align-items:center;justify-content:center;
+  font-size:1.4rem;font-weight:800;color:var(--brand);background:var(--brand-soft);border:1px solid rgba(70,61,99,.25)
+}
+.section-title h2{font-size:1.2rem;color:var(--brand)}
+.section-title small{display:block;color:var(--muted);font-size:.82rem;font-weight:400;margin-top:3px;line-height:1.8}
+.note{
+  margin:12px 0;background:#FFFDF4;border:1px dashed var(--gold);border-radius:14px;
+  padding:12px 16px;font-size:.9rem;color:#5A4B18
+}
+.note b{color:#8A6D1A}
+/* ===== قدم کارڈ ===== */
+.steps{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.task{
+  display:block;background:var(--card);border-radius:18px;box-shadow:var(--shadow);
+  border:1px solid rgba(70,61,99,.12);padding:14px 16px 12px;cursor:pointer;
+  transition:transform .18s ease, box-shadow .18s ease, background .3s ease;position:relative
+}
+.task:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(70,61,99,.2)}
+.task input{position:absolute;opacity:0;pointer-events:none}
+.task-head{display:flex;align-items:center;gap:14px}
+.checkbox{
+  flex:0 0 auto;width:32px;height:32px;border-radius:11px;border:2px solid var(--brand-2);
+  background:#fff;display:flex;align-items:center;justify-content:center;
+  transition:all .28s ease;
+}
+.tick{opacity:0;transform:scale(.4);transition:all .28s ease;color:#fff;font-size:1.15rem}
+.task input:checked ~ .task-head .checkbox{background:var(--green);border-color:var(--green);box-shadow:0 0 0 4px var(--green-soft)}
+.task input:checked ~ .task-head .checkbox .tick{opacity:1;transform:scale(1)}
+.task input:checked ~ .task-head .task-title{color:var(--green)}
+.task input:checked ~ .task-body{opacity:.62}
+.task-title{font-size:1.02rem;font-weight:700;color:var(--brand);line-height:1.7}
+.tagchip{display:inline-block;font-size:.68rem;font-weight:700;border-radius:999px;padding:2px 10px;margin-top:4px}
+.tag-red{background:var(--red-soft);color:var(--red)}
+.tag-green{background:var(--green-soft);color:var(--green)}
+.tag-gold{background:#FFF5D6;color:#8A6D1A}
+.tag-blue{background:#EAEFFB;color:#2D4A8A}
+.task-body{margin:10px 46px 0 0;border-top:1px dashed rgba(70,61,99,.25);padding-top:10px;font-size:.88rem;line-height:2.05}
+.task-body .row{display:flex;gap:8px;margin:3px 0}
+.k{flex:0 0 108px;font-weight:700;color:var(--brand-2);font-size:.8rem;padding-top:2px}
+.v{flex:1}
+.good{color:var(--green);font-weight:600}
+.bad{color:var(--red);font-weight:600}
+.kbd{background:#EFEBE0;border:1px solid #D8D2C0;border-bottom-width:2px;border-radius:6px;padding:0 6px;font-family:Tahoma;font-size:.78rem}
+code{background:#F2EFE7;border-radius:6px;padding:0 6px;font-size:.8rem;direction:ltr;unicode-bidi:embed}
+/* ===== چیک لسٹ ===== */
+.checklist{display:flex;flex-direction:column;gap:7px;margin-top:10px}
+.cl-item{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:13px;border:1px solid rgba(70,61,99,.12);padding:9px 13px;cursor:pointer;position:relative;box-shadow:0 2px 6px rgba(70,61,99,.05)}
+.cl-item input{position:absolute;opacity:0;pointer-events:none}
+.cl-box{flex:0 0 auto;width:24px;height:24px;border-radius:7px;border:2px solid var(--brand-2);background:#fff;display:flex;align-items:center;justify-content:center;transition:all .25s}
+.cl-tick{opacity:0;transform:scale(.5);transition:all .25s;color:#fff;font-size:.85rem}
+.cl-item input:checked ~ .cl-box{background:var(--green);border-color:var(--green)}
+.cl-item input:checked ~ .cl-box .cl-tick{opacity:1;transform:scale(1)}
+.cl-item input:checked ~ .cl-text{color:var(--muted)}
+.cl-text{font-size:.88rem;line-height:1.85}
+/* ===== آخری بات ===== */
+footer.end{max-width:1020px;margin:34px auto 0;padding:0 14px}
+.endcard{background:linear-gradient(135deg,#FFF9E8,#FFFDF4);border:1px solid var(--gold);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow)}
+.endcard h3{color:var(--brand);font-size:1.1rem;margin-bottom:6px}
+.endcard p{font-size:.9rem;line-height:2}
+@media (max-width:560px){
+  .task-body{margin-right:0}
+  .k{flex-basis:88px;font-size:.75rem}
+  header.hero h1{font-size:1.35rem}
+  .progressbar-title .reset{display:none}
+}
+@media print{
+  .progressbar-wrap,.reset{display:none!important}
+  .task,.cl-item,.section-title{box-shadow:none!important;break-inside:avoid}
+}
+</style>
+</head>
+<body>
+
+<div class="progressbar-wrap" aria-label="پیش رفت">
+  <div class="progressbar-inner">
+    <div class="progressbar-title">
+      <span>📊 پیش رفت — ٹیسٹ کرتے جائیں اور ٹک لگائیں، بار خود بھرے گا</span>
+      <button class="reset" id="resetAll" type="button">سب دوبارہ شروع کریں</button>
+    </div>
+    <div class="bars">
+      <div class="bar"><div class="bar-head"><span>حصہ اول — روز کا کام</span><b id="pct0">0%</b></div><div class="track"><div class="fill" id="fill0"></div></div></div>
+      <div class="bar"><div class="bar-head"><span>حصہ دوم — دکان کی بنیاد</span><b id="pct1">0%</b></div><div class="track"><div class="fill" id="fill1"></div></div></div>
+      <div class="bar"><div class="bar-head"><span>حصہ سوم — گہرے کام</span><b id="pct2">0%</b></div><div class="track"><div class="fill" id="fill2"></div></div></div>
+      <div class="bar overall"><div class="bar-head"><span>کل گائیڈ</span><b id="pctAll">0%</b></div><div class="track"><div class="fill" id="fillAll"></div></div></div>
+    </div>
+  </div>
+</div>
+
+<header class="hero">
+  <h1>💊 Area11 — مکمل فزیکل ٹیسٹ گائیڈ</h1>
+  <p>دکان کو کھولنے سے بند کرنے تک: سب کچھ خود چل کر دیکھیں۔ ہر قدم پر لکھا ہے — کہاں جائیں، کس بٹن پر کلک کروں، کیا لکھوں، صحیح ہونے پر کیا نظر آنا چاہیے، غلط ہونے پر کیا پیغام آئے گا۔ ہر قدم پر بائیں جانب ٹک بکس ہے؛ کر لیا ہو تو اسے ٹک کریں — اوپر ٹاسک بار خود بھر جائے گا۔</p>
+  <div class="pillrow">
+    <span class="pill">🏪 تین حصے</span>
+    <span class="pill">صبح → رات تک ترتیب</span>
+    <span class="pill">🇵🇰 اردو میں، آسان زبان</span>
+    <span class="pill">✅ ٹک لگائیں، فیصد خود بھرے</span>
+    <span class="pill">💾 پیش رفت اس براؤزر میں یاد رہتی ہے</span>
+  </div>
+</header>
+
+<main>
+
+<div class="note">
+  <b>🔖 سب سے اہم (سب سے پہلے پڑھیں):</b> یہ ٹیسٹ <u>اصل دکان کے لائیو ڈیٹا پر ہرگز نہ کریں</u>۔ پہلے ڈیٹا بیس کی ایک نقل (backup) بنا کر یا الگ ٹیسٹ پی سی/ونڈو پر چلائیں۔ ایکسپائر کرنے والے ٹیسٹ صرف وہاں کریں — مثلاً قدم «Crash recovery» میں اپنے کمپیوٹر کو بند کرنا کبھی اصلی بھروسہ والی جگہ پر نہ آزمائیں۔ جس قدم پر <span class="tagchip tag-red">صرف ایک بار</span> لکھا ہو، اسے روزانہ نہ دہرائیں۔ جس قدم پر <span class="tagchip tag-gold">ٹیسٹ ڈیٹا پر</span> لکھا ہو، وہ اصلی دکان پر بالکل نہ کریں۔
+</div>
+
+<section class="section" id="part0">
+  <div class="section-title">
+    <div class="section-num">۱</div>
+    <div><h2>حصہ اول — روز کا کام (صبح سے رات)</h2><small>دکان کا 70–80٪ روزمرہ کام: لاگ ان سے گلا بند تک۔ جو ہر روز ہوتا ہے وہ سب یہی ہے۔ ترتیب دکان کے دن کی ترتیب میں بنائی گئی ہے۔</small></div>
+  </div>
+
+  <div class="note">
+    <b>🛠 نوٹ — «دراز بند ➡ بیل نہیں بنے گا» منفی ٹیسٹ (صرف ایک بار، روز نہیں):</b> ایپ کھولیں، SELL → Counter، ایک medicine cart میں شامل کریں، پھر <code>Complete sale (F4)</code> دبائیں — بینر پر <code>The drawer is closed or could not be checked</code> آنا چاہیے اور بیل بالکل نہیں بننی چاہیے؛ cart میں سامان وہیں محفوظ رہے گا۔ ڈرائیور cart صاف کر دیں اور قدم 2 (دراز کھولیں) پر چلے جائیں۔ یہ ٹیسٹ <u>صرف ایک بار</u> کریں، روزانہ نہیں۔
+  </div>
+
+  <div class="steps">
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 1 — صبح لاگ ان</div><span class="tagchip tag-blue">شروع</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">ایپ کھلتے ہی سائن اِن ونڈو خود سامنے آتی ہے (دکان کا نام اوپر)۔</div></div>
+        <div class="row"><div class="k">کس بٹن پر</div><div class="v"><code>admin</code> منتخب کر کے پاسورڈ خانہ میں پاسورڈ لکھیں → <code>Sign in</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">پاسورڈ (پہلی بار فیکٹری پاسورڈ <code>area11</code> چلے گا اور خود نئے پاسورڈ کی ونڈو کھل جائے گی)</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">مرکزی اسکرین کھلتی ہے؛ اوپر بائیں ماڈیول بٹن (SELL/STOCK/PEOPLE/MONEY/SYSTEM)، دائیں گھنٹی اور آپ کا نام نظر آتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad"><code>Password is incorrect</code>؛ مسلسل غلط کرنے پر تھوڑی دیر سائن اِن رک جاتا ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 2 — گلا (کش دراز) کھولنا</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>MONEY</code> → ذیلی مینو <code>Shift</code></div></div>
+        <div class="row"><div class="k">کس بٹن پر</div><div class="v"><code>Open the shift</code> → «Cash you start with» میں رقم لکھیں (مثال 5000)۔ نیچے کی قطاریں خود صفر ہیں — ہاتھ <b>مت</b> لگائیں → <code>Open</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">صرف افتتاح کی رقم — باقی ہر قطار خود بنتی ہے</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">سبز حالت؛ «Expected in the drawer» میں 0؛ گلا کھلا اور بیلوں کی اجازت ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">گلا پہلے سے کھلا ہو تو <code>A drawer was left open</code>؛ پچھلے دن کا فرق ہو تو reason لازمی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 3 — ڈیشبورڈ اور گھنٹی کا جائزہ (ایک ہی قدم)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر بائیں <code>لوگو</code> (Dashboard) — سب کارڈ دیکھیں: TODAY'S BILLS، TODAY'S SALES، CUSTOMER CREDIT، LOW STOCK، NEAR EXPIRY، EXPIRED، نیچے «Cash drawer» باکس</div></div>
+        <div class="row"><div class="k">پھر</div><div class="v">دائیں گھنٹی → <code>Alerts</code> → «What needs attention now» میں دیکھیں۔ صرف <b>reminder</b> ہو تو <code>Put this reminder away</code> دبائیں؛ <b>problem</b> ہو تو مالک کے بغیر end مت کریں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">ارقام صفر/معقول؛ گھنٹی کا رنگ گرین یا پیلا؛ سب کچھ نظر آتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">کوئی کارڈ غیر متوقع سرخ → اعداد سمجھ کر دیکھیں، بغیر سمجھے کچھ مت بدلیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 4 — نیا مال آیا: سپلائر، کیٹیگری اور پروڈکٹ (جب نئی چیز آئے)</div><span class="tagchip tag-gold">صرف جب نیا مال آئے</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">نیا سپلائر</div><div class="v"><code>PEOPLE → Partners → Suppliers</code> ٹیب → <code>+ Add supplier</code> — نام (مثال «GSK Depot»)، فون، opening payable (مثال 12,300) → Save</div></div>
+        <div class="row"><div class="k">نئی کیٹیگری</div><div class="v"><code>STOCK → Products</code> → کوئی پروڈکٹ کھولیں → <code>Manage catalogs…</code> → <code>New category</code> (مثال «Antibiotics») → <code>Save category</code>؛ ساتھ New company / New salt / New brand بھی چنیں؛ <code>Refresh lists</code></div></div>
+        <div class="row"><div class="k">نیا پروڈکٹ</div><div class="v">اسی Products صفحے پر <code>New product</code> — نام، نمک، کیٹیگری، پیک (box = 10 strips، strip = 10 tablets)، rack (مثال R-1)، قیمتیں cost 200 / retail 300 / VIP 280 / doctor 270، reorder level (20)، <code>track expiry ✓</code>، photo → <b>Save product</b></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">فہرست میں تصویر/قیمت/اسٹاک؛ نئی کیٹیگری فوراً drop-down میں؛ سپلائر فہرست میں payable کے ساتھ</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">نام خالی → سرخ خطا؛ retail &lt; cost → «below cost» روک؛ پیک صفر → قبول نہیں؛ duplicate کیٹیگری → خطا</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 5 — خریداری: ڈیلیوری درج کرنا (نمونہ/ بونس سمیت)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>STOCK → Purchases</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">سپلائر منتخب (قدم 4 والا «GSK Depot») → <code>Add line</code> → لائن میں پروڈکٹ + مقدار (40) + بیچ <code>B-100</code> + expiry؛ نمونہ/بونس ہو تو اُسی لائن پر <b>«Sample / bonus line (stock in, cost 0)»</b> چیک کریں — یہ خرید کا ہی حصہ ہے؛ «Paid now (Rs)» میں رقم → <b>Save purchase (PINV)</b></div></div>
+        <div class="row"><div class="k">پیسے بعد</div><div class="v">«Paid now» کو 0 چھوڑ دیں تو باقی پورا حساب سپلائر کے payable میں کھڑا ہو جائے گا — کوئی نمبر ہاتھ سے نہیں لکھنا</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good"><code>PINV-0001</code> بنتا ہے؛ بیچ اسٹاک میں؛ sample لائن cost 0 اسٹاک؛ payable خود adjust؛ audit محفوظ</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">expiry خالی (track expiry ON) → «expiry required»؛ صفر مقدار → رد؛ سپلائر نہ چنیں تو Save غیر دستیاب</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 6 — کاؤنٹر: تلاش اور cart میں شامل (دو راستے، ایک نتیجہ)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SELL → Counter</code></div></div>
+        <div class="row"><div class="k">راستہ 1</div><div class="v">بارکوڈ: اسکینر سے کوڈ پڑھوا دیں (یا ٹائپ کریں) — لائن خود cart میں پڑ جاتی ہے</div></div>
+        <div class="row"><div class="k">راستہ 2</div><div class="v">نام/نمک: تلاش ڈبے میں لکھیں → <code>Add to cart</code> (یا <span class="kbd">Enter</span>)</div></div>
+        <div class="row"><div class="k">کلید</div><div class="v"><span class="kbd">Enter</span> شامل · <span class="kbd">Esc</span> بند/واپس · تلاش میں <span class="kbd">↑</span>/<span class="kbd">↓</span> + <span class="kbd">Enter</span></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">cart میں تصویر، پیک، اسٹاک، قیمت؛ نیچے ٹوٹل بدلتا ہے؛ «Suggestions only — check before adding» صرف رہنمائی ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">کوئی میچ نہیں → خالی فہرست؛ اسکینر نے عجیب حروف دیے تو Hardware صفحے پر «Check this code» کر کے دیکھیں؛ ایک ہی medicine دو لائنوں میں → وارننگ</div></div>
+      </div></label>
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 7 — مقدار، پیک اور لائن ریٹ / لائن رعایت</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">cart میں لائن پر <b>double-click</b> (یا مقدار خانہ پر کلک)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">مقدار لکھیں؛ یونٹ چنیں (box / strip / base)؛ لائن رعایت کے لیے کھلا لائن ڈسکاونٹ ونڈو — «Rupees» یا «Percent» چنیں → لکھیں → <code>Apply</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">لائن درست؛ cart ٹوٹل فوراً بدلتا ہے؛ رسید میں یہی رعایت چھپے گی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">قیمت 0 → رد؛ رعایت حد سے بڑھے تو <code>over your limit</code>؛ کوئی تبدیلی F4 تک محفوظ نہیں ہوتی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 8 — ڈاکٹر چننا / نسخے والا بل</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی Counter میں — cart panel کے اوپر <code>Doctor</code> کا خانہ (اختیاری)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">ڈاکٹر کا نام چنیں (مثال «Dr. Rauf») — صرف یہ بل اُس ڈاکٹر کے نام پر گنے گا</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">بل کے ساتھ ڈاکٹر کا نام درج؛ بعد کی رپورٹ میں attribution نظر آتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">ڈاکٹر نہ چنیں تو کچھ نہیں ہوتا — یہ اختیاری ہے؛ بل مکمل طور پر بن جاتا ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 9 — نیا کسٹمر کاؤنٹر پر (کسی بھی بل سے پہلے)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی Counter میں — Cart panel کے نیچے <code>New customer</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">نام (مثال «Ali Raza»)، فون، credit limit (مثال 50,000) یا «No limit»، category = normal / VIP → <code>Save customer</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">کسٹمر موجود؛ اسی بیل پر چنا جا سکے گا؛ audit میں درج</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">نام خالی → سرخ لائن؛ limit صفر → وہی «No limit» سمجھا جاتا ہے؛ ایک ہی موبائل دو بار → وارننگ</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 10 — آئٹم ڈسکاونٹ اور بل ڈسکاونٹ</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Cart panel میں</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">آئٹم رعایت — لائن پر (قدم 7 کی طرح)؛ <b>بل ڈسکاونٹ</b> — «Discount» combo سے basis چنیں (<code>profit</code> = ڈیفالٹ، <code>retail</code>) پھر percent لکھیں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">کل کم؛ رسید پر یہی رعایت چھپتی ہے؛ basis صرف حساب کا طریقہ بدلتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">cashier 5% / manager 20% سے زیادہ → <code>discounted amount is over your limit</code>؛ قیمت cost سے نیچے → «below cost» — بیل بن ہی نہیں سکتی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 11 — Extra Discount (صرف fix روپے)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی panel میں — «Extra Discount» خانہ</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">رقم لکھیں (مثال 50) → <code>Apply Extra Discount</code>؛ واپس لینے کے لیے <code>Remove Extra Discount</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">آئٹم کی قیمت نہیں بدلتی — سارا بل کم ہوتا ہے؛ رسید پر الگ لائن نظر آتی ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">رقم لکھے بغیر دبانے سے کچھ نہیں ہوتا؛ ازحد زیادہ → «over your limit»</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 12 — Split payment (cash + card / online / khata)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">payment خانے کے نیچے <code>More / split</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">cash حصہ لکھیں (مثال 100)؛ باقی خود بخود، یا دونوں طرف ہاتھ سے لکھیں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">دونوں حصے الگ نظر آتے ہیں؛ دراز میں صرف cash حصہ شمار؛ بیل دونوں پر مستند</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">cash حصہ صفر → بینر سرخ؛ دونوں صفر → آگے نہیں بڑھ سکتا</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 13 — ادھار (Khata) بل — اور VIP قیمت</div><span class="tagchip tag-gold">یاد رکھیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی Counter میں — payment خانہ</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">method → <code>khata</code>؛ کسٹمر چنیں (قدم 9 والا «Ali Raza») — باقی رقم خود بخود آ جائے گی</div></div>
+        <div class="row"><div class="k">VIP قانون</div><div class="v">جب بھی کسٹمر منتخب کریں (cash یا کھاتہ)، اور وہ <b>VIP</b> category کا ہو، تو <b>VIP والی قیمت خود بخود لاگو ہوتی ہے</b> — یہ قدم 9 میں لکھی VIP قیمت ہے۔ Doctor category کا کسٹمر منتخب ہو تو F4 دبانے پر «Special selling rate» والا سوال آتا ہے — Yes = special rate، No = retail</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">رسید پر «On khata»؛ کسٹمر کا balance زیادہ؛ بل اس کے کھاتے میں درج</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">credit limit سے زیادہ → «this bill crosses the khata limit»؛ Manager override ممکن مگر نوٹ کے بغیر نہیں؛ کسٹمر نہ چنیں تو F4 کام نہیں کرتی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 14 — Park cart اور Drafts (F4 سے پہلے، بیل محفوظ ہونے سے پہلے)</div><span class="tagchip tag-gold">ترتیب اہم</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">پارک</div><div class="v"><code>Park cart</code> — کارت <code>H-0001</code> محفوظ؛ بعد میں <code>Bring back</code> سے واپس؛ <code>Close parked carts</code> سے ختم</div></div>
+        <div class="row"><div class="k">ڈرافٹ</div><div class="v"><code>Save draft</code> → بعد میں <code>Open drafts</code> → draft چنیں → <code>Open this draft</code> → درست کر کے <code>Post now</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">crash کے بعد بھی محفوظ؛ parked/draft سب فہرست میں؛ draft پوسٹ ہونے پر ہی اسٹاک بدلتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">خالی cart پارک → وارننگ؛ draft ڈرافٹ ہی رہتا ہے — بیل نہیں بنتا؛ ایک ہی draft دو بار — وہی نمبر رہتا ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 15 — بیل محفوظ کرنا (F4) — نقد گنانا</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">footer row</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Cash received</code> لکھیں (مثال 700)؛ <code>Give back</code> خود 100 ہو جائے گا؛ <code>Complete sale (F4)</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">«Done — next customer» اسکرین؛ <code>INV-0001</code>؛ اسٹاک کم؛ autoPrint ON ہو تو رسید خود نکلے گی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">ایکسپائرڈ بیچ cart میں → بیل <b>بالکل</b> محفوظ نہیں ہوتی؛ مقدار کم → پوری بیل نہیں بنے گی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 16 — بل دوبارہ چھاپنا / WhatsApp</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SELL → Bills</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">اوپر «Today» چنیں (کل کا چاہیے تو «7 days»)؛ ایک بل چنیں → <code>Print this bill again</code>؛ زیادہ بل چاہیے تو ٹک → <code>Print selected…</code>؛ WhatsApp پر بھیجیں: <code>WhatsApp…</code> — متن اور PDF پہلے سے بھرے ہیں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">رسید وہی نمبر/چیزیں؛ WhatsApp میں متن + PDF؛ ایپ خود کبھی Send نہیں کرتی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">«The printer did not answer»؛ واٹس ایپ/براؤزر نہ ہو تو prompt بتاتا ہے؛ PDF عموماً exports فولڈر میں بنتی ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 17 — واپسی: اصل بل — یہیں فیصلہ ہو جاتا ہے</div><span class="tagchip tag-gold">ایک ہی فیصلہ، دو جگہ نہیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SELL → Returns</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Find bill</code> → <code>INV-0001</code> → <code>Open this bill</code> → لائن منتخب + مقدار؛ <b>پھر اسی جگہ دو میں سے ایک چنیں:</b> (الف) <b>Back in stock</b> — مال اسٹاک میں واپس؛ یا (ب) <b>Damaged / expired</b> — مال quarantine میں بند (دوبارہ فروخت نہیں ہوگا) → <code>Take the return (RET)</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good"><code>RET-0001</code>؛ (الف) اسٹاک واپس؛ (ب) مال quarantine میں — فیصلہ وہیں مکمل، الگ سے کہیں اور نہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">مقدار بل سے زیادہ → refusal؛ بل نہ چنیں تو واپسی دستیاب نہیں؛ Restock اور Damaged ساتھ نہیں چک سکتے — ایک ہی چنیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 18 — واپسی: نو بل — پرچی</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SELL → Provisional</code> (نو بل / PR)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Add this item</code> (پروڈکٹ + مقدار + رقم) → <code>Save and give the slip</code> — فوراً رسید</div></div>
+        <div class="row"><div class="k">بعد میں</div><div class="v">بل مل جائے → <code>Find bills</code> → بل چنیں → <code>Attach this bill</code>؛ غلط ہو گیا ہو تو <code>Cancel this entry and take the stock back</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good"><code>PR-0001</code>؛ اسٹاک فوراً بدلتا ہے؛ attach کے بعد دونوں بل فہرست میں واضح علیحدہ</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 19 — ایکسپائرڈ مال کا سپلائر ریٹرن (SR)</div><span class="tagchip tag-gold">صرف ایکسپائر بیج</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>PEOPLE → Partners → Suppliers</code> ٹیب → سپلائر چنیں («GSK Depot»)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">ایکسپائرڈ بیچ چنیں → <code>Put the selected expired batch in the tray</code> → <code>Add this batch to the tray</code> → <b>Save the return (SR)</b></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good"><code>SR-0001</code> (credit note)؛ اسٹاک کم؛ payable گھٹتا ہے؛ audit میں <code>supplier_return</code></div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">tray خالی → Save غیر دستیاب؛ نہ ایکسپائر بیچ → شامل نہیں ہوگا؛ غلط سپلائر → حساب بھی غلط</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 20 — ری آرڈر پیڈ اور واٹس ایپ آرڈر (کم اسٹاک پر)</div><span class="tagchip tag-gold">ضرورت پڑنے پر</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>STOCK → Reorder</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">جو چیزیں reorder level سے کم ہیں وہ نظر آتی ہیں؛ آرڈر کی چیزیں ٹک کریں (یا <code>Tick all</code>)؛ <b>Copy text</b> → کلپ بورڈ؛ <b>Open WhatsApp</b> → پیغام پہلے سے بھرا — <b>اپنا</b> Send دبائیں؛ یا <code>Print order pad</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">کلپ بورڈ میں medicine نام + مقدار + دکان کا نام؛ WhatsApp کھلتا ہے؛ پرچی آرڈر ملتی ہے؛ خودکار کچھ نہیں بھیجا جاتا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">فہرست خالی → سب ترتیب پر ہیں؛ reorder level صفر والی چیز کبھی فہرست میں نہیں آتی؛ «Save minimum» کے بغیر level محفوظ نہیں ہوتا</div></div>
+      </div></label>
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 21 — کسٹمر وصولی (کھاتے والے کی رقم وصول)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>PEOPLE → Partners → Customers</code> ٹیب → «Ali Raza» → <code>Receive</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">رقم (مثال 10,000)؛ method = cash؛ <code>Receive</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">بیلنس فوری کم؛ <code>Receipt (last collection)</code> دبانے پر رسید؛ audit میں <code>customer_collect</code></div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">رقم &gt; بیلنس → refusal، رقم نہیں کٹتی؛ صفر → رد؛ دوبارہ دباؤ = وہی رسید — دوبارہ رقم نہیں کٹتی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 22 — Statement (جب گاہک یا سپلائر حساب مانگیں)</div><span class="tagchip tag-gold">ضرورت پڑنے پر</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی Partners صفحے پر — <code>Customers</code> ٹیب → چنیں → <code>Statement</code> یا <code>Month statement</code>؛ <code>Suppliers</code> ٹیب → <code>Statement</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">تاریخ چنیں؛ یا <code>WhatsApp account</code> (مختصر) / <code>WhatsApp statement…</code> (PDF کے ساتھ)</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">پورا حساب ایک کاغذ پر؛ WhatsApp فارم تیار؛ پرنٹ تھرمل/A4 دونوں پر ممکن</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">حساب خالی → کوئی لین دین نہیں (کوئی خرابی نہیں)؛ غلط پارٹی منتخب → حساب بھی غلط — نام دوبارہ ملائیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 23 — سپلائر ادائیگی (Pay)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>PEOPLE → Partners → Suppliers</code> ٹیب → «GSK Depot» → <code>Pay</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">رقم (مثال 5,000)؛ method = cash؛ سپلائر نے نقد ادا کیا ہو تو «The supplier gave the money in cash» ٹک → <code>Pay</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">payable کم؛ audit میں <code>supplier_pay</code>؛ رسید؛ دوبارہ دباؤ = وہی رسید — رقم دوبارہ نہیں کٹتی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">رقم &gt; payable → refusal؛ «credit» طریقہ → رد؛ غلط سپلائر → حساب بھی غلط</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 24 — خرچ (rent، tea، bijli، wages)</div><span class="tagchip tag-green">روزانہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>MONEY → Expenses</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">اوپر <code>Find</code> سے تاریخ (آج)؛ category چنیں (built-in یا <code>Manage categories…</code> سے custom)؛ title (مثال «August rent»)؛ amount (15,000)؛ <code>Save the expense</code> — چاہیں تو <code>Print voucher</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">entry بنتی ہے (آئیڈی خود)؛ دوبارہ دبائیں → وہی پیغام «not saved again» — خرچ دوبارہ نہیں بنتا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">ناموجود category → «Unknown expense category» — کوئی record نہیں بنتا؛ صفر رقم → رد؛ دراز بند → صرف warning، خرچ پھر بھی محفوظ</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 25 — مال نکلنا (Owner کی drawing: نقد یا مال)</div><span class="tagchip tag-gold">مالک فقط</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی <code>Expenses</code> صفحے پر نیچے — دو بٹن</div></div>
+        <div class="row"><div class="k">نقد</div><div class="v">Type = cash؛ رقم + note → <code>Save the drawing</code></div></div>
+        <div class="row"><div class="k">مال</div><div class="v">Type = goods؛ medicine + مقدار + note → <code>Save the drawing</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">cash کھاتوں میں واضح؛ goods سے اسٹاک کم (cost والی قیمت پر)؛ دوبارہ دباؤ وہی entry — دوبارہ نہیں گھٹتا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">مالک کے سوا کوئی drawing نہیں بنا سکتا؛ مقدار صفر → رد؛ medicine نہ چنیں تو بٹن غیر فعال</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 26 — شفٹ بند سے پہلے: آج کے بلوں کی فہرست چیک کریں</div><span class="tagchip tag-gold">لازمی چیک</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SELL → Bills</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">اوپر «Today» چنیں؛ فہرست دیکھیں — کوئی <b>draft</b> تو نہیں رہ گیا (ہو تو کھول کر <code>Post now</code> کر دیں یا دانستہ رہنے دیں)؛ کوئی <b>parked cart</b> تو نہیں بھولی (Counter پر «Parked carts» دیکھیں)؛ کوئی ادھورا بل تو نہیں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">فہرست مکمل؛ پارک/ڈرافٹ سب واضح؛ کوئی بھولی چیز نہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">اگر کوئی بل ادھورا رہ گیا تو فہرست میں نظر نہیں آئے گا — یاد آئے تو Counter پر واپس لا کر مکمل کر سکتے ہیں؛ گلا بند کرنے سے پہلے ہمیشہ ضرور یہ چیک کریں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="0">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 27 — شفٹ بند کرنا اور handover</div><span class="tagchip tag-green">آخری</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>MONEY → Shift → Close the shift</code></div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v">counted cash (مثال 4,800) لکھیں؛ فرق ہو تو <b>Reason</b> لازمی (Rs 1 پر بھی) → <code>Close</code></div></div>
+        <div class="row"><div class="k">پھر</div><div class="v"><code>Hand over and print the slip</code> — اگلا شخص چنیں — slip پر دو دستخط؛ <code>Print</code> یا <code>WhatsApp the slip…</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">shift بند؛ فرق ہو تو سرخ alert؛ اگلے دن <code>Open the shift</code> میں پچھلا counted cash خود بخود float بن کر آتا ہے؛ <code>Print the slip again</code> سے دہرائی ممکن</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">reason خالی → بینر «reason required»؛ ایک بار بند ہو گیا تو دوبارہ نہیں کھل سکتا — اگلے شخص کے لیے صرف handover رہ جاتا ہے</div></div>
+      </div></label>
+
+  </div>
+</section>
+
+<section class="section" id="part1">
+  <div class="section-title">
+    <div class="section-num">۲</div>
+    <div><h2>حصہ دوم — دکان کی بنیاد اور حفاظتی سیٹ اپ</h2><small>ایک بار کا کام: ایپ کی شناخت، پرنٹنگ، ملازمین کی طاقتیں، بچاؤ۔ ترتیب اس طرف ہے کہ پہلے دکھائی اور شناخت، پھر چھپائی اور اصول، پھر ملازمین، پھر بچاؤ، پھر ہارڈویئر۔</small></div>
+  </div>
+  <div class="note"><b>یاد رہے:</b> ترتیب پر چلیں؛ جو پہلے سے ٹھیک ہو اسے skip کر سکتے ہیں۔ فیصد اس حصے کا اپنا ہے (حصہ دوم = 100%)۔</div>
+  <div class="steps">
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 1 — ایپ کا نام اور آئیکن</div><span class="tagchip tag-blue">ایک بار</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SYSTEM → Settings → App name &amp; icon</code> (پہلا ٹیب)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">«App name» میں دکان کا نام (مثال «ٹیسٹ میڈیکل»)؛ چاہیں تو <code>Choose app icon…</code> (<code>.ico</code>، زیادہ سے زیادہ 2MB) یا <code>Use default icon</code>؛ نیچے <code>Save settings</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">اوپر پٹی، ایپ ٹائٹل، taskbar سب فوراً بدل جاتے ہیں؛ رسید پر اثر نہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">خالی نام یا 40 حروف سے زیادہ → سرخ لائن اور Save نہیں؛ بہت بڑا icon → خطا</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 2 — دکان اور رسید کی معلومات</div><span class="tagchip tag-blue">ایک بار</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>Shop</code> ٹیب</div></div>
+        <div class="row"><div class="k">کیا لکھیں</div><div class="v"><b>Shop name</b>، <b>Phone</b>، <b>Address</b>؛ «Note at the bottom of the receipt» میں پالیسی؛ «Receipt content» میں <b>Show the discount line on the receipt</b> ON؛ «Where the time comes from» میں time server / computer clock کی حالت پڑھیں — دونوں میں رسید درست رہتی ہے</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">اگلی رسید پر یہی نام/پتہ/فون/فوٹر چھپتا ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">Shop name خالی → سرخ خطا اور Save نہیں؛ باقی خانے اختیاری ہیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 3 — پرنٹنگ کی شناخت + PDF کی شناخت</div><span class="tagchip tag-blue">ایک بار</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>Printing</code> ٹیب</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><b>Printer width</b> (58/80mm)؛ <b>Printer name</b> (خالی = Windows ڈیفالٹ)؛ «Print the receipt automatically after each sale» — ٹیسٹ کے لیے پہلے OFF؛ <b>AutoCut</b> صرف کٹر والا ہو تو ON؛ <b>Copies</b> 1؛ «Prepare a PDF file with every WhatsApp send» ON؛ PDF فولڈر خالی (ڈیفالٹ exports فولڈر)</div></div>
+        <div class="row"><div class="k">PDF قانون</div><div class="v">ہر WhatsApp PDF کا نام <b>ہمیشہ یونیک</b> ہوتا ہے: <code>نام + UTC تاریخ/وقت + random id</code> (جیسے <code>Statement_2026…_Z_a1b2….pdf</code>) — یہ فائل <b>کبھی overwrite نہیں ہوتی</b>؛ ٹکراؤ ہو تو ایپ اپنا نام بدلتی ہے، پرانی فائل کو چھوتی ہی نہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">غلط پرنٹر نام → آگے «The printer did not answer»؛ Copies 3 سے زیادہ allowed نہیں؛ width غلط → رسید کٹا چھپے گی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 4 — ہارڈویئر: پرنٹر اور اسکینر کی جانچ</div><span class="tagchip tag-gold">پرنٹنگ کے فوراً بعد</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SYSTEM → Hardware</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">تھرمل کاغذ (58/80mm)؛ <code>Print test slip</code>؛ <code>Check this code</code> (اسکینر سے ایک کوڈ پڑھوائیں)؛ <code>Open Windows printers</code>؛ آخر میں <code>Save the result</code> — نوٹ پر تاریخ، شخص کا نام اور «passed»</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">رسید پرنٹر پر چھپتی ہے؛ اسکینر کا OK message؛ hardware کی record دیکھی جاتی ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">مثالیں page بتاتا ہے کہ کیا ہوا؛ پرنٹر نہ چلے تو قدم 3 کا printer name درست کریں؛ اسکینر کے خام حروف → handheld/USB mode تبدیل کریں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 5 — فروخت کے اصول (بصیرت سے پڑھیں، چھونا ضروری نہیں)</div><span class="tagchip tag-blue">ایک بار</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>Sales rules</code> ٹیب</div></div>
+        <div class="row"><div class="k">کیا دیکھیں</div><div class="v">purchase cost protection — ہمیشہ ON (کوئی toggle ہی نہیں)؛ <b>Bill discount basis</b> profit/retail؛ cashier 5% / manager 20%؛ <b>khata limit block</b> (OFF ڈیفالٹ)؛ <b>Loyalty</b> (OFF ڈیفالٹ)؛ <b>Sales tax</b> (OFF ڈیفالٹ)؛ <b>Expiry levels</b> 365/180/90؛ <b>Supplier return cutoff 90 days / alert 180 days</b></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">صرف پڑھ کر تصدیق کریں؛ <code>Save settings</code> (کچھ نہ بدلا ہو تو کچھ نہیں ہوتا)</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">سمجھ نہ آئے تو ویسے چھوڑ دیں؛ تصدیق کے بغیر وہ اکیلے محفوظ نہیں ہوتے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 6 — تھیم، رنگ اور گائیڈ کی اپنی پسند (ایمانداری سے)</div><span class="tagchip tag-red">جو موجود نہیں وہ واضح ہے</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">حقیقت 1</div><div class="v"><b>پورے ایپ کا Light/Dark + رنگ سوئچ کہیں موجود نہیں</b> — کوئی Theme بٹن نہیں؛ ایپ کا ظاہر مقررہ ہے (اُوپر گہرا ہینڈر، صفحے ہلکے)؛ رسیدیں سیاہ-سفید رہتی ہیں؛ برانڈ رنگ ہر ریلیز کے ساتھ بدلتا ہے</div></div>
+        <div class="row"><div class="k">حقیقت 2</div><div class="v"><b>صرف اردو گائیڈ کی اپنی رنگ پسند ہے</b> — گائیڈ کھول کر «پسند» (اوپر دائیں) → «صرف گائیڈ کا رنگ» → System / Light / Dark؛ Windows <b>High Contrast</b> خود لاگو ہوتا ہے؛ یہ صرف گائیڈ کا صفحہ بدلتا ہے</div></div>
+        <div class="row"><div class="k">حقیقت 3</div><div class="v">گائیڈ کی باقی پسند: بائیں کالم Auto / 2 / 3؛ مُضمون کا متن معمول / بڑا؛ «صرف گائیڈ کی پسند اصل کریں» سے سب ری سیٹ — یہ سب صرف گائیڈ تک محدود ہے؛ گائیڈ میں بریڈ کرمب (راستہ لُڑیاں) پر <b>راست کلک مینیو موجود نہیں</b> — موجودہ «مزید راستہ…» بٹن سب چھپی ہوئی لُڑیاں دکھاتا ہے</div></div>
+        <div class="row"><div class="k">جو بدل سکتا ہے</div><div class="v">ایپ کا نام، آئیکن (قدم 1)، صفحات کے نام (قدم 10) اور آپ کی تصویر — باقی سب مقررہ ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 7 — ملازمین اور اجازتیں (سب سے اہم قدم)</div><span class="tagchip tag-gold">لازمی</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SYSTEM → Settings → Staff &amp; permissions</code></div></div>
+        <div class="row"><div class="k">1</div><div class="v"><code>Add this person</code> — «Cashier Test» (Cashier, PIN 1111)؛ اسی طرح «Manager Test» (2222)، «Salesman Test» (3333)</div></div>
+        <div class="row"><div class="k">2</div><div class="v">ہر شخص منتخب → صفحات grant — Cashier کو صرف <b>Counter، Returns، Customers</b> (ڈیفالٹ ایسے ہی)؛ باقی unchecked</div></div>
+        <div class="row"><div class="k">3</div><div class="v"><b>View Profit / View Purchase Cost</b> — کسی غیر-مالک کو ابھی OFF؛ main switch «Enable profit and purchase-cost visibility» ON ہو — دونوں لاگو ہوتے ہیں</div></div>
+        <div class="row"><div class="k">4</div><div class="v">کسی ایک کو <b>Pricing limits</b> — Item 2%، Bill 3%، Extra 5% → Save this person's pricing limits</div></div>
+        <div class="row"><div class="k">5</div><div class="v">PIN بدلنا: شخص منتخب → <b>Change it for the selected person</b>؛ رکنیت بند: <b>Switch on / off</b> (تاریخ مٹتی نہیں)</div></div>
+        <div class="row"><div class="k">6</div><div class="v"><b>Reset page permissions for this role</b> — صرف جب صفحات کی مرضی واپس درکار ہو (pricing limits اپنی جگہ رہتی ہیں)</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">Owner سب دیکھتا ہے؛ Cashier صرف تین صفحات؛ managers پر profit روکا؛ Settings غیر مالکان کو نظر نہیں آتا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">PIN 4 ہندسوں سے کم → محفوظ نہیں؛ مسلسل غلط PIN → رکنیت رد؛ grant نہ بدلیں تو وہ اگلے sign-in پر «refresh access» سے سامنے آتا ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 8 — recovery word بدلیں (آج ہی)</div><span class="tagchip tag-red">مالک-لازمی</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اسی <code>Staff &amp; permissions</code> ٹیب میں <b>Recovery word</b> کا حصہ</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">اپنا secret word لکھیں → <code>Save this recovery word</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">پرانا <code>area11</code> فوراً مردہ؛ «Forgot password?» میں صرف آپ کا لفظ چلے گا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">خالی → محفوظ نہیں؛ بھول گئے تو پشتینی راستہ صرف بیک اپ ہے (قدم 14)</div></div>
+      </div></label>
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 9 — وقت اور سیشن + Windows start + Protected close (مکمل)</div><span class="tagchip tag-blue">پڑھنے والا</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>Shop</code> ٹیب — نیچے <b>«Session»</b> کارڈ (اوپر والے Windows start والے کارڈ اُسی جگہ)</div></div>
+        <div class="row"><div class="k">وقت / سیشن</div><div class="v">«Sign out… idle hours» ڈیفالٹ <b>2 گھنٹے</b>؛ <b>12 گھنٹے کا hard limit</b> ہمیشہ لاگو (کوئی خانہ نہیں بدل سکتا)؛ «Where the time comes from» — نیٹ ورک آن ہے تو time server، ورنہ یہی کمپیوٹر (دونوں رسید پر درست)</div></div>
+        <div class="row"><div class="k">Windows start</div><div class="v">تین انتخاب: <b>manual</b> (ڈیفالٹ — ایپ آپ خود کھولتے ہیں) / <b>auto</b> (Windows کے ساتھ فوراً کھلتی ہے) / <b>protected</b> (auto + بند کرنے پر پاسورڈ طلب)۔ <b>آج کا انتخاب: manual</b> رہنے دیں؛ تبدیلی پر Windows کی Startup فہرست میں entries بنتی ہیں — PC admin کے بغیر کچھ نہ بدلیں</div></div>
+        <div class="row"><div class="k">Protected close</div><div class="v">ON کریں تو × دبانے پر پاسورڈ/PIN طلب ہوگی؛ ڈیفالٹ OFF — صرف تب ON کریں جب یقینی ہو؛ ON کے بعد پاسورڈ فراموش ہو جائے تو ایپ بند نہیں ہو سکے گی</div></div>
+        <div class="row"><div class="k">Lock screen</div><div class="v">«Lock the screen while signed in» — ڈیفالٹ OFF؛ ON کریں تو دوسرے پروگرام Alt-Tab سے کھولنے کی کوشش پر لاک ہو جاتا ہے؛ اختیاری</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 10 — App words (صفحات کے نام اپنی زبان میں)</div><span class="tagchip tag-blue">کبھی چاہیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>App words</code> ٹیب</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">کسی ایک کا نام بدلیں (مثال «Counter» → «گیلن») → <b>Save settings</b> (اسی ٹیب کے نیچے)؛ پرانا بدلنا ہو تو دوبارہ وہی خانہ، یا نیچے <b>Reset to normal</b></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">تمام قطار/ٹیب/عنوان/بٹن کے نام اپنے نام پر؛ رسید پر اثر نہیں؛ business logic وہی رہتی ہے — یہ صرف ظاہر نام ہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">60 حروف سے زیادہ → کٹا؛ سوچ سمجھ کر نام رکھیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 11 — فطری خانے (Built-in fields)</div><span class="tagchip tag-blue">کبھی چاہیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">Settings → <code>Fields</code> ٹیب → <b>Built-in fields</b> حصہ</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">جیسے «phone» لازمی چاہیے → <b>Mark required</b>؛ واپس اختیاری کرنا ہو تو <b>Mark optional…</b></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">نئی رکورد (manual/CSV/import) سب پر لازمی شرط؛ پرانی blank entries غیر متاثر</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">پرانی blank entries رہتی ہیں؛ نئی blank Save نہیں ہوتی</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 12 — اپنے سوال (Custom fields)</div><span class="tagchip tag-blue">اختیاری</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SYSTEM → Custom fields</code> (مالک)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>New field</code> → page منتخب (sale/purchase/expense/product/customer/supplier) → سوال لکھیں (مثال «ٹیسٹ فیلڈ؟») → لازمی ہو تو <b>Required</b> ON → <b>Move up/down</b> ترتیب → <b>Save extra fields</b></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">فوراً اُس page پر نیا خانہ؛ Required ON ہو تو بغیر بھرے record نہیں بنتا</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">60 حروف سے زیادہ → کٹا؛ duplicate سوال → روکا؛ پرانا record محفوظ رہتا ہے، کسی سوال کو بدلنا/آرکائیو کرنا بھی ممکن</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 13 — کاؤنٹر سیٹ اپ (جو ہے اور جو نہیں — تفصیل سے)</div><span class="tagchip tag-red">ایمانداری نوٹ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">فل سکرین</div><div class="v"><b>Counter کا الگ fullscreen بٹن موجود نہیں</b> — پروگرام maximize ہوتا ہے بس؛ صرف Login ونڈو fullscreen/topmost kiosk انداز کی ہے؛ F8 سے کہیں fullscreen toggle نہیں</div></div>
+        <div class="row"><div class="k">Cart کے کالم</div><div class="v"><b>Cart کے columns چننا/حذف/ترتیب موجود نہیں</b> — جو نظر آتا ہے اُسی پر کار کریں؛ اپنی مرضی کا کوئی row مختلف column layout نہیں</div></div>
+        <div class="row"><div class="k">VIP / ڈاکٹر / نارمل</div><div class="v">چنیں (icon) کے طور پر موجود <b>نہیں</b> — اصل رویہ: جب کسٹمر VIP یا Doctor منتخب ہو، تو <b>F4 دبانے پر</b> سوال آتا ہے «Special selling rate is available… Yes = special rate, No = retail» — Doctor کے لیے یہی منطق؛ category صرف rate کا سبب ہے، icon نہیں</div></div>
+        <div class="row"><div class="k">پروفائل کارڈ ×3</div><div class="v">«تین جگہ ایک ہی پروفائل کارڈ» <b>موجود نہیں</b> — اصل موجود حصے تین الگ ہیں: (1) Shell header میں user chip (تصویر / نام / شروع ابتدائی آواز)، (2) chip پر کھلنا user menu (My settings / Sign out / ورژن)، (3) Login ونڈو میں یوزرنام/آئیکن کی فہرست — ایک جیسا card نہیں</div></div>
+        <div class="row"><div class="k">جو کر سکتے ہیں</div><div class="v">«App words» سے صفحات کے نام بدل سکتے ہیں (قدم 10)؛ رسید کے زہر سب فکس؛ Display بڑا کرنا ہو تو Windows-level scaling (Settings → Display)؛ یہ سب موجود اختیارات ہیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 14 — بیک اپ اور بحالی (سب سے اہم)</div><span class="tagchip tag-red">حفاظت</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SYSTEM → Backup</code></div></div>
+        <div class="row"><div class="k">1</div><div class="v"><code>Back up now</code> — ZIP بنتا ہے (ڈیٹا بیس + فوٹو)؛ «Last backup» میں path فوری نظر آتی ہے</div></div>
+        <div class="row"><div class="k">2</div><div class="v">دوسری جگہ: <code>Back up as…</code> — مثال USB ڈرائیو</div></div>
+        <div class="row"><div class="k">3</div><div class="v"><code>Set / change backup password (Owner)</code> — restore سے پہلے یہی پوچھا جائے گا؛ بھول گئے تو restore نہیں ہوتا</div></div>
+        <div class="row"><div class="k">4</div><div class="v">«Make a backup by itself» ڈیفالٹ ON؛ روز ایک بار (24h)، آخری 7 باقی؛ <code>Save the schedule</code> سے گھنٹے بدل سکتے ہیں</div></div>
+        <div class="row"><div class="k">5</div><div class="v">Restore ٹیسٹ <b>صرف ٹیسٹ ڈیٹا پر</b>: ایک ZIP لیں → <code>Restore this backup…</code> — ایپ خود ری اسٹارٹ ہوگی؛ نیا restart کے بعد data واپس</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">test restore = data وہی؛ کوئی orphan نہیں؛ بحالی سے پہلے file خود verify ہوتی ہے؛ Settings میں «lastRestoreSummary» نظر آتی ہے</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">غلط password = انکار؛ خراب file = «verification failed» — data پر ہاتھ نہیں پڑتا؛ اصل دکان پر کبھی ٹیسٹ restore نہ کریں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="1">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 15 — امپورٹ / ایکسپورٹ (دکان میں مواد بھرنا)</div><span class="tagchip tag-gold">ایک بار</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SYSTEM → Import / Export</code></div></div>
+        <div class="row"><div class="k">1</div><div class="v"><code>Medicines and stock</code> منتخب → <code>Save a blank template</code> — .xlsx حاصل؛ Excel میں ایک test medicine لکھیں</div></div>
+        <div class="row"><div class="k">2</div><div class="v"><code>Choose the file…</code> سے وہ فائل لیں → <code>Preview</code> — جدول سامنے؛ یہاں edit کر سکتے ہیں؛ <code>Import</code></div></div>
+        <div class="row"><div class="k">3</div><div class="v">پرانی قیمتیں درست کرنی ہوں تو: <code>Download your data</code> (مکمل xlsx) → Excel میں ترمیم کریں → <code>Choose edited workbook…</code> → <b>Apply these prices</b> — preview میں «قبل → بعد» کی فہرست؛ تصدیق کے بغیر کچھ محفوظ نہیں ہوتا</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">import کے بعد products نظر آتے ہیں؛ پرانی entries ضائع نہیں؛ ہر تبدیلی audit درج؛ دو کلک فارم</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">غلط columns = سرخ Preview؛ زیادہ غلطیاں = «failed rows list»؛ خراب JSON → Apply نہیں چلے گی</div></div>
+      </div></label>
+
+  </div>
+</section>
+
+<section class="section" id="part2">
+  <div class="section-title">
+    <div class="section-num">۳</div>
+    <div><h2>حصہ سوم — گہرے کام (ہفتہ/ مہینہ / بعد از دکان)</h2><small>کبھی کبھی کرنے والے کام: گنتی، محاسب کا دماغ (Books check)، رپورٹس، حادثہ (crash)، دوسرے پی سی، کلاؤڈ، گائیڈ۔</small></div>
+  </div>
+  <div class="note"><b>تذکرہ:</b> اس حصے میں crash اور restore والے مزے صرف <u>test data پر</u> کریں — اصل دکان پر کبھی نہیں۔ LAN کو بھی پہلے test PC پر آزما کر سمجھنا ضروری ہے۔</div>
+  <div class="steps">
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 1 — اسٹاک گنتی (Stock-take): ہفتہ وار یا مہینہ میں</div><span class="tagchip tag-gold">کبھی کبھی</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>STOCK → Stock-take</code></div></div>
+        <div class="row"><div class="k">ترتیب</div><div class="v">1) <code>Open ST session</code> — نیا <code>ST-0001</code> · 2) <code>Print count sheet</code> — خالی شیٹ · 3) medicine منتخب → <code>Add the selected medicine</code> · 4) تعداد لکھیں · 5) <code>Save this count</code> — محفوظ، اسٹاک نہیں بدلا · 6) ہر قطار <code>Review this row (keep input)</code> — تصدیق · 7) سب ٹھیک ہو تو <code>Apply this stock-take</code> — اصل quantities بدل جائیں گی · 8) سب غلط ہو تو <code>Cancel this stock-take</code> — کچھ تبدیل نہیں ہوتا</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">ہر بیچ کی تعداد درست؛ فرق <code>stock_adjustments</code> میں درج؛ session permanent audit میں محفوظ؛ count sheet میں فیلڈز درست چھپتے ہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">medicine منتخب نہ ہو تو «Pick a medicine first»؛ صفر سے نیچے گننا → رد؛ «Discard typed input only» کنٹرول سے لائن کا input خالی کی مختلف fix آسان</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 2 — اسٹاک مائنس اور Write-off</div><span class="tagchip tag-gold">کبھی کبھی</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">اسٹاک مائنس</div><div class="v"><code>STOCK → Stock minus</code> — صرف فہرست (journal)؛ کوئی quantity صفر سے نیچے نہیں جاتی؛ فہرست دیکھیں؛ ایک قطار منتخب → <code>Mark reviewed</code> (مالک، مہینہ بعد authority) — صرف جائزہ، کچھ fix نہیں ہوتا</div></div>
+        <div class="row"><div class="k">Write-off</div><div class="v"><code>STOCK → Write-off</code> → medicine چنیں (مثال <code>B-OLD</code>)؛ reason («Expired» / «Broken» / «Lost»)؛ <code>Write this off</code> — تصدیق کے بعد بیچ حذف (stock کم)؛ audit میں <code>write_off</code>؛ کوئی رقم نہیں کٹتی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">منتخب نہ کریں تو «nothing selected to write off»؛ غلط medicine → مراجعت پر اصل count دوبارہ لے کر ٹھیک کریں (یہ delete نہیں کرتا)</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 3 — Books check: محاسب کا دماغ (11 قواعد)</div><span class="tagchip tag-green">مہینہ میں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v">اوپر <code>SYSTEM → Books</code> (Check the books)</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Check again</code> — ایپ تمام بل/خریداری/کسٹمر/سپلائر کی entries خود دوبارہ حساب کرتی ہے؛ سب <b>11 قواعد</b> دیکھیں: (1) بل کی لائنیں = بل کا ٹوٹل · (2) بل کا header خود میل کھاتا ہے · (3) بل کی ادا شدہ + واجب الادا = کل · (4) بل کے مال rows = «paid» · (5) کوئی ناممکن رقم نہیں · (6) خرید کی لائنیں = subtotal · (7) خرید کا کل = subtotal − supplier discount · (8) خرید کا ادا شدہ + باقی = کل · (9) خرید کے مال rows = خرید کی «paid» · (10) کسی کسٹمر کا khata صفر سے نیچے نہیں · (11) ہر مال row کسی بل/خرید/کسٹمر/سپلائر/no-bill return کی کسی ایک کی مالکیت رکھتا ہے</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">ہر قاعدہ سبز؛ نیچے <b>WHAT DOES NOT MATCH</b> خالی؛ <code>Save this list</code> سے CSV محفوظ رکھیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">کوئی سرخ بینر → grid میں rows: <code>Document / Rule / Says / Rows say / Gap</code>؛ accountant کو دکھائیں؛ Books check کچھ تبدیل نہیں کرتا — صرف بتاتا ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 4 — تفصیلی رپورٹس اور چارٹ</div><span class="tagchip tag-gold">ہفتہ میں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>MONEY → Reports</code></div></div>
+        <div class="row"><div class="k">کیا دیکھیں</div><div class="v">period: <code>Today / Last 7 days / Last 30 days / This month</code>؛ سب کارڈز: <code>BILLS · ITEMS SOLD · SALES · DISCOUNT GIVEN · AVERAGE BILL · CASH RECEIVED · ON KHATA · REFUNDED · PROFIT (COST AT SALE) · MARGIN · NET AFTER EXPENSES AND DRAWINGS · EXPENSES · OWNER TOOK (CASH) · PURCHASES · BEST DAY EVER</code>؛ نیچے کے بلاکس: <code>DAY BY DAY · BY CATEGORY · TOP 10 BY QUANTITY · TOP 10 BY PROFIT · DEAD STOCK</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">DEAD STOCK → وہ چیزیں جو سب سے زیادہ دیر سے نہیں بکیں (ری آرڈر سے باہر رکھیں)؛ DAY BY DAY → کون سا دن بہترین؛ پرنٹ: <code>Print report</code> یا <code>Windows / A4…</code>؛ WhatsApp پر بھیجیں: <code>WhatsApp…</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">تمام ارقام پچھلی رسیدوں سے میل کھاتے ہیں؛ Profit صرف وہی دیکھ سکتے ہیں جن کو grants (مالک)؛ Cashier کو cost/profit کی نظر نہیں ہوتی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">نمبر غلط لگے → شاید period غلط — بدل کر دوبارہ دیکھیں؛ رپورٹ خود کچھ نہیں بدلتی — صرف دکھاتی ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 5 — ٹیکس رپورٹ — اکاؤنٹنٹ کے لیے</div><span class="tagchip tag-gold">مہینہ میں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>MONEY → Tax</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Previous / This month / Next</code> سے ماہ منتخب؛ جدول دیکھیں: Sales، Tax، Total؛ <code>Copy for the accountant</code> (کلپ بورڈ پر) — accountant کو پیسٹ کر دیں</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">سیدھی ماہانہ جدول؛ audit میں محفوظ رہتا ہے؛ accountant کو سادہ مواد</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">ٹیکس OFF (ڈیفالٹ) → % = 0؛ شروع کریں تو پہلے Sales rules میں <b>Charge sales tax on bills</b> ON کریں، پھر <code>tax.percent</code> اور <code>tax.label</code> درست لکھیں</div></div>
+      </div></label>
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 6 — Crash recovery (صرف TEST ڈیٹا پر)</div><span class="tagchip tag-red">صرف ٹیسٹ ڈیٹا</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">سیاق</div><div class="v">ایپ مالی کام کبھی دو بار نہیں کرتی — crash ہو جائے تو اگلے آغاز پر مالک/منیجر سے ایک سوال پوچھا جاتا ہے</div></div>
+        <div class="row"><div class="k">آزمائش</div><div class="v">1) test app میں ایک test purchase بنائیں اور save کریں · 2) <b>Task Manager → End Task</b> سے ایپ بند کریں — اصل دکان پر یہ نہ کریں · 3) دوبارہ کھولیں؛ مالک لاگ ان · 4) MessageBox: «دکان میں ایک ادھورا محفوظ عمل ملا…»؛ عمل کی قسم کے مطابق سوال: purchase → «کیا یہ عمل ریکارڈ میں مکمل درج ہے؟» · return → «کیا یہ واپسی واپسیوں کی لسٹ میں درج ہے؟» · collection → «کیا یہ وصولی گاہک کے کھاتے میں درج ہے؟» · payment → «کیا یہ ادائیگی سپلائر کے کھاتے میں درج ہے؟» · expense → «کیا یہ خرچ خرچوں کی لسٹ میں درج ہے؟» · drawing → «کیا یہ مال نکلنا ریکارڈ میں درج ہے؟» · 5) <b>Yes</b> = موجود ہے → «resolved» — وہ کبھی دوبارہ نہیں پوچھا جائے گا؛ <b>No</b> = نہیں ملا → «failed» — دوبارہ کوشش ممکن</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">ہر interrupted عمل ایک سوال؛ Yes = ہمیشہ کے لیے بند؛ No = پوری طرح واپس؛ cashier کبھی تصدیق نہیں کر سکتا — صرف owner/manager؛ log میں ہمیشہ درج ہوتا ہے؛ <code>operation_identity</code> table — کبھی delete نہیں ہوتی</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">Yes/No دونوں کے بغیر بند کر دیں → وہ pending رہتی ہے مگر کام دوبارہ perform نہیں ہوتا — جواب لازمی؛ غلط «ہاں» = اگلے نمبرے پر سمجھ آئے گی — محتاط رہیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 7 — LAN / دوسرا کاؤنٹر (ایک ہی ڈیٹا بیس، دو پی سی)</div><span class="tagchip tag-gold">شاذ و نادر</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">سیاق</div><div class="v">LAN کوئی sync نہیں — دونوں پی سی <b>ایک ہی SQLite فائل</b> پڑھتے/لکھتے ہیں؛ main PC فائل رکھتا ہے، دوسرا PC network share سے جوڑتا ہے؛ share پر WAL journal بند ہوتی ہے</div></div>
+        <div class="row"><div class="k">ترتیب</div><div class="v">1) <b>Main PC:</b> <code>SYSTEM → LAN → Prepare</code> — پروگرام اپنا استعمال بند کرتا ہے؛ پھر Windows سے folder share کریں (مثال <code>\\MAIN-PC\Area11</code>) · 2) <code>Test the connection</code> · 3) <b>دوسرا PC:</b> وہی ایپ installer سے؛ <code>SYSTEM → LAN → Join</code> — shared folder چنیں · 4) <code>Test the connection</code> دوبارہ</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">دونوں پی سی پر وہی data؛ دونوں پر test bill ایک دوسرے پر نظر آئے؛ audit میں «lan_join» کی line؛ صرف مالک یہ صفحہ دیکھ سکتا ہے (<code>CanManage</code>)؛ restart pending ہو تو ایپ بند کر کے دوبارہ کھولیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">«Could not find the counter» — زیادہ تر firewall یا Windows sharing بند؛ Windows Features میں SMB فعال کریں؛ <b>limitations:</b> multi-master نہیں، fault tolerance نہیں؛ share ٹوٹے تو دونوں رک جاتے ہیں</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 8 — کلاؤڈ آئینہ (اختیاری، صرف ٹیسٹ ڈیٹا)</div><span class="tagchip tag-red">صرف ٹیسٹ ڈیٹا</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">سیاق</div><div class="v">صرف آئینہ — کوئی دو-طرفہ merge نہیں؛ pull = replace؛ خودکار push ڈیفالٹ OFF</div></div>
+        <div class="row"><div class="k">ترتیب</div><div class="v">1) <code>Settings → Cloud</code>: Supabase URL + table (ڈیفالٹ <code>area11_sync</code>) + shop id (<code>shop-1</code>) + anon key → Save · 2) <code>SYSTEM → Cloud sync</code> · 3) <code>See what the cloud has (writes nothing)</code> — صرف دیکھیں · 4) <code>Push the shop's data to the cloud</code> · 5) <code>Bring the cloud data here</code> — پہلے «I understand: the cloud rows replace the rows on this computer.» یعنی کلاؤڈ کا ڈیٹا یہی کمپیوٹر کی جگہ لے گا</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">sync.status «ok»؛ lastSyncAt درج؛ آپ کو خود اگلا قدم اٹھانا ہے؛ automatic push 5 سے 1440 منٹ کے درمیان اپنا interval منتخب کر سکتے ہیں</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">غلط key → sync.lastError؛ «not_configured»؛ عادی cloud خود بخود کچھ نہیں بدلتا — cloud کبھی خود بخود pull نہیں کرتا — صرف آپ کا دبایا ہوا</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 9 — غلط وقت ٹھیک کرنا (مالک-لازمی)</div><span class="tagchip tag-blue">کبھی چاہیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کہاں</div><div class="v"><code>SELL → Bills</code> → جس بل کی تاریخ/وقت غلط ہے اُسے چنیں</div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v"><code>Fix wrong time…</code> → درست تاریخ اور وقت چنیں؛ اگر سب ایک ہی غلط وقت والے ہوں → <code>Fix every bill above</code> → <code>Save</code></div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">بل کی تاریخ درست؛ audit میں <code>time_correction</code> — پرانی اور نئی تاریخ دونوں محفوظ</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">مالک کے سوا کوئی نہیں کر سکتا؛ مستقبل کی تاریخ → رد؛ غلط بل — correction بھی غلط history میں جاتی ہے</div></div>
+      </div></label>
+
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 10 — گائیڈ کا استعمال (96 موضوعات)</div><span class="tagchip tag-blue">کبھی چاہیں</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کھولنے کے دو راستے</div><div class="v">(الف) ڈیشبورڈ کا «Guidelines» کارڈ (double-click)؛ (ب) اوپر بائیں <code>Open Urdu guide →</code></div></div>
+        <div class="row"><div class="k">کیا کریں</div><div class="v">بائیں column سے موضوع چنیں (سیل، اسٹاک، کسٹمرز، منی، سسٹم، شروعات)؛ یا اوپر تلاش لکھیں؛ <code>Back</code>/<span class="kbd">Esc</span> سے واپس؛ گائیڈ میں «پسند» (اوپر دائیں) → columns Auto/2/3 · متن معمول/بڑا · رنگ System/Light/Dark؛ «صرف گائیڈ کی پسند اصل کریں» = ری سیٹ؛ فراہم کنندہ Docs version اوپر لکھا ہوتا ہے؛ بریڈ کرمب لُڑیوں پر «مزید راستہ…» بٹن سب چھپے ہوئے ancestor titles دکھاتا ہے</div></div>
+        <div class="row"><div class="k">صحیح ہو تو</div><div class="v good">مکمل اردو موضوع؛ تلاش فوری؛ preferences اسی PC پر محفوظ؛ Docs version current</div></div>
+        <div class="row"><div class="k">غلط ہو تو</div><div class="v bad">تلاش میں کچھ نہ ملے → spelling درست کریں؛ کوئی چیز سمجھ نہ آئے → «صرف گائیڈ کی پسند اصل کریں» سے defaults بحال کریں</div></div>
+      </div></label>
+    <label class="task"><input type="checkbox" class="ck" data-part="2">
+      <div class="task-head"><div class="checkbox"><span class="tick">✓</span></div>
+        <div><div class="task-title">قدم 11 — مکمل فزیکل ٹیسٹ چیک لسٹ (تمام تین حصے ایک جگہ)</div><span class="tagchip tag-green">آخری جائزہ</span></div></div>
+      <div class="task-body">
+        <div class="row"><div class="k">کیسے استعمال کریں</div><div class="v">ہر لائن پر ایک پورا دائرہ کام ہے؛ ٹیسٹ پی سی پر کرکے ٹک کریں؛ جو پورا نہیں ہو سکا اُسے خالی چھوڑیں اور نوٹ کریں</div></div>
+      </div></label>
+
+      <div class="checklist" aria-label="مکمل چیک لسٹ">
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text"><b>عہد ا — روز (۱):</b> لاگ ان درست پاسورڈ سے؛ غلط پاسورڈ کا رد؛ «پہلی بار نیا پاسورڈ» ونڈو؛ «Sign out» کے بعد وہ صرف نیا پاسورڈ چلتا ہے</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">منفی ٹیسٹ ایک بار: دراز بند ہو کر F4 → <code>The drawer is closed or could not be checked</code>؛ بیل نہیں بنی</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">گلا کھلنا؛ «Expected in the drawer» = 0؛ ہر قطار خود صفر</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">ڈیشبورڈ کارڈز معقول؛ گھنٹی: reminder کی طرف «Put this reminder away» کام کرتا ہے (کسی problem کو end مت کریں)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">نئے مال میں: سپلائر / کیٹیگری / پروڈکٹ بنے؛ purchase PINV (نمونہ/بونس line سمیت) بنا؛ اسٹاک میں بڑھا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">بارکوڈ سے اور نام سے دونوں راستے چلنا؛ cart میں تصویر/پیک/اسٹاک/قیمت؛ Enter شامل؛ Esc بند</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">لائن پر double-click → لائن ریٹ/لائن ڈسکاونٹ؛ مقدار خانہ؛ دونوں Apply/رد کام کرنا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">آئٹم ڈسکاونٹ + بل ڈسکاونٹ (profit basis)؛ 5% cashier حد، 20% manager حد — زیادہ لکھنے پر رد</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Extra Discount: Apply (آئٹم قیمت نہیں بدلتی) + Remove؛ رسید پر الگ لائن</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Split: cash + card؛ خالص cash حصہ + khata حصہ دونوں الگ؛ صفر حصے رد</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">نیا کسٹمر کاؤنٹر پر بنا؛ کھاتہ بل (khata) بنا؛ 50,000 سے زیادہ ہو تو بلاک</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">VIP کسٹمر منتخب → F4 پر «Special selling rate» question؛ OK = VIP قیمت، No = retail</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">ڈاکٹر منتخب؛ بل کے ساتھ attribution؛ Park cart + Bring back؛ crash کے بعد بھی cart موجود</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Save draft → Open drafts → Open → Post now (بیل بنی)؛ F4 → «Done — next customer»؛ INV نمبر</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">بل دوبارہ چھپائیں؛ WhatsApp… میں PDF + متن (خود Send دبائیں)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">واپسی اصل بل: Back in stock (Restock ✓) → اسٹاک واپس؛ Damaged / expired → quarantine؛ ایک ہی فیصلہ</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">نو بل (PR) پرچی؛ بل ملنے پر Attach؛ Attach کے بعد دونوں بل فہرست میں</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">ایکسپائرڈ بیچ SR: tray میں؛ Save the return (SR-0001)؛ payable کم؛ audit supplier_return</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">ری آرڈر: Tick all؛ Copy text؛ Print order pad؛ WhatsApp؛ Reorder level ٹیسٹ</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">کسٹمر وصولی (روپے 10,000)؛ رسید؛ دوبارہ دباؤ = وہی رسید (دوبارہ رقم نہیں کٹتی)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">سپلائر ادائیگی؛ صرف نقد / چیک طریقہ؛ payable کم؛ audit میں <code>supplier_pay</code></div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">خرچ: غلط category → «Unknown expense category»؛ صحیح category → entry؛ دوبارہ دباؤ «not saved again»</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">مال نکلنا (cash + goods)؛ دوبارہ دباؤ وہی entry — دوبارہ رقم/سٹاک نہیں گھٹا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">بلوں کی فہرست چیک قبل بند (Today)؛ کوئی draft/parked نہیں رہا؛ شفٹ بند؛ reason کے ساتھ؛ handover slip پر دستخط</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text"><b>عہد ب — دکان کی بنیاد (۲):</b> App name بدلنے پر سب تجویز بدلتا ہے؛ آئیکن choose؛ رسید بغیر icon تبدیلی</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">دکان (Shop) میں footerNote؛ Phone؛ Address؛ رسید پر footer چھوڑنا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Printing width 58/80 مسئلہ نہیں؛ autoPrint؛ copies 2؛ خودکار cut؛ PDF exports فولڈر میں</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Hardware: Print test slip (تھرمل)؛ Check this code (اسکینر)؛ Save the result — تاریخ/نام/passed</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Staff: Cashier کے grant اعمال (صرف Counter/Returns/Customers)؛ profit چھپا؛ PIN تبدیلی کام کرتی ہے؛ رکنیت بند ڈراپ</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Recovery word بدل؛ پرانا <code>area11</code> فوراً منسوخ؛ «Forgot password?» میں صرف نئی چلے گی</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">مالک سب صفحات دیکھتا ہے؛ پڑھنے کی غلطی → unknown (کبھی فرضی allow نہیں)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">App words: Counter کا نام «گیلن»؛ سب جگہ بدل گیا (صبر کریں)؛ رسید نہ بدلتے</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Built-in field (phone) required بنا؛ نیا customer بغیر phone Save نہیں ہوتا؛ Mark optional سے واپس</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Custom field (required) بنا؛ expense page پر خانہ نظر آتا ہے؛ بغیر بھرے Save نہیں ہوتا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Backup: Back up now؛ back up as…؛ password set؛ restore (ٹیسٹ ڈیٹا پر)؛ lastRestoreSummary نظر آتا ہے</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Import / Export: blank template save؛ ایک test medicine load؛ import کام؛ download data؛ Apply these prices (preview → confirm)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text"><b>عہد ج — گہرے کام (۳):</b> اسٹاک گنتی: session؛ count sheet پرنٹ؛ Save → Review → Apply؛ quantity بدل گئی</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Stock minus: Rows دیکھیں؛ Mark reviewed؛ مطمئن؛ Write-off: expiry reason؛ stock کم؛ سائز نہیں کٹتی</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Books check: Check again؛ 11 سبز (یعنی سب ٹھیک)؛ اگر سرخ — WHAT DOES NOT MATCH grid؛ CSV save</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">رپورٹس: Today / Last 7 / 30 / This month؛ TODAY'S cards؛ dead stock؛ Day by Day; Prints</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">ٹیکس: Previous/This month/Next؛ Copy for the accountant؛ accountant کو ملا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">Crash recovery (test only): Task Manager → End Task → restart → owner question؛ Yes = resolved؛ No = failed; cashier تصدیق نہیں کر سکتا</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">LAN (test only): Prepare → share folder → دوسرا PC Join → Test the connection؛ دونوں پر bills visible</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">کلاؤڈ (test only): See what the cloud has؛ Push؛ Bring the cloud data here (دو کلکس: باکس ٹک + اکاؤنٹ لاک)</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">غلط وقت: Fix wrong time…؛ Fix every bill above؛ OR صرف ایک بل؛ audit time_correction</div></label>
+        <label class="cl-item"><input type="checkbox" class="ck" data-part="2"><div class="cl-box"><span class="cl-tick">✓</span></div><div class="cl-text">گائیڈ: کھلا (ڈیشبورڈ کارڈ)؛ 96 topics؛ Font پسند؛ رنگ (System/Light/Dark)؛ Docs version؛ search فوری</div></label>
+      </div>
+
+  </div>
+</section>
+
+<footer class="end">
+  <div class="endcard">
+    <h3>🏁 تینوں حصے مکمل — دکان پورا ہو گیا</h3>
+    <p>اب آپ نے <b>تینوں حصے مکمل</b> کر لیے: حصہ اول (روز کا کام — 27 قدم)، حصہ دوم (دکان کی بنیاد — 15 قدم)، حصہ سوم (گہرے کام — 11 قدم + مکمل چیک لسٹ)۔ اوپر ٹاسک بار میں ہر حصہ اور مکمل گائیڈ کا فیصد ایک نظر میں بھرتا جاتا ہے۔ اس گائیڈ کا مقصد: اپنی دکان کی ہر چیز کو چل کر دیکھنا — بغیر کسی فرضی طاقت یا ضمانت کے، صرف سچ اور حقیقت۔</p>
+    <p><b>یاد رکھیں:</b> crash اور کلاؤڈ کے ٹیسٹ ہمیشہ ٹیسٹ ڈیٹا پر؛ اصل مالی ڈیٹا سے دور؛ دکان کا نام اور معلومات رسید اور دکان کی سیٹنگز سے بدلتے ہیں؛ <b>پورے ایپ کا تھیم کہیں نہیں بدلتا</b> — بس یہ گائیڈ کی اپنی رنگ ہے اور گائیڈ کا System/Light/Dark اختیار۔ رسیدیں کاغذ پر — ان کا اصل سراغ ہمیشہ دکان کی سیٹنگز اور بلوں میں محفوظ رہتا ہے۔</p>
+    <p><b>ایک گزارش:</b> <a href="#part0" style="color:var(--brand);font-weight:700">حصہ اول</a> ← → <a href="#part1" style="color:var(--brand);font-weight:700">حصہ دوم</a> ← → <a href="#part2" style="color:var(--brand);font-weight:700">حصہ سوم</a> — تینوں حصوں میں جو قدم ادھورا چھوڑے ہیں اوپر ٹاسک بار کے فیصد سے نظر آتا ہے؛ دکان کے درست رائٹس نوٹ کر لیں؛ کسی نئے ورژن کے بعد اس گائیڈ کو اضافہ شدہ بنا کر دوبارہ اپڈیٹ کریں۔</p>
+  </div>
+</footer>
+
+</main>
+
+<script>
+(function(){
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input.ck'));
+  var KEY = 'area11-guide-progress-v1';
+  function fills(){
+    var per = [0,0,0], tot = [0,0,0];
+    boxes.forEach(function(b){ var p = +b.dataset.part || 0; tot[p]++; if(b.checked) per[p]++; });
+    var sumPer = per.reduce(function(a,b){return a+b;},0), sumTot = tot.reduce(function(a,b){return a+b;},0);
+    for(var i=0;i<3;i++){
+      var pct = tot[i] ? Math.round(per[i]*100/tot[i]) : 0;
+      document.getElementById('pct'+i).textContent = pct + '%';
+      document.getElementById('fill'+i).style.width = pct + '%';
+    }
+    var all = sumTot ? Math.round(sumPer*100/sumTot) : 0;
+    document.getElementById('pctAll').textContent = all + '%';
+    document.getElementById('fillAll').style.width = all + '%';
+  }
+  function save(){
+    try{
+      var state = boxes.map(function(b){ return b.checked ? 1 : 0; });
+      localStorage.setItem(KEY, JSON.stringify(state));
+    }catch(e){ /* sandboxed preview: progress kept in memory only */ }
+  }
+  function restore(){
+    try{
+      var raw = localStorage.getItem(KEY); if(!raw) return;
+      var state = JSON.parse(raw);
+      boxes.forEach(function(b,i){ b.checked = !!state[i]; });
+    }catch(e){ /* ignore */ }
+  }
+  boxes.forEach(function(b){ b.addEventListener('change', function(){ fills(); save(); }); });
+  document.getElementById('resetAll').addEventListener('click', function(){
+    boxes.forEach(function(b){ b.checked = false; });
+    fills(); try{ localStorage.removeItem(KEY); }catch(e){}
+  });
+  restore();
+  fills();
+})();
+</script>
+</body>
+</html>
