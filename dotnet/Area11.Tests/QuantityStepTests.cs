@@ -200,7 +200,7 @@ public sealed class QuantityStepTests
         using var test = new TestDatabase();
         var products = Service(test);
 
-        var added = products.AddUnit(TestData.Owner, "synthetickeepstep", qtyStep: 0.5d);
+        var added = products.AddUnit(TestData.Owner, "synthetickeepstep", 15, qtyStep: 0.5d);
         Assert.True(added.Ok, added.Error);
         var id = added.Value;
 

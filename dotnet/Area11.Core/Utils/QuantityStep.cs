@@ -102,7 +102,8 @@ public static class QuantityStep
     public static double Advance(double current, double step, int direction) =>
         Snap(current + Math.Sign(direction) * step);
 
-    /// <summary>True when the requested base-unit demand fits the on-hand base stock (binary tolerance only).</summary>
+    /// <summary>True when the requested base-unit demand fits the on-hand base stock (binary tolerance only). A negative demand is not "within stock".</summary>
     public static bool WithinStock(double requestedBase, double availableBase) =>
-        double.IsFinite(requestedBase) && requestedBase <= Math.Max(0d, availableBase) + Math.Max(1e-9d, Math.Abs(requestedBase) * 1e-12d);
+        double.IsFinite(requestedBase) && requestedBase >= 0d
+        && requestedBase <= Math.Max(0d, availableBase) + Math.Max(1e-9d, Math.Abs(requestedBase) * 1e-12d);
 }
