@@ -2193,12 +2193,22 @@ FROM units u
                     throw new ValidationException("The step must be a positive number at or below 1,000,000,000 (for example 0.25).");
                 }
 
+                // Whole-only needs a whole step. A step the form did NOT ask to change (qtyStep is null)
+                // is repaired to the next whole so flipping a default (0.25) unit to whole-only keeps working;
+                // an EXPLICIT non-whole step for a whole-only unit is refused, not repaired.
+                double? stepToPersist = qtyStep;
                 if (effectiveWholeOnly && !QuantityStep.IsWholeNumber(effectiveStep))
                 {
-                    throw new ValidationException("Whole-only units need a whole step of at least 1 (for example 1).");
+                    if (qtyStep is not null)
+                    {
+                        throw new ValidationException("Whole-only units need a whole step of at least 1 (for example 1).");
+                    }
+
+                    effectiveStep = Math.Max(1d, Math.Ceiling(effectiveStep));
+                    stepToPersist = effectiveStep;
                 }
 
-                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, qtyStep, id, at = Clock.Now() };
+                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, qtyStep = stepToPersist, id, at = Clock.Now() };
                 _db.Execute(connection, @"
 UPDATE products SET base_unit = @clean, updated_at = @at
 WHERE LOWER(TRIM(base_unit)) = @old;", parameters);

@@ -218,13 +218,24 @@ public sealed class UnitWindowViewModel : ObservableObject
             }
             else
             {
-                id = SelectedUnit.Id;
+                if (SelectedUnit is null)
+                {
+                    SetStatus("Choose the unit first.", true);
+                    return;
+                }
+
+                var current = SelectedUnit;
+                id = current.Id;
                 // Edit-concurrency guard always flows through; when the step is untouched the call
                 // carries no new value (and matches the saved-unit concurrency contract exactly).
-                var stepUnchanged = SelectedUnit is not null && Math.Abs(SelectedUnit.QtyStep - step) < 1e-9d;
-                var updated = stepUnchanged
-                    ? _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, SelectedUnit.EditVersion)
-                    : _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, SelectedUnit.EditVersion, step);
+                var stepUnchanged = Math.Abs(current.QtyStep - step) < 1e-9d;
+                // The no-step call keeps the saved-unit concurrency contract exactly; SelectedUnit is
+                // pattern-narrowed non-null inside this same expression (unreachable otherwise).
+                var updated = SelectedUnit is { } narrowed
+                    ? (stepUnchanged
+                        ? _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, SelectedUnit.EditVersion)
+                        : _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, narrowed.EditVersion, step))
+                    : ServiceResult.Fail("Choose the unit first.");
                 if (!updated.Ok)
                 {
                     _recordSave.ObserveFailure(updated);

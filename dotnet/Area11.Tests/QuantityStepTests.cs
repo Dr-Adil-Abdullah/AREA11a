@@ -216,7 +216,7 @@ public sealed class QuantityStepTests
     }
 
     [Fact]
-    public void UpdateUnit_WholeOnly_RefusesFractionalStoredStep_UntilStepIsWhole()
+    public void UpdateUnit_WholeOnly_RepairsInheritedFractionalStep_AndRefusesExplicitOne()
     {
         using var test = new TestDatabase();
         var products = Service(test);
@@ -225,16 +225,22 @@ public sealed class QuantityStepTests
         Assert.True(added.Ok, added.Error);
         var id = added.Value;
 
-        var refused = products.UpdateUnit(TestData.Owner, id, "syntheticwholeafter", 15, wholeOnly: true);
+        // Flipping to whole-only WITHOUT a step change repairs the inherited 0.5 to the next whole (1).
+        var repaired = products.UpdateUnit(TestData.Owner, id, "syntheticwholeafter", 15, wholeOnly: true);
+        Assert.True(repaired.Ok, repaired.Error);
+        var afterRepair = products.GetUnits(activeOnly: false).Value!.Single(row => row.Id == id);
+        Assert.True(afterRepair.WholeOnly);
+        Assert.Equal(1d, afterRepair.QtyStep, 9);
+
+        // A fractional step typed EXPLICITLY for an already whole-only unit is refused and kept out.
+        var refused = products.UpdateUnit(TestData.Owner, id, "syntheticwholeafter", 15, wholeOnly: true, qtyStep: 0.5d);
         Assert.False(refused.Ok);
         Assert.Contains("whole step", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-        var still = products.GetUnits(activeOnly: false).Value!.Single(row => row.Id == id);
-        Assert.False(still.WholeOnly);
-        Assert.Equal(0.5d, still.QtyStep, 9);
+        var keptFraction = products.GetUnits(activeOnly: false).Value!.Single(row => row.Id == id);
+        Assert.Equal(1d, keptFraction.QtyStep, 9);
 
         Assert.True(products.UpdateUnit(TestData.Owner, id, "syntheticwholeafter", 15, qtyStep: 2d).Ok);
-        Assert.True(products.UpdateUnit(TestData.Owner, id, "syntheticwholeafter", 15, wholeOnly: true).Ok);
-        Assert.True(products.GetUnits(activeOnly: false).Value!.Single(row => row.Id == id).WholeOnly);
+        Assert.True(products.GetUnits(activeOnly: false).Value!.Single(row => row.Id == id).QtyStep == 2d);
     }
 
     private static ProductService Service(TestDatabase test) => new(test.Database, test.Audit, test.Log);
