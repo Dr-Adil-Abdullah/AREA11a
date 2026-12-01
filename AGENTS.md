@@ -607,6 +607,21 @@ tests through the public service methods and a real bill in `TestDatabase`.
 >   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156.
 >   Windows CI run 46683906821 = SUCCESS (Release build + 4368/4368 cases, SKIP: 0). Physical-Windows acceptance is still open, as always.
 >
+> **v0.173.0 (Lantana `#8A3324`, Poppy) — حصہ ۷ (کاؤنٹر/پروفائل/چھانٹی/کاروباری تاریخ) — PT-133 / D-127 (owner «نیکسٹ», 2026-12-01; name Lantana, Poppy stays the release colour per D-126): the counter gain, the uniform person card, the supplier ordering and the business-date ruling.**
+>
+> * Scope by owner's decision, nothing more: **«Full screen»** is its own Settings tick (`lockdown.fullscreen`) - plain maximize + taskbar hide only,
+>   zero away detection/prompts/telemetry, fully decoupled from the screen lock (`lockdown.focusGuard`); both may run, both are owner-only audited switches (receipt-verified, `SetUiOnly` refuses, silent writes refused); off until the owner opts in;
+>   applies at window open and at once on Settings Save; a fullscreen-only minimize is pulled back with no episode.
+> * **POS:** the approved cart columns (Item/Unit/Qty/Rate Rs/Pricing) were already there - unchanged; the search box gained a clear (×) button, visible only when the box has text, button in shared English style.
+> * **Purchases:** the supplier picker is ordered - directory-related suppliers on top (preferred first, freshest genuine purchase first), the rest below in the usual name order. **Nobody is hidden and nothing is refused; only the order changes.**
+>   New Core `GetSupplierDirectoryRanks()` + `SupplierDirectoryRank`; on a read failure the old alphabetical list stays. The «Add supplier» path is unchanged.
+> * **Uniform person card** (`PersonCardView.xaml`): photo or initials, name, ≤3 muted lines, one big metric on the right - now on the Customers and Suppliers heads, and on the Doctors tab for the selected row (new grid row; card collapses until a row is picked - called out for the owner's review).
+>   **Edit/Photos… buttons stay exactly where they were - never inside the card (owner's word).** F-42 extra fields unchanged; receipt/PDF, layout and financial logic untouched.
+> * **Every button** (all four shared styles: Primary/Ghost/SidebarBrand/HeaderNav) dipped with an `IsPressed` trigger - 0.96 scale + opacity dip; no glow/tick/shake; success/failure stays with the existing status text.
+> * **Business date:** stays **the current local date** (`Clock.Today()` -> `TimeSource.Now`, D-92 rules; online-checked when reachable, PC clock otherwise). No owner-settable business date, no override key - verified none exists; nothing changed.
+> * New Part-7 pure-static story only: Linux sandbox has no dotnet; **`tools/check_repo.py` 156/156 PASS**; 60/60 focus-guard + 53/53 main-settings negative probes PASS;
+>   **2 new public assertions** (full-screen gate in QuietSettingsTests; FullscreenKey InlineData in MainSettingsSaveOutcomeTests) -> expected total **4383** (RUN-TESTS EXPECTED updated). Windows CI pending at time of writing - never claim green before the run; physical-Windows acceptance is open, as always.
+>
 > **v0.172.0 (Poppy `#8A3324`) — حصہ ۶ (پوری ایپ تھیم) — PT-132 / D-126 (owner «نیکسٹ», 2026-12-01; owner ruled 2026-12-01: Poppy stays the release colour and the default): the owner can now re-tint the whole app.**
 >
 > * Scope by owner's decision, nothing more: four palettes (Poppy = release colour/default — owner's 2026-12-01 ruling; Marigold, Neem, Neel = new coordinated choices),

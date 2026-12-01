@@ -118,6 +118,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -128,10 +129,23 @@
                                        Text="{Binding DoctorCountText}" Style="{StaticResource FieldHint}" />
                         </DockPanel>
 
-                        <Grid Grid.Row="1">
+                        <!-- the same shared person card customers and suppliers show (D-127);
+                             appears only when a doctor is picked -->
+                        <ContentControl Grid.Row="1" Margin="0,0,0,8"
+                                        Visibility="{Binding HasSelectedDoctor, Converter={StaticResource BoolToVis}}">
+                            <views:PersonCardView Name="{Binding SelectedDoctor.Name}"
+                                                  Caption="{Binding SelectedDoctor.PhoneLabel}"
+                                                  DetailLine="{Binding SelectedDoctor.BillsText}"
+                                                  DetailLine2="{Binding SelectedDoctor.LastBillLabel, StringFormat=Last bill: {0}}"
+                                                  Metric="{Binding SelectedDoctor.SalesText}" MetricLabel="Sales"
+                                                  PhotoSource="{Binding DoctorPhoto}" />
+                        </ContentControl>
+
+                        <Grid Grid.Row="2">
                         <DataGrid ItemsSource="{Binding Doctors}" IsReadOnly="True"
                                   AutoGenerateColumns="False" HeadersVisibility="Column"
-                                  GridLinesVisibility="Horizontal">
+                                  GridLinesVisibility="Horizontal"
+                                  SelectedItem="{Binding SelectedDoctor, Mode=TwoWay}">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="Photos" Width="85">
                                     <DataGridTemplateColumn.CellTemplate>

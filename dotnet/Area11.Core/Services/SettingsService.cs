@@ -276,6 +276,8 @@ public sealed class SettingsService
             return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
         if (key == FocusGuardService.GuardKey)
             return ServiceResult.Fail("Screen lock must use the audited owner settings path.");
+        if (key == FocusGuardService.FullscreenKey)
+            return ServiceResult.Fail("Full screen must use the audited owner settings path.");
         if (key == MasterFoundationSettings.ProfitShowMargins)
             return ServiceResult.Fail("Financial visibility must use the audited owner settings path.");
         if (key is "discount.billBasis" or "discount.blockBelowCost")
@@ -458,6 +460,7 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
 
     private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
         || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or "brand.appName" or "lockdown.focusGuard"
+            or "lockdown.fullscreen"
             or "startup.mode" or "discount.maxPercentCashier" or "discount.maxPercentManager" or MasterFoundationSettings.ProfitShowMargins;
 
     // Workbook applies prevalidated settings within its existing ONE transaction, never via nested Tx.
@@ -598,6 +601,11 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
         if (values.ContainsKey("lockdown.focusGuard") && actor?.IsOwner != true)
         {
             return ServiceResult.Fail("Only the owner can change the screen lock.");
+        }
+
+        if (values.ContainsKey("lockdown.fullscreen") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the full screen.");
         }
 
         // Owner's word (Nov 2026, reverses D-77): the window title shows his own app name.
@@ -1412,6 +1420,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // ---- Screen lockdown (owner's word, Nov 2026): off until the owner opts in; session.*
         // is the run's own silent telemetry (kill detection), never audited per write.
         Flag("lockdown.focusGuard", false);
+        Flag("lockdown.fullscreen", false);
         Text("session.lastUser", string.Empty);
         Text("session.lastStart", string.Empty);
         Text("session.lastSeen", string.Empty);

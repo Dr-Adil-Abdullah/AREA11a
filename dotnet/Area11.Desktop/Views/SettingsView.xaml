@@ -204,6 +204,12 @@
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <TextBlock Text="Area11 checks the saved screen-lock switch at window events and about every 5 seconds while idle. A read problem shows a warning and keeps the last verified choice; before the first verification it uses ON. It does not change the saved switch or your unsaved Settings form."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+                                <CheckBox Content="Full screen (kiosk) - not the screen lock"
+                                          IsChecked="{Binding FullscreenEnabled, Mode=TwoWay}"
+                                          Margin="0,12,0,0" />
+                                <TextBlock Text="When ticked, the shop window stays maximized and the taskbar stays hidden - and nothing else: no away detection, no prompts. It does not imply the screen lock, and the screen lock does not imply it. Tick both for a locked kiosk. The full screen takes effect when the shop window opens and at once when Settings saves."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
 

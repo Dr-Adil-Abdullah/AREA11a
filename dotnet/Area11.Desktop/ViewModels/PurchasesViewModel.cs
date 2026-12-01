@@ -362,6 +362,31 @@ public sealed class PurchasesViewModel : ObservableObject
         return access.Ok;
     }
 
+    /// <summary>
+    /// Portion 7 (D-127): related suppliers on top - the preferred ones first, then the ones with
+    /// genuine purchase history (freshest first) - and everybody else underneath in the usual name
+    /// order. **Nobody is hidden and nobody is refused.** A read problem leaves the ordinary
+    /// alphabetical list untouched.
+    /// </summary>
+    private IEnumerable<Supplier> OrderForPurchasePicker(List<Supplier> alphabetical)
+    {
+        var ranks = _services.Products.GetSupplierDirectoryRanks();
+        if (!ranks.Ok || ranks.Value is null)
+        {
+            return alphabetical;
+        }
+
+        var byId = ranks.Value.ToDictionary(row => row.SupplierId);
+
+        return alphabetical
+            .OrderBy(supplier => byId.TryGetValue(supplier.Id, out var rank)
+                ? (rank.IsPreferred ? 0 : 1)
+                : 2)
+            .ThenByDescending(supplier => byId.TryGetValue(supplier.Id, out var rank) ? rank.LastPurchasedAt : null,
+                StringComparer.Ordinal)
+            .ThenBy(supplier => supplier.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
     private void LoadLookups()
     {
         _lastLookupsSucceeded = false;
@@ -379,7 +404,7 @@ public sealed class PurchasesViewModel : ObservableObject
         }
         if (suppliers.Ok && suppliers.Value is not null)
         {
-            foreach (var supplier in suppliers.Value)
+            foreach (var supplier in OrderForPurchasePicker(suppliers.Value))
             {
                 Suppliers.Add(supplier);
             }

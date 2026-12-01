@@ -276,6 +276,18 @@ public partial class ShellWindow : Window
                 TaskbarHider.Hide();
             }
         }
+        else if (WantFullscreen(shell))
+        {
+            // Portion 7 (D-127): the ordinary full screen - identical chrome, no away handling.
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+
+            if (!_chromeHidden)
+            {
+                _chromeHidden = true;
+                TaskbarHider.Hide();
+            }
+        }
         else if (_chromeHidden)
         {
             _chromeHidden = false;
@@ -327,6 +339,33 @@ public partial class ShellWindow : Window
         {
             _skipInstantEpisode = true;
             WindowState = WindowState.Maximized;
+            return;
+        }
+
+        // Same pull-back for the ordinary full screen alone (no screen lock): a kiosk frame must
+        // not stay minimized. No episode, no box - the flag simply keeps the frame in front.
+        if (!App.IsSystemShutdown && !AllowClose && WindowState == WindowState.Minimized
+            && DataContext is ShellViewModel fullscreenShell && WantFullscreen(fullscreenShell))
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    /// <summary>
+    /// Portion 7 (D-127): the ordinary full screen is its own switch - no away detection, no
+    /// prompts, no kiosk coupling to the screen lock. A read problem falls back to OFF, so the
+    /// taskbar can never disappear silently.
+    /// </summary>
+    private static bool WantFullscreen(ShellViewModel shell)
+    {
+        try
+        {
+            return shell.Services.Settings.GetBool(FocusGuardService.FullscreenKey);
+        }
+        catch (Exception exception)
+        {
+            shell.Services.Log.Error("The full screen setting could not be read; the ordinary full screen is OFF.", exception);
+            return false;
         }
     }
 

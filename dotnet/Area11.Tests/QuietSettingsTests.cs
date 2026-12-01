@@ -52,6 +52,21 @@ public sealed class QuietSettingsTests
     }
 
     [Fact]
+    public void TheFullScreen_IsTheOwnerOnlyAuditedSwitch()
+    {
+        using var test = new TestDatabase();
+
+        // Not a runtime preference, not a UI flag - the ordinary full screen uses the same door
+        // as the screen lock: silent writes refused, staff refused, the owner audited.
+        Assert.False(test.Settings.SetUiOnly("lockdown.fullscreen", true).Ok);
+        Assert.False(test.Settings.Set("lockdown.fullscreen", true, TestData.Cashier(test)).Ok);
+        Assert.True(test.Settings.Set("lockdown.fullscreen", true, Owner).Ok);
+
+        Assert.Equal(1L, Rows(test, "settings_change"));
+        Assert.True(test.Settings.GetBool("lockdown.fullscreen"));
+    }
+
+    [Fact]
     public void AnUnknownPreference_IsRefusedAndNothingIsWritten()
     {
         using var test = new TestDatabase();
@@ -76,6 +91,7 @@ public sealed class QuietSettingsTests
         Assert.Contains("session.lastSeen", SettingsService.KnownKeys);
         Assert.Contains("session.cleanExit", SettingsService.KnownKeys);
         Assert.Contains("lockdown.focusGuard", SettingsService.KnownKeys);
+        Assert.Contains("lockdown.fullscreen", SettingsService.KnownKeys);
 
         var saved = test.Settings.SetMany(
             new Dictionary<string, object?>

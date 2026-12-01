@@ -39,6 +39,8 @@
                     <TextBlock Text="Supplier" Style="{StaticResource FieldLabel}" Margin="0,0,0,3" />
                     <ComboBox ItemsSource="{Binding Suppliers}" DisplayMemberPath="Name"
                               SelectedItem="{Binding SelectedSupplier, Mode=TwoWay}" />
+                    <TextBlock Text="Related suppliers first - preferred, then your purchase history (freshest first). Every supplier stays in the list."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,3,0,0" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2">

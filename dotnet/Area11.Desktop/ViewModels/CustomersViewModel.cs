@@ -52,6 +52,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private bool _booksMatch = true;
     private string _booksLabel = "Pick a customer to see the khata.";
     private string _nameText = string.Empty;
+    private string? _headerPhoto;
     private string _phoneText = string.Empty;
     private string _categoryText = string.Empty;
     private string _balanceText = "Rs 0";
@@ -366,6 +367,13 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _booksLabel, value);
     }
 
+    /// <summary>The cover photo of the shown customer, or null for initials (D-127 person card).</summary>
+    public string? HeaderPhoto
+    {
+        get => _headerPhoto;
+        private set => SetProperty(ref _headerPhoto, value);
+    }
+
     public string NameText
     {
         get => _nameText;
@@ -552,6 +560,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         BalanceText = Money.Format(data.StoredPaisa);
         BooksMatch = data.BooksMatch;
         BooksLabel = data.BooksLabel;
+
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Customer, new[] { Selected.Id });
+        HeaderPhoto = covers.TryGetValue(Selected.Id, out var cover) ? cover : null;
     }
 
     /// <summary>Opens the photo window for the customer whose khata is on the screen.</summary>
@@ -1066,6 +1077,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         HasCustomer = false;
         Lines.Clear();
         NameText = PhoneText = CategoryText = string.Empty;
+        HeaderPhoto = null;
         BalanceText = LimitText = LifetimeText = ProfitText = ReturnsText = "hidden";
         StarsText = PointsText = BillsText = LastBillText = "—";
         BooksMatch = false;

@@ -37,6 +37,12 @@ public partial class PosView : UserControl
         }));
     }
 
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        // Command clears the text; the caret goes straight back into the box for the next scan.
+        FocusSearchAfterAdd();
+    }
+
     private void OnAddToCartClick(object sender, RoutedEventArgs e)
     {
         // The command runs after Click. A successful add clears SearchText; a refusal does not.

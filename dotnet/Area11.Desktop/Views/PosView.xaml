@@ -50,10 +50,20 @@
                     <ColumnDefinition Width="*" /><ColumnDefinition Width="100" />
                     <ColumnDefinition Width="80" /><ColumnDefinition Width="116" />
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="MedicineSearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Search or scan here. Enter: exact barcode only. Down: matches. Shift+arrows: change section. Tab: next field.">
-                    <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding ScanCommand}" /></TextBox.InputBindings>
-                </TextBox>
+                <Grid Grid.Column="0">
+                    <TextBox x:Name="MedicineSearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="4,2,28,2"
+                             ToolTip="Search or scan here. Enter: exact barcode only. Down: matches. Shift+arrows: change section. Tab: next field.">
+                        <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding ScanCommand}" /></TextBox.InputBindings>
+                    </TextBox>
+                    <Button Content="&#215;" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Margin="0,0,2,0" Width="24" Height="24" Padding="0" FontSize="15" FontWeight="Bold"
+                            Style="{StaticResource GhostButton}" BorderThickness="0" BorderBrush="Transparent"
+                            Foreground="{StaticResource MutedBrush}"
+                            ToolTip="Clear the search" AutomationProperties.Name="Clear the search"
+                            Visibility="{Binding HasSearchText, Converter={StaticResource BoolToVis}}"
+                            Command="{Binding ClearSearchCommand}" Click="OnClearSearchClick" />
+                </Grid>
                 <ComboBox x:Name="UnitPicker" Grid.Column="1" ItemsSource="{Binding Units}" SelectedItem="{Binding Unit, Mode=TwoWay}"
                           Margin="8,0,0,0" ToolTip="Unit to add" />
                 <TextBox x:Name="AddQuantityBox" Grid.Column="2" Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}"

@@ -111,6 +111,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         AddCommand = new RelayCommand(AddToCart);
         ScanCommand = new RelayCommand(ScanBarcode);
         CloseSearchResultsCommand = new RelayCommand(() => IsSearchResultsOpen = false);
+        ClearSearchCommand = new RelayCommand(ClearSearch);
         ToggleCheckoutDetailsCommand = new RelayCommand(() => ShowCheckoutDetails = !ShowCheckoutDetails);
         ToggleParkedCartsCommand = new RelayCommand(() =>
         {
@@ -169,6 +170,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public RelayCommand ScanCommand { get; }
 
     public RelayCommand CloseSearchResultsCommand { get; }
+
+    /// <summary>The clear (×) symbol on the search box - portable for a scan gun or a mouse.</summary>
+    public RelayCommand ClearSearchCommand { get; }
     public RelayCommand ToggleCheckoutDetailsCommand { get; }
     public RelayCommand ToggleParkedCartsCommand { get; }
 
@@ -386,6 +390,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>True while the list below is a typo suggestion - the hint turns amber to say so.</summary>
+    /// <summary>True while the search box has text - the × symbol is shown exactly then.</summary>
+    public bool HasSearchText => SearchText.Trim().Length > 0;
+
     public bool IsSearchGuessing
     {
         get => _isSearchGuessing;
@@ -399,6 +406,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _searchText, value))
             {
+                OnPropertyChanged(nameof(HasSearchText));
                 FilterProducts();
             }
         }
@@ -890,6 +898,16 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
               "(galla) page and open the drawer - the counter works again the moment it is open.";
 
         OnPropertyChanged(nameof(IsBlocked));
+    }
+
+    private void ClearSearch()
+    {
+        // Empty text already clears the panel through FilterProducts; the guard only avoids a
+        // redundant pass when the box is already empty.
+        if (SearchText.Length > 0)
+        {
+            SearchText = string.Empty;
+        }
     }
 
     private void FilterProducts()

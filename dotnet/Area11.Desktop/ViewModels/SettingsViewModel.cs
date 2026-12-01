@@ -75,6 +75,7 @@ public sealed class SettingsViewModel : ObservableObject
     // ---- Cloud sync (F-48): the key is typed here but never read back onto the screen ----
     private StartupModeOption? _selectedStartupMode;
     private bool _focusGuardEnabled;
+    private bool _fullscreenEnabled;
     private bool _savingSettings;
     private readonly PostingAttemptGuard _mainSettingsAttempt = new();
     private string _mainSettingsHint = string.Empty;
@@ -139,6 +140,7 @@ public sealed class SettingsViewModel : ObservableObject
         "session.idleHours",
         "startup.mode",
         "lockdown.focusGuard",
+        "lockdown.fullscreen",
         "printer.name",
         "printer.autoPrint",
         "printer.autoCut",
@@ -310,6 +312,17 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _focusGuardEnabled;
         set => SetProperty(ref _focusGuardEnabled, value);
+    }
+
+    /// <summary>
+    /// Ordinary full screen, NOT the focus guard (Portion 7, D-127): the shop frame stays
+    /// maximized and the taskbar stays hidden - nothing else. Independent of the screen lock;
+    /// off until the owner opts in. Owner-only, audited (the Settings path), like the screen lock.
+    /// </summary>
+    public bool FullscreenEnabled
+    {
+        get => _fullscreenEnabled;
+        set => SetProperty(ref _fullscreenEnabled, value);
     }
 
     public StartupModeOption? SelectedStartupMode
@@ -912,6 +925,7 @@ public sealed class SettingsViewModel : ObservableObject
         SelectedStartupMode = StartupModeOptions.FirstOrDefault(option => option.Key == startupMode)
                               ?? StartupModeOptions[0];
         FocusGuardEnabled = settings.GetBool(FocusGuardService.GuardKey);
+        FullscreenEnabled = settings.GetBool(FocusGuardService.FullscreenKey);
 
         // The clock line (v0.35.0, D-92). It says where the time comes from and how far the two
         // clocks were apart when Area11 last looked - a shop whose PC is a day out must see it here.
@@ -1232,6 +1246,7 @@ public sealed class SettingsViewModel : ObservableObject
         if (form is null) { SetStatus("Refresh Settings and review the form before saving.", true); return; }
         var startupChoice = SelectedStartupMode;
         var focusChoice = FocusGuardEnabled;
+        var fullscreenChoice = FullscreenEnabled;
         var canChangeStartup = CanChangeStartup;
 
         var paper = SelectedPaper;
@@ -1513,13 +1528,39 @@ public sealed class SettingsViewModel : ObservableObject
                 focusNote = " Screen lock: " + (focusChoice ? "on." : "off.");
             }
 
+            var fullscreenNote = string.Empty;
+            if (canChangeStartup && fullscreenChoice != form.GetBool(FocusGuardService.FullscreenKey))
+            {
+                var fullscreen = _services.Settings.SaveEditForm(new Dictionary<string, object?> { [FocusGuardService.FullscreenKey] = fullscreenChoice }, _user, form);
+                if (!fullscreen.Ok)
+                {
+                    _editForm = null;
+                    laterFailure = "Full screen result: " + fullscreen.Error;
+                    SetMainSettingsHint(savedStages + " " + laterFailure
+                        + " The Save sequence stopped. Verify the completed and unfinished stages before reopening; do not repeat Save.");
+                    SetStatus(_mainSettingsHint, true); return;
+                }
+                savedStages += " Full screen SAVED.";
+                if (fullscreen.SettingsEdit is not { } fullscreenReceipt || fullscreenReceipt.GetBool(FocusGuardService.FullscreenKey) != fullscreenChoice)
+                    throw new InvalidOperationException("The full screen receipt is missing or mismatched.");
+                form = fullscreenReceipt;
+                _editForm = form;
+                _fullscreenEnabled = fullscreenChoice;
+                // Apply the committed switch before a property/status subscriber can throw.
+                LockdownChromeChanged?.Invoke();
+                OnPropertyChanged(nameof(FullscreenEnabled));
+                fullscreenNote = " Full screen: " + (fullscreenChoice ? "on." : "off.");
+            }
+
             SetMainSettingsHint(string.Empty);
             SetStatus($"SAVED. Paper {primaryReceipt.GetInt("printer.width")} mm, printing " +
                 (primaryReceipt.GetBool("printer.autoPrint", true) ? "automatic." : "manual (use the button on the counter screen).")
-                + cloudNote + startupNote + focusNote, false);
+                + cloudNote + startupNote + focusNote + fullscreenNote, false);
             RequireMainSettingsHandoff(form);
             if (focusNote.Length > 0 && FocusGuardEnabled != focusChoice)
                 throw new InvalidOperationException("The saved screen-lock choice was not retained.");
+            if (fullscreenNote.Length > 0 && FullscreenEnabled != fullscreenChoice)
+                throw new InvalidOperationException("The saved full screen choice was not retained.");
             _mainSettingsAttempt.CompleteReset();
         }
         catch (Exception exception)

@@ -79,37 +79,23 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
-                      <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{Binding NameText}" Style="{StaticResource SectionTitle}" FontSize="16" />
-                                <DockPanel Margin="0,2,0,0">
-                                    <TextBlock Text="{Binding AgencyText}" Style="{StaticResource FieldHint}"
-                                               Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding PhoneText}" Style="{StaticResource FieldHint}" />
-                                </DockPanel>
-                                <TextBlock Text="{Binding ActivityText}" Style="{StaticResource FieldHint}" />
-                                <TextBlock Text="{Binding LastPurchaseText}" Style="{StaticResource FieldHint}" />
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                <TextBlock Text="{Binding PayableText}" Style="{StaticResource MetricValue}"
-                                           HorizontalAlignment="Right" />
-                                <TextBlock Text="{Binding PayableLabel}" Style="{StaticResource MetricLabel}"
-                                           HorizontalAlignment="Right" />
-                            </StackPanel>
-                        </Grid>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <views:PersonCardView Name="{Binding NameText}"
+                                              Metric="{Binding PayableText}" MetricLabel="{Binding PayableLabel}"
+                                              DetailLine="{Binding ActivityText}"
+                                              DetailLine2="{Binding LastPurchaseText}"
+                                              PhotoSource="{Binding HeaderPhoto}">
+                            <views:PersonCardView.Caption>
+                                <MultiBinding StringFormat="{}{0}    {1}">
+                                    <Binding Path="AgencyText" />
+                                    <Binding Path="PhoneText" />
+                                </MultiBinding>
+                            </views:PersonCardView.Caption>
+                        </views:PersonCardView>
 
                         <!-- the owner's own questions (F-42): shown only when he has made any -->
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />
-                      </StackPanel>
-                    </Border>
+                    </StackPanel>
 
                     <Border Grid.Row="1" Style="{StaticResource Card}" Padding="14">
                         <Grid>

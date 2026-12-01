@@ -36,6 +36,8 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     private RepAccess? _access;
     private string _statusText = "Pick a company to write down who visits you and on which day.";
     private bool _isStatusError;
+    private DoctorRow? _selectedDoctor;
+    private string? _doctorPhoto;
     private string _doctorCountText = "0 doctors";
     private string _customerCountText = "0 customers";
 
@@ -145,6 +147,35 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     // ------------------------------ the doctors ------------------------------
 
     public ObservableCollection<DoctorRow> Doctors { get; } = new();
+
+    /// <summary>The picked doctor (the shared person card, D-127). Null = the card draws nothing.</summary>
+    public DoctorRow? SelectedDoctor
+    {
+        get => _selectedDoctor;
+        set
+        {
+            if (SetProperty(ref _selectedDoctor, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedDoctor));
+                DoctorPhoto = null;
+
+                if (value is not null)
+                {
+                    var covers = _services.Photos.CoversFor(_user, PhotoEntity.Customer, new[] { value.DoctorId });
+                    DoctorPhoto = covers.TryGetValue(value.DoctorId, out var cover) ? cover : null;
+                }
+            }
+        }
+    }
+
+    public bool HasSelectedDoctor => SelectedDoctor is not null;
+
+    /// <summary>The cover photo of the picked doctor, or null for initials.</summary>
+    public string? DoctorPhoto
+    {
+        get => _doctorPhoto;
+        private set => SetProperty(ref _doctorPhoto, value);
+    }
 
     public string DoctorCountText
     {
@@ -270,7 +301,9 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     {
         var doctors = _services.Reps.ListDoctors(_user);
 
+        var keepDoctor = SelectedDoctor?.DoctorId;
         Doctors.Clear();
+        SelectedDoctor = null;
 
         if (!doctors.Ok || doctors.Value is null)
         {
@@ -288,6 +321,7 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
         }
 
         HasDoctors = Doctors.Count > 0;
+        SelectedDoctor = Doctors.FirstOrDefault(row => row.DoctorId == keepDoctor) ?? Doctors.FirstOrDefault();
 
         var withBills = doctors.Value.Count(row => row.Bills > 0);
         DoctorCountText = Doctors.Count + (Doctors.Count == 1 ? " doctor" : " doctors")

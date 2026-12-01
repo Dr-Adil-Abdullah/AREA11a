@@ -92,6 +92,7 @@ VIEW_MODEL_OF = {
     "BarcodeWindow.xaml": "BarcodeListViewModel",
     "CatalogWindow.xaml": "CatalogWindowViewModel",
     "DoctorsView.xaml": "DoctorsViewModel",
+    "PersonCardView.xaml": None,
     "LanView.xaml": "LanViewModel",
     "TaxView.xaml": "TaxViewModel",
     "HardwareView.xaml": "HardwareViewModel",
@@ -1818,6 +1819,39 @@ def check_bindings() -> None:
 
     for view_name, vm_name in VIEW_MODEL_OF.items():
         view_path = DOTNET / "Area11.Desktop/Views" / view_name
+
+        if vm_name is None:
+            # A reusable look with no VM of its own (PersonCardView, portion 7): check its bindings
+            # against the control's own DependencyProperties.
+            if not view_path.exists():
+                fail(f"view missing for {view_name}")
+                continue
+
+            code_path = DOTNET / "Area11.Desktop/Views" / view_name.replace(".xaml", ".xaml.cs")
+            code_text = code_path.read_text(encoding="utf-8") if code_path.exists() else ""
+            text = view_path.read_text(encoding="utf-8")
+            legal = set(re.findall(r"public\s+static\s+readonly\s+DependencyProperty\s+(\w+)Property", code_text))
+            checked_local = 0
+
+            for _, path in _bindings_in(text):
+                name = path.split(".")[0].strip()
+
+                if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
+                    continue
+
+                if not re.fullmatch(r"[A-Za-z_]\w*", name):
+                    continue
+
+                checked_local += 1
+                checked += 1
+
+                if name not in legal:
+                    problems += 1
+                    fail(f"{view_name}: binding {{Binding {name}}} is not a DependencyProperty of the control")
+
+            row_types += checked_local
+            continue
+
         vm_path = DOTNET / "Area11.Desktop/ViewModels" / f"{vm_name}.cs"
 
         if not view_path.exists() or not vm_path.exists():

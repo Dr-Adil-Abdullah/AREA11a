@@ -54,6 +54,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _statusText = "Pick a supplier, or search by name, agency or phone.";
     private bool _isStatusError;
     private string _nameText = string.Empty;
+    private string? _headerPhoto;
     private string _agencyText = "-";
     private string _phoneText = "-";
     private string _payableText = "Rs 0";
@@ -323,6 +324,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _booksLabel, value);
     }
 
+    /// <summary>The cover photo of the shown supplier, or null for initials (D-127 person card).</summary>
+    public string? HeaderPhoto
+    {
+        get => _headerPhoto;
+        private set => SetProperty(ref _headerPhoto, value);
+    }
+
     public string NameText
     {
         get => _nameText;
@@ -481,6 +489,9 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         CreditedText = data.Summary.CreditedText;
         ActivityText = data.Summary.ActivityText;
         LastPurchaseText = "Last purchase: " + data.Summary.LastPurchaseLabel;
+
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Supplier, new[] { Selected.Id });
+        HeaderPhoto = covers.TryGetValue(Selected.Id, out var cover) ? cover : null;
 
         foreach (var line in data.Lines)
         {
@@ -1029,6 +1040,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         HasSupplier = false;
         Movements.Clear();
         NameText = string.Empty;
+        HeaderPhoto = null;
         AgencyText = PhoneText = ActivityText = LastPurchaseText = "—";
         PayableText = PayableLabel = PurchasesText = PaidText = CreditedText = "hidden";
         BooksLabel = "Select a supplier with current Supplier access.";

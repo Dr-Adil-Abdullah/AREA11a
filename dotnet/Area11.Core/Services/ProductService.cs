@@ -2055,6 +2055,34 @@ ORDER BY s.name COLLATE NOCASE, s.id;");
         }
     }
 
+    /// <summary>
+    /// Portion 7 (D-127): every supplier with at least one directory row (preferred mark or a
+    /// genuine purchase behind it), with the freshest history stamp. The Purchases page uses this
+    /// only to order its picker - the preferred suppliers first, then real history, everyone else
+    /// underneath in the usual name order. **Nobody becomes unreachable and nothing is refused.**
+    /// A read problem answers an empty list with a log line - the picker then stays alphabetical.
+    /// </summary>
+    public ServiceResult<List<SupplierDirectoryRank>> GetSupplierDirectoryRanks()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var rows = _db.Query<SupplierDirectoryRank>(connection, @"
+SELECT d.supplier_id AS supplierId,
+       MAX(d.is_preferred) AS isPreferred,
+       MAX(d.last_purchased_at) AS lastPurchasedAt
+FROM product_supplier_directory d
+GROUP BY d.supplier_id
+ORDER BY d.supplier_id;");
+            return ServiceResult<List<SupplierDirectoryRank>>.Success(rows);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The supplier directory ranks could not be loaded.", exception);
+            return ServiceResult<List<SupplierDirectoryRank>>.Fail("The supplier directory could not be loaded.");
+        }
+    }
+
     /// <summary>Managed units used by product stock and descriptive strength fields.</summary>
     public ServiceResult<List<Unit>> GetUnits(bool activeOnly = true)
     {
