@@ -39,11 +39,11 @@
 - Cart selection اور unit edit-concurrency کے lexical contracts سب PASS (negative mutations مسترد) — ان contracts کو میں نے بغیر تبدیل کیے برقرار رکھا۔
 - Bundle syntax: تمام ترمیم شدہ فائیلیں balanced braces/parens؛ XAML parsed OK۔
 
-**ثابت نہیں ہوا (یہاں Windows نہیں):**
+**v0.171.0 کے درست ثبوت:**
 
-- v0.171.0 کا اصل Windows build + ٹیسٹ — **push کے بعد CI چلے گا** (اس رپورٹ کے وقت pending؛ تفصیل بعد میں درج ہوگی)۔
-- WPF قبولیت: چھوٹے بٹن کی کلک ایریا، ٹیکسٹ کی چوڑائی/DPI، Tab آرڈر، صفر-تصدیق دیالوگ کا عملی برتاؤ، اسٹاک پیغام کی وضاحت۔
-- **متوقع کل cases = 4368** (4351 + 17 نئے public cases، `QuantityStepTests.cs`: helper منطق، migration seed، AddUnit/UpdateUnit تصدیق و whole-only قوانین)۔
+- **Windows CI رن 46683906821 (commit `2271b71`) — کامیاب:** Release build + synthetic suite؛ **4368 passed، 0 failed، 0 skipped**۔ (دو ابتدائی push رنز — 46681111743، 46682942012 — سرخ رہے؛ وجہ: نئے whole-only قانون نے ۲ پرانے public cases منسوخ کیے اور میرے اپنے helper/test کی دو غلطیاں؛ وراثتی whole-only مرمت اور `WithinStock` کے negative guard کے ساتھ اب سبز۔)
+- **Physical قبولیت (اس sandbox میں ناممکن) باقی:** WPF — چھوٹے بٹن کی کلک ایریا، ٹیکسٹ کی چوڑائی/DPI، Tab آرڈر، صفر-تصدیق دیالوگ کا عملی برتاؤ، اسٹاک پیغام کی وضاحت۔ مالک کے اصل PC پر دیکھا جانا باقی ہے۔
+- **کل cases = 4368** (4351 + 17 نئے public cases) — «توقع» نہیں؛ CI رن 46683906821 پر ثابت شدہ۔
 
 **مالی راستے بالکل اصل:** sale quote / posting / D-93 / تاریخی بل / ڈرافٹس / رسید — کوئی فارمولا نہیں چھیڑا؛ صرف مقدار کی موجودہ-کارٹ درستگی بڑھی۔
 

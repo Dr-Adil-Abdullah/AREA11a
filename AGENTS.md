@@ -604,7 +604,8 @@ tests through the public service methods and a real bill in `TestDatabase`.
 > * Manage units gained the step field (core `ProductService.AddUnit/UpdateUnit` accept `qtyStep`, default 0.25; D-125 validation).
 >   Box/strip move as whole packs (step 1); the typed box is unrestricted decimals. No financial formula, quote or posting path changed.
 > * New Core projection `QuantityStep` (pure logic); 17 new public cases (`QuantityStepTests.cs`) — expected total 4368;
->   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156. Windows acceptance open, as always.
+>   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156.
+>   Windows CI run 46683906821 = SUCCESS (Release build + 4368/4368 cases, SKIP: 0). Physical-Windows acceptance is still open, as always.
 >
 > **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
 >
