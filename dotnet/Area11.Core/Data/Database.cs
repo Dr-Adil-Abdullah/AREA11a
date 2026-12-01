@@ -17,6 +17,9 @@ public sealed class Database
     private readonly bool _durable;
     private int _journalReady;
     private SqliteTransaction? _transaction;
+    // Sync-only unit of work. A reentrant monitor rejects same-thread nested Tx and serializes
+    // other callers on this Database instance; no ambient transaction is lent to another connection.
+    private readonly object _transactionGate = new();
 
     static Database()
     {
@@ -38,6 +41,7 @@ public sealed class Database
     public Database(string? filePath = null, bool pooling = true, bool durable = true)
     {
         _durable = durable;
+        Sessions = new Area11.Core.Services.AuthenticatedSessionService(this);
 
         FilePath = string.IsNullOrWhiteSpace(filePath) ? AppPaths.DatabaseFile : filePath;
         // The mode is read here too: a main counter keeps the rollback journal on its OWN disk,
@@ -75,6 +79,9 @@ public sealed class Database
     }
 
     public string FilePath { get; }
+
+    /// <summary>Enabled once by Desktop composition;no configuration switch can turn it off.</summary>
+    public Area11.Core.Services.AuthenticatedSessionService Sessions { get; }
 
     /// <summary>WAL on a local disk, rollback journal over the LAN - see <see cref="StoragePlan"/>.</summary>
     public StoragePlan Plan { get; }
@@ -125,56 +132,155 @@ public sealed class Database
         return connection;
     }
 
+    // Every command is associated with a transaction ONLY when that transaction owns this exact
+    // connection. A separately opened connection must never receive a foreign transaction.
+    private SqliteTransaction? TransactionFor(SqliteConnection connection) =>
+        ReferenceEquals(_transaction?.Connection, connection) ? _transaction : null;
+
+    private T Command<T>(SqliteConnection connection, Func<SqliteTransaction?, T> command)
+    {
+        lock (_transactionGate) return command(TransactionFor(connection));
+    }
+
     public int Execute(SqliteConnection connection, string sql, object? parameters = null) =>
-        connection.Execute(sql, parameters, _transaction);
+        Command(connection, transaction => connection.Execute(sql, parameters, transaction));
 
     public List<T> Query<T>(SqliteConnection connection, string sql, object? parameters = null) =>
-        connection.Query<T>(sql, parameters, _transaction).ToList();
+        Command(connection, transaction => connection.Query<T>(sql, parameters, transaction).ToList());
 
     public T? QuerySingle<T>(SqliteConnection connection, string sql, object? parameters = null) =>
-        connection.QueryFirstOrDefault<T>(sql, parameters, _transaction);
+        Command(connection, transaction => connection.QueryFirstOrDefault<T>(sql, parameters, transaction));
 
     public object? Scalar(SqliteConnection connection, string sql, object? parameters = null) =>
-        connection.ExecuteScalar(sql, parameters, _transaction);
+        Command(connection, transaction => connection.ExecuteScalar(sql, parameters, transaction));
 
     public long NextId(SqliteConnection connection) =>
-        connection.ExecuteScalar<long>("SELECT last_insert_rowid();", null, _transaction);
+        Command(connection, transaction => connection.ExecuteScalar<long>("SELECT last_insert_rowid();", null, transaction));
 
-    /// <summary>All-or-nothing write. Nested calls are a programming error, not a silent bug.</summary>
-    public T Tx<T>(Func<SqliteConnection, T> work)
+    /// <summary>
+    /// Synchronous read unit: reuse this caller's active Tx connection, otherwise own/dispose a new
+    /// one. A borrowed connection must not be closed, returned, retained or used asynchronously.
+    /// Never wait inside the callback for another thread to call this Database (the gate is held).
+    /// This does not make an outside-Tx multi-query read a coherent SQLite snapshot.
+    /// </summary>
+    public T Read<T>(Func<SqliteConnection, T> read)
     {
-        if (_transaction is not null)
+        lock (_transactionGate)
         {
-            throw new InvalidOperationException("A database transaction is already open; do not nest Tx calls.");
+            if (_transaction is not null)
+                return read(_transaction.Connection ?? throw new InvalidOperationException("The transaction connection is closed."));
+            using var connection = Open();
+            return read(connection);
         }
+    }
 
-        using var connection = Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        _transaction = transaction;
-
-        try
+    /// <summary>One coherent synchronous read snapshot. Nested readers borrow the caller's
+    /// transaction;no callback/connection may escape. Query-only blocks accidental writes. This
+    /// is not a reservation: a later write still needs an in-Tx expected-state comparison.</summary>
+    public T Snapshot<T>(Func<SqliteConnection, T> read)
+    {
+        lock (_transactionGate)
         {
-            var result = work(connection);
-            transaction.Commit();
-            return result;
-        }
-        catch
-        {
+            if (_transaction is not null)
+                return read(_transaction.Connection ?? throw new InvalidOperationException("The transaction connection is closed."));
+            using var connection = Open();
+            using var mode = connection.CreateCommand();
+            mode.CommandText = "PRAGMA query_only=ON;";
+            mode.ExecuteNonQuery();
             try
             {
-                transaction.Rollback();
+                using var transaction = connection.BeginTransaction(deferred: true);
+                _transaction = transaction;
+                _readSnapshot = true;
+                try
+                {
+                    var result = read(connection);
+                    transaction.Commit();
+                    return result;
+                }
+                finally { _transaction = null; _readSnapshot = false; }
             }
-            catch (InvalidOperationException)
+            finally
             {
-                // The connection already rolled back (for example a failing statement);
-                // the original exception is the useful one, so it is rethrown below.
+                // Query-only is connection state;never return it enabled to the connection pool.
+                mode.CommandText = "PRAGMA query_only=OFF;";
+                mode.ExecuteNonQuery();
+            }
+        }
+    }
+
+    private bool _readSnapshot;
+
+    internal void RequireWriteTransaction(SqliteConnection connection)
+    {
+        if (_readSnapshot || _transaction is null || !ReferenceEquals(_transaction.Connection, connection))
+            throw new InvalidOperationException("Edit comparison must run inside its write transaction.");
+    }
+
+    // Canonical row values,not display models/masked costs/timestamps alone. Fixed SQL comes only
+    // from EditConcurrency. Length/escaping/type/null boundaries are preserved by JSON encoding.
+    internal string Fingerprint(SqliteConnection connection, string sql, int id, string? entity = null) =>
+        Command(connection, transaction =>
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            if (sql.Contains("@id", StringComparison.Ordinal)) command.Parameters.AddWithValue("@id", id);
+            if (sql.Contains("@entity", StringComparison.Ordinal)) command.Parameters.AddWithValue("@entity", (object?)entity ?? DBNull.Value);
+            using var reader = command.ExecuteReader();
+            var rows = new List<object?[]>();
+            while (reader.Read())
+            {
+                var row = new object?[reader.FieldCount];
+                for (var i = 0; i < row.Length; i++) row[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                rows.Add(row);
+            }
+            return System.Text.Json.JsonSerializer.Serialize(rows);
+        });
+
+    /// <summary>All-or-nothing synchronous write. Nested calls are a programming error.
+    /// Do not return tasks or wait for another thread to call this Database while this gate is held.</summary>
+    public T Tx<T>(Func<SqliteConnection, T> work, TransactionOutcome? outcome = null)
+    {
+        lock (_transactionGate)
+        {
+            if (outcome is not null) { outcome.WorkStarted = false; outcome.CommitAttempted = false; outcome.RollbackConfirmed = false; }
+            if (_transaction is not null)
+            {
+                throw new InvalidOperationException("A database transaction is already open; do not nest Tx calls.");
             }
 
-            throw;
-        }
-        finally
-        {
-            _transaction = null;
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            _transaction = transaction;
+
+            try
+            {
+                if (outcome is not null) outcome.WorkStarted = true;
+                var result = work(connection);
+                if (outcome is not null) outcome.CommitAttempted = true;
+                transaction.Commit();
+                return result;
+            }
+            catch
+            {
+                try
+                {
+                    transaction.Rollback();
+                    if (outcome is not null) outcome.RollbackConfirmed = true;
+                }
+                catch (InvalidOperationException)
+                {
+                    // The connection already rolled back (for example a failing statement);
+                    // the original exception is the useful one, so it is rethrown below.
+                }
+
+                throw;
+            }
+            finally
+            {
+                _transaction = null;
+            }
         }
     }
 

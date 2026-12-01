@@ -25,6 +25,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
 
     private bool _hasShift;
+    private bool _accessAllowed;
+    private bool _canSeePeople;
+    private bool _pageLoaded;
     private string _headerText = "The drawer is closed.";
     private string _previousClosingText = string.Empty;
     private string _floatText = "Rs 0";
@@ -55,7 +58,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         OpenCommand = new RelayCommand(OpenShift);
         CloseCommand = new RelayCommand(CloseShift);
         HandoverCommand = new RelayCommand(HandOver);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintSlipCommand = new RelayCommand(PrintSlip);
+        WhatsAppCommand = new RelayCommand(SendSlipOnWhatsApp);
         RefreshCommand = new RelayCommand(Load);
 
         Load();
@@ -63,11 +68,16 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<ShiftMoney> History { get; } = new();
 
+    /// <summary>Portion 14: every difference that needed a reason - stage, numbers, who, why.</summary>
+    public ObservableCollection<ShiftDiscrepancy> Discrepancies { get; } = new();
+
     /// <summary>Everybody who could take the drawer - the signed-in person is not in this list.</summary>
     public ObservableCollection<User> NextPeople { get; } = new();
 
     /// <summary>Who counted a drawer in the last 30 days and how far each one landed (F-56).</summary>
     public ObservableCollection<ShiftPersonSummary> PeopleSummary { get; } = new();
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand OpenCommand { get; }
 
@@ -79,10 +89,13 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     /// <summary>Print the last handover slip again - the paper gets lost, the record does not.</summary>
     public RelayCommand PrintSlipCommand { get; }
 
+    /// <summary>Portion 12: the handover slip as WhatsApp text plus a PDF the owner attaches by hand.</summary>
+    public RelayCommand WhatsAppCommand { get; }
+
     public RelayCommand RefreshCommand { get; }
 
     /// <summary>The till is money: the page needs the Cash / shifts permission (owner always has it).</summary>
-    public bool CanWork => _services.Permissions.Can(_user, Modules.Cash);
+    public bool CanWork => _accessAllowed;
 
     public bool IsBlocked => !CanWork;
 
@@ -137,7 +150,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     /// even when the cashier is allowed to open the till. The service enforces the same rule, so a
     /// hidden card and a refused call can never disagree.
     /// </summary>
-    public bool CanSeePeople => _user.CanManage;
+    public bool CanSeePeople => _canSeePeople;
 
     /// <summary>The sentence under the table: how many shifts, how many people, and what it found.</summary>
     public string PeopleSummaryText
@@ -244,12 +257,22 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        _pageLoaded = false;
+        var page = _services.Shifts.Page(_user);
+        if (!page.Ok || page.Value is null)
+        {
+            ClearSensitiveData();
+            SetStatus(page.Error ?? "The drawer could not be read; its state is unknown.", true);
+            return;
+        }
+        SetAccess(true, page.Value.CanSeePeople);
         HandoverNote = SessionHandover.Read(_services.Settings);
         OnPropertyChanged(nameof(HasHandoverNote));
 
-        var current = _services.Shifts.Current();
+        var current = page.Value.Current;
 
         HasShift = current is not null;
+        OpenFloatText = string.Empty;
 
         if (current is null)
         {
@@ -264,7 +287,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
             DrawingsText = "Rs 0";
             ExpectedText = "Rs 0";
 
-            var previous = _services.Shifts.LastCounted();
+            var previous = page.Value.Previous;
 
             if (previous?.ActualPaisa is long counted)
             {
@@ -297,21 +320,53 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
         History.Clear();
 
-        foreach (var row in _services.Shifts.History())
+        foreach (var row in page.Value.History)
         {
             History.Add(row);
         }
+
+        Discrepancies.Clear();
+
+        foreach (var row in page.Value.Discrepancies)
+        {
+            Discrepancies.Add(row);
+        }
+        _pageLoaded = true;
     }
 
     /// <summary>
-    /// The next person must be on the staff list, switched on, and somebody else. The service
-    /// refuses an inactive account or one without the cash permission; this list only shows the
-    /// people who could actually take the drawer, so the page cannot offer a choice that fails.
+    /// Current Cash reader gets active other people only. Recipient Cash permission is still
+    /// validated by Handover at posting time; appearing here is not proof of eligibility.
     /// </summary>
+    public void RefreshPeople()
+    {
+        var wasAllowed = _accessAllowed;
+        if (!UpdateAccess()) return;
+        if (!wasAllowed) Load();
+        else LoadPeople();
+    }
+
+    /// <summary>Exact committed handover artifact, not a newly recomputed drawer balance.
+    /// Like the original slip/WhatsApp route, current Cash access is required after the dialog.</summary>
+    private void PrintWindows()
+    {
+        if (!UpdateAccess()) return;
+        var handover = _lastHandover;
+        if (handover is null) { SetStatus("Hand the drawer over first.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services, () =>
+        {
+            var access = _services.Shifts.CheckAccess(_user);
+            return !access.Ok
+                ? ServiceResult<ReceiptDocument>.Fail(access.Error ?? "Current Cash access is required.")
+                : ServiceResult<ReceiptDocument>.Success(_services.HandoverSlips.Build(handover));
+        });
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
     private void LoadPeople()
     {
         var keeper = SelectedPerson?.Id;
-        var people = _services.Auth.ListUsers();
+        var people = _services.Auth.ListHandoverPeople(_user);
 
         NextPeople.Clear();
 
@@ -364,6 +419,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     private void HandOver()
     {
+        if (!UpdateAccess()) return;
         if (SelectedPerson is null)
         {
             SetStatus("Choose who is taking the drawer.", true);
@@ -393,6 +449,12 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         SessionHandover.Clear(_services.Settings);
         Load();
 
+        if (!_pageLoaded || !UpdateAccess())
+        {
+            SetStatus("Handover SAVED, but the drawer page/access could not refresh. Do not hand over again; refresh to check.", true);
+            return;
+        }
+
         // The money has already moved, so a printer that is off must not look like a failed
         // handover: the sentence says both things separately.
         var printed = _services.Printer.Print(_services.HandoverSlips.Build(handover));
@@ -406,6 +468,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     private void PrintSlip()
     {
+        if (!UpdateAccess()) return;
         if (_lastHandover is null)
         {
             SetStatus("Hand the drawer over first - there is no slip to print yet.", true);
@@ -420,8 +483,28 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
             !printed.Ok);
     }
 
+    /// <summary>
+    /// The handover slip to WhatsApp: the saved in-memory result as text and the same PDF.
+    /// Current Cash access is rechecked; this is not a fresh database reconstruction or artifact recall.
+    /// </summary>
+    private void SendSlipOnWhatsApp()
+    {
+        if (!UpdateAccess()) return;
+        if (_lastHandover is null)
+        {
+            SetStatus("Hand the drawer over first - there is no slip to send yet.", true);
+            return;
+        }
+
+        var document = _services.HandoverSlips.Build(_lastHandover);
+        var sent = WhatsAppFlow.Send(_services, null, document.PlainText,
+            document.Title, document.Lines.Select(line => line.Text), "handover-slip.pdf");
+        SetStatus(sent.Message, !sent.Ok);
+    }
+
     private void OpenShift()
     {
+        if (!UpdateAccess()) return;
         if (!Money.TryParse(OpenFloatText, out var rupees) || rupees < 0)
         {
             SetStatus("Type the cash you are starting with, for example 5000.", true);
@@ -441,11 +524,13 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         SessionHandover.Clear(_services.Settings);
         Load();
 
-        SetStatus("Shift opened with " + result.Value.FloatLabel + ".", false);
+        SetStatus(_pageLoaded ? "Shift opened with " + result.Value.FloatLabel + "."
+            : "Opening SAVED, but the drawer page could not refresh. Do not open again; refresh to check.", !_pageLoaded);
     }
 
     private void CloseShift()
     {
+        if (!UpdateAccess()) return;
         if (!Money.TryParse(ActualText, out var rupees) || rupees < 0)
         {
             SetStatus("Count the drawer and type the total cash, for example 12450.", true);
@@ -466,8 +551,63 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         SessionHandover.Clear(_services.Settings);
         Load();
 
-        SetStatus("Shift closed. Expected " + closed.ExpectedLabel + ", counted " + closed.ActualLabel
-                  + " - " + closed.DifferenceLabel + ".", !closed.IsExact);
+        SetStatus(_pageLoaded ? "Shift closed. Expected " + closed.ExpectedLabel + ", counted " + closed.ActualLabel
+                  + " - " + closed.DifferenceLabel + "."
+            : "Closing SAVED, but the drawer page could not refresh. Do not close again; refresh to check.", !_pageLoaded || !closed.IsExact);
+    }
+
+    private bool UpdateAccess()
+    {
+        var access = _services.Shifts.CheckAccess(_user);
+        if (!access.Ok)
+        {
+            SetAccess(false, false);
+            ClearSensitiveData();
+            SetStatus(access.Error ?? "Current Cash permission is required.", true);
+            return false;
+        }
+        var seniorChanged = _canSeePeople != access.Value;
+        SetAccess(true, access.Value);
+        if (seniorChanged)
+        {
+            PeopleSummary.Clear();
+            PeopleSummaryText = string.Empty;
+            if (CanSeePeople) LoadPeopleSummary();
+        }
+        return true;
+    }
+
+    private void SetAccess(bool allowed, bool senior)
+    {
+        if (SetProperty(ref _accessAllowed, allowed, nameof(CanWork)))
+        {
+            OnPropertyChanged(nameof(IsBlocked));
+            OnPropertyChanged(nameof(CanHandover));
+        }
+        SetProperty(ref _canSeePeople, senior, nameof(CanSeePeople));
+    }
+
+    private void ClearSensitiveData()
+    {
+        SetAccess(false, false);
+        _pageLoaded = false;
+        HasShift = false;
+        HeaderText = "Drawer state is not confirmed. Refresh before making changes.";
+        PreviousClosingText = string.Empty;
+        FloatText = CashSalesText = CollectionsText = SupplierInText = SupplierOutText = RefundsText
+            = ExpensesText = DrawingsText = ExpectedText = "hidden";
+        OpenFloatText = ActualText = HandoverCashText = string.Empty;
+        HandoverNote = string.Empty;
+        OnPropertyChanged(nameof(HasHandoverNote));
+        History.Clear();
+        Discrepancies.Clear();
+        NextPeople.Clear();
+        SelectedPerson = null;
+        PeopleSummary.Clear();
+        PeopleSummaryText = string.Empty;
+        _lastHandover = null;
+        OnPropertyChanged(nameof(HasLastHandover));
+        StatusText = string.Empty;
     }
 
     private void SetStatus(string message, bool isError)

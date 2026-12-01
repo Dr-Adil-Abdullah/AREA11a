@@ -57,7 +57,7 @@ public sealed class ReturnTests
         Assert.True(first.Ok, first.Error);
         Assert.Equal(30000L, first.Value!.RefundPaisa);
 
-        var lines = returns.Lines(sale.Value!.SaleId);
+        var lines = returns.Lines(sale.Value!.SaleId, TestData.Owner);
         Assert.True(lines.Ok, lines.Error);
         var line = lines.Value!.Single();
         Assert.Equal(3d, line.RemainingBase);
@@ -167,7 +167,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.Equal("Q-0001", result.Value.QuarantineCodes[0]);
         Assert.Equal(before, BatchQty(test, product));        // the shelf did NOT gain stock
 
-        var pending = TestData.Quarantine(test).Pending();
+        var pending = TestData.Quarantine(test).Pending(TestData.Owner);
         Assert.True(pending.Ok, pending.Error);
         Assert.Single(pending.Value!);
         Assert.Equal("Q-0001", pending.Value![0].QCode);
@@ -259,7 +259,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         var result = returns.Create(TestData.Return(sale.Value!, 2, restock: false, reason: "defective"), TestData.Owner);
         Assert.True(result.Ok, result.Error);
 
-        var receipt = TestData.ReturnReceipts(test).Build(result.Value!.Code);
+        var receipt = TestData.ReturnReceipts(test).Build(result.Value!.Code, TestData.Owner);
 
         Assert.True(receipt.Ok, receipt.Error);
         var text = receipt.Value!.PlainText;
@@ -316,7 +316,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.Equal(50000L, result.Value!.CashPaisa);
         Assert.Equal(10000L, result.Value.CreditReducedPaisa);
 
-        var receipt = TestData.ReturnReceipts(test).Build(result.Value.Code);
+        var receipt = TestData.ReturnReceipts(test).Build(result.Value.Code, TestData.Owner);
         Assert.True(receipt.Ok, receipt.Error);
         Assert.Contains("Cash refunded", receipt.Value!.PlainText);
         Assert.Contains("Khata reduced", receipt.Value.PlainText);
@@ -394,7 +394,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.True(first.Ok, first.Error);
         Assert.Equal(300000L, first.Value!.RefundPaisa);
 
-        var remaining = returns.Lines(sale.Value.SaleId).Value!.Single();
+        var remaining = returns.Lines(sale.Value.SaleId, TestData.Owner).Value!.Single();
         Assert.Equal(1d, remaining.RemainingUnits);
 
         var second = returns.Create(TestData.Return(sale.Value!, 10), TestData.Owner);

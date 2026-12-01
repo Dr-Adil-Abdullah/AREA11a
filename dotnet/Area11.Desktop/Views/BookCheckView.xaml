@@ -1,4 +1,5 @@
 <UserControl x:Class="Area11.Desktop.Views.BookCheckView"
+             xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="system.books"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
@@ -15,7 +16,7 @@
             <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                 <TextBlock Text="{DynamicResource AppLabel.books}" Style="{StaticResource PageTitle}" />
                 <TextBlock Style="{StaticResource PageSubtitle}" TextWrapping="Wrap"
-                           Text="Every total is compared with the rows it was built from. The check only reads: nothing is repaired, and nothing is changed (F-54)." />
+                           Text="Every total is compared with the rows it was built from. The check only reads: nothing is repaired, and nothing is changed." />
             </StackPanel>
 
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">

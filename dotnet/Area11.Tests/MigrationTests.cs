@@ -73,6 +73,167 @@ public sealed class MigrationTests
     }
 
     [Fact]
+    public void BackupAutoMigration_TurnsAnUntouchedFalseToTrue()
+    {
+        // The old shop: the key was seeded false and never presented as a choice, so a stored
+        // false is an untouched shop - migration 032 switches it on (owner's word, Nov 2026).
+        var folder = Path.Combine(Path.GetTempPath(), "area11-migration-test", Guid.NewGuid().ToString("N"));
+        var legacyFolder = Path.Combine(folder, "legacy");
+        Directory.CreateDirectory(legacyFolder);
+
+        foreach (var source in Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql"))
+        {
+            var name = Path.GetFileName(source);
+
+            if (!name.StartsWith("032_", StringComparison.Ordinal))
+            {
+                File.Copy(source, Path.Combine(legacyFolder, name));
+            }
+        }
+
+        var path = Path.Combine(folder, "legacy.db");
+
+        try
+        {
+            var database = new Database(path, pooling: false, durable: false);
+            var log = new LogService(Path.Combine(folder, "logs"));
+            var runner = new MigrationRunner(database, log);
+            runner.ApplyPending(legacyFolder);
+
+            database.Tx(connection =>
+            {
+                database.Execute(connection, @"
+INSERT INTO settings(key, value, updated_at) VALUES('backup.autoEnabled', 'false', '2026-11-01');");
+            });
+
+            Assert.Equal(1, runner.ApplyPending(TestDatabase.MigrationsFolder));
+
+            using var connection = database.Open();
+            var value = database.Scalar(connection,
+                "SELECT value FROM settings WHERE key = 'backup.autoEnabled';")?.ToString();
+
+            Assert.Equal("true", value);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public void OwnerNameMigration_RenamesUntouchedOwnerToAdmin_AndKeepsOwnNames()
+    {
+        // An untouched shop carries the seed's exact 'Owner'; a shop that already named its
+        // owner something of its own keeps that choice (migration 033, owner's word, Nov 2026).
+        var folder = Path.Combine(Path.GetTempPath(), "area11-migration-test", Guid.NewGuid().ToString("N"));
+        var legacyFolder = Path.Combine(folder, "legacy");
+        Directory.CreateDirectory(legacyFolder);
+
+        foreach (var source in Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql"))
+        {
+            var name = Path.GetFileName(source);
+
+            if (!name.StartsWith("033_", StringComparison.Ordinal))
+            {
+                File.Copy(source, Path.Combine(legacyFolder, name));
+            }
+        }
+
+        var path = Path.Combine(folder, "legacy.db");
+
+        try
+        {
+            var database = new Database(path, pooling: false, durable: false);
+            var log = new LogService(Path.Combine(folder, "logs"));
+            var runner = new MigrationRunner(database, log);
+            runner.ApplyPending(legacyFolder);
+
+            database.Tx(connection =>
+            {
+                database.Execute(connection, @"
+INSERT INTO users(id, name, role, password_hash, active, created_at)
+VALUES(1, 'Owner', 'owner', 'hash', 1, '2026-11-01'),
+      (2, 'Someone', 'owner', 'hash', 1, '2026-11-01');");
+            });
+
+            Assert.Equal(1, runner.ApplyPending(TestDatabase.MigrationsFolder));
+
+            using var connection = database.Open();
+            var names = database.Query<string>(connection, "SELECT name FROM users ORDER BY id;");
+
+            Assert.Equal(new[] { "admin", "Someone" }, names);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public void OwnerNameMigration_StopsWhenAnotherAdminAlreadyExists()
+    {
+        // Two admins would make every sign-in a guess, so the rename refuses and the shop keeps
+        // working exactly as before - the owner renames one of them by hand instead.
+        var folder = Path.Combine(Path.GetTempPath(), "area11-migration-test", Guid.NewGuid().ToString("N"));
+        var legacyFolder = Path.Combine(folder, "legacy");
+        Directory.CreateDirectory(legacyFolder);
+
+        foreach (var source in Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql"))
+        {
+            var name = Path.GetFileName(source);
+
+            if (!name.StartsWith("033_", StringComparison.Ordinal))
+            {
+                File.Copy(source, Path.Combine(legacyFolder, name));
+            }
+        }
+
+        var path = Path.Combine(folder, "legacy.db");
+
+        try
+        {
+            var database = new Database(path, pooling: false, durable: false);
+            var log = new LogService(Path.Combine(folder, "logs"));
+            var runner = new MigrationRunner(database, log);
+            runner.ApplyPending(legacyFolder);
+
+            database.Tx(connection =>
+            {
+                database.Execute(connection, @"
+INSERT INTO users(id, name, role, password_hash, active, created_at)
+VALUES(1, 'Owner', 'owner', 'hash', 1, '2026-11-01'),
+      (2, 'AdMin', 'cashier', 'hash', 1, '2026-11-01');");
+            });
+
+            Assert.Equal(1, runner.ApplyPending(TestDatabase.MigrationsFolder));
+
+            using var connection = database.Open();
+            var names = database.Query<string>(connection, "SELECT name FROM users ORDER BY id;");
+
+            Assert.Equal(new[] { "Owner", "AdMin" }, names);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public void FirstStart_AdminAndBlankBothSignInWithArea11()
+    {
+        using var test = new TestDatabase();
+        var auth = new AuthService(test.Database, test.Audit, test.Settings, test.Log);
+
+        var typed = auth.Login("admin", "area11");
+        Assert.True(typed.Ok, typed.Error);
+        Assert.True(typed.Value!.IsOwner);
+
+        // The old convenience stays: a blank name still means the owner-role account.
+        Assert.True(auth.Login(string.Empty, "area11").Ok);
+        Assert.False(auth.Login("Owner", "area11").Ok);
+    }
+
+    [Fact]
     public void FirstStart_CreatesOwnerAndCategories_AndDefaultLoginWorks()
     {
         using var test = new TestDatabase();
@@ -148,19 +309,15 @@ public sealed class MigrationTests
         var legacyFolder = Path.Combine(folder, "legacy");
         Directory.CreateDirectory(legacyFolder);
 
-        foreach (var source in Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql"))
+        var migrationFiles = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+            .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal).ToArray();
+        // A pre-024 shop has the contiguous 001-023 prefix; never include later migrations
+        // with missing prerequisites (039's units triggers require 027).
+        var legacyFiles = migrationFiles
+            .Where(file => string.CompareOrdinal(Path.GetFileName(file), "024_") < 0).ToArray();
+        foreach (var source in legacyFiles)
         {
-            var name = Path.GetFileName(source);
-            if (!name.StartsWith("024_", StringComparison.Ordinal)
-                && !name.StartsWith("025_", StringComparison.Ordinal)
-                && !name.StartsWith("026_", StringComparison.Ordinal)
-                && !name.StartsWith("027_", StringComparison.Ordinal)
-                && !name.StartsWith("028_", StringComparison.Ordinal)
-                && !name.StartsWith("029_", StringComparison.Ordinal)
-                && !name.StartsWith("030_", StringComparison.Ordinal))
-            {
-                File.Copy(source, Path.Combine(legacyFolder, name));
-            }
+            File.Copy(source, Path.Combine(legacyFolder, Path.GetFileName(source)));
         }
 
         var path = Path.Combine(folder, "legacy.db");
@@ -170,7 +327,17 @@ public sealed class MigrationTests
             var database = new Database(path, pooling: false, durable: false);
             var log = new LogService(Path.Combine(folder, "logs"));
             var runner = new MigrationRunner(database, log);
-            runner.ApplyPending(legacyFolder);
+            Assert.Equal(23, legacyFiles.Length);
+            Assert.Equal(23, runner.ApplyPending(legacyFolder));
+            using (var legacy = database.Open())
+            {
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='units';")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM pragma_table_info('provisional_items') WHERE name IN ('refund_paisa', 'cost_paisa_at_return');")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacy,
+                    "SELECT COUNT(1) FROM pragma_table_info('payments') WHERE name='provisional_return_id';")));
+            }
 
             database.Tx(connection =>
             {
@@ -191,9 +358,16 @@ VALUES(1, 1, 1, 1, 1, 1, 'tablet', '2026-10-20 10:00:00'),
       (2, 1, 2, 2, 2, 2, 'tablet', '2026-10-20 10:00:00');");
             });
 
-            Assert.Equal(7, runner.ApplyPending(TestDatabase.MigrationsFolder)); // 024 money + 025 reconciliation + 026 catalog + 027 units/tags + 028 quantity rules + 029 field governance + 030 master foundation
+            Assert.Equal(migrationFiles.Length - legacyFiles.Length, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            Assert.Equal(0, runner.ApplyPending(TestDatabase.MigrationsFolder));
 
             using var connection = database.Open();
+            var expectedIds = migrationFiles.Select(file => Path.GetFileNameWithoutExtension(file) ?? string.Empty).ToArray();
+            var recordedIds = database.Query<string>(connection, "SELECT id FROM _migrations ORDER BY id;").ToArray();
+            Assert.Equal(expectedIds, recordedIds);
+            Assert.Equal("ok", database.Scalar(connection, "PRAGMA integrity_check;")?.ToString());
+            Assert.Equal(0L, Convert.ToInt64(database.Scalar(connection,
+                "SELECT COUNT(1) FROM pragma_foreign_key_check;")));
             var lines = database.Query<MigrationMoneyRow>(connection,
                 "SELECT refund_paisa AS refundPaisa, cost_paisa_at_return AS costPaisa FROM provisional_items ORDER BY id;");
             Assert.Equal(10001L, lines.Sum(row => row.RefundPaisa));

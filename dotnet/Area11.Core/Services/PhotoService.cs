@@ -1,4 +1,8 @@
+using System.Dynamic;
+using System.Globalization;
 using System.IO;
+using System.Text;
+using Microsoft.Data.Sqlite;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -63,6 +67,108 @@ public sealed class PhotoService
 
     public string PhotosFolder { get; }
 
+    /// <summary>
+    /// Portion 17: a stored file name becomes the full path the screen binds - or null when there
+    /// is no name or the file is gone. The one formula every thumbnail list delegates to (the
+    /// Counter and the Products list used to carry private copies of these three lines).
+    /// </summary>
+    public string? CoverPath(string? fileName)
+    {
+        // Stored names can come from imported/restored data. Use the same boundary for
+        // thumbnails, bulk covers, galleries, cover selection and full-size reads.
+        if (string.IsNullOrWhiteSpace(fileName) || fileName != fileName.Trim()
+            || Path.IsPathRooted(fileName) || fileName.Contains("..", StringComparison.Ordinal)
+            || fileName.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0' }) >= 0)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(PhotosFolder, fileName);
+
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>
+    /// Portion 17: the cover of many records in one query - the same cover rule the product list
+    /// uses (active, first by sort order), resolved to full paths, missing files skipped. Plain
+    /// dictionary, never a failure: thumbnails are decoration, and a list must never fail because
+    /// of them. Unknown entity, no permission, no ids - all answer empty, and the reason is logged.
+    ///
+    /// The reviewed privacy rule (P17): product covers are open to whoever sees the list (the
+    /// Counter has always shown them); customer, supplier and staff covers keep their module's
+    /// gate, exactly like their galleries. All covers require a current active same-role account;
+    /// product decoration is not a grant to open the Products gallery.
+    /// </summary>
+    public Dictionary<int, string> CoversFor(User? user, string entity, IEnumerable<int> ids)
+    {
+        var covers = new Dictionary<int, string>();
+        var key = PhotoEntity.Clean(entity);
+
+        if (!PhotoEntity.IsKnown(key))
+        {
+            return covers;
+        }
+
+        if (key != PhotoEntity.Product && !_permissions.Can(user, PhotoEntity.ModuleFor(key)))
+        {
+            return covers;
+        }
+
+        var wanted = ids.Where(id => id > 0).Distinct().ToList();
+
+        if (wanted.Count == 0)
+        {
+            return covers;
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+            if (key == PhotoEntity.Product) RequireActor(connection, user);
+            else SnapshotReadAccess.Require(_db, connection, _permissions, user, PhotoEntity.ModuleFor(key));
+
+            // One row per record: the cover subquery is the same rule as the product list's.
+            // Expando carries a number of ids no anonymous object can spell (the P10 precedent).
+            var names = new List<string>();
+            IDictionary<string, object?> parameters = new ExpandoObject();
+            for (var index = 0; index < wanted.Count; index++)
+            {
+                var name = "id" + index.ToString(CultureInfo.InvariantCulture);
+                names.Add("@" + name);
+                parameters[name] = wanted[index];
+            }
+
+            parameters["entity"] = key;
+
+            // StringBuilder, not one literal: the id list is as long as the page (P10 precedent).
+            var sql = new StringBuilder(@"
+SELECT DISTINCT entity_id AS entityId, (SELECT ph.file_name FROM photos ph
+WHERE ph.entity = @entity AND ph.entity_id = photos.entity_id AND IFNULL(ph.active, 1) = 1
+ORDER BY ph.sort_order, ph.id LIMIT 1) AS fileName
+FROM photos WHERE entity = @entity AND entity_id IN (");
+            sql.Append(string.Join(", ", names));
+            sql.Append(");");
+
+            var rows = _db.Query<CoverRow>(connection, sql.ToString(), parameters);
+
+            foreach (var row in rows)
+            {
+                var path = CoverPath(row.FileName);
+
+                if (path is not null)
+                {
+                    covers[row.EntityId] = path;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The covers could not be listed.", exception);
+        }
+
+        return covers;
+    }
+
     /// <summary>The photos of one record, in the order they were added. Hidden ones only if asked.</summary>
     public ServiceResult<List<PhotoItem>> List(
         User? user,
@@ -85,6 +191,7 @@ public sealed class PhotoService
         try
         {
             using var connection = _db.Open();
+            RequireGallery(connection, user, key, entityId);
 
             var rows = _db.Query<PhotoItem>(connection, @"
 SELECT id AS id, entity AS entity, entity_id AS entityId, file_name AS fileName,
@@ -97,36 +204,39 @@ ORDER BY sort_order, id;",
 
             foreach (var row in rows)
             {
-                row.FullPath = Path.Combine(PhotosFolder, row.FileName);
+                row.FullPath = CoverPath(row.FileName) ?? string.Empty;
                 row.Exists = File.Exists(row.FullPath);
             }
 
             return ServiceResult<List<PhotoItem>>.Success(rows);
         }
+        catch (ValidationException exception) { return ServiceResult<List<PhotoItem>>.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"The photos of {key} {entityId} could not be listed.", exception);
             return ServiceResult<List<PhotoItem>>.Fail(
-                "The photos could not be loaded. " + exception.Message);
+                "The photos could not be loaded. Refresh and try again.");
         }
     }
 
     /// <summary>
     /// Copies a picture into the shop's photo folder and records its name. The original stays where
-    /// the owner had it; a failure after the copy removes the copy, so no orphan file is left behind.
+    /// the owner had it. Only a confirmed no-commit permits removal of our newly owned copy;
+    /// unknown outcomes retain it for verification. Cleanup I/O failures may leave a logged orphan.
     /// </summary>
     public ServiceResult<PhotoItem> Add(User? user, string entity, int entityId, string? sourcePath)
     {
+        var outcome = new TransactionOutcome();
         if (!PhotoEntity.IsKnown(entity))
         {
-            return ServiceResult<PhotoItem>.Fail("That kind of record has no photos.");
+            return new ServiceResult<PhotoItem> { Error = "That kind of record has no photos.", NoCommitConfirmed = true };
         }
 
         var key = PhotoEntity.Clean(entity);
 
         if (!_permissions.Can(user, PhotoEntity.ModuleFor(key)))
         {
-            return ServiceResult<PhotoItem>.Fail("You do not have permission to add a photo.");
+            return new ServiceResult<PhotoItem> { Error = "You do not have permission to add a photo.", NoCommitConfirmed = true };
         }
 
         var source = (sourcePath ?? string.Empty).Trim();
@@ -135,7 +245,7 @@ ORDER BY sort_order, id;",
 
         if (sourceError is not null)
         {
-            return ServiceResult<PhotoItem>.Fail(sourceError);
+            return new ServiceResult<PhotoItem> { Error = sourceError, NoCommitConfirmed = true };
         }
 
         string? copiedPath = null;
@@ -143,15 +253,17 @@ ORDER BY sort_order, id;",
         try
         {
             return _db.Tx(connection =>
-                AddInTransaction(connection, user, key, entityId, source, out copiedPath));
+                AddInTransaction(connection, user, key, entityId, source, out copiedPath), outcome);
         }
         catch (Exception exception)
         {
-            // The copy is already on the disk; a row that never happened must not leave it there.
-            DiscardCopy(copiedPath);
+            DiscardCopy(copiedPath, outcome, _log);
 
             _log.Error($"A photo of {key} {entityId} could not be added.", exception);
-            return ServiceResult<PhotoItem>.Fail("The photo could not be added. " + exception.Message);
+            return new ServiceResult<PhotoItem> { Error = outcome.NoCommitConfirmed
+                ? "The photo was not saved. Any leftover copy is logged; refresh before retrying."
+                : "The photo outcome is unconfirmed. Any owned copy was retained; verify the gallery and photo folder before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -199,25 +311,22 @@ ORDER BY sort_order, id;",
 
     // Caller owns the transaction: the staged photo of a new record shares the creator's commit,
     // so a failed creation rolls the photo row back with the parent. The copied file is reported
-    // through copiedPath; the caller must pass it to DiscardCopy when the transaction fails,
-    // because a file is not rolled back by SQLite.
+    // through copiedPath; the caller must pass it AND the observed transaction outcome to
+    // DiscardCopy after failure. SQLite cannot roll back a file; unknown commit must retain it.
     internal ServiceResult<PhotoItem> AddInTransaction(
         Microsoft.Data.Sqlite.SqliteConnection connection,
         User? user, string key, int entityId, string source, out string? copiedPath)
     {
         copiedPath = null;
 
-        if (!_permissions.Can(user, PhotoEntity.ModuleFor(key)))
-        {
-            return ServiceResult<PhotoItem>.Fail("You do not have permission to add a photo.");
-        }
+        var writer = RequireGallery(connection, user, key, entityId);
 
         var recordExists = RecordExists(connection, key, entityId);
 
         if (!recordExists)
         {
-            return ServiceResult<PhotoItem>.Fail(
-                PhotoEntity.LabelFor(key) + " is not in the list any more, so a photo cannot be attached.");
+            return new ServiceResult<PhotoItem> { Error =
+                PhotoEntity.LabelFor(key) + " is not in the list any more, so a photo cannot be attached.", NoCommitConfirmed = true };
         }
 
         var activeCount = Convert.ToInt32(_db.Scalar(connection, @"
@@ -227,32 +336,24 @@ WHERE entity = @entity AND entity_id = @entityId AND IFNULL(active, 1) = 1;",
 
         if (activeCount >= MaxPerRecord)
         {
-            return ServiceResult<PhotoItem>.Fail(
+            return new ServiceResult<PhotoItem> { Error =
                 "This " + PhotoEntity.LabelFor(key).ToLowerInvariant() + " already has "
-                + MaxPerRecord + " photos. Put one away first.");
+                + MaxPerRecord + " photos. Put one away first.", NoCommitConfirmed = true };
         }
 
         var nextOrder = Convert.ToInt32(_db.Scalar(connection, @"
 SELECT IFNULL(MAX(sort_order), 0) + 1 FROM photos WHERE entity = @entity AND entity_id = @entityId;",
             new { entity = key, entityId }) ?? 1);
 
-        // A stamped name can never collide with an older file, even when two people add a
-        // photo in the same minute on a second counter.
+        // Readable prefix plus a random suffix; exclusive creation, never overwrite or delete a
+        // collision owned by somebody else. copiedPath is set immediately after owning the output.
+        var extension = Path.GetExtension(source).ToLowerInvariant();
         var name = key + "-" + entityId + "-"
                    + TimeSource.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture)
-                   + extension;
-
+                   + "-" + Guid.NewGuid().ToString("N") + extension;
         var destination = Path.Combine(PhotosFolder, name);
-
-        if (File.Exists(destination))
-        {
-            // Same millisecond twice: one more suffix, still readable.
-            name = Path.GetFileNameWithoutExtension(name) + "-b" + extension;
-            destination = Path.Combine(PhotosFolder, name);
-        }
-
-        File.Copy(source, destination, overwrite: false);
-        copiedPath = destination;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            CopyOwned(input, destination, MaxBytes, out copiedPath);
 
         _db.Execute(connection, @"
 INSERT INTO photos(entity, entity_id, file_name, sort_order, active, created_at)
@@ -268,7 +369,7 @@ VALUES(@entity, @entityId, @fileName, @sortOrder, 1, @at);",
 
         var photoId = (int)_db.NextId(connection);
 
-        _audit.Record(connection, user, PhotoEntity.ModuleFor(key), "photo_add",
+        _audit.Record(connection, writer, PhotoEntity.ModuleFor(key), "photo_add",
             "photos", photoId.ToString(), newValue: name,
             details: PhotoEntity.LabelFor(key) + " " + entityId);
 
@@ -286,12 +387,40 @@ VALUES(@entity, @entityId, @fileName, @sortOrder, 1, @at);",
         });
     }
 
-    /// <summary>Removes a staged copy after a rolled-back transaction. Never touches the gallery.</summary>
-    internal void DiscardCopy(string? path)
+    /// <summary>Exclusive bounded copy. An out path means this invocation created that file.
+    /// Callers retain it on unknown DB outcome and clean it only after proven no-commit.</summary>
+    internal static void CopyOwned(Stream source, string destination, long limit, out string? ownedPath)
     {
-        if (!string.IsNullOrEmpty(path))
+        ownedPath = null;
+        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        ownedPath = destination;
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) != 0)
         {
-            TryDelete(path);
+            if (read > limit - total) throw new ValidationException("The picture grew beyond the permitted size while copying.");
+            output.Write(buffer, 0, read);
+            total += read;
+        }
+        if (total == 0) throw new ValidationException("The picture became empty while copying.");
+        output.Flush(flushToDisk: true);
+    }
+
+    /// <summary>Only for the owned out path above; never for an arbitrary gallery/source file.
+    /// Does not construct PhotoService or create a folder in an error handler.</summary>
+    internal static void DiscardCopy(string? path, TransactionOutcome outcome, LogService log)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        if (!outcome.NoCommitConfirmed)
+        {
+            log.Info("Unconfirmed photo outcome; owned copy retained for verification: " + path);
+            return;
+        }
+        try { File.Delete(path); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.Info("A copied photo could not be removed after confirmed no-commit; verify before cleanup: " + path);
         }
     }
 
@@ -327,7 +456,8 @@ FROM photos WHERE id = @id;", new { id = photoId });
                 {
                     return ServiceResult.Fail("Choose an active product photo.");
                 }
-                if (!File.Exists(Path.Combine(PhotosFolder, selected.FileName)))
+                var writer = RequireGallery(connection, user, selected.Entity, selected.EntityId);
+                if (CoverPath(selected.FileName) is null)
                 {
                     return ServiceResult.Fail("That photo file is missing; choose an available photo.");
                 }
@@ -350,12 +480,13 @@ WHERE entity = @entity AND entity_id = @entityId ORDER BY sort_order, id;",
                     _db.Execute(connection, "UPDATE photos SET sort_order = @sort WHERE id = @id;",
                         new { sort = index + 1, id = ordered[index].Id });
                 }
-                _audit.Record(connection, user, Modules.Products, "photo_cover_changed", "photos",
+                _audit.Record(connection, writer, Modules.Products, "photo_cover_changed", "photos",
                     selected.Id.ToString(), oldValue: firstActive?.Id.ToString(),
                     newValue: selected.Id.ToString(), details: "Product " + selected.EntityId);
                 return ServiceResult.Success();
             });
         }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"The product photo {photoId} could not be made the cover.", exception);
@@ -383,16 +514,14 @@ WHERE entity = @entity AND entity_id = @entityId ORDER BY sort_order, id;",
         try
         {
             using var connection = _db.Open();
+            RequireActor(connection, user);
             var file = _db.QuerySingle<string>(connection, @"
 SELECT p.file_name FROM photos p JOIN users u ON u.id = p.entity_id AND u.active = 1
 WHERE p.entity = 'user' AND p.entity_id = @id AND IFNULL(p.active, 1) = 1
 ORDER BY p.sort_order, p.id LIMIT 1;", new { id = user.Id });
-            if (string.IsNullOrWhiteSpace(file) || file.IndexOfAny(new[] { '/', '\\' }) >= 0
-                || file.Contains("..", StringComparison.Ordinal))
-            {
+            var path = CoverPath(file);
+            if (path is null)
                 return ServiceResult<string>.Fail("No available profile photo.");
-            }
-            var path = Path.Combine(PhotosFolder, file);
             return File.Exists(path) ? ServiceResult<string>.Success(path)
                 : ServiceResult<string>.Fail("No available profile photo.");
         }
@@ -440,10 +569,7 @@ FROM photos WHERE id = @id;", new { id = photoId });
                     return ServiceResult.Fail("That photo is not in the list any more.");
                 }
 
-                if (!_permissions.Can(user, PhotoEntity.ModuleFor(row.Entity)))
-                {
-                    return ServiceResult.Fail("You do not have permission to change these photos.");
-                }
+                var writer = RequireGallery(connection, user, row.Entity, row.EntityId);
 
                 if (row.IsActive == active)
                 {
@@ -453,7 +579,7 @@ FROM photos WHERE id = @id;", new { id = photoId });
                 _db.Execute(connection, "UPDATE photos SET active = @active WHERE id = @id;",
                     new { active = active ? 1 : 0, id = photoId });
 
-                _audit.Record(connection, user, PhotoEntity.ModuleFor(row.Entity),
+                _audit.Record(connection, writer, PhotoEntity.ModuleFor(row.Entity),
                     active ? "photo_restore" : "photo_hide", "photos", photoId.ToString(),
                     oldValue: row.IsActive ? "visible" : "put away",
                     newValue: active ? "visible" : "put away",
@@ -462,10 +588,11 @@ FROM photos WHERE id = @id;", new { id = photoId });
                 return ServiceResult.Success();
             });
         }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"The photo {photoId} could not be changed.", exception);
-            return ServiceResult.Fail("The photo could not be changed. " + exception.Message);
+            return ServiceResult.Fail("The photo could not be changed. Refresh and try again.");
         }
     }
 
@@ -485,39 +612,73 @@ FROM photos WHERE id = @id;", new { id = photoId });
                 return ServiceResult<PhotoItem>.Fail("That photo is not in the list any more.");
             }
 
-            if (!_permissions.Can(user, PhotoEntity.ModuleFor(row.Entity)))
-            {
-                return ServiceResult<PhotoItem>.Fail("You do not have permission to see this photo.");
-            }
+            RequireGallery(connection, user, row.Entity, row.EntityId);
 
-            // The database is not a trusted input at this point: a name with a separator or ".." in it
-            // would point outside the shop's photo folder. Such a row is treated as a missing picture.
-            if (row.FileName.IndexOfAny(new[] { '/', '\\' }) >= 0
-                || row.FileName.Contains("..", StringComparison.Ordinal))
-            {
-                return ServiceResult<PhotoItem>.Fail(
-                    "The picture is missing from the photos folder (" + row.FileName + ").");
-            }
-
-            row.FullPath = Path.Combine(PhotosFolder, row.FileName);
-            row.Exists = File.Exists(row.FullPath);
-
-            if (!row.Exists)
-            {
-                return ServiceResult<PhotoItem>.Fail(
-                    "The picture is missing from the photos folder (" + row.FileName + ").");
-            }
+            var path = CoverPath(row.FileName);
+            if (path is null)
+                return ServiceResult<PhotoItem>.Fail("The picture is missing or outside the photos folder.");
+            row.FullPath = path;
+            row.Exists = true;
 
             return ServiceResult<PhotoItem>.Success(row);
         }
+        catch (ValidationException exception) { return ServiceResult<PhotoItem>.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"The photo {photoId} could not be read.", exception);
-            return ServiceResult<PhotoItem>.Fail("The photo could not be read. " + exception.Message);
+            return ServiceResult<PhotoItem>.Fail("The photo could not be read. Refresh and try again.");
         }
     }
 
-    /// <summary>True when the record the photo belongs to still exists and is active.</summary>
+    /// <summary>Current gallery check with Desktop-enabled proof;not a token for other hosts.</summary>
+    public ServiceResult CheckAccess(User? user, string entity, int entityId)
+    {
+        try
+        {
+            _db.Read(connection => RequireGallery(connection, user, entity, entityId));
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Photo access could not be checked.", exception);
+            return ServiceResult.Fail("Photo access could not be checked. Refresh and try again.");
+        }
+    }
+
+    private User RequireActor(SqliteConnection connection, User? actor)
+    {
+        _db.Sessions.Require(actor);
+        if (actor is not { Active: true } || actor.Id <= 0)
+            throw new ValidationException("Sign in with an active account to use photos.");
+        var current = _db.QuerySingle<User>(connection,
+            "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = actor.Id });
+        if (current is not { Active: true } || current.Kind != actor.Kind)
+            throw new ValidationException("The account has changed. Sign in again to use photos.");
+        _db.Sessions.Carry(actor, current);
+        return current;
+    }
+
+    private User RequireGallery(SqliteConnection connection, User? actor, string entity, int entityId)
+    {
+        if (!PhotoEntity.IsKnown(entity) || entityId <= 0)
+            throw new ValidationException("Choose a supported record for photos.");
+        var key = PhotoEntity.Clean(entity);
+        var current = SnapshotReadAccess.Require(_db, connection, _permissions, actor, PhotoEntity.ModuleFor(key));
+        var table = key switch
+        {
+            PhotoEntity.Product => "products", PhotoEntity.Customer => "customers",
+            PhotoEntity.Supplier => "suppliers", PhotoEntity.User => "users",
+            _ => throw new ValidationException("Choose a supported record for photos.")
+        };
+        // Read/put-away/restore historical photos of inactive parents as before; adding still
+        // separately requires an active parent. No new archival-state policy is imposed here.
+        if (Convert.ToInt64(_db.Scalar(connection, "SELECT COUNT(1) FROM " + table + " WHERE id=@id;", new { id = entityId })) == 0)
+            throw new ValidationException("That photo record no longer exists.");
+        return current;
+    }
+
+    /// <summary>Adding a photo still requires an active parent.</summary>
     private bool RecordExists(Microsoft.Data.Sqlite.SqliteConnection connection, string entity, int entityId)
     {
         var table = entity switch
@@ -541,24 +702,13 @@ FROM photos WHERE id = @id;", new { id = photoId });
             new { id = entityId }) ?? 0) > 0;
     }
 
-    private void TryDelete(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return;
-        }
 
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // Nothing else can be done; the log line below names the file so it can be removed by hand.
-            _log.Info("A copied photo could not be removed after a failed save: " + path);
-        }
-    }
+}
+
+/// <summary>One cover answer: which record, and the stored file name (null when it has no active photo).</summary>
+internal sealed class CoverRow
+{
+    public int EntityId { get; set; }
+
+    public string? FileName { get; set; }
 }

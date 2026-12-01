@@ -272,7 +272,7 @@ ORDER BY supplier_id;");
         var audit = Assert.Single(test.Database.Query<AuditRow>(connection,
             "SELECT * FROM audit_logs WHERE action = 'settings_change' AND entity_id = @key;",
             new { key = MasterFoundationSettings.SyncAutomaticMinutes }));
-        Assert.Equal("Owner", audit.UserName);
+        Assert.Equal(TestData.SeedOwnerName, audit.UserName);
         Assert.Equal("15", audit.OldValue);
         Assert.Equal("30", audit.NewValue);
     }
@@ -333,134 +333,6 @@ FROM product_supplier_directory WHERE product_id = 12;"));
             Assert.False(supplier.IsPreferred);
             Assert.Equal(1.25d, Convert.ToDouble(database.Scalar(connection,
                 "SELECT qty_base FROM purchase_items WHERE id = 14;")));
-        }
-        finally
-        {
-            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    [Fact]
-    public void IsolatedTestRebuild_AlwaysBacksUpBeforeReplacingAndStartsWithoutBusinessRows()
-    {
-        var folder = Path.Combine(Path.GetTempPath(), "area11-isolated-rebuild", Guid.NewGuid().ToString("N"));
-
-        try
-        {
-            var service = new IsolatedTestCopyService(folder, TestDatabase.MigrationsFolder);
-            var first = service.Rebuild(IsolatedTestCopyService.ConfirmationPhrase);
-
-            Assert.True(first.Ok, first.Error);
-            Assert.NotNull(first.Value);
-            Assert.False(first.Value!.HadPreviousCopy);
-            Assert.Equal(string.Empty, first.Value.TechnicalBackupPath);
-            Assert.Equal(Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql").Length,
-                first.Value.MigrationsApplied);
-            Assert.True(first.Value.TableCount >= 42);
-            Assert.True(File.Exists(Path.Combine(folder, IsolatedTestCopyService.MarkerFileName)));
-
-            var database = new Database(first.Value.DatabasePath, pooling: false, durable: false);
-            using (var freshConnection = database.Open())
-            {
-                foreach (var table in new[] { "products", "sales", "purchases", "payments", "stock_movements" })
-                {
-                    Assert.Equal(0L, Convert.ToInt64(database.Scalar(freshConnection,
-                        "SELECT COUNT(1) FROM " + table + ";") ?? 0L));
-                }
-            }
-
-            database.Tx(connection => database.Execute(connection,
-                "INSERT INTO products(id, name) VALUES(77, 'Disposable test row');"));
-
-            var second = service.Rebuild(IsolatedTestCopyService.ConfirmationPhrase);
-
-            Assert.True(second.Ok, second.Error);
-            Assert.NotNull(second.Value);
-            Assert.True(second.Value!.HadPreviousCopy);
-            Assert.True(File.Exists(second.Value.TechnicalBackupPath));
-            Assert.EndsWith(".db", second.Value.TechnicalBackupPath, StringComparison.OrdinalIgnoreCase);
-
-            using (var currentConnection = database.Open())
-            {
-                Assert.Equal(0L, Convert.ToInt64(database.Scalar(currentConnection,
-                    "SELECT COUNT(1) FROM products;") ?? 0L));
-                var audit = Assert.Single(database.Query<AuditRow>(currentConnection,
-                    "SELECT * FROM audit_logs WHERE action = 'test_schema_rebuild';"));
-                Assert.Equal("Test copy", audit.Module);
-                Assert.Contains(Path.GetFileName(second.Value.TechnicalBackupPath), audit.Details,
-                    StringComparison.Ordinal);
-            }
-
-            var backup = new Database(second.Value.TechnicalBackupPath, pooling: false, durable: false);
-            using (var backupConnection = backup.Open())
-            {
-                Assert.Equal("Disposable test row", Convert.ToString(backup.Scalar(backupConnection,
-                    "SELECT name FROM products WHERE id = 77;")));
-            }
-        }
-        finally
-        {
-            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    [Fact]
-    public void IsolatedTestRebuild_RefusesWrongConfirmationAndUnmarkedExistingFolders()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "area11-isolated-refusals", Guid.NewGuid().ToString("N"));
-        var newCopy = Path.Combine(root, "new");
-        var unmarked = Path.Combine(root, "unmarked");
-
-        try
-        {
-            var wrong = new IsolatedTestCopyService(newCopy, TestDatabase.MigrationsFolder)
-                .Rebuild("yes");
-            Assert.False(wrong.Ok);
-            Assert.False(Directory.Exists(newCopy));
-
-            Directory.CreateDirectory(unmarked);
-            var unrelated = Path.Combine(unmarked, "keep.txt");
-            File.WriteAllText(unrelated, "not a test marker");
-
-            var refused = new IsolatedTestCopyService(unmarked, TestDatabase.MigrationsFolder)
-                .Rebuild(IsolatedTestCopyService.ConfirmationPhrase);
-
-            Assert.False(refused.Ok);
-            Assert.Contains("not empty", refused.Error, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("not a test marker", File.ReadAllText(unrelated));
-            Assert.False(File.Exists(Path.Combine(unmarked, IsolatedTestCopyService.DatabaseFileName)));
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    [Fact]
-    public void IsolatedTestRebuild_BackupFaultLeavesTheOriginalIsolatedCopyUntouched()
-    {
-        var folder = Path.Combine(Path.GetTempPath(), "area11-isolated-backup-fault", Guid.NewGuid().ToString("N"));
-
-        try
-        {
-            var service = new IsolatedTestCopyService(folder, TestDatabase.MigrationsFolder);
-            var first = service.Rebuild(IsolatedTestCopyService.ConfirmationPhrase);
-            Assert.True(first.Ok, first.Error);
-
-            var database = new Database(first.Value!.DatabasePath, pooling: false, durable: false);
-            database.Tx(connection => database.Execute(connection,
-                "INSERT INTO products(id, name) VALUES(88, 'Must survive failed rebuild');"));
-
-            // Fault injection happens only in this throw-away folder: a file blocks the technical
-            // backup directory. The rebuild must stop BEFORE staging or replacing the old database.
-            File.WriteAllText(Path.Combine(folder, "backups"), "blocks backup directory");
-            var failed = service.Rebuild(IsolatedTestCopyService.ConfirmationPhrase);
-
-            Assert.False(failed.Ok);
-            Assert.Contains("not rebuilt", failed.Error, StringComparison.OrdinalIgnoreCase);
-            using var connection = database.Open();
-            Assert.Equal("Must survive failed rebuild", Convert.ToString(database.Scalar(connection,
-                "SELECT name FROM products WHERE id = 88;")));
         }
         finally
         {

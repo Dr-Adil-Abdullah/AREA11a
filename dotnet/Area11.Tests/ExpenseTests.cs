@@ -20,10 +20,6 @@ public sealed class ExpenseTests
         new(test.Database, test.Audit,
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
-    private static readonly User Manager = new() { Id = 3, Name = "Manager", Role = "manager" };
-
-    private static readonly User Cashier = new() { Id = 2, Name = "Cashier", Role = "cashier" };
-
     private static double StockOf(TestDatabase test, int productId)
     {
         using var connection = test.Database.Open();
@@ -119,7 +115,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
 
         // The owner has every permission, and a manager gets Cash by default.
         Assert.True(TestData.CashOut(test).AddExpense(TestData.Owner, Rent()).Ok);
-        Assert.True(TestData.CashOut(test).AddExpense(Manager, Rent(title: "Electricity bill")).Ok);
+        Assert.True(TestData.CashOut(test).AddExpense(TestData.AddUser(test, "manager"), Rent(title: "Electricity bill")).Ok);
     }
 
     [Fact]
@@ -130,7 +126,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
         Assert.True(Shifts(test).Open(TestData.Owner, 100000, null).Ok);          // float Rs 1,000
         Assert.True(TestData.CashOut(test).AddExpense(TestData.Owner, Rent(15000)).Ok);
 
-        var shift = Shifts(test).Current()!;
+        var shift = Shifts(test).Page(TestData.Owner).Value!.Current!;
 
         Assert.Equal(15000L, shift.ExpensesPaisa);
         Assert.Equal(85000L, shift.ExpectedPaisa);                                 // 1,000 - 150
@@ -143,7 +139,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
 
         Assert.True(Shifts(test).Open(TestData.Owner, 200000, null).Ok);
 
-        var byCashier = TestData.CashOut(test).AddDrawing(Cashier, new DrawingInput
+        var byCashier = TestData.CashOut(test).AddDrawing(TestData.Cashier(test), new DrawingInput
         {
             Type = "cash",
             AmountPaisa = 50000
@@ -152,7 +148,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
         Assert.False(byCashier.Ok);
         Assert.Contains("owner", byCashier.Error!, StringComparison.OrdinalIgnoreCase);
 
-        var byManager = TestData.CashOut(test).AddDrawing(Manager, new DrawingInput
+        var byManager = TestData.CashOut(test).AddDrawing(TestData.AddUser(test, "manager"), new DrawingInput
         {
             Type = "cash",
             AmountPaisa = 50000
@@ -169,7 +165,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
 
         Assert.True(saved.Ok, saved.Error);
 
-        var shift = Shifts(test).Current()!;
+        var shift = Shifts(test).Page(TestData.Owner).Value!.Current!;
         Assert.Equal(50000L, shift.DrawingsPaisa);
         Assert.Equal(150000L, shift.ExpectedPaisa);                                // 2,000 - 500
     }
@@ -197,7 +193,7 @@ SELECT category AS category, title AS title, amount_paisa AS amountPaisa FROM ex
         Assert.Equal(100000L, saved.Value!.AmountPaisa);
         Assert.Equal(95d, StockOf(test, product));
 
-        var shift = Shifts(test).Current()!;
+        var shift = Shifts(test).Page(TestData.Owner).Value!.Current!;
         Assert.Equal(0L, shift.DrawingsPaisa);                                     // no cash moved
         Assert.Equal(100000L, shift.ExpectedPaisa);                                // the float, untouched
 
@@ -275,7 +271,7 @@ SELECT type AS type, qty_base AS qtyBase FROM stock_movements WHERE product_id =
             Unit = "unit"
         }).Ok);
 
-        var rows = TestData.CashOut(test).List();
+        var rows = TestData.CashOut(test).List(TestData.Owner);
 
         Assert.Equal(3, rows.Count);
 
@@ -291,14 +287,14 @@ SELECT type AS type, qty_base AS qtyBase FROM stock_movements WHERE product_id =
             .Select(row => row.Kind);
 
         Assert.Equal(promised, rows.Select(row => row.Kind));
-        Assert.Equal(rows.Select(row => row.Kind), TestData.CashOut(test).List().Select(row => row.Kind));
+        Assert.Equal(rows.Select(row => row.Kind), TestData.CashOut(test).List(TestData.Owner).Select(row => row.Kind));
 
         // Found by KIND, not by position: the labels are what the owner reads, and they must be
         // attached to the right entry wherever it lands in the list.
         var expense = Assert.Single(rows, row => row.Kind == "expense");
         Assert.Equal("Rent", expense.KindLabel);
         Assert.Equal("Rs 1,200", expense.CashLabel);
-        Assert.Equal("Owner", expense.WhoLabel);
+        Assert.Equal(TestData.SeedOwnerName, expense.WhoLabel);
 
         var goods = Assert.Single(rows, row => row.Kind == "drawing_goods");
         Assert.False(goods.TookCash);
@@ -331,7 +327,7 @@ SELECT type AS type, qty_base AS qtyBase FROM stock_movements WHERE product_id =
             Unit = "unit"
         }).Ok);
 
-        var today = TestData.CashOut(test).Today();
+        var today = TestData.CashOut(test).Today(TestData.Owner);
 
         Assert.Equal(100000L, today.ExpensePaisa);
         Assert.Equal(50000L, today.DrawingCashPaisa);

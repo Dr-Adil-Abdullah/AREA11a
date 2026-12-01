@@ -30,6 +30,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         "Customers",
         searched: SearchText.Trim().Length > 0);
 
+    private readonly PostingAttemptGuard _newRecordSave = new();
+    private readonly PostingAttemptGuard _editRecordSave = new();
     private readonly AppServices _services;
     private readonly User _user;
     private readonly Action? _onChanged;
@@ -62,6 +64,10 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private string _returnsText = "Rs 0";
     private string _lastBillText = "-";
     private CustomerSummary? _selected;
+    private List<CustomerSummary> _printSelection = new();
+    private bool _canPrintSelection;
+    private bool _accessAllowed = true;
+    private bool? _profitKnown;
 
     private bool _isAdding;
     private string _newName = string.Empty;
@@ -69,6 +75,10 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private string _newCategory = "Normal";
 
     private bool _isEditing;
+    private int _editingCustomerId;
+    private bool _lastCustomerLoadSucceeded;
+    private bool _collectInProgress;
+    private readonly PostingAttemptGuard _collectionPosting = new();
     private string _editName = string.Empty;
     private string _editPhone = string.Empty;
     private string _editCategory = "Normal";
@@ -88,7 +98,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         EditEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer, saveWithParent: true);
         CollectCommand = new RelayCommand(Collect);
         StatementCommand = new RelayCommand(PrintStatement);
+        PrintSelectionCommand = new RelayCommand(PrintSelection);
+        PreviewCommand = new RelayCommand(Preview);
+        WhatsAppStatementCommand = new RelayCommand(SendStatementOnWhatsApp);
+        WhatsAppProfileCommand = new RelayCommand(SendProfileOnWhatsApp);
         MonthStatementCommand = new RelayCommand(PrintMonthStatement);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         ReceiptCommand = new RelayCommand(PrintReceipt);
         EditCommand = new RelayCommand(BeginEdit);
         SaveEditCommand = new RelayCommand(SaveEdit);
@@ -106,6 +121,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     public IReadOnlyList<string> Methods { get; } = CustomerLedgerService.CollectionMethods;
 
+    public RelayCommand PrintWindowsCommand { get; }
+
     public RelayCommand RefreshCommand { get; }
 
     /// <summary>The photo gallery of the customer on the page (F-41, D-21).</summary>
@@ -119,6 +136,18 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public RelayCommand CollectCommand { get; }
 
     public RelayCommand StatementCommand { get; }
+
+    /// <summary>Portion 11: the ticked customers, as one bulk job (the "Print selected" button).</summary>
+    public RelayCommand PrintSelectionCommand { get; }
+
+    /// <summary>Portion 11: the exact paper text on the screen before anything prints.</summary>
+    public RelayCommand PreviewCommand { get; }
+
+    /// <summary>Portion 12: the open statement as WhatsApp text plus a PDF the owner attaches by hand.</summary>
+    public RelayCommand WhatsAppStatementCommand { get; }
+
+    /// <summary>Portion 12: the short khata nudge (who owes what) as WhatsApp text, no file.</summary>
+    public RelayCommand WhatsAppProfileCommand { get; }
 
     public RelayCommand MonthStatementCommand { get; }
 
@@ -144,7 +173,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     /// <summary>The limit is money: only the owner or a manager may change it (F-11).</summary>
     public bool CanEditLimit => _user.CanManage;
 
-    public bool CanCollect => _services.Permissions.Can(_user, Modules.Customers);
+    public bool CanCollect => _accessAllowed;
 
     public bool IsNotAllowed => !CanCollect;
 
@@ -209,11 +238,34 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         get => _selected;
         set
         {
+            var differentCustomer = _selected?.Id != value?.Id;
             if (SetProperty(ref _selected, value))
             {
+                if (differentCustomer)
+                {
+                    LastPaymentId = 0;
+                    CanPrintReceipt = false;
+                }
                 ShowCustomer();
             }
         }
+    }
+
+    /// <summary>True when two or more customers are ticked for the bulk buttons.</summary>
+    public bool CanPrintSelection
+    {
+        get => _canPrintSelection;
+        private set => SetProperty(ref _canPrintSelection, value);
+    }
+
+    /// <summary>
+    /// The list's ticked rows, carried over by the code-behind (a list cannot bind its own
+    /// multi-selection). Only ids are kept: the paper is rebuilt from the database at print time.
+    /// </summary>
+    public void SetPrintSelection(IEnumerable<CustomerSummary> rows)
+    {
+        _printSelection = (rows ?? Enumerable.Empty<CustomerSummary>()).Where(row => row is not null).Distinct().ToList();
+        CanPrintSelection = _printSelection.Count > 1;
     }
 
     public bool HasCustomer
@@ -417,14 +469,17 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        _lastCustomerLoadSucceeded = false;
+        if (!UpdateAccess()) return;
         var keep = Selected?.Id;
 
-        var result = _services.Ledger.List(SearchText, OnlyCredit);
+        var result = _services.Ledger.List(_user, SearchText, OnlyCredit);
 
         Customers.Clear();
 
         if (!result.Ok)
         {
+            ClearSensitiveData();
             SetStatus(result.Error ?? "The customers could not be loaded.", true);
             return;
         }
@@ -434,6 +489,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Customers.Add(row);
         }
 
+        _lastCustomerLoadSucceeded = true;
         Selected = Customers.FirstOrDefault(row => row.Id == keep) ?? Customers.FirstOrDefault();
 
         if (Customers.Count == 0)
@@ -445,46 +501,45 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>Fills the page from the service - the numbers and the whole history.</summary>
+    private void PrintWindows()
+    {
+        if (_collectInProgress || !UpdateAccess()) return;
+        var paymentId = LastPaymentId;
+        if (Selected is null || paymentId <= 0) { SetStatus("Receive a collection first.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.Ledger.PaymentReceipt(_user, paymentId));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
     private void ShowCustomer()
     {
         Lines.Clear();
-        IsEditing = false;
+        ClearEditForm();
         Editor.Load(Selected?.Id ?? 0);
 
-        if (Selected is null)
-        {
-            HasCustomer = false;
-            BooksLabel = "Pick a customer to see the khata.";
-            BooksMatch = true;
-            return;
-        }
-
-        HasCustomer = true;
-        NameText = Selected.Name;
-        PhoneText = Selected.PhoneLabel;
-        CategoryText = Selected.CategoryLabel;
-        LimitText = Selected.LimitText;
-        // The stars with the word behind them ("***** VIP"), and the points in money the customer can
-        // actually spend - the two things the cashier says out loud (F-40).
-        StarsText = Selected.StarsLabel + " " + Selected.TitleLabel;
-        PointsText = Selected.PointsLabel;
-        BillsText = Selected.BillsCount.ToString();
-        LifetimeText = Selected.LifetimeText;
-        ProfitText = Selected.ProfitText;
-        ReturnsText = Selected.ReturnsText;
-        LastBillText = Selected.LastBillLabel;
-        BalanceText = Selected.BalanceText;
-
-        var page = _services.Ledger.Page(Selected.Id);
-
+        ClearAccount();
+        if (Selected is null) return;
+        var page = _services.Ledger.Page(_user, Selected.Id);
         if (!page.Ok || page.Value is null)
         {
-            BooksMatch = false;
+            ClearSensitiveData();
             BooksLabel = page.Error ?? "The account could not be loaded.";
             return;
         }
-
         var data = page.Value;
+        var summary = data.Summary;
+        HasCustomer = true;
+        NameText = summary.Name;
+        PhoneText = summary.PhoneLabel;
+        CategoryText = summary.CategoryLabel;
+        LimitText = summary.LimitText;
+        StarsText = summary.StarsLabel + " " + summary.TitleLabel;
+        PointsText = summary.PointsLabel;
+        BillsText = summary.BillsCount.ToString();
+        LifetimeText = summary.LifetimeText;
+        ProfitText = summary.ProfitText;
+        ReturnsText = summary.ReturnsText;
+        LastBillText = summary.LastBillLabel;
 
         foreach (var line in data.Lines)
         {
@@ -510,101 +565,179 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private void Collect()
     {
-        if (Selected is null)
+        if (_collectInProgress) return;
+        if (!_collectionPosting.Ready)
         {
-            SetStatus("Pick a customer first.", true);
+            SetStatus("Previous collection needs verification. Do not receive again; check payment history/account/drawer before reopening the page.", true);
             return;
         }
-
-        if (!Money.TryParse(AmountText, out var rupees) || rupees <= 0)
+        _collectInProgress = true;
+        try
         {
-            SetStatus("Type the money received, for example 500.", true);
-            return;
+            if (!UpdateAccess()) return;
+            if (Selected is null)
+            {
+                SetStatus("Pick a customer first.", true);
+                return;
+            }
+
+            if (!Money.TryParse(AmountText, out var rupees) || rupees <= 0)
+            {
+                SetStatus("Type the money received, for example 500.", true);
+                return;
+            }
+
+            var customerId = Selected.Id;
+            var name = Selected.Name;
+
+            if (!_collectionPosting.TryBegin()) return;
+            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note);
+
+            if (!result.Ok)
+            {
+                _collectionPosting.ObserveFailure(result);
+                if (!UpdateAccess()) return;
+                SetStatus(result.Error ?? "The money could not be recorded.", true);
+                return;
+            }
+
+            _collectionPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            var collection = result.Value!;
+            // Clear the authored amount immediately after commit, before callbacks/printing.
+            try
+            {
+                if (collection is null) throw new InvalidOperationException("Acknowledged payment has no result.");
+                AmountText = string.Empty;
+                Note = string.Empty;
+                Load();
+                ShowCustomer();
+                if (!_lastCustomerLoadSucceeded)
+                {
+                    SetStatus("SAVED. Collection was stored, but the account could not refresh. Do not receive again; refresh and check the payment history.", true);
+                    return;
+                }
+                AmountText = string.Empty;
+                Note = string.Empty;
+                _onChanged?.Invoke();
+                if (!UpdateAccess())
+                {
+                    SetStatus("SAVED. Collection was stored, but current access changed. Do not receive again; sign in or refresh to check the payment history.", true);
+                    return;
+                }
+                LastPaymentId = collection.PaymentId;
+                CanPrintReceipt = true;
+                (bool Ok, string Message) printed = _services.Settings.GetBool("printer.autoPrint", true)
+                    ? PrintPaymentReceipt(collection.PaymentId)
+                    : (true, "Press Receipt for the paper.");
+                SetStatus("SAVED. " + name + ": " + Money.Format(collection.AmountPaisa) + " received (" + collection.Code
+                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message, !printed.Ok);
+                AmountText = string.Empty;
+                Note = string.Empty;
+                _collectionPosting.CompleteReset();
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Collection was committed but its page, callback or receipt could not finish.", exception);
+                ClearSensitiveData();
+                SetStatus("SAVED. Collection was stored, but the page or receipt could not finish. Do not receive again; refresh and check the payment history before reprinting.", true);
+            }
         }
-
-        var customerId = Selected.Id;
-        var name = Selected.Name;
-
-        var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note);
-
-        if (!result.Ok)
+        catch (Exception exception)
         {
-            SetStatus(result.Error ?? "The money could not be recorded.", true);
-            return;
+            var started = !_collectionPosting.Ready;
+            _collectionPosting.ObserveException();
+            _services.Log.Error("Collection attempt or UI callback failed.", exception);
+            SetStatus(!started
+                ? "No new payment was recorded. The input or access check could not finish; refresh before retrying."
+                : _collectionPosting.WasAcknowledged
+                ? "SAVED. Collection was stored, but the page could not finish. Do not receive again; verify history/account/drawer before reopening."
+                : "The collection outcome is unconfirmed. Do not receive again; verify history/account/drawer before reopening.", true);
         }
-
-        var collection = result.Value!;
-        AmountText = string.Empty;
-        Note = string.Empty;
-
-        Load();
-
-        // Load() re-selects the same customer; make sure the page shows the new balance.
-        ShowCustomer();
-        _onChanged?.Invoke();
-
-        LastPaymentId = collection.PaymentId;
-        CanPrintReceipt = true;
-
-        (bool Ok, string Message) printed = _services.Settings.GetBool("printer.autoPrint", true)
-            ? PrintPaymentReceipt(collection.PaymentId)
-            : (true, "Press Receipt for the paper.");
-
-        SetStatus(name + ": " + Money.Format(collection.AmountPaisa) + " received (" + collection.Code
-                  + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message, !printed.Ok);
+        finally { _collectInProgress = false; }
     }
 
     private void PrintStatement()
     {
-        if (Selected is null)
+        if (!UpdateAccess()) return;
+        if (_printSelection.Count > 1 && _services.Settings.GetBool("printer.defaultBulk", false))
         {
-            SetStatus("Pick a customer first.", true);
+            PrintBulk(_printSelection.Select(row => row.Id).ToList());
             return;
         }
-
-        var statement = _services.Ledger.Statement(Selected.Id);
-
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The statement could not be prepared.", true);
-            return;
-        }
-
-        var document = statement.Value;
-        var printed = _services.Printer.Print(document);
-
-        SetStatus(printed.Ok
-            ? "Statement for " + Selected.Name + " sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, new[] { Selected.Id }, supplier: false);
+        SetStatus(result.Message, !result.Ok);
     }
 
-    /// <summary>The month's statement (F-49): one month between an opening and a closing balance.</summary>
+    /// <summary>The explicit bulk button: always the ticked customers, whatever the setting says.</summary>
+    private void PrintSelection()
+    {
+        if (!UpdateAccess()) return;
+        if (_printSelection.Count < 2)
+        {
+            SetStatus("Tick two or more customers first (hold Ctrl and click).", true);
+            return;
+        }
+
+        PrintBulk(_printSelection.Select(row => row.Id).ToList());
+    }
+
+    private void PrintBulk(List<int> ids)
+    {
+        if (!UpdateAccess()) return;
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: false);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>
+    /// The paper text on the screen first: the ticked set when several are ticked, else the open
+    /// customer's statement.
+    /// </summary>
+    private void Preview()
+    {
+        if (!UpdateAccess()) return;
+        var ids = _printSelection.Count > 1 ? _printSelection.Select(row => row.Id).ToArray()
+            : Selected is not null ? new[] { Selected.Id } : Array.Empty<int>();
+        if (ids.Length == 0) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: false, preview: true);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>
+    /// The open customer's statement to WhatsApp: the statement text in the message, the same
+    /// statement as a PDF file. The customer's own phone is dialled when the book has one.
+    /// </summary>
+    private void SendStatementOnWhatsApp()
+    {
+        if (!UpdateAccess()) return;
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>The profile action shares the same confirmed, bounded external account; no cached whole-account nudge.</summary>
+    private void SendProfileOnWhatsApp()
+    {
+        if (!UpdateAccess()) return;
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>The old month field seeds a fresh explicit external period confirmation.</summary>
     private void PrintMonthStatement()
     {
-        if (Selected is null)
-        {
-            SetStatus("Pick a customer first.", true);
-            return;
-        }
-
-        var statement = _services.Ledger.Statement(Selected.Id, StatementMonth);
-
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The monthly statement could not be prepared.", true);
-            return;
-        }
-
-        var printed = _services.Printer.Print(statement.Value);
-
-        SetStatus(printed.Ok
-            ? "Monthly statement for " + Selected.Name + " (" + StatementMonth.Trim() + ") sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+        if (!UpdateAccess()) return;
+        if (Selected is null) { SetStatus("Pick a customer first.", true); return; }
+        // The old month field seeds an explicit custom range; confirmation/warning is still mandatory.
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, new[] { Selected.Id }, supplier: false, seedMonth: StatementMonth);
+        SetStatus(result.Message, !result.Ok);
     }
 
     /// <summary>Prints the slip of the last collection on this page.</summary>
     private void PrintReceipt()
     {
+        if (!UpdateAccess()) return;
         if (Selected is null || LastPaymentId <= 0)
         {
             SetStatus("Receive money first - the receipt belongs to a collection.", true);
@@ -643,6 +776,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void BeginAdd()
     {
+        if (!_newRecordSave.Ready)
+        {
+            SetStatus("Verify the previous customer creation before reopening this page. Do not add it again.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
         if (!CanCollect)
         {
             SetStatus("You are not allowed to add customers.", true);
@@ -662,7 +801,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void CancelAdd()
     {
         IsAdding = false;
-        SetStatus("No customer was added.", false);
+        SetStatus(_newRecordSave.Ready ? "No customer was added."
+            : "The previous customer save needs verification. Cancel did not undo it; do not add it again.", !_newRecordSave.Ready);
     }
 
     /// <summary>
@@ -672,45 +812,73 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void SaveNew()
     {
-        if (!CanCollect)
+        if (!UpdateAccess()) return;
+        if (!CanCollect || !IsAdding)
         {
-            SetStatus("You are not allowed to add customers.", true);
+            SetStatus("Open the new customer form with current Customer access first.", true);
             return;
         }
-
         if (!NewEditor.LoadedSuccessfully)
         {
             SetStatus("Extra fields could not be loaded. Reopen the new customer form.", true);
             return;
         }
-        var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory, NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave());
-
-        if (!result.Ok)
+        if (!_newRecordSave.TryBegin())
         {
-            SetStatus(result.Error ?? "The customer could not be saved.", true);
+            SetStatus("Verify the previous customer creation before reopening this page. Do not add it again.", true);
             return;
         }
-
-        var newId = result.Value;
-
-        IsAdding = false;
-
-        // Clear the filter, or the new person could be created and then hidden by the search text.
-        SearchText = string.Empty;
-        OnlyCredit = false;
-        Load();
-
-        Selected = Customers.FirstOrDefault(row => row.Id == newId) ?? Selected;
-        ShowCustomer();
-        _onChanged?.Invoke();
-
-        SetStatus("Added: " + NameText + ". The khata starts at zero.", false);
+        try
+        {
+            var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory, NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave());
+            if (!result.Ok)
+            {
+                _newRecordSave.ObserveFailure(result);
+                SetStatus(result.Error ?? "The customer save outcome is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+            _newRecordSave.AcknowledgeCommit();
+            var newId = result.Value;
+            IsAdding = false;
+            NewName = NewPhone = string.Empty;
+            NewCategory = "Normal";
+            NewEditor.LoadNew();
+            SearchText = string.Empty;
+            OnlyCredit = false;
+            Load();
+            Selected = Customers.FirstOrDefault(row => row.Id == newId);
+            if (!_lastCustomerLoadSucceeded || Selected?.Id != newId || !NewEditor.LoadedSuccessfully)
+            {
+                SetStatus("SAVED. Customer #" + newId + " was created, but the form could not refresh. Verify the list before reopening this page; do not add it again.", true);
+                return;
+            }
+            ShowCustomer();
+            _onChanged?.Invoke();
+            SetStatus("Added: " + NameText + ". The khata starts at zero.", false);
+            _newRecordSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _newRecordSave.ObserveException();
+            _services.Log.Error("Customer creation did not finish its UI flow.", exception);
+            SetStatus(_newRecordSave.WasAcknowledged
+                ? "SAVED. The customer was created, but the page did not finish. Verify the list before reopening this page; do not add it again."
+                : "Customer save outcome is unconfirmed. Verify records and gallery before reopening this page; do not add it again.", true);
+        }
     }
 
     // ---------------------------- correcting a customer ----------------------------
 
+    private EditVersion? _editVersion;
+
     private void BeginEdit()
     {
+        if (!_editRecordSave.Ready)
+        {
+            SetStatus("Verify the previous customer change before reopening this page. Do not repeat the save.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
         if (Selected is null)
         {
             SetStatus("Pick a customer first.", true);
@@ -718,11 +886,27 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         }
 
         IsAdding = false;
-        EditEditor.Load(Selected.Id);
-        EditName = Selected.Name;
-        EditPhone = Selected.Phone ?? string.Empty;
-        EditCategory = Selected.CategoryLabel;
-        EditLimitText = Money.Edit(Selected.CreditLimitPaisa);
+        var prepared = _services.Partners.LoadCustomerEditForm(_user, Selected.Id);
+        if (!prepared.Ok || prepared.Value is null)
+        {
+            ClearEditForm();
+            SetStatus(prepared.Error ?? "The customer editor could not be loaded.", true);
+            return;
+        }
+        var current = prepared.Value.Record;
+        _editVersion = prepared.Value.Version;
+        EditEditor.LoadPrepared(current.Id, prepared.Value.Extra);
+        if (!EditEditor.LoadedSuccessfully)
+        {
+            ClearEditForm();
+            SetStatus("Extra fields could not be loaded. Reopen the customer editor.", true);
+            return;
+        }
+        _editingCustomerId = current.Id;
+        EditName = current.Name;
+        EditPhone = current.Phone ?? string.Empty;
+        EditCategory = current.Category?.Trim().ToLowerInvariant() switch { "vip" => "VIP", "doctor" => "Doctor", _ => "Normal" };
+        EditLimitText = Money.Edit(current.CreditLimitPaisa);
         IsEditing = true;
 
         SetStatus("Correct the name, phone, category or limit, then press Save.", false);
@@ -730,16 +914,17 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private void CancelEdit()
     {
-        IsEditing = false;
+        ClearEditForm();
         SetStatus("Nothing was changed.", false);
     }
 
     private void SaveEdit()
     {
-        if (Selected is null)
+        if (!UpdateAccess()) return;
+        if (!IsEditing || _editingCustomerId <= 0 || Selected?.Id != _editingCustomerId)
         {
-            IsEditing = false;
-            SetStatus("Pick a customer first.", true);
+            ClearEditForm();
+            SetStatus("Reopen the intended customer editor before saving.", true);
             return;
         }
 
@@ -759,7 +944,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
         var edit = new CustomerEditInput
         {
-            Id = Selected.Id,
+            Id = _editingCustomerId,
             Name = EditName,
             Phone = EditPhone,
             Category = EditCategory,
@@ -771,25 +956,147 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             SetStatus("Extra fields could not be loaded. Reopen the customer editor.", true);
             return;
         }
-        var result = _services.Partners.UpdateCustomer(_user, edit, EditEditor.AnswerValues());
-
-        if (!result.Ok || result.Value is null)
+        if (!_editRecordSave.TryBegin())
         {
-            SetStatus(result.Error ?? "The customer could not be saved.", true);
+            SetStatus("Verify the previous customer change before reopening this page. Do not repeat the save.", true);
             return;
         }
+        try
+        {
+            var result = _services.Partners.UpdateCustomer(_user, edit, EditEditor.AnswerValues(), _editVersion);
 
-        var saved = result.Value;
+            if (!result.Ok || result.Value is null)
+            {
+                if (!result.Ok) _editRecordSave.ObserveFailure(result);
+                else _editRecordSave.ObserveException();
+                UpdateAccess();
+                SetStatus(result.Error ?? "The customer could not be saved.", true);
+                return;
+            }
+
+            _editRecordSave.AcknowledgeCommit();
+            var saved = result.Value;
+            ClearEditForm();
+            try
+            {
+                Load();
+                ShowCustomer();
+                if (!_lastCustomerLoadSucceeded)
+                {
+                    SetStatus("SAVED. The customer change was stored, but the page could not refresh. Do not repeat the save; refresh to check.", true);
+                    return;
+                }
+                _onChanged?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Customer edit was saved but its page could not refresh.", exception);
+                ClearSensitiveData();
+                SetStatus("SAVED. The customer change was stored, but the page could not refresh. Do not repeat the save; refresh to check.", true);
+                return;
+            }
+
+            var message = "Saved: " + saved.Name
+                          + (saved.LimitChanged ? ", limit " + saved.LimitLabel : string.Empty) + ".";
+
+            SetStatus(saved.HasWarning ? message + " " + saved.WarningText : message, false);
+            _editRecordSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _editRecordSave.ObserveException();
+            _services.Log.Error("Customer edit did not finish its UI flow.", exception);
+            SetStatus(_editRecordSave.WasAcknowledged
+                ? "SAVED. Customer changes were stored, but the page did not finish. Verify before reopening this page; do not repeat the save."
+                : "Customer save outcome is unconfirmed. Verify the record before reopening this page; do not repeat the save.", true);
+        }
+    }
+
+    public void RefreshAccess()
+    {
+        var wasAllowed = _accessAllowed;
+        if (UpdateAccess() && !wasAllowed) Load();
+    }
+
+    private bool UpdateAccess()
+    {
+        var access = _services.Ledger.CheckAccess(_user);
+        if (!access.Ok)
+        {
+            SetAccessAllowed(false);
+            _profitKnown = null;
+            ClearSensitiveData();
+            SetStatus(access.Error ?? "Current Customer access is required.", true);
+            return false;
+        }
+        SetAccessAllowed(true);
+        if (_profitKnown != access.Value)
+        {
+            _profitKnown = access.Value;
+            ProfitText = "hidden";
+            foreach (var row in Customers)
+            {
+                row.ProfitKnown = false;
+                row.ProfitPaisa = 0;
+            }
+            // Re-read only the displayed profit on restoration; do not reset authored edit forms.
+            if (access.Value && Selected is not null)
+            {
+                var page = _services.Ledger.Page(_user, Selected.Id);
+                if (page.Ok && page.Value is not null) ProfitText = page.Value.Summary.ProfitText;
+            }
+        }
+        return true;
+    }
+
+    private void SetAccessAllowed(bool allowed)
+    {
+        if (SetProperty(ref _accessAllowed, allowed, nameof(CanCollect)))
+            OnPropertyChanged(nameof(IsNotAllowed));
+    }
+
+    private void ClearAccount()
+    {
+        HasCustomer = false;
+        Lines.Clear();
+        NameText = PhoneText = CategoryText = string.Empty;
+        BalanceText = LimitText = LifetimeText = ProfitText = ReturnsText = "hidden";
+        StarsText = PointsText = BillsText = LastBillText = "—";
+        BooksMatch = false;
+        BooksLabel = "Select a customer with current Customer access.";
+    }
+
+    private void ClearEditForm()
+    {
         IsEditing = false;
+        _editingCustomerId = 0;
+        _editVersion = null;
+        EditName = EditPhone = EditLimitText = string.Empty;
+        EditCategory = "Normal";
+        EditEditor.Load(0);
+    }
 
-        Load();
-        ShowCustomer();
-        _onChanged?.Invoke();
-
-        var message = "Saved: " + saved.Name
-                      + (saved.LimitChanged ? ", limit " + saved.LimitLabel : string.Empty) + ".";
-
-        SetStatus(saved.HasWarning ? message + " " + saved.WarningText : message, false);
+    private void ClearSensitiveData()
+    {
+        AmountText = Note = string.Empty;
+        _lastCustomerLoadSucceeded = false;
+        ClearEditForm();
+        NewName = NewPhone = string.Empty;
+        NewCategory = "Normal";
+        NewEditor.Load(0);
+        Editor.Load(0);
+        StatusText = string.Empty;
+        IsStatusError = false;
+        Customers.Clear();
+        Selected = null;
+        ClearAccount();
+        LastPaymentId = 0;
+        CanPrintReceipt = false;
+        _printSelection.Clear();
+        CanPrintSelection = false;
+        IsAdding = false;
+        IsEditing = false;
+        EditLimitText = string.Empty;
     }
 
     private void SetStatus(string message, bool isError)

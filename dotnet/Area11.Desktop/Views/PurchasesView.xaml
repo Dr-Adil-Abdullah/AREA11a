@@ -1,4 +1,5 @@
 <UserControl x:Class="Area11.Desktop.Views.PurchasesView"
+             xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="stock.purchases"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:Area11.Desktop.Views">
@@ -15,6 +16,8 @@
                 <TextBlock Text="{DynamicResource AppLabel.purchases}" Style="{StaticResource PageTitle}" />
                 <TextBlock Text="PINV bill · batch and expiry · sample at zero cost · supplier payable"
                            Style="{StaticResource PageSubtitle}" />
+                <TextBlock Text="{Binding EntryAccessMessage}" TextWrapping="Wrap" FontSize="11"
+                           Foreground="{StaticResource DangerBrush}" MaxWidth="750" />
             </StackPanel>
             <Button Content="Refresh" Style="{StaticResource GhostButton}" HorizontalAlignment="Right"
                     VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
@@ -68,17 +71,33 @@
                 <ColumnDefinition Width="1.3*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="12">
+            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="12" IsEnabled="{Binding CanPrepare}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="Add a delivery line" Style="{StaticResource SectionTitle}" />
 
                         <TextBlock Text="Search product" Style="{StaticResource FieldLabel}" />
                         <TextBox Text="{Binding ProductSearch, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Name, pack / variant, strength, salt, barcode, brand, rack, category or company" />
+                                 ToolTip="Name, pack / variant, strength, salt, barcode, brand, rack, category or company. Several words narrow the list: every word must match." />
+                        <!-- No DisplayMemberPath here on purpose (v0.71.0): WPF refuses a control that sets
+                             both DisplayMemberPath and ItemTemplate, and the page died on open. The template
+                             below already shows the choice label, so nothing looks different. -->
                         <ComboBox Margin="0,5,0,0" ItemsSource="{Binding FilteredProducts}"
-                                  DisplayMemberPath="ProductChoiceLabel" SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
-                                  ToolTip="Strength and pack text distinguish variants; each selection remains its original product." />
+                                  SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
+                                  ToolTip="Strength and pack text distinguish variants; each selection remains its original product.">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="36" Height="36" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource LineBrush}" Margin="0,0,8,0">
+                                            <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
+                                            <TextBlock Text="-" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+                                                       Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
+                                        </Border>
+                                        <TextBlock Text="{Binding ProductChoiceLabel}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
 
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
@@ -184,6 +203,19 @@
 
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Lines}">
                         <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Photo" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Width="{DynamicResource ProductThumbnailSize}" Height="{DynamicResource ProductThumbnailSize}"
+                                                CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
+                                            <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
+                                            <TextBlock Text="No photo" FontSize="9" TextWrapping="Wrap" TextAlignment="Center"
+                                                       VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+                                                       Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Item" Binding="{Binding ProductName, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Qty" Binding="{Binding QuantityText, Mode=OneWay}" Width="90" />
                             <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="*" />
@@ -198,22 +230,31 @@
                                    Foreground="{StaticResource BrandBrush}" />
 
                         <TextBlock Text="Paid now (Rs)" Style="{StaticResource FieldLabel}" />
-                        <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanPrepare}" />
 
-                        <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" />
+                        <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                        <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
+                                  ToolTip="Cash leaves the drawer; online and card leave the bank and never move the drawer count." />
+
+                        <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" Visibility="{Binding CanPrepare, Converter={StaticResource BoolToVis}}" />
 
                         <Button Content="Save purchase (PINV)" Style="{StaticResource PrimaryButton}" Height="38"
-                                Margin="0,10,0,0" Command="{Binding SaveCommand}" />
+                                Margin="0,10,0,0" Command="{Binding SaveCommand}" IsEnabled="{Binding CanPrepare}" />
 
                         <TextBlock Text="Showing an open draft. Save the purchase to post it."
                                    Style="{StaticResource FieldHint}" Margin="0,8,0,0" TextWrapping="Wrap"
                                    Visibility="{Binding HasOpenDraft, Converter={StaticResource BoolToVis}}" />
                         <Button Content="Save as draft" Style="{StaticResource GhostButton}"
-                                Margin="0,6,0,0" Command="{Binding SaveDraftCommand}"
-                                ToolTip="Park this delivery as a shared draft. Nothing is bought; anyone with the purchase permission can open and post it." />
+                                Margin="0,6,0,0" Command="{Binding SaveDraftCommand}" IsEnabled="{Binding CanPrepare}"
+                                ToolTip="Park this delivery as a shared draft. Nothing is bought; opening, updating and posting require Purchases plus View Purchase Cost and the main financial switch." />
                         <Button Content="Open drafts" Style="{StaticResource GhostButton}"
                                 Margin="0,6,0,0" Command="{Binding DraftsCommand}"
                                 ToolTip="Open, post or discard shared purchase drafts." />
+                        <Button Content="WhatsApp last invoice…" Style="{StaticResource GhostButton}"
+                                Margin="0,6,0,0" Command="{Binding WhatsAppCommand}" IsEnabled="{Binding CanSendLastOnWhatsApp}"
+                                ToolTip="Send the just-saved invoice on WhatsApp (PDF prepared for attaching by hand)" />
+                                <Button Content="Last invoice: Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                        HorizontalAlignment="Left" Command="{Binding PrintWindowsCommand}" IsEnabled="{Binding CanSendLastOnWhatsApp}" />
 
                         <TextBlock Text="{Binding StatusMessage}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0">
                             <TextBlock.Style>

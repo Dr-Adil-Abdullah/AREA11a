@@ -26,6 +26,8 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
 
     private readonly AppServices _services;
     private readonly User _user;
+    private readonly PostingAttemptGuard _posting = new();
+    private bool _postingInProgress;
 
     private string _searchText = string.Empty;
     private string _qtyText = string.Empty;
@@ -184,19 +186,20 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
     public void Load()
     {
         History.Clear();
-        foreach (var row in _services.Stock.History())
+        foreach (var row in _services.Stock.History(_user))
         {
             History.Add(row);
         }
 
-        TodayTotal = "Written off today: " + Money.Format(_services.Stock.LossTodayPaisa());
+        var lossToday = _services.Stock.LossTodayPaisa(_user);
+        TodayTotal = "Written off today: " + (lossToday is long value ? Money.Format(value) : "hidden");
         OnPropertyChanged(nameof(TodayTotal));
         OnPropertyChanged(nameof(IsNotAllowed));
     }
 
     private void Search()
     {
-        var result = _services.Products.Search(SearchText);
+        var result = _services.Products.Search(_user, SearchText, purpose: ProductReadPurpose.WriteOff);
 
         Results.Clear();
 
@@ -227,7 +230,7 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Stock.Batches(SelectedProduct.Id);
+        var result = _services.Stock.Batches(_user, SelectedProduct.Id, ProductReadPurpose.WriteOff);
 
         if (result.Ok && result.Value is not null)
         {
@@ -241,7 +244,7 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
         RefreshPreview();
     }
 
-    /// <summary>Recomputes the two numbers on screen. Pure arithmetic - it writes nothing.</summary>
+    /// <summary>Recomputes the preview from fresh authorized inputs; writes nothing.</summary>
     private void RefreshPreview()
     {
         if (SelectedProduct is null)
@@ -252,19 +255,23 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var perUnit = SelectedProduct.UnitsPerBox > 0 && Unit == "box"
-            ? SelectedProduct.UnitsPerBox
-            : Unit == "strip" ? SelectedProduct.UnitsPerStrip : 1;
-
+        var prepared = _services.Stock.PrepareBatchCost(_user, SelectedProduct.Id, SelectedBatch?.Id,
+            ProductReadPurpose.WriteOff);
+        if (!prepared.Ok || prepared.Value is null)
+        {
+            LossPreview = "hidden";
+            StockPreview = prepared.Error ?? "Refresh and select the medicine and batch again.";
+            WillGoMinus = false;
+            return;
+        }
+        var fresh = prepared.Value;
+        var perUnit = Packs.PerUnit(fresh.BoxStrips, fresh.StripTablets, Unit);
         Qty.TryParse(QtyText, out var qty);
-        var qtyBase = qty * perUnit;
-
-        var cost = SelectedBatch is not null && SelectedBatch.CostPaisa > 0
-            ? SelectedBatch.CostPaisa
-            : SelectedProduct.CostPaisa;
+        var qtyBase = Calc.ToBase(qty, perUnit);
+        var cost = fresh.CostPaisa;
 
         var isExtra = Reason == StockService.ReasonCountExtra;
-        var stockBefore = SelectedBatch?.QtyBase ?? SelectedProduct.StockBase;
+        var stockBefore = fresh.QtyBase;
         var stockAfter = isExtra ? stockBefore + qtyBase : stockBefore - qtyBase;
 
         LossPreview = Money.Format(Calc.Round(qtyBase * cost)) + " at cost";
@@ -276,7 +283,9 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
         WillGoMinus = !isExtra && stockAfter < 0;
     }
 
-    private void Save()
+    private void Save() => RunPosting(SaveOnce);
+
+    private void SaveOnce()
     {
         if (SelectedProduct is null)
         {
@@ -300,16 +309,19 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
             Note = Note
         };
 
+        var name = SelectedProduct.Name;
         var result = _services.Stock.WriteOff(input, _user);
 
         if (!result.Ok)
         {
+            _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The write-off could not be saved.", true);
             return;
         }
 
-        var saved = result.Value!;
-        var name = SelectedProduct.Name;
+        _posting.AcknowledgeCommit();
+        if (result.Value is null) throw new InvalidOperationException("Acknowledged write-off has no result.");
+        var saved = result.Value;
 
         QtyText = string.Empty;
         Note = string.Empty;
@@ -318,8 +330,9 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
         Load();
         LoadBatches();
 
-        var message = name + ": " + Qty.Format(Math.Abs(saved.QtyBase)) + " written off, loss "
-                      + Money.Format(saved.LossPaisa) + " at cost.";
+        _posting.CompleteReset();
+        var message = "SAVED. " + name + ": " + Qty.Format(Math.Abs(saved.QtyBase)) + " written off, loss "
+                      + saved.LossLabel + " at cost.";
 
         if (saved.Warnings.Count > 0)
         {
@@ -328,6 +341,34 @@ public sealed class WriteOffViewModel : ObservableObject, IEmptyPage
         else
         {
             SetStatus(message, false);
+        }
+    }
+
+    private void RunPosting(Action action)
+    {
+        if (_postingInProgress) return;
+        if (!_posting.TryBegin())
+        {
+            SetStatus(_posting.WasAcknowledged
+                ? "SAVED. The earlier entry could not finish resetting. Do not post it again; verify history, then reopen the page."
+                : "The earlier posting outcome is unconfirmed. Verify history before retrying; reopen the page only after verification.", true);
+            return;
+        }
+        _postingInProgress = true;
+        try { action(); }
+        catch (Exception exception)
+        {
+            _posting.ObserveException();
+            _services.Log.Error("Posting or its result cleanup failed; verify history before reuse.", exception);
+            SetStatus(_posting.WasAcknowledged
+                ? "SAVED. The entry was stored, but its page could not finish. Do not post it again; verify history, then reopen the page."
+                : "The posting outcome could not be confirmed. Check history before retrying; do not create another copy.", true);
+        }
+        finally
+        {
+            // A normal validation return before any service call is safe, not an unknown commit.
+            if (_posting.InFlight) _posting.CancelBeforeWrite();
+            _postingInProgress = false;
         }
     }
 

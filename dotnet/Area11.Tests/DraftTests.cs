@@ -145,7 +145,7 @@ public sealed class DraftTests
         var list = drafts.List(cashier, DraftType.Sale);
         Assert.True(list.Ok, list.Error);
         Assert.Single(list.Value!);
-        Assert.Equal("Owner", list.Value![0].CreatedByName);
+        Assert.Equal(TestData.SeedOwnerName, list.Value![0].CreatedByName);
         Assert.Equal(1, list.Value![0].Lines);
 
         var posted = drafts.PostSale(cashier, saved.Value!.Id);
@@ -197,8 +197,8 @@ public sealed class DraftTests
 
         // The work is back as a draft; fixing the cart and posting again works.
         Assert.Equal("draft", DraftStatus(test, saved.Value.Id));
-        var fixed = drafts.SaveSaleDraft(TestData.Owner, TestData.Cart(product), saved.Value.Id);
-        Assert.True(fixed.Ok, fixed.Error);
+        var mended = drafts.SaveSaleDraft(TestData.Owner, TestData.Cart(product), saved.Value.Id);
+        Assert.True(mended.Ok, mended.Error);
         var retry = drafts.PostSale(TestData.Owner, saved.Value.Id);
         Assert.True(retry.Ok, retry.Error);
         Assert.Equal(1, Count(test, "sales"));
@@ -229,6 +229,7 @@ public sealed class DraftTests
         var product = TestData.AddProduct(test);
         var supplier = TestData.AddSupplier(test);
         var manager = TestData.AddUser(test, "manager");
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.PurchaseCost, true).Ok);
         var drafts = TestData.Drafts(test);
 
         var saved = drafts.SavePurchaseDraft(TestData.Owner, Delivery(product, 0));
@@ -331,8 +332,8 @@ public sealed class DraftTests
         test.Database.Tx(connection =>
         {
             test.Database.Execute(connection,
-                "UPDATE document_drafts SET status = 'posted', posted_document_id = -1 WHERE id = @id;",
-                new { id = saved.Value!.Id });
+                "UPDATE document_drafts SET status = 'posted', posted_document_id = -1, posted_at = @at WHERE id = @id;",
+                new { id = saved.Value!.Id, at = "2026-01-01 10:00:00" });
         });
 
         var id = saved.Value!.Id;

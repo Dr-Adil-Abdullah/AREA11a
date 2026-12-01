@@ -1,4 +1,5 @@
 <UserControl x:Class="Area11.Desktop.Views.ReorderView"
+             xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="stock.reorder"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
@@ -117,6 +118,19 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
+                                <DataGridTemplateColumn Header="Photo" Width="90">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Width="{DynamicResource ProductThumbnailSize}" Height="{DynamicResource ProductThumbnailSize}"
+                                                    CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
+                                                <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
+                                                <TextBlock Text="No photo" FontSize="9" TextWrapping="Wrap" TextAlignment="Center"
+                                                           VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+                                                           Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Medicine" Binding="{Binding NameLabel, Mode=OneWay}" Width="1.7*" />
                                 <DataGridTextColumn Header="Stock" Binding="{Binding StockText, Mode=OneWay}" Width="90" />
                                 <DataGridTextColumn Header="Minimum" Binding="{Binding LevelText, Mode=OneWay}" Width="95" />
@@ -201,12 +215,17 @@
                                  BorderBrush="{StaticResource LineBrush}" Padding="8" />
 
                         <StackPanel Grid.Row="4" Margin="0,10,0,0">
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel Orientation="Horizontal">
                                 <Button Content="Copy text" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
                                         Command="{Binding CopyCommand}" />
                                 <Button Content="Open WhatsApp" Style="{StaticResource PrimaryButton}"
                                         Command="{Binding OpenWhatsAppCommand}" IsEnabled="{Binding CanSend}" />
-                            </StackPanel>
+                                <Button Content="Print order pad" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                        Command="{Binding PrintPadCommand}" IsEnabled="{Binding CanSend}"
+                                        ToolTip="Print the ticked lines as an order pad" />
+                    <Button Content="Order: Windows / A4…" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                            Command="{Binding PrintWindowsCommand}" />
+                            </WrapPanel>
 
                             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11.5" Margin="0,8,0,0">
                                 <TextBlock.Style>

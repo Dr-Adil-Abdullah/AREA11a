@@ -34,12 +34,12 @@ public sealed class NegativeStockPolicyTests
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     private static StockTakeService Takes(TestDatabase test) =>
-        new(test.Database, test.Audit, new NumberingService(test.Settings),
+        new(test.Database, test.Audit, new NumberingService(test.Settings), test.Settings,
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     private static StockMinusService Minus(TestDatabase test) =>
         new(test.Database, test.Audit,
-            new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+            new PermissionService(test.Database, test.Log, test.Audit), test.Log, test.Settings);
 
     private static long ScalarLong(TestDatabase test, string sql, object? parameters = null)
     {
@@ -397,7 +397,7 @@ VALUES(@productId, @batchNo, @expiry, @expiryYm, @quantity, 20000, 30000, 0, 1, 
         var takes = Takes(test);
         var opened = takes.Open(TestData.Owner);
         Assert.True(opened.Ok, opened.Error);
-        var line = takes.Sheet(opened.Value!.Id).Single(row => row.BatchId == provisionalBatch);
+        var line = takes.Sheet(TestData.Owner, opened.Value!.Id).Single(row => row.BatchId == provisionalBatch);
         Assert.True(takes.Count(TestData.Owner, line.Id, 5, "unit", "found the original PR goods").Ok);
         var counted = takes.Apply(TestData.Owner, opened.Value.Id);
         Assert.True(counted.Ok, counted.Error);
@@ -456,7 +456,7 @@ VALUES(@productId, @batchNo, @expiry, @expiryYm, @quantity, 20000, 30000, 0, 1, 
         Assert.True(returned.Ok, returned.Error);
         Assert.Equal(-2d, ProductQty(test, product)); // a historical return is still an increment
 
-        var catalog = new ProductService(test.Database, test.Audit, test.Log).Get(product);
+        var catalog = new ProductService(test.Database, test.Audit, test.Log).Get(TestData.Owner, product);
         Assert.True(catalog.Ok, catalog.Error);
         Assert.Equal(-2d, catalog.Value!.StockBase);
 

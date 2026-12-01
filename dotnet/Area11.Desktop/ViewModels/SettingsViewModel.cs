@@ -1,3 +1,4 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.Win32;
@@ -32,6 +33,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action? _onSaved;
 
     private string _storeName = string.Empty;
+    private string _appDisplayName = "Area11";
     private string _productPhotoSize = "medium";
     private string _storeAddress = string.Empty;
     private string _storePhone = string.Empty;
@@ -41,6 +43,10 @@ public sealed class SettingsViewModel : ObservableObject
     private PaperOption? _selectedPaper;
     private bool _autoPrint;
     private bool _autoCut;
+    private bool _defaultBulk;
+    private BulkFormatOption? _selectedBulkFormat;
+    private bool _whatsAppPreparePdf;
+    private string _whatsAppExportDirectory = string.Empty;
     private string _copiesText = "1";
     private bool _showDiscount;
     private bool _saleSuccessPopup;
@@ -48,6 +54,8 @@ public sealed class SettingsViewModel : ObservableObject
     private string _cashierLimitText = "5";
     private string _managerLimitText = "20";
     private bool _blockBelowCost;
+    private bool _blockOverLimit;
+    private bool _showMargins;
     private bool _taxEnabled;
     private string _taxPercentText = "0";
 
@@ -65,10 +73,20 @@ public sealed class SettingsViewModel : ObservableObject
     private string _loyaltySummary = string.Empty;
 
     // ---- Cloud sync (F-48): the key is typed here but never read back onto the screen ----
+    private StartupModeOption? _selectedStartupMode;
+    private bool _focusGuardEnabled;
+    private bool _savingSettings;
+    private readonly PostingAttemptGuard _mainSettingsAttempt = new();
+    private string _mainSettingsHint = string.Empty;
+    private readonly PostingAttemptGuard _startupAttempt = new();
+    private string _startupSaveHint = string.Empty;
+
     private bool _syncEnabled;
     private string _syncUrl = string.Empty;
     private string _syncTable = "area11_sync";
     private string _syncShopId = string.Empty;
+    private bool _syncAutomatic;
+    private string _syncAutomaticMinutesText = "15";
     private string _syncKey = string.Empty;
     private string _syncKeyLabel = string.Empty;
     private string _syncSummary = string.Empty;
@@ -78,14 +96,78 @@ public sealed class SettingsViewModel : ObservableObject
     private IdleHourOption? _selectedIdleHour;
     private string _clockText = string.Empty;
     private User? _selectedUser;
+    private string _billDiscountBasis = "profit";
+    private bool _pricingExtra;
+    private string _pricingExtraLimit = "0";
+    private bool _pricingEditRate, _pricingProfit, _pricingRetail, _pricingOverride;
+    private string _pricingManualLimit = "0", _pricingProfitLimit = "0", _pricingRetailLimit = "0";
+
+    private bool _staffAccessAllowed;
     private string _newStaffName = string.Empty;
     private string _newStaffPin = string.Empty;
+    private string _resetStaffSecret = string.Empty;
+    private string _newRecoveryWord = string.Empty;
     private string _selectedRole = "Cashier";
 
     private string _statusText = "Changes are saved when you press Save.";
     private bool _isStatusError;
     private bool _suppressPermissionSave;
     private bool _confirmLabelReset;
+    private SettingsEditForm? _labelResetForm;
+    private bool _resettingLabels;
+    private readonly PostingAttemptGuard _labelResetAttempt = new();
+    private string _labelResetHint = string.Empty;
+    private SettingsEditForm? _editForm;
+    private bool _changingIcon;
+    private EditVersion? _pricingVersion;
+    private PermissionEditForm? _permissionEdit;
+    private bool _savingPermission;
+    private bool _savingStaff;
+    private readonly PostingAttemptGuard _staffCreate = new();
+    private int _createdStaffId;
+    private RecoveryEditForm? _recoveryEdit;
+    private static readonly string[] FormKeys =
+    {
+        "appearance.productPhotoSize",
+        IconAssetService.Key,
+        "store.name",
+        "brand.appName",
+        "store.address",
+        "store.phone",
+        "store.footerNote",
+        "session.idleHours",
+        "startup.mode",
+        "lockdown.focusGuard",
+        "printer.name",
+        "printer.autoPrint",
+        "printer.autoCut",
+        "printer.defaultBulk",
+        "whatsapp.preparePdf",
+        "whatsapp.exportDirectory",
+        "printer.bulkFormat",
+        "printer.copies",
+        "receipt.showDiscount",
+        "sale.successPopup",
+        "printer.width",
+        "discount.maxPercentCashier",
+        "discount.maxPercentManager",
+        "discount.blockBelowCost",
+        "discount.billBasis",
+        "credit.blockOverLimit",
+        "profit.showMargins",
+        "tax.enabled",
+        "tax.percent",
+        "expiry.levels",
+        "supplier.returnCutoffDays",
+        "supplier.returnAlertDays",
+        "loyalty.enabled",
+        "loyalty.rupeesPerPoint",
+        "loyalty.vipThreshold",
+    };
+    private static readonly string[] CloudFormKeys = { "sync.enabled", "sync.url", "sync.table", "sync.shopId", "sync.automaticEnabled", "sync.automaticMinutes", "sync.key" };
+
+    private bool _settingsAccessAllowed;
+    private bool _cloudAccessAllowed;
 
     public SettingsViewModel(AppServices services, User user, Action? onSaved = null)
     {
@@ -96,10 +178,13 @@ public sealed class SettingsViewModel : ObservableObject
         ExtraFields = new CustomFieldsViewModel(services, user);
 
         SaveCommand = new RelayCommand(Save);
+        SavePricingCommand = new RelayCommand(SavePricing);
         AddStaffCommand = new RelayCommand(AddStaff);
         ResetPermissionsCommand = new RelayCommand(ResetPermissions);
         ResetLabelsCommand = new RelayCommand(ResetLabels);
         ToggleActiveCommand = new RelayCommand(ToggleActive);
+        ResetSecretCommand = new RelayCommand(ResetSecret);
+        SaveRecoveryWordCommand = new RelayCommand(SaveRecoveryWord);
         RefreshStaffCommand = new RelayCommand(LoadUsers);
         StaffPhotosCommand = new RelayCommand(OpenStaffPhotos);
         ChooseAppIconCommand = new RelayCommand(ChooseAppIcon);
@@ -112,6 +197,12 @@ public sealed class SettingsViewModel : ObservableObject
             new(80, "80 mm  —  48 characters per line (wide printer)")
         };
 
+        BulkFormatOptions = new ObservableCollection<BulkFormatOption>
+        {
+            new("separate_receipts", "Separate receipts — one slip per bill, each cut on its own"),
+            new("a4_list", "One A4 list — the summary page only, for the file")
+        };
+
         IdleHourOptions = new ObservableCollection<IdleHourOption>
         {
             new(0, "Never - only the 12-hour limit"),
@@ -120,6 +211,13 @@ public sealed class SettingsViewModel : ObservableObject
             new(4, "After 4 hours without work"),
             new(6, "After 6 hours without work"),
             new(12, "After 12 hours without work")
+        };
+
+        StartupModeOptions = new ObservableCollection<StartupModeOption>
+        {
+            new(StartupService.Manual, "By hand - start from the icon, close with ×"),
+            new(StartupService.Auto, "Start with Windows - × still closes it"),
+            new(StartupService.Protected, "Start with Windows - × asks for the password every time")
         };
 
         Load();
@@ -132,8 +230,37 @@ public sealed class SettingsViewModel : ObservableObject
 
     public ObservableCollection<PaperOption> PaperOptions { get; }
 
+    /// <summary>Portion 11: the two shapes a bulk print can take.</summary>
+    public ObservableCollection<BulkFormatOption> BulkFormatOptions { get; }
+
     /// <summary>The sign-out choices (v0.35.0, D-92). 12 hours is also the ceiling for every choice.</summary>
     public ObservableCollection<IdleHourOption> IdleHourOptions { get; }
+
+    /// <summary>Portion 16: the three ways Area11 may start and close. Owner only.</summary>
+    public ObservableCollection<StartupModeOption> StartupModeOptions { get; }
+
+    /// <summary>
+    /// Lockdown chrome (v0.67.0): raised from Save() when the guard tick was actually written, so
+    /// the frame can drop the minimize box and the taskbar (or bring them back) at once. The shell
+    /// subscribes through ShellViewModel - a page never touches the window.
+    /// </summary>
+    public event Action? LockdownChromeChanged;
+
+    /// <summary>Screen lockdown (owner, Nov 2026): warn-and-pull-back plus black-box episodes.</summary>
+    public bool FocusGuardEnabled
+    {
+        get => _focusGuardEnabled;
+        set => SetProperty(ref _focusGuardEnabled, value);
+    }
+
+    public StartupModeOption? SelectedStartupMode
+    {
+        get => _selectedStartupMode;
+        set => SetProperty(ref _selectedStartupMode, value);
+    }
+
+    /// <summary>Portion 16: only the owner picks how the program starts and closes.</summary>
+    public bool CanChangeStartup => CanUseSettings && _staffAccessAllowed;
 
     public IdleHourOption? SelectedIdleHour
     {
@@ -153,6 +280,8 @@ public sealed class SettingsViewModel : ObservableObject
     public ObservableCollection<AppLabelEditRow> LabelRows { get; } = new();
 
     public ObservableCollection<PermissionToggle> Permissions { get; } = new();
+    public ObservableCollection<PermissionToggle> PagePermissions { get; } = new();
+    public ObservableCollection<PermissionToggle> FinancialPermissions { get; } = new();
 
     public IReadOnlyList<string> StaffRoles { get; } = new[] { "Manager", "Salesman", "Cashier" };
 
@@ -168,6 +297,10 @@ public sealed class SettingsViewModel : ObservableObject
 
     public RelayCommand ToggleActiveCommand { get; }
 
+    public RelayCommand ResetSecretCommand { get; }
+
+    public RelayCommand SaveRecoveryWordCommand { get; }
+
     public RelayCommand RefreshStaffCommand { get; }
 
     public RelayCommand StaffPhotosCommand { get; }
@@ -176,27 +309,122 @@ public sealed class SettingsViewModel : ObservableObject
 
     public RelayCommand ResetAppIconCommand { get; }
 
-    public bool CanChangeAppIcon => _user.IsOwner;
+    public bool CanChangeAppIcon => CanUseSettings && _staffAccessAllowed;
 
-    private void ChooseAppIcon()
+    private void ChooseAppIcon() => ChangeAppIcon(reset: false);
+
+    private void ResetAppIcon() => ChangeAppIcon(reset: true);
+
+    private void ChangeAppIcon(bool reset)
     {
+        if (_savingSettings) return;
+        if (_resettingLabels) return;
+        if (_changingIcon) return;
+        if (!UpdateSettingsAccess() || !UpdateStaffAccess()) return;
         if (!CanChangeAppIcon) { SetStatus("Only the owner can change the icon.", true); return; }
-        var dialog = new OpenFileDialog { Title = "Choose application icon", Filter = "Windows icon (*.ico)|*.ico", CheckFileExists = true };
-        if (dialog.ShowDialog() != true) return;
-        var result = IconAssets.Choose(_services, _user, dialog.FileName);
-        SetStatus(result.Ok ? "Window icon changed. Existing Windows shortcuts keep their own icon." : result.Error ?? "Icon change failed.", !result.Ok);
-    }
-
-    private void ResetAppIcon()
-    {
-        var result = IconAssets.Reset(_services, _user);
-        SetStatus(result.Ok ? "The default window icon is restored." : result.Error ?? "Icon reset failed.", !result.Ok);
+        var form = _editForm;
+        if (form is null) { SetStatus("Refresh Settings before changing the icon.", true); return; }
+        _changingIcon = true;
+        var acknowledged = false;
+        try
+        {
+            string? source = null;
+            if (!reset)
+            {
+                var dialog = new OpenFileDialog { Title = "Choose application icon", Filter = "Windows icon (*.ico)|*.ico", CheckFileExists = true };
+                if (dialog.ShowDialog() != true) return;
+                source = dialog.FileName;
+            }
+            // Keep the PRE-dialog form. A modal must not bless an intervening icon change.
+            var result = reset ? IconAssets.Reset(_services, _user, form)
+                : IconAssets.Choose(_services, _user, source, form);
+            if (!result.Ok)
+            {
+                if (!result.NoCommitConfirmed) _editForm = null;
+                SetStatus(result.Error ?? "Icon change failed.", true);
+                return;
+            }
+            acknowledged = true;
+            _editForm = result.SettingsEdit;
+            var message = reset ? "The default window icon is restored."
+                : "Window icon changed. Existing Windows shortcuts keep their own icon.";
+            SetStatus(result.Warnings.Count > 0 ? string.Join(" ", result.Warnings) : message, result.Warnings.Count > 0);
+        }
+        catch (Exception exception)
+        {
+            _editForm = null;
+            _services.Log.Error("Icon save/display did not finish.", exception);
+            SetStatus(acknowledged ? "SAVED. The icon was stored but the page could not refresh. Reopen Settings."
+                : "Icon saving is unconfirmed. Refresh and verify before retrying.", true);
+        }
+        finally { _changingIcon = false; }
     }
 
     /// <summary>Takes the saved key off this computer (it takes effect when Save is pressed).</summary>
     public RelayCommand ClearSyncKeyCommand { get; }
 
-    public bool CanManageStaff => _services.Permissions.Can(_user, Modules.Staff);
+    public RelayCommand SavePricingCommand { get; }
+    public bool IsOwner => _staffAccessAllowed;
+    public IReadOnlyList<string> DiscountBases { get; } = new[] { "profit", "retail" };
+    public string BillDiscountBasis { get => _billDiscountBasis; set => SetProperty(ref _billDiscountBasis, value); }
+    public bool PricingExtra { get => _pricingExtra; set => SetProperty(ref _pricingExtra, value); }
+    public string PricingExtraLimit { get => _pricingExtraLimit; set => SetProperty(ref _pricingExtraLimit, value); }
+    public bool PricingEditRate { get => _pricingEditRate; set => SetProperty(ref _pricingEditRate, value); }
+    public bool PricingProfit { get => _pricingProfit; set => SetProperty(ref _pricingProfit, value); }
+    public bool PricingRetail { get => _pricingRetail; set => SetProperty(ref _pricingRetail, value); }
+    public bool PricingOverride { get => _pricingOverride; set => SetProperty(ref _pricingOverride, value); }
+    public string PricingManualLimit { get => _pricingManualLimit; set => SetProperty(ref _pricingManualLimit, value); }
+    public string PricingProfitLimit { get => _pricingProfitLimit; set => SetProperty(ref _pricingProfitLimit, value); }
+    public string PricingRetailLimit { get => _pricingRetailLimit; set => SetProperty(ref _pricingRetailLimit, value); }
+
+    private void LoadPricing()
+    {
+        ClearPricing();
+        if (_selectedUser is null || !UpdateStaffAccess()) return;
+        try
+        {
+            var allowance = _services.Pricing.ForUser(_user, _selectedUser);
+            _pricingVersion = allowance.EditVersion;
+            PricingEditRate = allowance.EditRate;
+            PricingManualLimit = allowance.ManualReductionPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            PricingProfit = allowance.ProfitDiscount;
+            PricingProfitLimit = allowance.ProfitPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            PricingRetail = allowance.RetailDiscount;
+            PricingRetailLimit = allowance.RetailPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            PricingOverride = allowance.OverrideBasis;
+            PricingExtra = allowance.ExtraDiscount;
+            PricingExtraLimit = Money.Edit(allowance.ExtraLimitPaisa);
+        }
+        catch (ValidationException exception) { SetStatus(exception.Message, true); }
+    }
+
+    private void SavePricing()
+    {
+        if (_savingStaff || _savingPermission) return;
+        if (!UpdateStaffAccess() || _selectedUser is null) { SetStatus("Only the owner can set a person's pricing limits.", true); return; }
+        if (_pricingVersion is null) { SetStatus("Reload the selected person's pricing limits before saving.", true); return; }
+        if (!decimal.TryParse(PricingManualLimit, NumberStyles.Number, CultureInfo.InvariantCulture, out var manual)
+            || !decimal.TryParse(PricingProfitLimit, NumberStyles.Number, CultureInfo.InvariantCulture, out var profit)
+            || !decimal.TryParse(PricingRetailLimit, NumberStyles.Number, CultureInfo.InvariantCulture, out var retail))
+        { SetStatus("Enter numeric percentage limits between 0 and 100.", true); return; }
+        if (!Money.TryParse(PricingExtraLimit, out var extra) || extra < 0 || extra > long.MaxValue / 100m
+            || decimal.Round(extra, 2) != extra)
+        { SetStatus("Extra Discount limit must be a positive rupee amount (up to two decimals), or zero.", true); return; }
+        var result = _services.Pricing.Save(_user, new PricingAllowance
+        {
+            UserId = _selectedUser.Id, EditRate = PricingEditRate, ManualReductionPercent = manual,
+            ProfitDiscount = PricingProfit, ProfitPercent = profit, RetailDiscount = PricingRetail,
+            RetailPercent = retail, OverrideBasis = PricingOverride,
+            ExtraDiscount = PricingExtra, ExtraLimitPaisa = Money.ToPaisa(extra)
+        }, _pricingVersion);
+        if (result.Ok) _pricingVersion = result.EditVersion;
+        else if (!result.NoCommitConfirmed) _pricingVersion = null;
+        SetStatus(result.Ok ? "Pricing limits saved for " + _selectedUser.Name + "." : result.Error ?? "Could not save pricing limits.", !result.Ok);
+    }
+
+    public bool CanManageStaff => _staffAccessAllowed;
+
+    public bool CanManageFinancialVisibility => _staffAccessAllowed;
 
     public bool CannotManageStaff => !CanManageStaff;
 
@@ -227,6 +455,15 @@ public sealed class SettingsViewModel : ObservableObject
         get => _storeName;
         set => SetProperty(ref _storeName, value);
     }
+
+    /// <summary>Owner's word (Nov 2026): his own name on every window, the sign-in screen and the taskbar.</summary>
+    public string AppDisplayName
+    {
+        get => _appDisplayName;
+        set => SetProperty(ref _appDisplayName, value);
+    }
+
+    public bool CanChangeAppName => CanUseSettings && _staffAccessAllowed;
 
     public string StoreAddress
     {
@@ -273,10 +510,50 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _autoCut, value);
     }
 
+    /// <summary>
+    /// Portion 11: on, the Print button prints every ticked row; off, it prints the one open row
+    /// and the bulk set stays behind its own "Print selected" button.
+    /// </summary>
+    public bool DefaultBulk
+    {
+        get => _defaultBulk;
+        set => SetProperty(ref _defaultBulk, value);
+    }
+
+    public BulkFormatOption? SelectedBulkFormat
+    {
+        get => _selectedBulkFormat;
+        set => SetProperty(ref _selectedBulkFormat, value);
+    }
+
+    /// <summary>Portion 12: on, every WhatsApp send also prepares a PDF file for attaching by hand.</summary>
+    public bool WhatsAppPreparePdf
+    {
+        get => _whatsAppPreparePdf;
+        set => SetProperty(ref _whatsAppPreparePdf, value);
+    }
+
+    /// <summary>Portion 12: where the prepared PDFs land; empty means the shop's exports folder.</summary>
+    public string WhatsAppExportDirectory
+    {
+        get => _whatsAppExportDirectory;
+        set => SetProperty(ref _whatsAppExportDirectory, value);
+    }
+
     public string CopiesText
     {
         get => _copiesText;
         set => SetProperty(ref _copiesText, value);
+    }
+
+    /// <summary>
+    /// Portion 13: the global profit switch. Off hides every margin - dashboard, reports, customer
+    /// pages, doctors, history - even from the owner, until it is switched back on.
+    /// </summary>
+    public bool ShowMargins
+    {
+        get => _showMargins;
+        set => SetProperty(ref _showMargins, value);
     }
 
     public bool ShowDiscount
@@ -310,6 +587,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _blockBelowCost;
         set => SetProperty(ref _blockBelowCost, value);
+    }
+
+    public bool BlockOverLimit
+    {
+        get => _blockOverLimit;
+        set => SetProperty(ref _blockOverLimit, value);
     }
 
     public bool TaxEnabled
@@ -432,6 +715,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void OpenStaffPhotos()
     {
+        if (!UpdateStaffAccess()) return;
         if (!CanManageStaff || _selectedUser is not { Active: true } person)
         {
             SetStatus("Choose an active staff member first.", true);
@@ -446,6 +730,9 @@ public sealed class SettingsViewModel : ObservableObject
         get => _selectedUser;
         set
         {
+            if (_savingPermission || _savingStaff) return;
+            if (value is not null && (!UpdateStaffAccess() || !Users.Contains(value))) return;
+            if (!ReferenceEquals(_selectedUser, value)) ResetStaffSecret = string.Empty;
             if (!SetProperty(ref _selectedUser, value))
             {
                 return;
@@ -489,27 +776,61 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _selectedRole, value);
     }
 
+    /// <summary>The new PIN or password the owner types for the selected person (cleared after save).</summary>
+    public string ResetStaffSecret
+    {
+        get => _resetStaffSecret;
+        set => SetProperty(ref _resetStaffSecret, value);
+    }
+
+    /// <summary>The owner's own "forgot password" word (cleared after save; empty means factory).</summary>
+    public string NewRecoveryWord
+    {
+        get => _newRecoveryWord;
+        set => SetProperty(ref _newRecoveryWord, value);
+    }
+
     // ----------------------------- Loading ------------------------------
 
     private void LoadLabels()
     {
+        _labelResetForm = null;
         _confirmLabelReset = false;
         OnPropertyChanged(nameof(ResetLabelsText));
         LabelRows.Clear();
 
-        foreach (var label in _services.AppLabels.List())
+        if (_editForm is null) return;
+        foreach (var definition in AppLabelService.Definitions)
         {
-            LabelRows.Add(new AppLabelEditRow(label.Key, label.DefaultText, label.Text));
+            var text = _editForm.GetString(definition.SettingKey).Trim();
+            if (AppLabelService.GuardSetting(definition.SettingKey, text) is not null) text = definition.DefaultText;
+            LabelRows.Add(new AppLabelEditRow(definition.Key, definition.DefaultText, text));
         }
     }
 
     private void Load()
     {
-        var settings = _services.Settings;
+        if (_resettingLabels) return;
+        if (_changingIcon) return;
+        if (_savingSettings) return;
+        if (!UpdateSettingsAccess()) return;
+        _editForm = null;
+        var keys = FormKeys.Concat(AppLabelService.Definitions.Select(d => d.SettingKey))
+            .Concat(CanChangeCloud ? CloudFormKeys : Array.Empty<string>());
+        var loaded = _services.Settings.LoadEditForm(_user, keys);
+        if (!loaded.Ok || loaded.Value is null)
+        {
+            LabelRows.Clear();
+            SetStatus(loaded.Error ?? "Settings could not be loaded. Refresh before saving.", true);
+            return;
+        }
+        var settings = loaded.Value;
+        _editForm = settings;
 
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
         StoreName = settings.GetString("store.name");
+        AppDisplayName = settings.GetString("brand.appName");
         StoreAddress = settings.GetString("store.address");
         StorePhone = settings.GetString("store.phone");
         FooterNote = settings.GetString("store.footerNote");
@@ -519,6 +840,11 @@ public sealed class SettingsViewModel : ObservableObject
         SelectedIdleHour = IdleHourOptions.FirstOrDefault(option => option.Hours == idleHours)
                            ?? IdleHourOptions[2];
 
+        var startupMode = settings.GetString(StartupService.ModeKey);
+        SelectedStartupMode = StartupModeOptions.FirstOrDefault(option => option.Key == startupMode)
+                              ?? StartupModeOptions[0];
+        FocusGuardEnabled = settings.GetBool(FocusGuardService.GuardKey);
+
         // The clock line (v0.35.0, D-92). It says where the time comes from and how far the two
         // clocks were apart when Area11 last looked - a shop whose PC is a day out must see it here.
         ClockText = TimeSource.DescribeForOwner();
@@ -526,6 +852,12 @@ public sealed class SettingsViewModel : ObservableObject
         PrinterName = settings.GetString("printer.name");
         AutoPrint = settings.GetBool("printer.autoPrint", true);
         AutoCut = settings.GetBool("printer.autoCut", true);
+        DefaultBulk = settings.GetBool("printer.defaultBulk", false);
+        WhatsAppPreparePdf = settings.GetBool("whatsapp.preparePdf", true);
+        WhatsAppExportDirectory = settings.GetString("whatsapp.exportDirectory") ?? string.Empty;
+        SelectedBulkFormat = BulkFormatOptions.FirstOrDefault(option =>
+                string.Equals(option.Key, settings.GetString("printer.bulkFormat"), StringComparison.OrdinalIgnoreCase))
+            ?? BulkFormatOptions[0];
         CopiesText = settings.GetLong("printer.copies", 1).ToString(CultureInfo.InvariantCulture);
         ShowDiscount = settings.GetBool("receipt.showDiscount", true);
         SaleSuccessPopup = settings.GetBool("sale.successPopup", true);
@@ -535,7 +867,10 @@ public sealed class SettingsViewModel : ObservableObject
 
         CashierLimitText = Text(settings.GetDouble("discount.maxPercentCashier", 5));
         ManagerLimitText = Text(settings.GetDouble("discount.maxPercentManager", 20));
-        BlockBelowCost = settings.GetBool("discount.blockBelowCost", true);
+        BlockBelowCost = true;
+        BillDiscountBasis = settings.GetString("discount.billBasis");
+        BlockOverLimit = settings.GetBool("credit.blockOverLimit", false);
+        ShowMargins = settings.GetBool("profit.showMargins", true);
         TaxEnabled = settings.GetBool("tax.enabled");
         TaxPercentText = Text(settings.GetDouble("tax.percent"));
 
@@ -553,25 +888,36 @@ public sealed class SettingsViewModel : ObservableObject
         LoyaltyVipText = settings.GetLong("loyalty.vipThreshold", 500).ToString(CultureInfo.InvariantCulture);
         RaiseLoyaltySummary();
 
+        LoadCloud();
+    }
+
+    private void LoadCloud()
+    {
+        if (!CanChangeCloud) { ClearCloudData(); return; }
+        var settings = _editForm;
+        if (settings is null) { ClearCloudData(); return; }
         // Cloud sync (F-48): the key is the one value that is shown as a masked label, never as text.
         SyncEnabled = settings.GetBool(SyncService.EnabledKey);
         SyncUrl = settings.GetString(SyncService.UrlKey);
         SyncTable = settings.GetString(SyncService.TableKey);
         SyncShopId = settings.GetString(SyncService.ShopIdKey);
+        SyncAutomatic = settings.GetBool(SyncService.AutomaticEnabledKey);
+        SyncAutomaticMinutesText = settings.GetInt(SyncService.AutomaticMinutesKey, 15)
+            .ToString(CultureInfo.InvariantCulture);
         SyncKey = string.Empty;
         _syncKeyCleared = false;
         RaiseSyncLabels();
     }
 
     /// <summary>
-    /// Which section is open: 0 Shop, 1 Printing, 2 Sales rules, 3 Cloud sync, 4 Staff, 5 App words.
+    /// Which section is open: 0 App name &amp; icon, 1 Shop, 2 Printing, 3 Sales rules, 4 Cloud, 5 Staff, 6 App words, 7 Fields.
     /// Bound two-way so the shell's dark-header section buttons and the person's staff shortcut can
     /// select the same existing content without rebuilding it.
     /// </summary>
     public int SelectedTabIndex
     {
         get => _selectedTabIndex;
-        set => SetProperty(ref _selectedTabIndex, Math.Clamp(value, 0, 6));
+        set => SetProperty(ref _selectedTabIndex, Math.Clamp(value, 0, 7));
     }
 
     /// <summary>
@@ -596,11 +942,18 @@ public sealed class SettingsViewModel : ObservableObject
 
     public void LoadUsers()
     {
+        if (_savingStaff || _savingPermission) return;
+        _recoveryEdit = null;
+        _newRecoveryWord = string.Empty;
+        OnPropertyChanged(nameof(NewRecoveryWord));
+        ResetStaffSecret = string.Empty;
         var currentId = _selectedUser?.Id;
-        var result = _services.Auth.ListUsers();
+        if (!UpdateStaffAccess()) return;
+        var result = _services.Auth.ListUsers(_user);
 
         if (!result.Ok || result.Value is null)
         {
+            ClearStaffData();
             SetStatus(result.Error ?? "The staff list could not be loaded.", true);
             return;
         }
@@ -617,45 +970,201 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(CanChangeSelectedUser));
 
         LoadPermissions();
+        LoadRecoveryWordEdit();
+    }
+
+    private void LoadRecoveryWordEdit()
+    {
+        _recoveryEdit = null;
+        var loaded = _services.Auth.LoadRecoveryEditForm(_user);
+        if (!loaded.Ok || loaded.Value is null)
+        { SetStatus(loaded.Error ?? "The recovery word editor could not be loaded. Refresh before editing.", true); return; }
+        _recoveryEdit = loaded.Value;
+    }
+
+    public void RefreshStaffAccess()
+    {
+        if (_savingStaff || _savingPermission) return;
+        var hadSettings = CanUseSettings;
+        if (!UpdateSettingsAccess()) return;
+        if (!hadSettings) Load();
+        var wasAllowed = _staffAccessAllowed;
+        if (UpdateStaffAccess() && !wasAllowed) LoadUsers();
+    }
+
+    public bool CanUseSettings => _settingsAccessAllowed;
+
+    private bool UpdateSettingsAccess()
+    {
+        var access = _services.Settings.CheckAccess(_user);
+        var changed = SetProperty(ref _settingsAccessAllowed, access.Ok, nameof(CanUseSettings));
+        if (!access.Ok)
+        {
+            ClearCloudData(); ClearStaffData(); LabelRows.Clear();
+            _editForm = null;
+            _cloudAccessAllowed = false;
+            _staffAccessAllowed = false;
+            OnPropertyChanged(nameof(CanManageStaff));
+            OnPropertyChanged(nameof(CannotManageStaff));
+            OnPropertyChanged(nameof(IsOwner));
+            OnPropertyChanged(nameof(CanManageFinancialVisibility));
+            OnPropertyChanged(nameof(CanChangeSelectedUser));
+            OnPropertyChanged(nameof(CanChangeAppName));
+            OnPropertyChanged(nameof(CanChangeAppIcon));
+            OnPropertyChanged(nameof(CanChangeStartup));
+            OnPropertyChanged(nameof(CanChangeCloud));
+            SetStatus(access.Error ?? "Settings access is not available. Sign in again or refresh.", true);
+            return false;
+        }
+        var cloud = _services.Settings.CheckCloudAccess(_user).Ok;
+        var cloudChanged = SetProperty(ref _cloudAccessAllowed, cloud, nameof(CanChangeCloud));
+        if (!cloud) ClearCloudData();
+        else if (cloudChanged) { _editForm = null; LoadCloud(); }
+        if (cloudChanged) _editForm = null; // Refresh must explicitly reload the whole form after access changes.
+        if (changed)
+        {
+            OnPropertyChanged(nameof(CanChangeAppName));
+            OnPropertyChanged(nameof(CanChangeAppIcon));
+            OnPropertyChanged(nameof(CanChangeStartup));
+        }
+        return true;
+    }
+
+    private void ClearCloudData()
+    {
+        SyncKey = SyncUrl = SyncTable = SyncShopId = SyncAutomaticMinutesText = string.Empty;
+        SyncEnabled = SyncAutomatic = false;
+        _syncKeyCleared = false;
+        SyncKeyLabel = "Cloud settings access is required.";
+        SyncSummary = "Cloud settings are hidden until access is verified.";
+    }
+
+    private bool UpdateStaffAccess()
+    {
+        var access = _services.Auth.CheckStaffAccess(_user);
+        var changed = SetProperty(ref _staffAccessAllowed, access.Ok, nameof(CanManageStaff));
+        if (changed)
+        {
+            OnPropertyChanged(nameof(CannotManageStaff));
+            OnPropertyChanged(nameof(CanManageFinancialVisibility));
+            OnPropertyChanged(nameof(CanChangeSelectedUser));
+            OnPropertyChanged(nameof(IsOwner));
+            OnPropertyChanged(nameof(CanChangeAppName));
+            OnPropertyChanged(nameof(CanChangeAppIcon));
+            OnPropertyChanged(nameof(CanChangeStartup));
+        }
+        if (!access.Ok)
+        {
+            // Avoid replacing unrelated Settings-page status on every non-owner timer tick.
+            if (Users.Count > 0 || _selectedUser is not null || changed)
+            {
+                ClearStaffData();
+                SetStatus(access.Error ?? "Current Owner access is required for staff administration.", true);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private void ClearPricing()
+    {
+        _pricingVersion = null;
+        PricingEditRate = PricingProfit = PricingRetail = PricingOverride = PricingExtra = false;
+        PricingManualLimit = PricingProfitLimit = PricingRetailLimit = PricingExtraLimit = string.Empty;
+    }
+
+    private void ClearStaffData()
+    {
+        // Clear selection directly: the normal setter reads pricing/permissions.
+        _selectedUser = null;
+        _recoveryEdit = null;
+        _newRecoveryWord = string.Empty;
+        _permissionEdit = null;
+        _pricingVersion = null;
+        _resetStaffSecret = string.Empty;
+        Users.Clear();
+        Permissions.Clear();
+        PagePermissions.Clear();
+        FinancialPermissions.Clear();
+        ClearPricing();
+        NewStaffName = NewStaffPin = ResetStaffSecret = NewRecoveryWord = string.Empty;
+        OnPropertyChanged(nameof(ResetStaffSecret));
+        OnPropertyChanged(nameof(NewRecoveryWord));
+        OnPropertyChanged(nameof(SelectedUser));
+        OnPropertyChanged(nameof(SelectedUserCaption));
+        OnPropertyChanged(nameof(CanChangeSelectedUser));
+        StatusText = string.Empty;
     }
 
     private void LoadPermissions()
     {
-        Permissions.Clear();
-
-        if (_selectedUser is null)
+        if (_savingPermission || _savingStaff) return;
+        _permissionEdit = null;
+        if (!UpdateStaffAccess()) return;
+        LoadPricing();
+        ClearPermissionRows();
+        if (_selectedUser is null) return;
+        var loaded = _services.Permissions.LoadEditForm(_user, _selectedUser.Id);
+        if (!loaded.Ok || loaded.Value is null)
         {
+            SetStatus(loaded.Error ?? "Permissions could not be read. Reload the selected person.", true);
             return;
         }
+        _permissionEdit = loaded.Value;
+        ShowPermissions(loaded.Value);
+    }
 
-        var map = _services.Permissions.MapFor(_selectedUser);
-        var editable = CanChangeSelectedUser;
+    private void ClearPermissionRows()
+    {
+        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear();
+    }
 
+    private void ShowPermissions(PermissionEditForm form)
+    {
+        ClearPermissionRows();
+        if (_selectedUser?.Id != form.UserId) { _permissionEdit = null; return; }
+        var editable = form.Role != UserRole.Owner && CanManageStaff;
         _suppressPermissionSave = true;
-
-        foreach (var module in Modules.All)
+        try
         {
-            var toggle = new PermissionToggle(module, Modules.Label(module), map[module], editable)
+            foreach (var module in Modules.All)
             {
-                Allowed = map[module]
-            };
-
-            toggle.Changed += OnPermissionChanged;
-            Permissions.Add(toggle);
+                var toggle = new PermissionToggle(module, PermissionDocumentation.For(module).Title, form.Values[module],
+                    editable || (CanManageFinancialVisibility && PermissionService.IsFinancialVisibility(module)));
+                toggle.Changed += OnPermissionChanged;
+                Permissions.Add(toggle);
+                if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
+                else PagePermissions.Add(toggle);
+            }
         }
-
-        _suppressPermissionSave = false;
+        finally { _suppressPermissionSave = false; }
     }
 
     // ----------------------------- Saving -------------------------------
 
     private void Save()
     {
-        if (!_services.Permissions.Can(_user, Modules.Settings))
-        {
-            SetStatus("You are not allowed to change the settings.", true);
-            return;
-        }
+        if (_savingSettings) return;
+        if (!_mainSettingsAttempt.Ready) { SetStatus(_mainSettingsHint, true); return; }
+        if (_resettingLabels) return;
+        if (!_labelResetAttempt.Ready) { SetStatus(_labelResetHint, true); return; }
+        if (_changingIcon) return;
+        if (!_startupAttempt.Ready) { SetStatus(_startupSaveHint, true); return; }
+        _savingSettings = true;
+        try { SaveCore(); }
+        finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }
+    }
+
+    private void SaveCore()
+    {
+        if (_changingIcon) return;
+        if (!_services.CheckInteractiveSession()) { SetStatus("Sign in again before saving Settings.", true); return; }
+        if (!UpdateSettingsAccess()) return;
+        var form = _editForm;
+        if (form is null) { SetStatus("Refresh Settings and review the form before saving.", true); return; }
+        var startupChoice = SelectedStartupMode;
+        var focusChoice = FocusGuardEnabled;
+        var canChangeStartup = CanChangeStartup;
 
         var paper = SelectedPaper;
         if (paper is null)
@@ -670,9 +1179,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
-        if (!TryNumber(CashierLimitText, out var cashierLimit) || !TryNumber(ManagerLimitText, out var managerLimit))
+        var automaticMinutes = 15;
+        if (CanChangeCloud && (!int.TryParse(SyncAutomaticMinutesText.Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out automaticMinutes)
+            || automaticMinutes is < 5 or > 1440))
         {
-            SetStatus("Discount limits must be numbers, for example 5 or 7.5.", true);
+            SetStatus("Automatic sync must be a whole number of minutes from 5 to 1440.", true);
             return;
         }
 
@@ -730,9 +1242,15 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (CanChangeAppName && (AppDisplayName.Trim().Length == 0 || AppDisplayName.Trim().Length > 40))
+        {
+            SetStatus("The application name must be 1 to 40 letters.", true);
+            return;
+        }
+
         // A switch that is ON with half a form behind it would fail on the Cloud sync page with a
         // sentence the owner cannot act on, so the page refuses the combination here (D-66, v0.26.0).
-        var keyWillExist = !_syncKeyCleared && (_services.Cloud.HasKey || SyncKey.Trim().Length > 0);
+        var keyWillExist = !_syncKeyCleared && (form.HasCloudKey || SyncKey.Trim().Length > 0);
 
         if (CanChangeCloud && SyncEnabled
             && (SyncUrl.Trim().Length == 0 || SyncTable.Trim().Length == 0
@@ -767,16 +1285,19 @@ public sealed class SettingsViewModel : ObservableObject
             ["printer.width"] = paper.Width,
             ["printer.autoPrint"] = AutoPrint,
             ["printer.autoCut"] = AutoCut,
+            ["printer.defaultBulk"] = DefaultBulk,
+            ["printer.bulkFormat"] = SelectedBulkFormat?.Key ?? "separate_receipts",
+            ["whatsapp.preparePdf"] = WhatsAppPreparePdf,
+            ["whatsapp.exportDirectory"] = WhatsAppExportDirectory.Trim(),
             ["printer.copies"] = copies,
             ["receipt.showDiscount"] = ShowDiscount,
             ["sale.successPopup"] = SaleSuccessPopup,
 
-            ["discount.maxPercentCashier"] = cashierLimit,
-            ["discount.maxPercentManager"] = managerLimit,
-            ["discount.blockBelowCost"] = BlockBelowCost,
+            ["discount.blockBelowCost"] = true,
+            ["credit.blockOverLimit"] = BlockOverLimit,
             ["tax.enabled"] = TaxEnabled,
             ["tax.percent"] = taxPercent,
-            ["expiry.levels"] = _services.Settings.ExpiryBands
+            ["expiry.levels"] = form.ExpiryBands
                 .WithDays(expiry1, expiry2, expiry3)
                 .Bands
                 .ToList(),
@@ -801,6 +1322,8 @@ public sealed class SettingsViewModel : ObservableObject
             values[SyncService.UrlKey] = SyncUrl.Trim();
             values[SyncService.TableKey] = SyncTable.Trim();
             values[SyncService.ShopIdKey] = SyncShopId.Trim();
+            values[SyncService.AutomaticEnabledKey] = SyncAutomatic;
+            values[SyncService.AutomaticMinutesKey] = automaticMinutes;
 
             if (_syncKeyCleared)
             {
@@ -812,46 +1335,211 @@ public sealed class SettingsViewModel : ObservableObject
             }
         }
 
-        var result = _services.Settings.SetMany(values, _user);
-
-        if (!result.Ok)
+        // The app name is an owner-only key: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (CanChangeAppName && !string.Equals(AppDisplayName.Trim(),
+                form.GetString("brand.appName"), StringComparison.Ordinal))
         {
-            SetStatus(result.Error ?? "The settings could not be saved.", true);
-            return;
+            values["brand.appName"] = AppDisplayName.Trim();
         }
 
-        // The summary line is rebuilt from what was just stored, so the owner sees the meaning of
-        // the three numbers he typed without leaving the page.
-        ExpirySummary = _services.Settings.ExpiryBands.Summary;
-        RaiseLoyaltySummary();
+        // A manager saving ordinary settings must not submit this owner-only switch.
+        if (_user.IsOwner) values[MasterFoundationSettings.ProfitShowMargins] = ShowMargins;
+        if (_user.IsOwner) values["discount.billBasis"] = BillDiscountBasis;
+        if (!_mainSettingsAttempt.TryBegin()) return;
+        var loadedForm = form;
+        string? primaryFailure = null;
+        string? laterFailure = null;
+        var savedStages = string.Empty;
+        try
+        {
+            var result = _services.Settings.SaveEditForm(values, _user, form);
+            if (!result.Ok)
+            {
+                primaryFailure = result.Error;
+                _mainSettingsAttempt.ObserveFailure(result);
+                if (!result.NoCommitConfirmed) _editForm = null;
+                SetMainSettingsHint((result.NoCommitConfirmed
+                    ? "Settings were not saved. Review the refusal before trying again. "
+                    : "Settings save needs verification. Verify the saved settings/audit before reopening; do not repeat Save. ") + result.Error);
+                SetStatus(_mainSettingsHint, true);
+                return;
+            }
+            _mainSettingsAttempt.AcknowledgeCommit();
+            savedStages = "Main settings SAVED.";
+            form = result.SettingsEdit;
+            _editForm = form;
+            if (form is null || ReferenceEquals(form, loadedForm))
+                throw new InvalidOperationException("The main Settings save receipt is missing.");
+            var primaryReceipt = form;
+            if (values.Keys.Any(key => key != SyncService.KeyKey && primaryReceipt.GetRaw(key) == "null"))
+                throw new InvalidOperationException("The main Settings save receipt is incomplete.");
 
-        // The key box is emptied at once: a key left on the screen is one a person walking past can read.
-        SyncKey = string.Empty;
-        _syncKeyCleared = false;
-        RaiseSyncLabels();
-        LoadLabels();
+            // Consume the typed credential and confirmation BEFORE any property/collection callback.
+            _syncKey = string.Empty;
+            _syncKeyCleared = false;
+            _confirmLabelReset = false; _labelResetForm = null;
+            OnPropertyChanged(nameof(SyncKey));
+            ExpirySummary = form.ExpiryBands.Summary;
+            RaiseLoyaltySummary();
+            RaiseSyncLabels();
+            LoadLabels();
+            _onSaved?.Invoke();
+            RequireMainSettingsHandoff(primaryReceipt);
 
-        _onSaved?.Invoke();
+            // These are separate commits, never part of the primary Settings transaction.
+            var cloudNote = !values.ContainsKey(SyncService.EnabledKey) ? string.Empty
+                : primaryReceipt.GetBool(SyncService.EnabledKey) ? " Cloud sync is switched on." : " Cloud sync is switched off.";
+            var startupNote = string.Empty;
+            if (canChangeStartup && startupChoice is not null
+                && startupChoice.Key != form.GetString(StartupService.ModeKey))
+            {
+                if (!TrySaveStartupChoice(form, startupChoice.Key, out var startupForm, out startupNote))
+                {
+                    _editForm = null;
+                    laterFailure = _startupSaveHint;
+                    SetMainSettingsHint(savedStages + " " + laterFailure
+                        + " The Save sequence stopped. Verify the completed and unfinished stages before reopening; do not repeat Save.");
+                    SetStatus(_mainSettingsHint, true); return;
+                }
+                savedStages += " Startup SAVED.";
+                form = startupForm;
+                RequireMainSettingsHandoff(form);
+            }
 
-        // The cloud sentence is added only when the owner could have changed it, so a cashier's save
-        // still says exactly what it saved.
-        var cloudNote = !CanChangeCloud
-            ? string.Empty
-            : !SyncEnabled
-                ? " Cloud sync is switched off."
-                : _services.Cloud.IsConfigured
-                    ? " Cloud sync is ready."
-                    : " Cloud sync is switched on but still incomplete.";
+            var focusNote = string.Empty;
+            if (canChangeStartup && focusChoice != form.GetBool(FocusGuardService.GuardKey))
+            {
+                var focus = _services.Settings.SaveEditForm(new Dictionary<string, object?> { [FocusGuardService.GuardKey] = focusChoice }, _user, form);
+                if (!focus.Ok)
+                {
+                    _editForm = null;
+                    laterFailure = "Screen-lock result: " + focus.Error;
+                    SetMainSettingsHint(savedStages + " " + laterFailure
+                        + " Verify the screen-lock setting before reopening; do not repeat Save.");
+                    SetStatus(_mainSettingsHint, true); return;
+                }
+                savedStages += " Screen lock SAVED.";
+                if (focus.SettingsEdit is not { } focusReceipt || focusReceipt.GetBool(FocusGuardService.GuardKey) != focusChoice)
+                    throw new InvalidOperationException("The screen-lock receipt is missing or mismatched.");
+                form = focusReceipt;
+                _editForm = form;
+                _focusGuardEnabled = focusChoice;
+                // Apply the committed switch before a property/status subscriber can throw.
+                LockdownChromeChanged?.Invoke();
+                OnPropertyChanged(nameof(FocusGuardEnabled));
+                focusNote = " Screen lock: " + (focusChoice ? "on." : "off.");
+            }
 
-        SetStatus($"Saved. Paper {paper.Width} mm, printing " +
-                  (AutoPrint ? "automatic." : "manual (use the button on the counter screen).") +
-                  cloudNote, false);
+            SetMainSettingsHint(string.Empty);
+            SetStatus($"SAVED. Paper {primaryReceipt.GetInt("printer.width")} mm, printing " +
+                (primaryReceipt.GetBool("printer.autoPrint", true) ? "automatic." : "manual (use the button on the counter screen).")
+                + cloudNote + startupNote + focusNote, false);
+            RequireMainSettingsHandoff(form);
+            if (focusNote.Length > 0 && FocusGuardEnabled != focusChoice)
+                throw new InvalidOperationException("The saved screen-lock choice was not retained.");
+            _mainSettingsAttempt.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _mainSettingsAttempt.ObserveException();
+            _services.Log.Error("Main Settings save/handoff did not finish. Exception type: " + exception.GetType().Name);
+            if (!_mainSettingsAttempt.Ready) _editForm = null;
+            // Never echo the submitted dictionary/credential in logs or status.
+            var message = primaryFailure is not null
+                ? "Settings result: " + primaryFailure + " Page notification failed; review that result before retrying."
+                : laterFailure is not null
+                    ? savedStages + " " + laterFailure + " Page notification failed; verify all Save stages before reopening or retrying."
+                : _mainSettingsAttempt.WasAcknowledged
+                    ? savedStages + " The page or a later Save stage did not finish. Verify saved settings/audit and any startup or screen-lock result before reopening; do not repeat Save."
+                    : "Settings saving is unconfirmed. Verify saved settings/audit before reopening or retrying.";
+            try { SetMainSettingsHint(message); SetStatus(message, true); }
+            catch (Exception notification) { _services.Log.Error("Main Settings failure notification did not finish. Exception type: " + notification.GetType().Name); }
+        }
+    }
+
+    public string MainSettingsHint => _mainSettingsHint;
+    public bool HasMainSettingsHint => _mainSettingsHint.Length > 0;
+
+    private void SetMainSettingsHint(string message)
+    {
+        _mainSettingsHint = message;
+        OnPropertyChanged(nameof(MainSettingsHint)); OnPropertyChanged(nameof(HasMainSettingsHint));
+    }
+
+    private void RequireMainSettingsHandoff(SettingsEditForm receipt)
+    {
+        if (!ReferenceEquals(_editForm, receipt) || _syncKey.Length != 0 || _syncKeyCleared
+            || _confirmLabelReset || _labelResetForm is not null || LabelRows.Count != AppLabelService.Definitions.Count
+            || AppLabelService.Definitions.Any(definition => LabelRows.Count(row => row.Key == definition.Key
+                && row.Text == receipt.GetString(definition.SettingKey) && row.DefaultText == definition.DefaultText) != 1))
+            throw new InvalidOperationException("The saved Settings receipt/input handoff was not retained.");
+    }
+
+    public string StartupSaveHint => _startupSaveHint;
+    public bool HasStartupSaveHint => _startupSaveHint.Length > 0;
+
+    private bool TrySaveStartupChoice(SettingsEditForm form, string wanted, out SettingsEditForm savedForm, out string note)
+    {
+        savedForm = form; note = string.Empty;
+        if (!_startupAttempt.TryBegin()) return false;
+        string? serviceFailure = null;
+        try
+        {
+            var saved = _services.CheckInteractiveSession()
+                ? _services.Startup.SetModeChecked(_user, wanted, Environment.ProcessPath ?? string.Empty, form)
+                : new ServiceResult { Error = "Sign in again before changing startup.", NoCommitConfirmed = true };
+            if (!saved.Ok)
+            {
+                serviceFailure = saved.Error;
+                _startupAttempt.ObserveFailure(saved);
+                _editForm = null;
+                SetStartupSaveHint("Settings SAVED; " + saved.Error);
+                SetStatus(_startupSaveHint, true);
+                return false;
+            }
+            _startupAttempt.AcknowledgeCommit();
+            var receipt = saved.SettingsEdit;
+            if (receipt is null || receipt.GetString(StartupService.ModeKey) != wanted)
+                throw new InvalidOperationException("The startup save receipt is missing or mismatched.");
+            _editForm = receipt;
+            SelectedStartupMode = StartupModeOptions.First(option => option.Key == wanted);
+            note = " Startup SAVED: " + _services.Startup.ModeLabel + " " + _services.Startup.ScopeText
+                + " " + string.Join(" ", saved.Warnings);
+            SetStartupSaveHint(string.Empty);
+            SetStatus("Settings SAVED." + note, false);
+            if (!ReferenceEquals(_editForm, receipt) || SelectedStartupMode?.Key != wanted)
+                throw new InvalidOperationException("The saved startup choice was not retained.");
+            savedForm = receipt;
+            _startupAttempt.CompleteReset();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _startupAttempt.ObserveException();
+            _editForm = null;
+            _services.Log.Error("Startup choice save/handoff did not finish.", exception);
+            var message = serviceFailure is not null
+                ? "Settings SAVED; " + serviceFailure + " Page notification failed; review the startup result before retrying."
+                : _startupAttempt.WasAcknowledged
+                ? "Settings SAVED; startup SAVED, but the page could not refresh. Verify Settings and both Windows entries before reopening; do not repeat the change."
+                : "Settings SAVED; startup change is unconfirmed. Verify Settings and both Windows entries before reopening or retrying.";
+            try { SetStartupSaveHint(message); SetStatus(message, true); }
+            catch (Exception notification) { _services.Log.Error("Startup failure notification did not finish.", notification); }
+            return false;
+        }
+    }
+
+    private void SetStartupSaveHint(string message)
+    {
+        _startupSaveHint = message;
+        OnPropertyChanged(nameof(StartupSaveHint)); OnPropertyChanged(nameof(HasStartupSaveHint));
     }
 
     // ---------------------------- Cloud sync ----------------------------
 
     /// <summary>Only someone the owner ticked for cloud sync may see or change these four boxes.</summary>
-    public bool CanChangeCloud => _services.Cloud.CanSync(_user);
+    public bool CanChangeCloud => CanUseSettings && _cloudAccessAllowed;
 
     public bool SyncEnabled
     {
@@ -883,6 +1571,26 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _syncShopId, value);
     }
 
+    /// <summary>Portion 15: the automatic tick - on means the shop pushes itself every few minutes.</summary>
+    public bool SyncAutomatic
+    {
+        get => _syncAutomatic;
+        set
+        {
+            if (SetProperty(ref _syncAutomatic, value))
+            {
+                RaiseSyncSummary();
+            }
+        }
+    }
+
+    /// <summary>Portion 15: minutes between automatic pushes, whole, 5 to 1440 (checked on save).</summary>
+    public string SyncAutomaticMinutesText
+    {
+        get => _syncAutomaticMinutesText;
+        set => SetProperty(ref _syncAutomaticMinutesText, value);
+    }
+
     /// <summary>
     /// What the owner types when he wants to replace the key. It is deliberately **not** loaded from the
     /// database: a password that appears on a screen is a password that ends up in a photograph. An
@@ -910,6 +1618,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void ClearSyncKey()
     {
+        if (!UpdateSettingsAccess()) return;
         if (!CanChangeCloud)
         {
             SetStatus("Only a person the owner ticked for cloud sync can change the key.", true);
@@ -923,8 +1632,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void RaiseSyncLabels()
     {
-        SyncKeyLabel = _services.Cloud.HasKey
-            ? "A key is saved (" + _services.Cloud.KeyLabel + "). Leave the box empty to keep it."
+        if (!CanChangeCloud) { SyncKeyLabel = "Cloud settings access is required."; return; }
+        SyncKeyLabel = _editForm?.HasCloudKey == true
+            ? "A key is saved. Leave the box empty to keep it."
             : "No key is saved yet.";
 
         RaiseSyncSummary();
@@ -944,139 +1654,348 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
-        SyncSummary = _services.Cloud.IsConfigured
-            ? "Ready. Open SYSTEM -> Cloud sync to push the shop's data, or to read the cloud copy."
-            : "Switched on but not complete - fill the address, the key, the table and the shop id, then press Save settings.";
+        SyncSummary = !_services.Cloud.IsConfigured
+            ? "Switched on but not complete - fill the address, the key, the table and the shop id, then press Save settings."
+            : SyncAutomatic
+                ? "Ready. Open SYSTEM -> Cloud sync to push the shop's data, or to read the cloud copy. Automatic push is on."
+                : "Ready. Open SYSTEM -> Cloud sync to push the shop's data, or to read the cloud copy.";
     }
 
     // ------------------------------ Staff -------------------------------
 
     private void AddStaff()
     {
-        if (!CanManageStaff)
+        if (_savingStaff || _savingPermission) return;
+        if (!_staffCreate.TryBegin())
         {
-            SetStatus("Only the owner can add staff.", true);
+            SetStatus(_staffCreate.WasAcknowledged
+                ? "SAVED. The previous staff account was created. Verify before reopening this page; do not add it again."
+                : "Staff account creation is unconfirmed. Verify before reopening this page; do not add it again.", true);
             return;
         }
-
-        var result = _services.Auth.CreateStaff(_user, NewStaffName, UserRoles.Parse(SelectedRole), NewStaffPin);
-
-        if (!result.Ok)
+        _savingStaff = true;
+        _createdStaffId = 0;
+        var writeStarted = false;
+        try
         {
-            SetStatus(result.Error ?? "The staff account could not be saved.", true);
-            return;
+            if (!UpdateStaffAccess()) return;
+            var name = NewStaffName;
+            var role = UserRoles.Parse(SelectedRole);
+            var pin = NewStaffPin;
+            writeStarted = true;
+            var result = _services.Auth.CreateStaff(_user, name, role, pin);
+            if (!result.Ok)
+            {
+                _staffCreate.ObserveFailure(result);
+                SetStatus(result.Error ?? "Staff account creation is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+            _staffCreate.AcknowledgeCommit();
+            _createdStaffId = result.Value;
+            _newStaffName = _newStaffPin = string.Empty; // Consume original inputs before observable callbacks.
+            var saved = result.StaffEdit;
+            if (_createdStaffId <= 0 || saved?.StaffForm is null || saved.Id != _createdStaffId
+                || saved.StaffForm.UserId != _createdStaffId || Users.Any(person => person.Id == _createdStaffId))
+            { SetStatus("SAVED. The account was created but could not be shown. Verify before reopening this page; do not add it again.", true); return; }
+            OnPropertyChanged(nameof(NewStaffName));
+            OnPropertyChanged(nameof(NewStaffPin));
+            Users.Add(saved); // Exact created row only;do not fresh-read/rebase existing account/permission/recovery forms.
+            SetStatus("SAVED. Staff #" + _createdStaffId + " — " + saved.Name + " was created. The role decides what they see.", false);
+            if (_newStaffName.Length != 0 || _newStaffPin.Length != 0 || !Users.Contains(saved) || saved.Id != _createdStaffId)
+            { SetStatus("SAVED. The account was created but input/list cleanup changed. Verify before reopening this page; do not add it again.", true); return; }
+            _staffCreate.CompleteReset(); // Only after callbacks and the consumed-input/retained-row verdict.
         }
-
-        var name = NewStaffName.Trim();
-        NewStaffName = string.Empty;
-        NewStaffPin = string.Empty;
-        LoadUsers();
-
-        SetStatus($"{name} can now sign in with that PIN. The role decides what they see.", false);
+        catch (Exception exception)
+        {
+            _staffCreate.ObserveException();
+            _services.Log.Error("Staff creation save/refresh did not finish.", exception);
+            SetStatus(_staffCreate.WasAcknowledged
+                ? "SAVED. Staff #" + _createdStaffId + " was created but the page could not refresh. Verify before reopening this page; do not add it again."
+                : "Staff account creation is unconfirmed. Verify before reopening this page; do not add it again.", true);
+        }
+        finally
+        {
+            if (!writeStarted && _staffCreate.InFlight) _staffCreate.CancelBeforeWrite();
+            _savingStaff = false;
+        }
     }
 
-    private void ToggleActive()
+    private void ToggleActive() => SaveStaffChange(secret: false);
+
+    private void ResetSecret() => SaveStaffChange(secret: true);
+
+    private void SaveStaffChange(bool secret)
     {
-        if (_selectedUser is null)
+        if (_savingStaff || _savingPermission) return;
+        _savingStaff = true;
+        var acknowledged = false;
+        try
         {
-            SetStatus("Select a person first.", true);
-            return;
+            if (!UpdateStaffAccess()) return;
+            if (_selectedUser is not { } person) return;
+            var form = person.StaffForm;
+            if (form is null || person.Id != form.UserId || !Users.Contains(person))
+            { SetStatus("Refresh Staff and review the selected account before saving.", true); return; }
+            var result = secret
+                ? _services.Auth.SetSecret(_user, form.UserId, ResetStaffSecret, form.Role == UserRole.Owner, form.EditVersion)
+                : _services.Auth.SetActive(_user, form.UserId, !form.Active, form.EditVersion);
+            if (!result.Ok)
+            {
+                if (!result.NoCommitConfirmed) ClearStaffData();
+                SetStatus(result.Error ?? "The account could not be changed.", true);
+                return;
+            }
+            acknowledged = true;
+            _resetStaffSecret = string.Empty; // Consume plaintext before any observable binding callback.
+            var saved = result.StaffEdit;
+            if (saved?.StaffForm is null || saved.StaffForm.UserId != form.UserId
+                || !ReferenceEquals(_selectedUser, person) || !Users.Contains(person))
+            { ClearStaffData(); SetStatus("SAVED. Reopen Staff and verify the account before another change.", true); return; }
+            var index = Users.IndexOf(person);
+            _selectedUser = saved; // Exact successful handoff;never re-read/rebase other writers here.
+            _permissionEdit = null;
+            _pricingVersion = null; // Preserve input but require explicit reload/review before its Save.
+            Users[index] = saved;
+            ClearPermissionRows();
+            OnPropertyChanged(nameof(ResetStaffSecret));
+            OnPropertyChanged(nameof(SelectedUser));
+            OnPropertyChanged(nameof(SelectedUserCaption));
+            OnPropertyChanged(nameof(CanChangeSelectedUser));
+            SetStatus(secret ? (saved.IsOwner ? "SAVED. Owner password changed. Sign in with the new one."
+                : "SAVED. " + saved.Name + " can sign in with the new PIN.")
+                : saved.Active ? saved.Name + " can sign in again." : saved.Name + " has been switched off and can no longer sign in.", false);
         }
-
-        if (!CanManageStaff)
+        catch (Exception exception)
         {
-            SetStatus("Only the owner can switch an account on or off.", true);
-            return;
+            _services.Log.Error("Staff save/refresh did not finish.", exception);
+            ClearStaffData();
+            SetStatus(acknowledged ? "SAVED. The account was changed but the page could not refresh. Reopen Staff and verify."
+                : "Staff account saving is unconfirmed. Refresh and verify before retrying.", true);
         }
-
-        var person = _selectedUser;
-        var result = _services.Auth.SetActive(_user, person.Id, !person.Active);
-
-        if (!result.Ok)
-        {
-            SetStatus(result.Error ?? "The account could not be changed.", true);
-            return;
-        }
-
-        LoadUsers();
-        SetStatus(person.Active
-            ? $"{person.Name} has been switched off and can no longer sign in."
-            : $"{person.Name} can sign in again.", false);
+        finally { _savingStaff = false; _services.NotifyHistoryAccessChanged(); }
     }
+
+    /// <summary>
+    /// The owner's own "forgot password" word (Phase 2, owner's word). Until this is set, the
+    /// factory word signs the owner in; an empty save hands the door back to the factory word.
+    /// </summary>
+    private void SaveRecoveryWord()
+    {
+        if (_savingStaff || _savingPermission) return;
+        _savingStaff = true;
+        var acknowledged = false;
+        try
+        {
+            if (!UpdateStaffAccess()) return;
+            var form = _recoveryEdit;
+            if (form is null)
+            { SetStatus("Refresh Staff and review the recovery word editor before saving.", true); return; }
+            var result = _services.Auth.SetRecoveryWord(_user, NewRecoveryWord, form.EditVersion);
+            if (!result.Ok)
+            {
+                if (!result.NoCommitConfirmed)
+                {
+                    _recoveryEdit = null; _newRecoveryWord = string.Empty;
+                    OnPropertyChanged(nameof(NewRecoveryWord));
+                }
+                SetStatus(result.Error ?? "Recovery word saving is unconfirmed. Refresh and verify.", true);
+                return;
+            }
+            acknowledged = true;
+            _recoveryEdit = result.RecoveryEdit; // Exact handoff,not a fresh read of a later writer.
+            _newRecoveryWord = string.Empty;
+            OnPropertyChanged(nameof(NewRecoveryWord));
+            if (_recoveryEdit is null)
+            { SetStatus("SAVED. Refresh Staff and verify the recovery word before another change.", true); return; }
+            SetStatus(result.Warnings.Count > 0 ? string.Join(" ", result.Warnings)
+                : _recoveryEdit.UsesFactoryWord ? "SAVED. The recovery word is back to the factory word (area11)."
+                : "SAVED. The recovery word changed. The factory word no longer works.", result.Warnings.Count > 0);
+        }
+        catch (Exception exception)
+        {
+            _recoveryEdit = null; _newRecoveryWord = string.Empty;
+            _services.Log.Error("Recovery word save/refresh did not finish.", exception);
+            OnPropertyChanged(nameof(NewRecoveryWord));
+            SetStatus(acknowledged ? "SAVED. The recovery word was stored but the page could not refresh. Reopen Staff and verify."
+                : "Recovery word saving is unconfirmed. Refresh and verify before retrying.", true);
+        }
+        finally { _savingStaff = false; }
+    }
+
+    public string LabelResetHint => _labelResetHint;
+    public bool HasLabelResetHint => _labelResetHint.Length > 0;
 
     private void ResetLabels()
     {
-        if (!_services.Permissions.Can(_user, Modules.Settings))
+        if (_resettingLabels || _savingSettings || _changingIcon) return;
+        if (!_mainSettingsAttempt.Ready) { SetStatus(_mainSettingsHint, true); return; }
+        if (!_labelResetAttempt.Ready) { SetStatus(_labelResetHint, true); return; }
+        _resettingLabels = true;
+        var writerStarted = false;
+        string? serviceFailure = null;
+        try
         {
-            SetStatus("Only a person who may change settings can restore the original application words.", true);
-            return;
+            var access = _services.CheckInteractiveSession()
+                ? _services.Settings.CheckAccess(_user)
+                : ServiceResult.Fail("Sign in again before restoring application words.");
+            if (!access.Ok)
+            {
+                _confirmLabelReset = false; _labelResetForm = null;
+                SetLabelResetHint(access.Error ?? "Settings access is required.");
+                SetStatus(_labelResetHint, true); return;
+            }
+            var form = _editForm;
+            if (form is null)
+            {
+                _confirmLabelReset = false; _labelResetForm = null;
+                SetLabelResetHint("Refresh Settings before restoring application words.");
+                SetStatus(_labelResetHint, true); return;
+            }
+            if (!_confirmLabelReset || !ReferenceEquals(_labelResetForm, form))
+            {
+                _labelResetForm = form;
+                _confirmLabelReset = true;
+                SetLabelResetHint(string.Empty);
+                SetStatus("Press the restore button once more to restore all original words. Unsaved word edits will be replaced; other settings are not saved by this button. Nothing has changed yet.", false);
+                return;
+            }
+            if (!_labelResetAttempt.TryBegin()) return;
+            writerStarted = true;
+            var result = _services.AppLabels.ResetChecked(_user, form);
+            if (!result.Ok)
+            {
+                serviceFailure = result.Error;
+                _labelResetAttempt.ObserveFailure(result);
+                _editForm = null;
+                _confirmLabelReset = false; _labelResetForm = null;
+                SetLabelResetHint((result.NoCommitConfirmed
+                    ? "Original words were not restored. Refresh Settings and review before trying again. "
+                    : "Word restoration needs verification; do not repeat it. Verify the saved labels/audit before reopening. ") + result.Error);
+                SetStatus(_labelResetHint, true);
+                return;
+            }
+            _labelResetAttempt.AcknowledgeCommit();
+            var receipt = result.SettingsEdit;
+            if (receipt is null || AppLabelService.Definitions.Any(definition =>
+                receipt.GetString(definition.SettingKey) != definition.DefaultText))
+                throw new InvalidOperationException("The restored words receipt is missing or mismatched.");
+            _editForm = receipt;
+            _confirmLabelReset = false; _labelResetForm = null;
+            LoadLabels(); // Only the exact receipt; never rebase the rest of the open Settings form.
+            _onSaved?.Invoke();
+            SetLabelResetHint(string.Empty);
+            SetStatus("SAVED. Original application words restored. The shell and open pages have been updated.", false);
+            if (!ReferenceEquals(_editForm, receipt) || _confirmLabelReset || _labelResetForm is not null
+                || LabelRows.Count != AppLabelService.Definitions.Count
+                || AppLabelService.Definitions.Any(definition => LabelRows.Count(row => row.Key == definition.Key
+                    && row.Text == definition.DefaultText && row.DefaultText == definition.DefaultText) != 1))
+                throw new InvalidOperationException("The restored words handoff was not retained.");
+            _labelResetAttempt.CompleteReset();
         }
-
-        if (!_confirmLabelReset)
+        catch (Exception exception)
         {
-            _confirmLabelReset = true;
-            OnPropertyChanged(nameof(ResetLabelsText));
-            SetStatus("Press the restore button once more to put every application word back to its original. Nothing has changed yet.", false);
-            return;
+            _labelResetAttempt.ObserveException();
+            _services.Log.Error("Original words restore/handoff did not finish.", exception);
+            _confirmLabelReset = false; _labelResetForm = null;
+            if (writerStarted) _editForm = null;
+            var message = serviceFailure is not null
+                ? "Restore result: " + serviceFailure + " Page notification failed; review that result before retrying."
+                : _labelResetAttempt.WasAcknowledged
+                    ? "SAVED. Original words were restored, but the page could not refresh. Verify the saved labels/audit before reopening; do not restore again."
+                    : writerStarted
+                        ? "Word restoration is unconfirmed. Verify the saved labels/audit before reopening or retrying."
+                        : "Word restoration did not start. Check access and refresh Settings before trying again.";
+            try { SetLabelResetHint(message); SetStatus(message, true); }
+            catch (Exception notification) { _services.Log.Error("Original words failure notification did not finish.", notification); }
         }
-
-        var result = _services.AppLabels.Reset(_user);
-
-        if (!result.Ok)
-        {
-            _confirmLabelReset = false;
-            OnPropertyChanged(nameof(ResetLabelsText));
-            SetStatus(result.Error ?? "The original application words could not be restored.", true);
-            return;
-        }
-
-        LoadLabels();
-        _onSaved?.Invoke();
-        SetStatus("Original application words restored. The shell and open pages have been updated.", false);
+        finally { _resettingLabels = false; }
     }
 
-    private void ResetPermissions()
+    private void SetLabelResetHint(string message)
     {
-        if (_selectedUser is null)
-        {
-            SetStatus("Select a person first.", true);
-            return;
-        }
+        _labelResetHint = message;
+        OnPropertyChanged(nameof(LabelResetHint)); OnPropertyChanged(nameof(HasLabelResetHint));
+        OnPropertyChanged(nameof(ResetLabelsText));
+    }
 
-        var result = _services.Permissions.ResetToRoleDefaults(_user, _selectedUser.Id);
+    private void ResetPermissions() => SavePermissionChange(null);
 
+    // Pointer clicks are delayed by the Windows double-click interval. Keyboard Space still uses
+    // the native checkbox. A selection/reload replaces objects, so a pending old row cannot save.
+    public void TogglePermissionFromPointer(PermissionToggle toggle)
+    {
+        if (!UpdateStaffAccess()) return;
+        if (!CanManageStaff || !toggle.CanEdit || !Permissions.Contains(toggle)) return;
+        toggle.Allowed = !toggle.Allowed;
+    }
+
+    public void OpenPermissionDetails(PermissionToggle toggle)
+    {
+        if (!UpdateStaffAccess()) return;
+        if (!Permissions.Contains(toggle)) return;
+        var result = _services.PermissionInspector.Inspect(_user, toggle.Module);
         if (!result.Ok)
         {
-            SetStatus(result.Error ?? "The permissions could not be reset.", true);
+            SetStatus(result.Error ?? "Only the active owner can inspect assignments.", true);
             return;
         }
-
-        LoadPermissions();
-        SetStatus($"{_selectedUser.Name} is back to the normal {_selectedUser.RoleLabel} permissions.", false);
+        PermissionDetailsDoor.Show(_services, _user, toggle.Module);
     }
 
     private void OnPermissionChanged(object? sender, EventArgs e)
     {
-        if (_suppressPermissionSave || sender is not PermissionToggle toggle || _selectedUser is null)
-        {
-            return;
-        }
+        if (_suppressPermissionSave || sender is not PermissionToggle toggle) return;
+        if (_savingPermission || _savingStaff) { RestorePermissionToggle(toggle); return; }
+        SavePermissionChange(toggle);
+    }
 
-        var result = _services.Permissions.Set(_user, _selectedUser.Id, toggle.Module, toggle.Allowed);
-
-        if (result.Ok)
-        {
-            SetStatus($"{_selectedUser.Name}: '{toggle.Label}' is now " +
-                      (toggle.Allowed ? "allowed." : "not allowed."), false);
-            return;
-        }
-
-        // Put the box back where it was, otherwise the screen would tell a lie.
+    private void RestorePermissionToggle(PermissionToggle toggle)
+    {
+        if (_permissionEdit is null || !Permissions.Contains(toggle)) return;
         _suppressPermissionSave = true;
-        toggle.Allowed = !toggle.Allowed;
-        _suppressPermissionSave = false;
+        try { toggle.Allowed = _permissionEdit.Values[toggle.Module]; }
+        finally { _suppressPermissionSave = false; }
+    }
 
-        SetStatus(result.Error ?? "The permission could not be saved.", true);
+    private void SavePermissionChange(PermissionToggle? toggle)
+    {
+        if (_savingPermission || _savingStaff) return;
+        if (!UpdateStaffAccess() || _selectedUser is not { } target) return;
+        if (toggle is not null && (!toggle.CanEdit || !Permissions.Contains(toggle))) return;
+        var form = _permissionEdit;
+        if (form is null || form.UserId != target.Id)
+        { _permissionEdit = null; ClearPermissionRows(); SetStatus("Reload the selected person's permissions before editing.", true); return; }
+        _savingPermission = true;
+        var acknowledged = false;
+        try
+        {
+            var result = toggle is null
+                ? _services.Permissions.ResetToRoleDefaults(_user, target.Id, form.EditVersion)
+                : _services.Permissions.Set(_user, target.Id, toggle.Module, toggle.Allowed, form.EditVersion);
+            if (!result.Ok)
+            {
+                if (!result.NoCommitConfirmed) { _permissionEdit = null; ClearPermissionRows(); }
+                else if (toggle is not null) RestorePermissionToggle(toggle);
+                SetStatus(result.Error ?? "Permissions could not be saved.", true);
+                return;
+            }
+            acknowledged = true;
+            _permissionEdit = result.PermissionEdit;
+            if (_permissionEdit is null || !ReferenceEquals(_selectedUser, target))
+            { _permissionEdit = null; ClearPermissionRows(); SetStatus("SAVED. Reopen Staff before changing permissions again.", true); return; }
+            if (toggle is null) ShowPermissions(_permissionEdit); // Exact reset result,never a new read/rebase.
+            SetStatus(toggle is null ? target.Name + " is back to the normal role permissions."
+                : target.Name + ": '" + toggle.Label + "' is now " + (toggle.Allowed ? "allowed." : "not allowed."), false);
+        }
+        catch (Exception exception)
+        {
+            _permissionEdit = null;
+            _services.Log.Error("Staff permission save/refresh did not finish.", exception);
+            ClearPermissionRows();
+            SetStatus(acknowledged ? "SAVED. Permissions were stored but the page could not refresh. Reopen Staff."
+                : "Permission saving is unconfirmed. Reload and verify before retrying.", true);
+        }
+        finally { _savingPermission = false; _services.NotifyHistoryAccessChanged(); }
     }
 
     // ----------------------------- Helpers ------------------------------
@@ -1094,6 +2013,22 @@ public sealed class SettingsViewModel : ObservableObject
 }
 
 /// <summary>One paper size in the drop-down. ToString() is what the ComboBox shows.</summary>
+/// <summary>Portion 16: one start-and-close choice on the Settings page. ToString is the label.</summary>
+public sealed class StartupModeOption
+{
+    public StartupModeOption(string key, string label)
+    {
+        Key = key;
+        Label = label;
+    }
+
+    public string Key { get; }
+
+    public string Label { get; }
+
+    public override string ToString() => Label;
+}
+
 /// <summary>One sign-out choice on the Settings page (v0.35.0, D-92).</summary>
 public sealed class IdleHourOption
 {
@@ -1125,6 +2060,22 @@ public sealed class AppLabelEditRow
     public string DefaultText { get; }
 
     public string Text { get; set; }
+}
+
+/// <summary>Portion 11: one shape a bulk print can take - the key is what `printer.bulkFormat` stores.</summary>
+public sealed class BulkFormatOption
+{
+    public BulkFormatOption(string key, string label)
+    {
+        Key = key;
+        Label = label;
+    }
+
+    public string Key { get; }
+
+    public string Label { get; }
+
+    public override string ToString() => Label;
 }
 
 public sealed class PaperOption
@@ -1163,6 +2114,8 @@ public sealed class PermissionToggle : ObservableObject
     public string Module { get; }
 
     public string Label { get; }
+
+    public string Summary => PermissionDocumentation.For(Module).Summary;
 
     public bool CanEdit { get; }
 

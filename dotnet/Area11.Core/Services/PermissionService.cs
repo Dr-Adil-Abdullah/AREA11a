@@ -1,6 +1,7 @@
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
+using Microsoft.Data.Sqlite;
 
 namespace Area11.Core.Services;
 
@@ -20,17 +21,19 @@ public static class Modules
     public const string Cash = "cash";
     public const string Reports = "reports";
     public const string Profit = "profit";
+    public const string PurchaseCost = "purchasecost";
     public const string Audit = "audit";
     public const string Import = "import";
     public const string Backup = "backup";
     public const string Settings = "settings";
     public const string Staff = "staff";
     public const string Sync = "sync";
+    public const string CloseApp = "closeapp";
 
     public static readonly string[] All =
     {
         Pos, Sales, Returns, Customers, Products, Purchases, Suppliers, Stock, StockTake, Reorder,
-        Cash, Reports, Profit, Audit, Import, Backup, Settings, Staff, Sync
+        Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp
     };
 
     public static string Label(string module) => module switch
@@ -47,13 +50,15 @@ public static class Modules
         Reorder => "Reorder pad",
         Cash => "Cash / shifts",
         Reports => "Reports",
-        Profit => "Net profit",
+        Profit => "View Profit",
+        PurchaseCost => "View Purchase Cost",
         Audit => "Audit black box",
-        Import => "Excel import",
+        Import => "Allow Excel/CSV Bulk Export & Import",
         Backup => "Backup / restore",
         Settings => "Settings",
         Staff => "Staff & permissions",
         Sync => "Cloud sync",
+        CloseApp => "Close the program",
         _ => module
     };
 }
@@ -81,8 +86,8 @@ public sealed class PermissionService
         UserRole.Owner => true,
         // Cloud sync moves the whole shop out of the building, so a manager does not get it by
         // default - the owner ticks it for one person on purpose (F-48, D-66).
-        UserRole.Manager => module is not (Modules.Profit or Modules.Audit or Modules.Backup
-            or Modules.Staff or Modules.Sync),
+        UserRole.Manager => module is not (Modules.Profit or Modules.PurchaseCost or Modules.Audit or Modules.Backup
+            or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import),
         UserRole.Salesman => module is Modules.Pos or Modules.Sales or Modules.Returns
             or Modules.Customers or Modules.Products,
         _ => module is Modules.Pos or Modules.Returns or Modules.Customers
@@ -95,6 +100,13 @@ public sealed class PermissionService
             return false;
         }
 
+        try { _db.Sessions.Require(user, closeOnlyAllowed: module == Modules.CloseApp); }
+        catch (Exception) { return false; }
+
+        // Visibility is independently revocable even for the owner. Other owner module access
+        // remains protected, so hiding financial numbers cannot lock the owner out of Settings.
+        if (IsFinancialVisibility(module)) return CanSeeFinancial(user, module);
+
         if (user.IsOwner)
         {
             return true;
@@ -102,52 +114,118 @@ public sealed class PermissionService
 
         try
         {
-            using var connection = _db.Open();
-            var row = _db.QuerySingle<int?>(connection,
-                "SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;",
-                new { userId = user.Id, module });
+            return _db.Read(connection =>
+            {
+                var row = _db.QuerySingle<int?>(connection,
+                    "SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;",
+                    new { userId = user.Id, module });
 
-            return row is null ? RoleDefault(user.Kind, module) : row.Value != 0;
+                return row is null ? RoleDefault(user.Kind, module) : row.Value != 0;
+            });
         }
         catch (Exception exception)
         {
             _log.Error($"Permission check failed for user {user.Id}/{module}.", exception);
-            return RoleDefault(user.Kind, module);
+            return false; // a failed grant read is unknown, never an invented role-default allow
+        }
+    }
+
+    public static bool IsFinancialVisibility(string module) => module is Modules.Profit or Modules.PurchaseCost;
+
+    private bool CanSeeFinancial(User actor, string module)
+    {
+        if (!actor.Active || actor.Id <= 0) return false;
+        try
+        {
+            return _db.Read(connection =>
+            {
+                var current = _db.QuerySingle<User>(connection,
+                    "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = actor.Id });
+                if (current is not { Active: true } || current.Kind != actor.Kind) return false;
+                var grant = _db.QuerySingle<int?>(connection,
+                    "SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;",
+                    new { userId = current.Id, module });
+                return grant is null ? RoleDefault(current.Kind, module) : grant.Value != 0;
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"Financial visibility check failed for {actor.Id}/{module}.", exception);
+            return false; // never fall back to role visibility on a failed read
         }
     }
 
     public IReadOnlyDictionary<string, bool> MapFor(User user)
     {
-        var map = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var stored = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (_db.Sessions.Enabled) return Modules.All.ToDictionary(module => module, _ => false);
+        return ReadMap(user);
+    }
 
+    public IReadOnlyDictionary<string, bool> MapFor(User actor, User target)
+    {
+        var result = LoadEditForm(actor, target.Id);
+        return result.Ok && result.Value is not null ? result.Value.Values : Modules.All.ToDictionary(module => module, _ => false);
+    }
+
+    public ServiceResult<PermissionEditForm> LoadEditForm(User actor, int userId)
+    {
         try
         {
-            using var connection = _db.Open();
-            var rows = _db.Query<PermissionRow>(connection,
-                "SELECT module_key, allowed FROM user_permissions WHERE user_id = @userId;",
-                new { userId = user.Id });
-
-            foreach (var row in rows)
+            return _db.Snapshot(connection =>
             {
-                stored[row.ModuleKey] = row.Allowed;
-            }
+                OwnerAccess.Require(_db, connection, actor);
+                var target = _db.QuerySingle<User>(connection,
+                    "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = userId });
+                if (target is null) throw new ValidationException("That person no longer exists.");
+                return ServiceResult<PermissionEditForm>.Success(CaptureEdit(connection, target));
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Staff permission editor could not be loaded.", exception);
+            return ServiceResult<PermissionEditForm>.Fail(exception is ValidationException ? exception.Message
+                : "Permissions could not be read. Reload the selected person before editing.");
+        }
+    }
+
+    private IReadOnlyDictionary<string, bool> ReadMap(User user)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var target = _db.QuerySingle<User>(connection,
+                    "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = user.Id });
+                if (target is null) throw new ValidationException("That person no longer exists.");
+                return CaptureEdit(connection, target).Values;
+            });
         }
         catch (Exception exception)
         {
             _log.Error($"Permissions for user {user.Id} could not be read.", exception);
+            return Modules.All.ToDictionary(module => module, _ => false);
         }
-
-        foreach (var module in Modules.All)
-        {
-            map[module] = user.IsOwner
-                || (stored.TryGetValue(module, out var value) ? value : RoleDefault(user.Kind, module));
-        }
-
-        return map;
     }
 
-    public ServiceResult Set(User actor, int userId, string module, bool allowed)
+    private PermissionEditForm CaptureEdit(SqliteConnection connection, User target)
+    {
+        var stored = _db.Query<PermissionRow>(connection,
+            "SELECT module_key, allowed FROM user_permissions WHERE user_id = @userId;", new { userId = target.Id })
+            .ToDictionary(row => row.ModuleKey, row => row.Allowed, StringComparer.Ordinal);
+        var map = Modules.All.ToDictionary(module => module, module =>
+            (target.IsOwner && !IsFinancialVisibility(module))
+                || (stored.TryGetValue(module, out var allowed) ? allowed : RoleDefault(target.Kind, module)), StringComparer.Ordinal);
+        return new PermissionEditForm(target.Id, target.Kind, map, EditConcurrency.Capture(_db, connection, "permissions", target.Id));
+    }
+
+    // Explicit imperative callers remain separate from a loaded editor. Desktop uses the checked overload.
+    public ServiceResult Set(User actor, int userId, string module, bool allowed) =>
+        SetCore(actor, userId, module, allowed, null, checkedEdit: false);
+
+    public ServiceResult Set(User actor, int userId, string module, bool allowed, EditVersion? expected) =>
+        SetCore(actor, userId, module, allowed, expected, checkedEdit: true);
+
+    private ServiceResult SetCore(User actor, int userId, string module, bool allowed, EditVersion? expected, bool checkedEdit)
     {
         if (!actor.IsOwner)
         {
@@ -159,10 +237,12 @@ public sealed class PermissionService
             return ServiceResult.Fail($"Unknown module '{module}'.");
         }
 
+        var outcome = new TransactionOutcome();
         try
         {
-            _db.Tx(connection =>
+            return _db.Tx(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, actor);
                 var target = _db.QuerySingle<User>(connection,
                     "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = userId });
 
@@ -171,11 +251,12 @@ public sealed class PermissionService
                     throw new ValidationException("That person no longer exists.");
                 }
 
-                if (target.IsOwner)
+                if (target.IsOwner && !IsFinancialVisibility(module))
                 {
                     throw new ValidationException("The owner always has every permission.");
                 }
 
+                if (checkedEdit) RequireEditor(connection, userId, expected);
                 var old = _db.QuerySingle<int?>(connection,
                     "SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;",
                     new { userId, module });
@@ -193,51 +274,79 @@ ON CONFLICT(user_id, module_key) DO UPDATE SET
                         module,
                         allowed = allowed ? 1 : 0,
                         at = Clock.Now(),
-                        actor = actor.Name
+                        actor = owner.Name
                     });
 
-                _audit.Record(connection, actor, "Users", "permission_change", "user_permissions",
+                _audit.Record(connection, owner, "Users", "permission_change", "user_permissions",
                     $"{userId}:{module}",
                     oldValue: old?.ToString(),
                     newValue: allowed ? "1" : "0");
-            });
-
-            return ServiceResult.Success();
+                var form = CaptureEdit(connection, target);
+                return new ServiceResult { Ok = true, EditVersion = form.EditVersion, PermissionEdit = form };
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "Permission saving is unconfirmed. Reload and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error($"Permission {module} for user {userId} could not be saved.", exception);
-            return ServiceResult.Fail("The permission could not be saved.");
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? "The permission was not saved; no commit was made."
+                : "Permission saving is unconfirmed. Reload and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
-    public ServiceResult ResetToRoleDefaults(User actor, int userId)
+    public ServiceResult ResetToRoleDefaults(User actor, int userId) =>
+        ResetCore(actor, userId, null, checkedEdit: false);
+
+    public ServiceResult ResetToRoleDefaults(User actor, int userId, EditVersion? expected) =>
+        ResetCore(actor, userId, expected, checkedEdit: true);
+
+    private ServiceResult ResetCore(User actor, int userId, EditVersion? expected, bool checkedEdit)
     {
         if (!actor.IsOwner)
         {
             return ServiceResult.Fail("Only the owner can change permissions.");
         }
 
+        var outcome = new TransactionOutcome();
         try
         {
-            _db.Tx(connection =>
+            return _db.Tx(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, actor);
+                var target = _db.QuerySingle<User>(connection,
+                    "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = userId });
+                if (target is null) throw new ValidationException("That person no longer exists.");
+                if (target.IsOwner) throw new ValidationException("The owner always has every permission.");
+                if (checkedEdit) RequireEditor(connection, userId, expected);
                 _db.Execute(connection, "DELETE FROM user_permissions WHERE user_id = @userId;", new { userId });
-                _audit.Record(connection, actor, "Users", "permission_reset", "user_permissions",
+                _audit.Record(connection, owner, "Users", "permission_reset", "user_permissions",
                     userId.ToString(), oldValue: "custom", newValue: "role defaults");
-            });
-
-            return ServiceResult.Success();
+                var form = CaptureEdit(connection, target);
+                return new ServiceResult { Ok = true, EditVersion = form.EditVersion, PermissionEdit = form };
+            }, outcome);
+        }
+        catch (ValidationException exception)
+        {
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "Permission saving is unconfirmed. Reload and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error($"Permissions for user {userId} could not be reset.", exception);
-            return ServiceResult.Fail("The permissions could not be reset.");
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? "The permissions were not reset; no commit was made."
+                : "Permission reset is unconfirmed. Reload and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
+    }
+
+    private void RequireEditor(SqliteConnection connection, int userId, EditVersion? expected)
+    {
+        // Explicit checked overloads fail closed even in sessions-disabled hosts.
+        if (expected is null) throw new ValidationException("The permission editor changed or was not loaded. Reload and review before saving.");
+        EditConcurrency.Require(_db, connection, "permissions", userId, expected);
     }
 
     private sealed class PermissionRow

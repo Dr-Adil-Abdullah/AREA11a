@@ -106,7 +106,11 @@ public static class CrashLog
         yield return Path.Combine(Path.GetTempPath(), "Area11");
     }
 
-    private static string Build(string area, Exception? exception, string? note)
+    /// <summary>The full report text, redacted (portion 2): no user-profile path, no secret key=value pair travels in it.</summary>
+    internal static string Build(string area, Exception? exception, string? note = null) =>
+        LogRedactor.Redact(BuildCore(area, exception, note));
+
+    private static string BuildCore(string area, Exception? exception, string? note)
     {
         var lines = new List<string>
         {
@@ -116,7 +120,7 @@ public static class CrashLog
             "Version  : " + BuildInfo.Version + " (" + BuildInfo.CodeName + ")",
             "Area     : " + area,
             "Bindings : " + BindingLine(),
-            "Computer : " + Environment.MachineName,
+            "Computer : hidden",
             "Windows  : " + Environment.OSVersion.VersionString,
             ".NET     : " + Environment.Version,
             "Folder   : " + SafeBaseDirectory()

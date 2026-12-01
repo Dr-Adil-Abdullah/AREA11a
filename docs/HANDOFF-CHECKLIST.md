@@ -1,5 +1,7 @@
 # HANDOFF CHECKLIST — what was actually checked before this repository was handed over
 
+> **تازہ داخلی مرجع:** پہلے [HANDOFF.md](../HANDOFF.md) پڑھیں؛موجودہ اجازت/برانچ/اگلاکام صرف وہاں سے۔ آئندہ ترتیب [۱۶حصوںکےمنصوبے](REMAINING-16-PORTIONS-URDU.md)،حالت/ثبوت [مخصوص رپورٹ](CURRENT-STATUS-AND-EVIDENCE-URDU.md)،فیصلے [رجسٹر۱۲۴](OWNER-DECISIONS.md#decision-d-124) میں ہیں۔ **نیچےپرانےورژن/دوسریبرانچ/next/UNRUN/ورکفلونہہونےکیعبارتاپنےتاریخیوقتکیہے،موجودہحکمنہیں۔** اصل تاریخ/متن برقرار؛غیرحل شدہ تضاد پر پہلے پوچھیں۔ اس دستاویزی حوالگی سے کوئی نیا حصہ شروع نہیں۔
+
 **Round:** v0.35.2 · Tarragon `#5A6B3B` · code commit `60a6683`, plus the documentation commit that added this page · 24 October 2026
 **Purpose:** the owner is about to give this repository to a **new agent**. This page is the receipt:
 every line was run on this date, in this tree, and the result is written beside it — including the

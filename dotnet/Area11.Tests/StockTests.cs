@@ -214,7 +214,7 @@ public sealed class StockTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 20);
-        var manager = new User { Id = 3, Name = "Kamran", Role = "manager" };
+        var manager = TestData.AddUser(test, "manager");
 
         Assert.True(Stock(test).WriteOff(new WriteOffInput
         {
@@ -227,7 +227,7 @@ public sealed class StockTests
             Note = "correcting the 2 lost"
         }, manager).Ok);
 
-        var history = Stock(test).History();
+        var history = Stock(test).History(TestData.Owner);
 
         Assert.Equal(2, history.Count);                       // both lines stay
         Assert.Equal("out", history[1].Direction);
@@ -250,11 +250,11 @@ public sealed class StockTests
             ProductId = product, QtyEntered = 3, Unit = "strip", Reason = StockService.ReasonExpired
         }, TestData.Owner);
 
-        var row = Stock(test).History()[0];
+        var row = Stock(test).History(TestData.Owner)[0];
 
         Assert.Equal("Brufen 400mg", row.ProductName);
         Assert.Equal("B-1", row.BatchNo);
-        Assert.Equal("Owner", row.UserName);
+        Assert.Equal(TestData.SeedOwnerName, row.UserName);
         Assert.Equal("Expired", row.ReasonLabel);
         Assert.Equal("-30", row.SignedQtyLabel);   // 3 strips x 10 tablets
         Assert.Equal(3d, row.QtyEntered ?? 0d);
@@ -271,14 +271,14 @@ public sealed class StockTests
             ProductId = product, QtyEntered = 10, Unit = "unit", Reason = StockService.ReasonExpired
         }, TestData.Owner);
 
-        Assert.Equal(200000L, Stock(test).LossTodayPaisa());
+        Assert.Equal(200000L, Stock(test).LossTodayPaisa(TestData.Owner));
 
         Stock(test).WriteOff(new WriteOffInput
         {
             ProductId = product, QtyEntered = 2, Unit = "unit", Reason = StockService.ReasonCountExtra
         }, TestData.Owner);
 
-        Assert.Equal(160000L, Stock(test).LossTodayPaisa());
+        Assert.Equal(160000L, Stock(test).LossTodayPaisa(TestData.Owner));
     }
 
     [Fact]

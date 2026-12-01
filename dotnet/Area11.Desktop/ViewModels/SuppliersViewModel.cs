@@ -14,8 +14,8 @@ namespace Area11.Desktop.ViewModels;
 /// back under `SR-nnnn`.
 ///
 /// No rule lives here. SupplierLedgerService refuses a payment bigger than the debt, lowers the
-/// payable by a credit note, and lets the stock go negative (U-30) with a warning instead of
-/// stopping the shop.
+/// payable by a credit note, and refuses stock below zero under D-93.
+/// D-114 keeps accounting amounts readable under the Supplier module, not direct cost previews.
 /// </summary>
 public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 {    /// <summary>
@@ -33,6 +33,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _amountText = string.Empty;
     private string _method = "cash";
     private string _payNote = string.Empty;
+    private bool _payInProgress;
+    private readonly PostingAttemptGuard _paymentPosting = new();
+    private bool _returnInProgress;
+    private bool _lastSupplierLoadSucceeded;
     private string _productSearch = string.Empty;
     private string _qtyText = string.Empty;
     private string _unit = "unit";
@@ -59,6 +63,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _trayTotalText = "Rs 0";
     private string _batchHint = "Search a medicine, then pick a batch.";
     private SupplierSummary? _selected;
+    private List<SupplierSummary> _printSelection = new();
+    private bool _canPrintSelection;
+    private bool _accessAllowed = true;
+    private bool? _lastCostKnown;
     private Product? _selectedProduct;
     private BatchRow? _selectedBatch;
     private ExpiredBatchRow? _selectedExpired;
@@ -76,6 +84,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
         PayCommand = new RelayCommand(Pay);
         StatementCommand = new RelayCommand(PrintStatement);
+        PrintSelectionCommand = new RelayCommand(PrintSelection);
+        PreviewCommand = new RelayCommand(Preview);
+        WhatsAppStatementCommand = new RelayCommand(SendStatementOnWhatsApp);
+        WhatsAppProfileCommand = new RelayCommand(SendProfileOnWhatsApp);
         ProductSearchCommand = new RelayCommand(SearchProducts);
         AddLineCommand = new RelayCommand(AddLine);
         RemoveLineCommand = new RelayCommand(RemoveLine);
@@ -116,6 +128,18 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand StatementCommand { get; }
 
+    /// <summary>Portion 11: the ticked suppliers, as one bulk job (the "Print selected" button).</summary>
+    public RelayCommand PrintSelectionCommand { get; }
+
+    /// <summary>Portion 11: the exact paper text on the screen before anything prints.</summary>
+    public RelayCommand PreviewCommand { get; }
+
+    /// <summary>Portion 12: the open statement as WhatsApp text plus a PDF the owner attaches by hand.</summary>
+    public RelayCommand WhatsAppStatementCommand { get; }
+
+    /// <summary>Portion 12: the short payable note (what the shop owes) as WhatsApp text, no file.</summary>
+    public RelayCommand WhatsAppProfileCommand { get; }
+
     public RelayCommand ProductSearchCommand { get; }
 
     public RelayCommand AddLineCommand { get; }
@@ -128,7 +152,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand AddExpiredCommand { get; }
 
-    public bool CanWork => _services.Permissions.Can(_user, Modules.Suppliers);
+    public bool CanWork => _accessAllowed;
 
     public bool IsNotAllowed => !CanWork;
 
@@ -384,14 +408,17 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        _lastSupplierLoadSucceeded = false;
+        if (!UpdateAccess()) return;
         var keep = Selected?.Id;
 
-        var result = _services.SupplierLedger.List(SearchText, OnlyOwing);
+        var result = _services.SupplierLedger.List(_user, SearchText, OnlyOwing);
 
         Suppliers.Clear();
 
-        if (!result.Ok)
+        if (!result.Ok || result.Value is null)
         {
+            ClearSensitiveData();
             SetStatus(result.Error ?? "The suppliers could not be loaded.", true);
             return;
         }
@@ -401,6 +428,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Suppliers.Add(row);
         }
 
+        _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == keep) ?? Suppliers.FirstOrDefault();
 
         if (Suppliers.Count == 0)
@@ -411,19 +439,16 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         LoadExpired();
     }
 
-    private void LoadExpired()
+    private bool LoadExpired()
     {
+        SelectedExpired = null;
         Expired.Clear();
 
-        var result = _services.SupplierLedger.ExpiredBatches();
+        var result = _services.SupplierLedger.ExpiredBatches(_user);
 
-        if (result.Ok)
-        {
-            foreach (var row in result.Value!)
-            {
-                Expired.Add(row);
-            }
-        }
+        if (!result.Ok || result.Value is null) return false;
+        foreach (var row in result.Value) Expired.Add(row);
+        return true;
     }
 
     private void ShowSupplier()
@@ -431,36 +456,28 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         Movements.Clear();
         Editor.Load(Selected?.Id ?? 0);
 
-        if (Selected is null)
-        {
-            HasSupplier = false;
-            BooksLabel = "Pick a supplier to see the account.";
-            BooksMatch = true;
-            return;
-        }
-
-        HasSupplier = true;
-        NameText = Selected.Name;
-        AgencyText = Selected.AgencyLabel;
-        PhoneText = Selected.PhoneLabel;
-        PayableText = Selected.PayableText;
-        PayableLabel = Selected.PayableLabel;
-        PurchasesText = Selected.PurchasesText;
-        PaidText = Selected.PaidText;
-        CreditedText = Selected.CreditedText;
-        ActivityText = Selected.ActivityText;
-        LastPurchaseText = "Last purchase: " + Selected.LastPurchaseLabel;
-
-        var page = _services.SupplierLedger.Page(Selected.Id);
-
+        ClearAccount();
+        if (Selected is null) return;
+        var page = _services.SupplierLedger.Page(_user, Selected.Id);
         if (!page.Ok || page.Value is null)
         {
+            ClearSensitiveData();
             BooksMatch = false;
             BooksLabel = page.Error ?? "The account could not be loaded.";
             return;
         }
-
         var data = page.Value;
+        HasSupplier = true;
+        NameText = data.Summary.Name;
+        AgencyText = data.Summary.AgencyLabel;
+        PhoneText = data.Summary.PhoneLabel;
+        PayableText = data.Summary.PayableText;
+        PayableLabel = data.Summary.PayableLabel;
+        PurchasesText = data.Summary.PurchasesText;
+        PaidText = data.Summary.PaidText;
+        CreditedText = data.Summary.CreditedText;
+        ActivityText = data.Summary.ActivityText;
+        LastPurchaseText = "Last purchase: " + data.Summary.LastPurchaseLabel;
 
         foreach (var line in data.Lines)
         {
@@ -476,67 +493,179 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private void Pay()
     {
-        if (Selected is null)
+        if (_payInProgress) return;
+        if (!_paymentPosting.Ready)
         {
-            SetStatus("Pick a supplier first.", true);
+            SetStatus("Previous supplier payment needs verification. Do not pay again; check payment history/account/drawer before reopening the page.", true);
             return;
         }
-
-        if (!Money.TryParse(AmountText, out var rupees) || rupees <= 0)
+        _payInProgress = true;
+        try
         {
-            SetStatus("Type the money paid, for example 5000.", true);
-            return;
+            if (!UpdateAccess()) return;
+            if (Selected is null)
+            {
+                SetStatus("Pick a supplier first.", true);
+                return;
+            }
+
+            if (!Money.TryParse(AmountText, out var rupees) || rupees <= 0)
+            {
+                SetStatus("Type the money paid, for example 5000.", true);
+                return;
+            }
+
+            var supplierId = Selected.Id;
+            var name = Selected.Name;
+
+            if (!_paymentPosting.TryBegin()) return;
+            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote);
+
+            if (!result.Ok)
+            {
+                _paymentPosting.ObserveFailure(result);
+                if (!UpdateAccess()) return;
+                SetStatus(result.Error ?? "The payment could not be recorded.", true);
+                return;
+            }
+
+            _paymentPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            var payment = result.Value!;
+            try
+            {
+                if (payment is null) throw new InvalidOperationException("Acknowledged payment has no result.");
+                AmountText = string.Empty;
+                PayNote = string.Empty;
+                ReloadKeeping(supplierId);
+                if (!_lastSupplierLoadSucceeded)
+                {
+                    SetStatus("SAVED. Supplier payment was stored, but the account could not refresh. Do not pay again; refresh and check the payment history.", true);
+                    return;
+                }
+                AmountText = string.Empty;
+                PayNote = string.Empty;
+                _onChanged?.Invoke();
+                if (!UpdateAccess())
+                {
+                    SetStatus("SAVED. Supplier payment was stored, but current access changed. Do not pay again; sign in or refresh to check the payment history.", true);
+                    return;
+                }
+                SetStatus("SAVED. " + name + ": " + Money.Format(payment.AmountPaisa) + " paid (" + payment.Code + "). Payable now "
+                          + Money.Format(payment.NewBalancePaisa) + ".", false);
+                AmountText = string.Empty;
+                PayNote = string.Empty;
+                _paymentPosting.CompleteReset();
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Supplier payment was committed but its page or callback could not finish.", exception);
+                ClearSensitiveData();
+                SetStatus("SAVED. Supplier payment was stored, but the page could not finish. Do not pay again; refresh and check the payment history.", true);
+            }
         }
-
-        var supplierId = Selected.Id;
-        var name = Selected.Name;
-
-        var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote);
-
-        if (!result.Ok)
+        catch (Exception exception)
         {
-            SetStatus(result.Error ?? "The payment could not be recorded.", true);
-            return;
+            var started = !_paymentPosting.Ready;
+            _paymentPosting.ObserveException();
+            _services.Log.Error("Supplier payment attempt or UI callback failed.", exception);
+            SetStatus(!started
+                ? "No new payment was recorded. The input or access check could not finish; refresh before retrying."
+                : _paymentPosting.WasAcknowledged
+                ? "SAVED. Supplier payment was stored, but the page could not finish. Do not pay again; verify history/account/drawer before reopening."
+                : "The supplier payment outcome is unconfirmed. Do not pay again; verify history/account/drawer before reopening.", true);
         }
+        finally { _payInProgress = false; }
+    }
 
-        var payment = result.Value!;
-        AmountText = string.Empty;
-        PayNote = string.Empty;
+    /// <summary>True when two or more suppliers are ticked for the bulk buttons.</summary>
+    public bool CanPrintSelection
+    {
+        get => _canPrintSelection;
+        private set => SetProperty(ref _canPrintSelection, value);
+    }
 
-        ReloadKeeping(supplierId);
-        _onChanged?.Invoke();
-
-        SetStatus(name + ": " + Money.Format(payment.AmountPaisa) + " paid (" + payment.Code + "). Payable now "
-                  + Money.Format(payment.NewBalancePaisa) + ".", false);
+    /// <summary>
+    /// The list's ticked rows, carried over by the code-behind (a list cannot bind its own
+    /// multi-selection). Only ids are kept: the paper is rebuilt from the database at print time.
+    /// </summary>
+    public void SetPrintSelection(IEnumerable<SupplierSummary> rows)
+    {
+        _printSelection = (rows ?? Enumerable.Empty<SupplierSummary>()).Where(row => row is not null).Distinct().ToList();
+        CanPrintSelection = _printSelection.Count > 1;
     }
 
     private void PrintStatement()
     {
-        if (Selected is null)
+        if (!UpdateAccess()) return;
+        if (_printSelection.Count > 1 && _services.Settings.GetBool("printer.defaultBulk", false))
         {
-            SetStatus("Pick a supplier first.", true);
+            PrintBulk(_printSelection.Select(row => row.Id).ToList());
+            return;
+        }
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, new[] { Selected.Id }, supplier: true);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>The explicit bulk button: always the ticked suppliers, whatever the setting says.</summary>
+    private void PrintSelection()
+    {
+        if (!UpdateAccess()) return;
+        if (_printSelection.Count < 2)
+        {
+            SetStatus("Tick two or more suppliers first (hold Ctrl and click).", true);
             return;
         }
 
-        var statement = _services.SupplierLedger.Statement(Selected.Id);
+        PrintBulk(_printSelection.Select(row => row.Id).ToList());
+    }
 
-        if (!statement.Ok || statement.Value is null)
-        {
-            SetStatus(statement.Error ?? "The statement could not be prepared.", true);
-            return;
-        }
+    private void PrintBulk(List<int> ids)
+    {
+        if (!UpdateAccess()) return;
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: true);
+        SetStatus(result.Message, !result.Ok);
+    }
 
-        var document = statement.Value;
-        var printed = _services.Printer.Print(document);
+    /// <summary>
+    /// The paper text on the screen first: the ticked set when several are ticked, else the open
+    /// supplier's statement.
+    /// </summary>
+    private void Preview()
+    {
+        if (!UpdateAccess()) return;
+        var ids = _printSelection.Count > 1 ? _printSelection.Select(row => row.Id).ToArray()
+            : Selected is not null ? new[] { Selected.Id } : Array.Empty<int>();
+        if (ids.Length == 0) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.PrintAccounts(_services, _user, ids, supplier: true, preview: true);
+        SetStatus(result.Message, !result.Ok);
+    }
 
-        SetStatus(printed.Ok
-            ? "Statement for " + Selected.Name + " sent to the printer."
-            : "The printer did not answer: " + printed.Error, !printed.Ok);
+    /// <summary>
+    /// The open supplier's statement to WhatsApp: the statement text in the message, the same
+    /// statement as a PDF file. The supplier's own phone is dialled when the book has one.
+    /// </summary>
+    private void SendStatementOnWhatsApp()
+    {
+        if (!UpdateAccess()) return;
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: true);
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    /// <summary>The short payable note to WhatsApp: what the shop owes, in one message, no file.</summary>
+    private void SendProfileOnWhatsApp()
+    {
+        if (!UpdateAccess()) return;
+        if (Selected is null) { SetStatus("Pick an account first.", true); return; }
+        var result = ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: true);
+        SetStatus(result.Message, !result.Ok);
     }
 
     private void SearchProducts()
     {
-        var result = _services.Products.Search(ProductSearch);
+        if (!UpdateAccess()) return;
+        var result = _services.Products.Search(_user, ProductSearch, purpose: ProductReadPurpose.SupplierReturn);
 
         Found.Clear();
         Batches.Clear();
@@ -569,7 +698,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Stock.Batches(SelectedProduct.Id);
+        var result = _services.Stock.Batches(_user, SelectedProduct.Id, ProductReadPurpose.SupplierReturn);
 
         if (!result.Ok)
         {
@@ -589,6 +718,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private void AddLine()
     {
+        if (!UpdateAccess()) return;
         if (SelectedBatch is null || SelectedProduct is null)
         {
             SetStatus("Pick a medicine and a batch first.", true);
@@ -601,9 +731,16 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var perUnit = Packs.PerUnit(SelectedProduct.BoxStrips, SelectedProduct.StripTablets, Unit);
+        var prepared = _services.SupplierLedger.PrepareReturnLine(_user, SelectedProduct.Id, SelectedBatch.Id);
+        if (!prepared.Ok || prepared.Value is null)
+        {
+            SetStatus(prepared.Error ?? "The current batch could not be prepared. No tray values were changed.", true);
+            return;
+        }
+        var fresh = prepared.Value;
+        var perUnit = Packs.PerUnit(fresh.BoxStrips, fresh.StripTablets, Unit);
         var qtyBase = Calc.ToBase(qty, perUnit);
-        var cost = SelectedBatch.CostPaisa > 0 ? SelectedBatch.CostPaisa : SelectedProduct.CostPaisa;
+        var cost = fresh.CostPaisa;
 
         // The same batch twice would make the tray lie about the stock, so the second entry replaces
         // the first - one line per batch, like the service expects.
@@ -617,12 +754,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         {
             ProductId = SelectedProduct.Id,
             BatchId = SelectedBatch.Id,
-            ProductName = SelectedProduct.Name,
-            BatchNo = SelectedBatch.BatchNo,
+            ProductName = fresh.ProductName,
+            BatchNo = fresh.BatchNo ?? string.Empty,
             QtyEntered = qty,
             Unit = Unit,
             QtyBase = qtyBase,
-            CostPaisa = cost
+            CostPaisa = cost,
+            CostKnown = fresh.CostKnown
         });
 
         QtyText = string.Empty;
@@ -650,13 +788,29 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private void AddExpired()
     {
+        if (!UpdateAccess()) return;
         if (SelectedExpired is null)
         {
             SetStatus("Pick an expired batch in the list first.", true);
             return;
         }
 
-        var row = SelectedExpired;
+        // Re-read on use: the displayed object may predate a permission/account/stock change.
+        var selectedBatchId = SelectedExpired.BatchId;
+        var current = _services.SupplierLedger.ExpiredBatches(_user, 500);
+        var row = current.Value?.FirstOrDefault(item => item.BatchId == selectedBatchId);
+        if (!current.Ok || row is null)
+        {
+            SetStatus(current.Error ?? "That batch is no longer in the current expired-stock selection. Refresh and try again.", true);
+            return;
+        }
+        var prepared = _services.SupplierLedger.PrepareReturnLine(_user, row.ProductId, row.BatchId);
+        if (!prepared.Ok || prepared.Value is null)
+        {
+            SetStatus(prepared.Error ?? "The expired return line could not be prepared.", true);
+            return;
+        }
+        var fresh = prepared.Value;
 
         var existing = Tray.FirstOrDefault(line => line.BatchId == row.BatchId);
         if (existing is not null)
@@ -671,10 +825,11 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             BatchId = row.BatchId,
             ProductName = row.ProductName,
             BatchNo = row.BatchNo,
-            QtyEntered = row.QtyBase,
+            QtyEntered = fresh.QtyBase,
             Unit = "unit",
-            QtyBase = row.QtyBase,
-            CostPaisa = row.CostPaisa
+            QtyBase = fresh.QtyBase,
+            CostPaisa = fresh.CostPaisa,
+            CostKnown = fresh.CostKnown
         });
 
         RefreshTrayTotal();
@@ -684,93 +839,116 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private void RefreshTrayTotal()
     {
         var total = Tray.Sum(row => row.ValuePaisa);
-        TrayTotalText = Money.Format(total) + " in " + Tray.Count + " batch(es)";
+        TrayTotalText = Tray.Any(row => !row.CostKnown)
+            ? "Cost hidden — quantity-only tray (" + Tray.Count + " batch(es)); settlement calculated on save"
+            : Money.Format(total) + " in " + Tray.Count + " batch(es)";
     }
 
     private void PostReturn()
     {
-        if (Selected is null)
+        if (_returnInProgress) return;
+        _returnInProgress = true;
+        try
         {
-            SetStatus("Pick a supplier first.", true);
-            return;
-        }
-
-        if (Tray.Count == 0)
-        {
-            SetStatus("Add at least one batch to the tray.", true);
-            return;
-        }
-
-        var supplierId = Selected.Id;
-        var name = Selected.Name;
-
-        var input = new SupplierReturnInput
-        {
-            SupplierId = supplierId,
-            Reason = Reason,
-            Note = string.IsNullOrWhiteSpace(SrNote) ? LineNote : SrNote,
-            CashReceived = CashReceived
-        };
-
-        foreach (var row in Tray)
-        {
-            input.Lines.Add(new SupplierReturnLineInput
+            if (!UpdateAccess()) return;
+            if (Selected is null)
             {
-                ProductId = row.ProductId,
-                BatchId = row.BatchId,
-                QtyEntered = row.QtyEntered,
-                Unit = row.Unit
-            });
+                SetStatus("Pick a supplier first.", true);
+                return;
+            }
+
+            if (Tray.Count == 0)
+            {
+                SetStatus("Add at least one batch to the tray.", true);
+                return;
+            }
+
+            var supplierId = Selected.Id;
+            var name = Selected.Name;
+
+            var input = new SupplierReturnInput
+            {
+                SupplierId = supplierId,
+                Reason = Reason,
+                Note = string.IsNullOrWhiteSpace(SrNote) ? LineNote : SrNote,
+                CashReceived = CashReceived
+            };
+
+            foreach (var row in Tray)
+            {
+                input.Lines.Add(new SupplierReturnLineInput
+                {
+                    ProductId = row.ProductId,
+                    BatchId = row.BatchId,
+                    QtyEntered = row.QtyEntered,
+                    Unit = row.Unit
+                });
+            }
+
+            var result = _services.SupplierLedger.Return(_user, input);
+
+            if (!result.Ok)
+            {
+                if (!UpdateAccess()) return;
+                SetStatus(result.Error ?? "The return could not be saved.", true);
+                return;
+            }
+
+            var saved = result.Value!;
+            try
+            {
+                ClearTray();
+                SrNote = string.Empty;
+                CashReceived = false;
+                ReloadKeeping(supplierId);
+                if (!_lastSupplierLoadSucceeded)
+                {
+                    SetStatus("SAVED. Supplier return was stored, but the account could not refresh. Do not return these goods again; refresh and check return history.", true);
+                    return;
+                }
+                if (!LoadExpired())
+                {
+                    SetStatus("SAVED. Supplier return was stored, but the expired-stock list could not refresh. Do not return these goods again; refresh and check return history.", true);
+                    return;
+                }
+                _onChanged?.Invoke();
+                if (!UpdateAccess())
+                {
+                    SetStatus("SAVED. Supplier return was stored, but current access changed. Do not return these goods again; sign in or refresh to check return history.", true);
+                    return;
+                }
+                var message = "SAVED. " + saved.Code + ": " + name + " took back " + saved.TotalText + " ("
+                              + saved.SettlementLabel.ToLowerInvariant() + "). Payable now "
+                              + Money.Format(saved.NewPayablePaisa) + ".";
+                foreach (var warning in saved.Warnings) message += " " + warning;
+                SetStatus(message, false);
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Supplier return was committed but its page or callback could not finish.", exception);
+                ClearSensitiveData();
+                SetStatus("SAVED. Supplier return was stored, but the page could not finish. Do not return these goods again; refresh and check return history.", true);
+            }
         }
-
-        var result = _services.SupplierLedger.Return(_user, input);
-
-        if (!result.Ok)
-        {
-            SetStatus(result.Error ?? "The return could not be saved.", true);
-            return;
-        }
-
-        var saved = result.Value!;
-        ClearTray();
-        SrNote = string.Empty;
-        CashReceived = false;
-
-        ReloadKeeping(supplierId);
-        LoadExpired();
-        _onChanged?.Invoke();
-
-        var message = saved.Code + ": " + name + " took back " + saved.TotalText + " ("
-                      + saved.SettlementLabel.ToLowerInvariant() + "). Payable now "
-                      + Money.Format(saved.NewPayablePaisa) + ".";
-
-        foreach (var warning in saved.Warnings)
-        {
-            message += " " + warning;
-        }
-
-        SetStatus(message, false);
+        finally { _returnInProgress = false; }
     }
 
     /// <summary>Reloads the list but keeps the same supplier open on the right.</summary>
     private void ReloadKeeping(int supplierId)
     {
-        var result = _services.SupplierLedger.List(SearchText, OnlyOwing);
-
-        Suppliers.Clear();
-
-        if (result.Ok)
+        _lastSupplierLoadSucceeded = false;
+        if (!UpdateAccess()) return;
+        var result = _services.SupplierLedger.List(_user, SearchText, OnlyOwing);
+        if (!result.Ok || result.Value is null)
         {
-            foreach (var row in result.Value!)
-            {
-                Suppliers.Add(row);
-            }
+            ClearSensitiveData();
+            SetStatus(result.Error ?? "The suppliers could not be loaded.", true);
+            return;
         }
-
+        Suppliers.Clear();
+        foreach (var row in result.Value) Suppliers.Add(row);
+        _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == supplierId) ?? Suppliers.FirstOrDefault();
-
-        // The list hands back fresh objects, so Selected may not raise a change event; the page is
-        // refreshed directly to be certain the new payable is on screen.
         ShowSupplier();
     }
 
@@ -784,6 +962,87 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         }
 
         PhotoWindow.Show(_services, _user, PhotoEntity.Supplier, Selected.Id, Selected.Name);
+    }
+
+    public void RefreshAccess()
+    {
+        var wasAllowed = _accessAllowed;
+        if (!UpdateAccess()) return;
+        if (!wasAllowed) Load();
+    }
+
+    private bool UpdateAccess()
+    {
+        var access = _services.SupplierLedger.CheckReadAccess(_user);
+        if (!access.Ok || access.Value is null)
+        {
+            SetAccessAllowed(false);
+            _lastCostKnown = null;
+            ClearSensitiveData();
+            SetStatus(access.Error ?? "Current Supplier access is required.", true);
+            return false;
+        }
+        SetAccessAllowed(true);
+        if (_lastCostKnown != access.Value.CostKnown)
+        {
+            _lastCostKnown = access.Value.CostKnown;
+            MaskDirectCosts();
+            LoadExpired();
+        }
+        return true;
+    }
+
+    private void SetAccessAllowed(bool allowed)
+    {
+        if (SetProperty(ref _accessAllowed, allowed, nameof(CanWork)))
+            OnPropertyChanged(nameof(IsNotAllowed));
+    }
+
+    private void MaskDirectCosts()
+    {
+        Found.Clear();
+        SelectedProduct = null;
+        Batches.Clear();
+        SelectedBatch = null;
+        SelectedExpired = null;
+        SelectedTrayRow = null;
+        BatchHint = "Choose a fresh batch. Direct costs require Cost permission and main ON.";
+        var rows = Tray.ToList();
+        Tray.Clear();
+        foreach (var row in rows)
+        {
+            row.CostKnown = false;
+            row.CostPaisa = 0;
+            Tray.Add(row); // rebind computed labels; quantities/IDs remain intact
+        }
+        RefreshTrayTotal();
+    }
+
+    private void ClearAccount()
+    {
+        HasSupplier = false;
+        Movements.Clear();
+        NameText = string.Empty;
+        AgencyText = PhoneText = ActivityText = LastPurchaseText = "—";
+        PayableText = PayableLabel = PurchasesText = PaidText = CreditedText = "hidden";
+        BooksLabel = "Select a supplier with current Supplier access.";
+        BooksMatch = false;
+    }
+
+    private void ClearSensitiveData()
+    {
+        AmountText = PayNote = string.Empty;
+        _lastSupplierLoadSucceeded = false;
+        StatusText = string.Empty;
+        IsStatusError = false;
+        Suppliers.Clear();
+        Selected = null;
+        ClearAccount();
+        Expired.Clear();
+        MaskDirectCosts();
+        ClearTray();
+        _printSelection.Clear();
+        CanPrintSelection = false;
     }
 
     private void SetStatus(string message, bool isError)
@@ -811,11 +1070,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         public long CostPaisa { get; set; }
 
-        public long ValuePaisa => Calc.Round(QtyBase * CostPaisa);
+        public bool CostKnown { get; set; }
+
+        public long ValuePaisa => CostKnown ? Calc.Round(QtyBase * CostPaisa) : 0;
 
         public string QtyLabel => Qty.Format(QtyEntered) + " " + Unit;
 
-        public string ValueLabel => Money.Format(ValuePaisa);
+        public string ValueLabel => CostKnown ? Money.Format(ValuePaisa) : "hidden";
 
         public string Caption => ProductName + " - " + BatchNo;
     }

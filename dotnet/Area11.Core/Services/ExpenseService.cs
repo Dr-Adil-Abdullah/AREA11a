@@ -34,6 +34,7 @@ public sealed class ExpenseService
 
     private readonly Database _db;
     private readonly AuditService _audit;
+    private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
 
@@ -42,48 +43,56 @@ public sealed class ExpenseService
     {
         _db = db;
         _audit = audit;
+        _settings = settings;
         _permissions = permissions;
         _log = log;
     }
 
-    public static string CategoryLabel(string? category) => ExpenseCategories.Label(category);
+    public static string CategoryLabel(string? category) => ExpenseCategoryService.Label(category);
 
     // ------------------------------------------------------------------ expenses
 
     /// <summary>Records money the shop spent. Cash / shifts permission: it is the drawer's money.</summary>
     public ServiceResult<ExpenseResult> AddExpense(User? user, ExpenseInput input)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Cash))
         {
-            return ServiceResult<ExpenseResult>.Fail("You do not have permission to record an expense.");
+            return new ServiceResult<ExpenseResult> { Error = "You do not have permission to record an expense.", NoCommitConfirmed = true };
         }
 
         if (input is null)
         {
-            return ServiceResult<ExpenseResult>.Fail("Nothing to save.");
+            return new ServiceResult<ExpenseResult> { Error = "Nothing to save.", NoCommitConfirmed = true };
         }
 
         var title = (input.Title ?? string.Empty).Trim();
         if (title.Length < 3)
         {
-            return ServiceResult<ExpenseResult>.Fail("Write what the money was spent on (at least three letters).");
+            return new ServiceResult<ExpenseResult> { Error = "Write what the money was spent on (at least three letters).", NoCommitConfirmed = true };
         }
 
         if (input.AmountPaisa <= 0)
         {
-            return ServiceResult<ExpenseResult>.Fail("The amount must be more than zero.");
+            return new ServiceResult<ExpenseResult> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
         }
 
-        var category = (input.Category ?? "other").Trim().ToLowerInvariant();
-        if (Array.IndexOf(Categories, category) < 0)
+        // Owner's word (Nov 2026): the word must be on the shop's own list - silently filing a
+        // mistyped category under "Other" would hide spending in the wrong drawer.
+        var wanted = (input.Category ?? "other").Trim();
+        var category = new ExpenseCategoryService(_db, _audit, _permissions, _log).FindActive(wanted)?.Name;
+
+        if (category is null)
         {
-            category = "other";
+            return new ServiceResult<ExpenseResult> { Error =
+                "Unknown expense category '" + wanted + "'. Add it in Expenses, Manage categories.", NoCommitConfirmed = true };
         }
 
         try
         {
             var result = _db.Tx(connection =>
             {
+                SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
@@ -125,18 +134,21 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
                 }
 
                 return saved;
-            });
+            }, outcome);
 
             return ServiceResult<ExpenseResult>.Success(result);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<ExpenseResult>.Fail(exception.Message);
+            return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An expense could not be saved.", exception);
-            return ServiceResult<ExpenseResult>.Fail("The expense could not be saved. Nothing was written.");
+            return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed
+                ? "The entry was not saved; no commit was made."
+                : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -150,12 +162,12 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
     {
         if (user is null || !user.IsOwner)
         {
-            return ServiceResult<DrawingResult>.Fail("Only the owner can take money or goods out of the shop.");
+            return new ServiceResult<DrawingResult> { Error = "Only the owner can take money or goods out of the shop.", NoCommitConfirmed = true };
         }
 
         if (input is null)
         {
-            return ServiceResult<DrawingResult>.Fail("Nothing to save.");
+            return new ServiceResult<DrawingResult> { Error = "Nothing to save.", NoCommitConfirmed = true };
         }
 
         var type = (input.Type ?? "cash").Trim().ToLowerInvariant();
@@ -167,15 +179,17 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
 
     private ServiceResult<DrawingResult> AddCashDrawing(User user, DrawingInput input)
     {
+        var outcome = new TransactionOutcome();
         if (input.AmountPaisa <= 0)
         {
-            return ServiceResult<DrawingResult>.Fail("The amount must be more than zero.");
+            return new ServiceResult<DrawingResult> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
         }
 
         try
         {
             var result = _db.Tx(connection =>
             {
+                SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
@@ -198,6 +212,7 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                 {
                     Id = id,
                     Type = "cash",
+                    AmountKnown = true,
                     AmountPaisa = input.AmountPaisa
                 };
 
@@ -207,14 +222,21 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                 }
 
                 return saved;
-            });
+            }, outcome);
 
             return ServiceResult<DrawingResult>.Success(result);
+        }
+        catch (ValidationException exception)
+        {
+            return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An owner drawing could not be saved.", exception);
-            return ServiceResult<DrawingResult>.Fail("The drawing could not be saved. Nothing was written.");
+            return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
+                ? "The entry was not saved; no commit was made."
+                : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -224,19 +246,31 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
     /// </summary>
     private ServiceResult<DrawingResult> AddGoodsDrawing(User user, DrawingInput input)
     {
+        var outcome = new TransactionOutcome();
         if (input.ProductId <= 0)
         {
-            return ServiceResult<DrawingResult>.Fail("Choose the medicine the owner took.");
+            return new ServiceResult<DrawingResult> { Error = "Choose the medicine the owner took.", NoCommitConfirmed = true };
         }
 
         if (input.QtyEntered <= 0)
         {
-            return ServiceResult<DrawingResult>.Fail("The quantity must be more than zero.");
+            return new ServiceResult<DrawingResult> { Error = "The quantity must be more than zero.", NoCommitConfirmed = true };
         }
 
         try
         {
-            var result = _db.Tx(connection => SaveGoods(connection, user, input));
+            var result = _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var saved = SaveGoods(connection, user, input);
+                if (saved.Value is { } value)
+                {
+                    value.AmountKnown = canSeeCost;
+                    if (!canSeeCost) value.AmountPaisa = 0;
+                }
+                return saved;
+            }, outcome);
 
             if (!result.Ok || result.Value is null)
             {
@@ -247,12 +281,15 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<DrawingResult>.Fail(exception.Message);
+            return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("A goods drawing could not be saved.", exception);
-            return ServiceResult<DrawingResult>.Fail("The drawing could not be saved. Nothing was written.");
+            return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
+                ? "The entry was not saved; no commit was made."
+                : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -343,12 +380,14 @@ VALUES(@at, 'goods', @value, @note, @userId, @at);",
     // ------------------------------------------------------------------ reading
 
     /// <summary>Expenses and drawings on one list, newest first - what the screen shows.</summary>
-    public List<CashOutRow> List(int limit = 200)
+    public List<CashOutRow> List(User? user, int limit = 200)
     {
         try
         {
             using var connection = _db.Open();
 
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
             var rows = _db.Query<CashOutRow>(connection, @"
 SELECT e.id AS id, 'expense' AS kind, e.date AS date, e.category AS category,
        e.title AS title, e.amount_paisa AS amountPaisa, e.note AS note, IFNULL(u.name, '') AS userName,
@@ -388,6 +427,8 @@ GROUP BY v.entity_id;");
 
             foreach (var row in rows)
             {
+                row.AmountKnown = row.Kind != KindDrawingGoods || canSeeCost;
+                if (!row.AmountKnown) row.AmountPaisa = 0;
                 if (row.Kind == "expense" && byExpense.TryGetValue(row.Id, out var line))
                 {
                     row.ExtraLabel = line;
@@ -396,6 +437,7 @@ GROUP BY v.entity_id;");
 
             return rows;
         }
+        catch (ValidationException) { return new List<CashOutRow>(); }
         catch (Exception exception)
         {
             _log.Error("The cash-out list could not be read.", exception);
@@ -403,16 +445,112 @@ GROUP BY v.entity_id;");
         }
     }
 
+    /// <summary>
+    /// Portion 11: the expense (or drawing) as a voucher for the file. Expenses and drawings live in
+    /// two tables with their own ids, so the kind picks the table; read-only, changes nothing.
+    /// </summary>
+    public ServiceResult<ReceiptDocument> BuildVoucherDocument(string kind, int id, User? user)
+    {
+        var what = (kind ?? string.Empty).Trim().ToLowerInvariant();
+        if (what is not (KindExpense or KindDrawingCash or KindDrawingGoods))
+        {
+            return ServiceResult<ReceiptDocument>.Fail("That cash-out entry is not valid.");
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
+            var showAmount = what != KindDrawingGoods || CostPolicy.CanSee(_permissions, _settings, reader);
+            CashOutVoucher? voucher = what == KindExpense
+                ? _db.QuerySingle<CashOutVoucher>(connection, @"
+SELECT e.title AS title, e.amount_paisa AS amountPaisa, e.category AS category,
+       e.date AS date, e.note AS note, IFNULL(u.name, '') AS userName
+FROM expenses e
+LEFT JOIN users u ON u.id = e.user_id
+WHERE e.id = @id;", new { id })
+                : _db.QuerySingle<CashOutVoucher>(connection, @"
+SELECT 'Owner drawing' AS title, d.amount_paisa AS amountPaisa, d.type AS category,
+       d.date AS date, d.note AS note, IFNULL(u.name, '') AS userName
+FROM owner_drawings d
+LEFT JOIN users u ON u.id = d.user_id
+WHERE d.id = @id
+  AND d.type = @type;", new { id, type = what == KindDrawingGoods ? "goods" : "cash" });
+            if (voucher is null)
+            {
+                return ServiceResult<ReceiptDocument>.Fail("That cash-out entry no longer exists.");
+            }
+
+            var width = ReceiptService.ColumnsForMillimetres(_settings.GetInt("printer.width", 58));
+            var drawing = what != KindExpense;
+            var document = new ReceiptDocument
+            {
+                Title = (drawing ? "Drawing " : "Expense ") + "#" + id,
+                Width = width,
+                AutoCut = _settings.GetBool("printer.autoCut", true),
+                Copies = 1
+            };
+
+            void Add(string text, ReceiptAlign align = ReceiptAlign.Left, bool bold = false, bool big = false) =>
+                document.Lines.Add(new ReceiptLine(ReceiptService.Fit(text, width), align, bold, big));
+
+            void Pair(string left, string right, bool bold = false) =>
+                document.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(left, right, width), ReceiptAlign.Left, bold));
+
+            var shop = _settings.GetString("store.name");
+            if (!string.IsNullOrWhiteSpace(shop))
+            {
+                Add(shop!.Trim(), ReceiptAlign.Center, bold: true);
+            }
+
+            Add(drawing ? "OWNER DRAWING" : "EXPENSE VOUCHER", ReceiptAlign.Center, bold: true, big: true);
+            Add("#" + id, ReceiptAlign.Center, bold: true);
+            if (!string.IsNullOrWhiteSpace(voucher.Date))
+            {
+                Add(voucher.Date!.Trim(), ReceiptAlign.Center);
+            }
+
+            document.Lines.Add(ReceiptLine.Sep(width));
+            Add(voucher.Title, ReceiptAlign.Left, bold: true);
+            if (!string.IsNullOrWhiteSpace(voucher.Category))
+            {
+                Add(drawing ? "Type: " + voucher.Category!.Trim() : "Category: " + CategoryLabel(voucher.Category));
+            }
+
+            if (!string.IsNullOrWhiteSpace(voucher.Note))
+            {
+                Add("Note: " + voucher.Note!.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(voucher.UserName))
+            {
+                Add("By: " + voucher.UserName!.Trim());
+            }
+
+            document.Lines.Add(ReceiptLine.Sep(width));
+            Pair("Amount", showAmount ? Money.Format(voucher.AmountPaisa) : "hidden", bold: true);
+            return ServiceResult<ReceiptDocument>.Success(document);
+        }
+        catch (ValidationException exception) { return ServiceResult<ReceiptDocument>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The cash-out voucher could not be prepared.", exception);
+            return ServiceResult<ReceiptDocument>.Fail("The cash-out voucher could not be prepared. Refresh and try again.");
+        }
+    }
+
     /// <summary>Today's totals for the top of the screen.</summary>
-    public CashOutToday Today()
+    public CashOutToday Today(User? user)
     {
         try
         {
             using var connection = _db.Open();
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
             var from = Clock.Today();
             var to = from + " 23:59:59";
 
-            return _db.QuerySingle<CashOutToday>(connection, @"
+            var today = _db.QuerySingle<CashOutToday>(connection, @"
 SELECT
   IFNULL((SELECT SUM(e.amount_paisa) FROM expenses e
           WHERE e.date >= @from AND e.date <= @to), 0) AS expensePaisa,
@@ -423,7 +561,12 @@ SELECT
   (SELECT COUNT(1) FROM expenses e WHERE e.date >= @from AND e.date <= @to)
   + (SELECT COUNT(1) FROM owner_drawings d WHERE d.date >= @from AND d.date <= @to) AS entries;",
                 new { from, to }) ?? new CashOutToday();
+            today.CashKnown = true;
+            today.GoodsCostKnown = canSeeCost;
+            if (!canSeeCost) today.DrawingGoodsCostPaisa = 0;
+            return today;
         }
+        catch (ValidationException) { return new CashOutToday(); }
         catch (Exception exception)
         {
             _log.Error("Today's cash-out could not be read.", exception);
@@ -455,6 +598,21 @@ SELECT
         public int StripTablets { get; set; }
 
         public long CostPaisa { get; set; }
+    }
+
+    private sealed class CashOutVoucher
+    {
+        public string Title { get; set; } = string.Empty;
+
+        public long AmountPaisa { get; set; }
+
+        public string? Category { get; set; }
+
+        public string? Date { get; set; }
+
+        public string? Note { get; set; }
+
+        public string? UserName { get; set; }
     }
 
     private sealed class BatchDbRow

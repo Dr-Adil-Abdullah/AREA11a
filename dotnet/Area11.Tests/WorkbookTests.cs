@@ -102,7 +102,7 @@ public sealed class WorkbookTests
         Set(products, 1, "Cost", "90");
         Set(products, 1, "Opening qty", "0");
 
-        var preview = Imports(test).PreviewWorkbook("Products", XlsxFile.Write(workbook));
+        var preview = Imports(test).PreviewWorkbook(TestData.Owner, "Products", XlsxFile.Write(workbook));
         Assert.Equal(1, preview.ReadyCount);
         Assert.True(preview.CanApply, preview.SummaryText);
         Assert.Equal(0L, Count(test, "products")); // preview still writes nothing
@@ -152,7 +152,7 @@ public sealed class WorkbookTests
         Assert.DoesNotContain("sync.key", keys);
         Assert.DoesNotContain("security.pinLength", keys);
         Assert.DoesNotContain("bill.nextSaleNo", keys);
-        Assert.DoesNotContain("brand.logoDataUrl", keys);
+        Assert.DoesNotContain("security.recoveryWordHash", keys);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class WorkbookTests
         var settings = workbook.Sheet("Settings")!;
         Set(settings, RowWithKey(settings, "store.name"), "Value", "Workbook Pharmacy");
         Set(settings, RowWithKey(settings, "tax.percent"), "Value", "12.5");
-        Set(settings, RowWithKey(settings, "payment.methods"), "Value", "[\"cash\",\"credit\",\"bank\"]");
+        Set(settings, RowWithKey(settings, "expiry.levels"), "Value", "[{\"level\":1,\"days\":300},{\"level\":2,\"days\":180},{\"level\":3,\"days\":90}]");
         var bytes = XlsxFile.Write(workbook);
         var service = Workbooks(test);
 
@@ -301,9 +301,9 @@ public sealed class WorkbookTests
             Assert.Equal(12.5m, tax.RootElement.GetDecimal());
         }
 
-        using var methods = JsonDocument.Parse(test.Settings.GetRaw("payment.methods"));
-        Assert.Equal(JsonValueKind.Array, methods.RootElement.ValueKind);
-        Assert.Equal("bank", methods.RootElement[2].GetString());
+        using var levels = JsonDocument.Parse(test.Settings.GetRaw("expiry.levels"));
+        Assert.Equal(JsonValueKind.Array, levels.RootElement.ValueKind);
+        Assert.Equal(300, levels.RootElement[0].GetProperty("days").GetInt32());
     }
 
     [Fact]
@@ -321,12 +321,12 @@ public sealed class WorkbookTests
     }
 
     [Fact]
-    public void BulkUpdate_CashierCannotDownloadPreviewOrApply()
+    public void BulkUpdate_ImportAndSettingsAloneCannotExposeMixedFinancialWorkbook()
     {
         using var test = new TestDatabase();
         var productId = TestData.AddProduct(test);
         var cashier = TestData.Cashier(test);
-        // Even an explicitly granted module permission must not widen Spec 24.2's role boundary.
+        // D-113: delegated bulk access does not replace independent financial grants/main.
         test.Database.Tx(connection => test.Database.Execute(connection, @"
 INSERT INTO user_permissions(user_id, module_key, allowed)
 VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
@@ -592,8 +592,39 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
 
     // ================================ helpers ================================
 
+    [Fact]
+    public void DelegatedWorkbookCannotSmuggleOwnerOnlySettingWithOrdinaryChange()
+    {
+        using var test = new TestDatabase(); var workbook = Download(test); var settings = workbook.Sheet("Settings")!;
+        Set(settings, RowWithKey(settings, "store.name"), "Value", "Synthetic denied workbook shop");
+        Set(settings, RowWithKey(settings, "discount.maxPercentManager"), "Value", "25");
+        var staff = TestData.Cashier(test); var permissions = TestData.Permissions(test);
+        foreach (var module in new[] { Modules.Import, Modules.Settings, Modules.Profit, Modules.PurchaseCost })
+            Assert.True(permissions.Set(TestData.Owner, staff.Id, module, true).Ok);
+        var service = Workbooks(test); var preview = service.PreviewBulk(staff, XlsxFile.Write(workbook), true);
+        Assert.True(preview.Ok, preview.Error); Assert.True(preview.Value!.CanApply, preview.Value.SummaryText);
+        var before = test.Settings.GetString("store.name");
+        Assert.False(service.ApplyBulk(staff, preview.Value).Ok);
+        Assert.Equal(before, test.Settings.GetString("store.name")); test.Settings.Reload();
+        Assert.Equal(before, test.Settings.GetString("store.name")); Assert.Equal(20, test.Settings.GetInt("discount.maxPercentManager"));
+    }
+
+    [Fact]
+    public void WorkbookSettingsRevokedAfterPreviewDeniesWholeFile()
+    {
+        using var test = new TestDatabase(); var workbook = Download(test); var settings = workbook.Sheet("Settings")!;
+        Set(settings, RowWithKey(settings, "store.name"), "Value", "Synthetic revoked workbook shop");
+        var staff = TestData.Cashier(test); var permissions = TestData.Permissions(test);
+        foreach (var module in new[] { Modules.Import, Modules.Settings, Modules.Profit, Modules.PurchaseCost })
+            Assert.True(permissions.Set(TestData.Owner, staff.Id, module, true).Ok);
+        var service = Workbooks(test); var preview = service.PreviewBulk(staff, XlsxFile.Write(workbook), true);
+        Assert.True(preview.Ok, preview.Error); Assert.True(preview.Value!.CanApply, preview.Value.SummaryText);
+        var before = test.Settings.GetString("store.name"); Assert.True(permissions.Set(TestData.Owner, staff.Id, Modules.Settings, false).Ok);
+        Assert.False(service.ApplyBulk(staff, preview.Value).Ok); test.Settings.Reload(); Assert.Equal(before, test.Settings.GetString("store.name"));
+    }
+
     private static ImportService Imports(TestDatabase test) =>
-        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log, test.Settings);
 
     private static WorkbookService Workbooks(TestDatabase test) =>
         new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit),

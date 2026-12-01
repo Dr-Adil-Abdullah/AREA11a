@@ -130,7 +130,7 @@ public sealed class AppLabelService
     }
 
     /// <summary>Restore every shipped section name, and only those names, with the same audit trail.</summary>
-    public ServiceResult Reset(User? actor)
+    public ServiceResult Reset(User? actor, SettingsEditForm? expected = null)
     {
         if (!_permissions.Can(actor, Modules.Settings))
         {
@@ -140,8 +140,17 @@ public sealed class AppLabelService
         return _settings.SetMany(Catalog.ToDictionary(
             definition => definition.SettingKey,
             definition => (object?)definition.DefaultText,
-            StringComparer.Ordinal), actor);
+            StringComparer.Ordinal), actor, expected);
     }
+
+    /// <summary>Loaded Settings reset only; null must never degrade to the imperative compatibility API.
+    /// SettingsService rechecks current authorization and every label baseline inside its observed transaction.</summary>
+    public ServiceResult ResetChecked(User? actor, SettingsEditForm? expected) => expected is null
+        ? new ServiceResult { Error = "Load Settings before restoring the original words.", NoCommitConfirmed = true }
+        : _settings.SaveEditForm(Catalog.ToDictionary(
+            definition => definition.SettingKey,
+            definition => (object?)definition.DefaultText,
+            StringComparer.Ordinal), actor, expected);
 
     /// <summary>SettingsService calls this too, so a direct setting write cannot bypass the guard.</summary>
     public static string? GuardSetting(string key, object? value)

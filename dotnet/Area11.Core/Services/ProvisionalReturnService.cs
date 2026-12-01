@@ -55,58 +55,78 @@ public sealed class ProvisionalReturnService
     /// <summary>Takes the medicine back, adds it to the shelf and pays the customer out.</summary>
     public ServiceResult<ProvisionalResult> Create(ProvisionalInput input, User user)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Returns))
         {
-            return ServiceResult<ProvisionalResult>.Fail("You do not have permission to take a return.");
+            return new ServiceResult<ProvisionalResult> { Error = "You do not have permission to take a return.", NoCommitConfirmed = true };
         }
 
         try
         {
-            return _db.Tx(connection => Save(connection, input, user));
+            return _db.Tx(connection =>
+            {
+                user = RequireReader(connection, user);
+                return Save(connection, input, user);
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<ProvisionalResult>.Fail(exception.Message);
+            return new ServiceResult<ProvisionalResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The PR outcome could not be confirmed. Verify its history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The no-bill return could not be saved.", exception);
-            return ServiceResult<ProvisionalResult>.Fail("The no-bill return could not be saved. Nothing was changed.");
+            return new ServiceResult<ProvisionalResult> { Error = outcome.NoCommitConfirmed
+                ? "The PR action was not saved; no commit was made."
+                : "The PR outcome could not be confirmed. Verify its history, stock and payment before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
-    /// <summary>The blinking list: every no-bill return still waiting for its bill.</summary>
-    public List<ProvisionalRow> Pending()
+    /// <summary>The blinking list and related actions require current Returns access.</summary>
+    public ServiceResult CheckAccess(User? user, bool decision = false)
     {
         try
         {
-            using var connection = _db.Open();
-            return ReadRows(connection, "WHERE p.status = 'pending'");
+            _db.Read(connection => decision ? RequireDecider(connection, user) : RequireReader(connection, user));
+            return ServiceResult.Success();
         }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
         catch (Exception exception)
         {
-            _log.Error("The pending no-bill returns could not be listed.", exception);
-            return new List<ProvisionalRow>();
+            _log.Error("PR access could not be checked.", exception);
+            return ServiceResult.Fail("Current PR access could not be checked.");
         }
     }
 
-    /// <summary>Everything ever refunded without a bill - the paper trail the owner asked for.</summary>
-    public List<ProvisionalRow> History()
+    public ServiceResult<List<ProvisionalRow>> Page(User? user)
     {
         try
         {
-            using var connection = _db.Open();
-            return ReadRows(connection, string.Empty);
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
+                return ServiceResult<List<ProvisionalRow>>.Success(ReadRows(connection, string.Empty));
+            });
         }
+        catch (ValidationException exception) { return ServiceResult<List<ProvisionalRow>>.Fail(exception.Message); }
         catch (Exception exception)
         {
-            _log.Error("The no-bill return history could not be listed.", exception);
-            return new List<ProvisionalRow>();
+            _log.Error("The PR page could not be loaded.", exception);
+            return ServiceResult<List<ProvisionalRow>>.Fail("PR entries could not be loaded; this is not a confirmed empty list.");
         }
     }
+
+    // Legacy list-shaped accessors are fail-closed; UI must use the explicit Page verdict.
+    public List<ProvisionalRow> Pending(User? user = null) =>
+        Page(user).Value?.Where(row => row.IsPending).ToList() ?? new List<ProvisionalRow>();
+
+    public List<ProvisionalRow> History(User? user = null) =>
+        Page(user).Value ?? new List<ProvisionalRow>();
 
     /// <summary>One entry by its permanent code (PR-0001), for the receipt.</summary>
-    public ProvisionalRow? Get(string? code)
+    public ProvisionalRow? Get(string? code, User? user = null)
     {
         var clean = (code ?? string.Empty).Trim();
         if (clean.Length == 0)
@@ -116,8 +136,11 @@ public sealed class ProvisionalReturnService
 
         try
         {
-            using var connection = _db.Open();
-            return ReadRows(connection, "WHERE upper(p.code) = upper(@code)", new { code = clean }).FirstOrDefault();
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
+                return ReadRows(connection, "WHERE upper(p.code) = upper(@code)", new { code = clean }).FirstOrDefault();
+            });
         }
         catch (Exception exception)
         {
@@ -126,29 +149,61 @@ public sealed class ProvisionalReturnService
         }
     }
 
-    /// <summary>The lines of one entry, oldest first (the receipt prints them in this order).</summary>
-    public List<string> Lines(int provisionalId)
+    public List<string> Lines(int provisionalId, User? user = null)
     {
         try
         {
-            using var connection = _db.Open();
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
+                if (LoadOne(connection, provisionalId) is null) throw new ValidationException("That PR was not found.");
+                return ReadLines(connection, provisionalId);
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("PR lines could not be read.", exception);
+            return new List<string>();
+        }
+    }
 
-            var rows = _db.Query<LineRow>(connection, @"
+    /// <summary>Authorized header AND lines, explicit failure; never compose a partial slip.</summary>
+    public ServiceResult<ProvisionalReceiptData> ReadReceipt(string? code, User? user)
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
+                var clean = (code ?? string.Empty).Trim();
+                if (clean.Length == 0) throw new ValidationException("There is no PR number to print.");
+                var row = ReadRows(connection, "WHERE upper(p.code) = upper(@code)", new { code = clean }).FirstOrDefault()
+                    ?? throw new ValidationException("That no-bill return was not found.");
+                var lines = ReadLines(connection, row.Id);
+                if (lines.Count == 0 || lines.Count != row.ItemCount)
+                    throw new ValidationException("The PR slip is incomplete. Refresh and verify the entry before printing.");
+                return ServiceResult<ProvisionalReceiptData>.Success(new ProvisionalReceiptData { Row = row, Lines = lines });
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<ProvisionalReceiptData>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The PR slip data could not be read.", exception);
+            return ServiceResult<ProvisionalReceiptData>.Fail("The complete PR slip could not be read.");
+        }
+    }
+
+    private List<string> ReadLines(SqliteConnection connection, int provisionalId)
+    {
+        var rows = _db.Query<LineRow>(connection, @"
 SELECT i.qty_entered AS qtyEntered, i.unit_entered AS unitEntered, i.qty_base AS qtyBase,
        pr.name AS productName
 FROM provisional_items i
 JOIN products pr ON pr.id = i.product_id
 WHERE i.provisional_id = @id
 ORDER BY i.id;", new { id = provisionalId });
-
-            return rows.Select(row =>
-                $"{Qty.Format(row.QtyEntered)} {row.UnitEntered ?? "unit"} - {row.ProductName}").ToList();
-        }
-        catch (Exception exception)
-        {
-            _log.Error("The lines of no-bill return " + provisionalId + " could not be read.", exception);
-            return new List<string>();
-        }
+        return rows.Select(row =>
+            $"{Qty.Format(row.QtyEntered)} {Packs.Display(row.UnitEntered)} - {row.ProductName}").ToList();
     }
 
     /// <summary>
@@ -162,21 +217,23 @@ ORDER BY i.id;", new { id = provisionalId });
     /// </summary>
     public ServiceResult Link(int provisionalId, string? saleCode, User user)
     {
+        var outcome = new TransactionOutcome();
         if (!CanClose(user))
         {
-            return ServiceResult.Fail("Only the owner or a manager can attach the bill.");
+            return new ServiceResult { Error = "Only the owner or a manager can attach the bill.", NoCommitConfirmed = true };
         }
 
         var clean = (saleCode ?? string.Empty).Trim();
         if (clean.Length == 0)
         {
-            return ServiceResult.Fail("Type the bill number, for example INV-0001.");
+            return new ServiceResult { Error = "Type the bill number, for example INV-0001.", NoCommitConfirmed = true };
         }
 
         try
         {
             return _db.Tx(connection =>
             {
+                user = RequireDecider(connection, user);
                 var row = LoadOne(connection, provisionalId);
 
                 if (row is null)
@@ -287,6 +344,11 @@ WHERE id = @id
                 }
 
                 var warnings = ReconciliationWarnings(row.RefundPaisa, plan);
+                var extra = Convert.ToInt64(_db.Scalar(connection,
+                    "SELECT extra_discount_paisa FROM sales WHERE id = @id;", new { id = sale.Id }) ?? 0L);
+                if (extra > 0)
+                    warnings.Add("This bill had separate Extra Discount " + Money.Format(extra) +
+                        ". Item values are before it. This links an already-paid no-bill refund, never changes or pays it again; later bill returns are capped by the remaining final bill value.");
                 _audit.Record(connection, user, "Returns", oldLink ? "provisional_reconcile" : "provisional_link",
                     "provisional_returns", row.Code,
                     oldValue: oldLink ? "linked without sale-line allocations" : "pending",
@@ -299,23 +361,20 @@ WHERE id = @id
                         $"allocated {line.RefundPaisa} paisa")));
 
                 return ServiceResult.Success(warnings.ToArray());
-            });
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The PR outcome could not be confirmed. Verify its history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The bill could not be attached to no-bill return " + provisionalId + ".", exception);
-
-            // The owner runs the written suite on the shop PC. Keep the plain rollback promise, but
-            // do not hide the only useful diagnostic behind a log file that a throw-away test deletes.
-            var detail = exception.InnerException is null
-                ? exception.Message
-                : exception.Message + " " + exception.InnerException.Message;
-            return ServiceResult.Fail(
-                "The bill could not be attached. Nothing was changed. Technical detail: " + detail);
+            return new ServiceResult { Error = outcome.NoCommitConfirmed
+                ? "The PR action was not saved; no commit was made."
+                : "The PR outcome could not be confirmed. Verify its history, stock and payment before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -326,22 +385,24 @@ WHERE id = @id
     /// </summary>
     public ServiceResult Cancel(int provisionalId, string? reason, User user)
     {
+        var outcome = new TransactionOutcome();
         if (!CanClose(user))
         {
-            return ServiceResult.Fail("Only the owner or a manager can cancel a no-bill return.");
+            return new ServiceResult { Error = "Only the owner or a manager can cancel a no-bill return.", NoCommitConfirmed = true };
         }
 
         var clean = (reason ?? string.Empty).Trim();
         if (clean.Length < MinimumReasonLength)
         {
-            return ServiceResult.Fail(
-                "Write a reason of at least " + MinimumReasonLength + " characters for cancelling this entry.");
+            return new ServiceResult { Error =
+                "Write a reason of at least " + MinimumReasonLength + " characters for cancelling this entry.", NoCommitConfirmed = true };
         }
 
         try
         {
             return _db.Tx(connection =>
             {
+                user = RequireDecider(connection, user);
                 var row = LoadOne(connection, provisionalId);
 
                 if (row is null)
@@ -402,16 +463,20 @@ WHERE id = @id;",
                     oldValue: "pending", newValue: "cancelled: " + clean);
 
                 return ServiceResult.Success();
-            });
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult.Fail(exception.Message);
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The PR outcome could not be confirmed. Verify its history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("No-bill return " + provisionalId + " could not be cancelled.", exception);
-            return ServiceResult.Fail("The no-bill return could not be cancelled. Nothing was changed.");
+            return new ServiceResult { Error = outcome.NoCommitConfirmed
+                ? "The PR action was not saved; no commit was made."
+                : "The PR outcome could not be confirmed. Verify its history, stock and payment before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -419,7 +484,7 @@ WHERE id = @id;",
     /// Smart bill lookup (9.2.1): a medicine name, a customer phone or a rough date finds earlier
     /// bills. Only bills that can carry a return are listed (paid, partial or credit).
     /// </summary>
-    public ServiceResult<List<BillSearchRow>> SearchBills(string? term, int limit = 40)
+    public ServiceResult<List<BillSearchRow>> SearchBills(string? term, int limit = 40, User? user = null)
     {
         var text = (term ?? string.Empty).Trim();
 
@@ -430,9 +495,11 @@ WHERE id = @id;",
 
         try
         {
-            using var connection = _db.Open();
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
 
-            var rows = _db.Query<BillSearchRow>(connection, @"
+                var rows = _db.Query<BillSearchRow>(connection, @"
 SELECT s.id AS id, s.code AS code, s.date AS date, c.name AS customerName, c.phone AS phone,
        s.total_paisa AS totalPaisa,
        (SELECT COUNT(1) FROM sale_items si WHERE si.sale_id = s.id) AS itemCount,
@@ -446,9 +513,10 @@ WHERE s.status IN ('paid', 'partial', 'credit')
        OR EXISTS (SELECT 1 FROM sale_items si WHERE si.sale_id = s.id AND si.name_snapshot LIKE @like))
 ORDER BY s.id DESC
 LIMIT @limit;",
-                new { like = "%" + text + "%", limit = Math.Clamp(limit, 1, 200) });
+                    new { like = "%" + text + "%", limit = Math.Clamp(limit, 1, 200) });
 
-            return ServiceResult<List<BillSearchRow>>.Success(rows);
+                return ServiceResult<List<BillSearchRow>>.Success(rows);
+            });
         }
         catch (Exception exception)
         {
@@ -528,6 +596,12 @@ VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending', @userId
             if (!double.IsFinite(qtyBase) || qtyBase <= 0)
             {
                 throw new ValidationException(product.Name + ": the quantity must be a finite number more than zero.");
+            }
+
+            if (UnitPolicy.RequiresWhole(_db, connection, product.BaseUnit) && !Qty.IsWhole(qtyBase))
+            {
+                throw new ValidationException(
+                    product.Name + ": a return uses whole " + product.BaseUnit + " units; strength is not a stock division.");
             }
 
             var batch = FindOrOpenBatch(connection, product, stamp);
@@ -843,19 +917,8 @@ GROUP BY a.sale_item_id;", new { saleId })
     }
 
     /// <summary>How many base units one of the cashier's words holds (5.1.3).</summary>
-    private static double PerUnit(ProductRow product, string? unit)
-    {
-        var word = (unit ?? string.Empty).Trim().ToLowerInvariant();
-        var perStrip = Math.Max(1, product.StripTablets);
-        var perBox = Math.Max(1, product.BoxStrips) * perStrip;
-
-        return word switch
-        {
-            "box" => product.BoxStrips > 0 ? perBox : 1,
-            "strip" => product.StripTablets > 0 ? perStrip : 1,
-            _ => 1
-        };
-    }
+    private static double PerUnit(ProductRow product, string? unit) =>
+        Packs.PerUnit(product.BoxStrips, product.StripTablets, unit);
 
     /// <summary>
     /// Where the returned goods go. Nobody knows which batch they came from, so they join the newest
@@ -911,6 +974,16 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
                 "UPDATE provisional_items SET refund_paisa = @refund WHERE id = @id;",
                 new { refund = lineRefund, id = lines[index].Id });
         }
+    }
+
+    private User RequireReader(SqliteConnection connection, User? user) =>
+        SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Returns);
+
+    private User RequireDecider(SqliteConnection connection, User? user)
+    {
+        var current = RequireReader(connection, user);
+        if (!current.CanManage) throw new ValidationException("Only the owner or a manager can attach or cancel a PR.");
+        return current;
     }
 
     private static bool CanClose(User? user) =>

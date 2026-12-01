@@ -25,6 +25,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private readonly AppServices _services;
     private readonly User _user;
 
+    private string _lastWindowsReturnCode = string.Empty;
     private string _billCode = string.Empty;
     private string _reason = ReturnService.ReasonChangedMind;
     private string _note = string.Empty;
@@ -46,6 +47,10 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private string _quarantineCaption = "No goods are waiting for a decision.";
     private bool _busy;
+    private bool _returnInProgress;
+    private bool _postingAllowed = true;
+    private bool _checkingPostingAccess;
+    private bool _lastQuarantineLoadSucceeded;
 
     public ReturnsViewModel(AppServices services, User user)
     {
@@ -55,6 +60,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         FindCommand = new RelayCommand(Find);
         SearchCommand = new RelayCommand(SearchBills);
         OpenMatchCommand = new RelayCommand(OpenMatch);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
         TakeCommand = new RelayCommand(TakeReturn);
         RefreshQuarantineCommand = new RelayCommand(LoadQuarantine);
         ClearCommand = new RelayCommand(Clear);
@@ -72,6 +78,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<QuarantineItem> History { get; } = new();
 
     public IReadOnlyList<string> Reasons { get; } = ReturnService.Reasons;
+
+    public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand FindCommand { get; }
 
@@ -171,9 +179,55 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     // -------------------------------------------------------------- the bill
 
+    public bool CanWork => _postingAllowed;
+
+    private bool _decisionAllowed;
+    public bool CanDecideQuarantine => _postingAllowed && _decisionAllowed && _lastQuarantineLoadSucceeded;
+
+    /// <summary>Next interaction/nominal timer; revoked history is not a certified empty page.</summary>
+    public bool RefreshPostingAccess()
+    {
+        if (_checkingPostingAccess) return _postingAllowed;
+        _checkingPostingAccess = true;
+        try
+        {
+            var access = _services.Returns.CheckPostingAccess(_user);
+            var wasAllowed = _postingAllowed;
+            _postingAllowed = access.Ok;
+            OnPropertyChanged(nameof(CanWork));
+            if (!access.Ok)
+            {
+                _saleId = 0;
+                Clear();
+                Pending.Clear();
+                History.Clear();
+                _lastQuarantineLoadSucceeded = false;
+                QuarantineCaption = "Returns are not loaded. Current account and Returns access are required.";
+                SetStatus(access.Error ?? "Current Returns access is required.", true);
+            }
+            else if (!wasAllowed)
+                SetStatus("Returns access is available. Find the bill or refresh quarantine again; old selections were cleared.", false);
+            _decisionAllowed = access.Ok && _services.Quarantine.CheckDecisionAccess(_user).Ok;
+            OnPropertyChanged(nameof(CanDecideQuarantine));
+            return access.Ok;
+        }
+        finally { _checkingPostingAccess = false; }
+    }
+
+    private void PrintWindows()
+    {
+        if (_returnInProgress) { SetStatus("Wait for the current return to finish. Do not refund again.", true); return; }
+        var code = _lastWindowsReturnCode;
+        if (code.Length == 0) { SetStatus("No completed return number is remembered on this page. Use return history to pick an exact return.", true); return; }
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.ReturnReceipts.Build(code, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
     private void Find()
     {
-        var found = _services.Returns.FindSale(BillCode);
+        if (!RefreshPostingAccess()) return;
+        var found = _services.Returns.FindSale(BillCode, _user);
 
         // `ServiceResult<int>.Value` is a plain `int`, not `int?`: the `T?` in the model is only a
         // nullable annotation, and a value type stays non-nullable. So the answer is checked with
@@ -187,7 +241,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
         var saleId = found.Value;
 
-        var lines = _services.Returns.Lines(saleId);
+        var lines = _services.Returns.Lines(saleId, _user);
         if (!lines.Ok || lines.Value is null)
         {
             ResetBill();
@@ -198,9 +252,16 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         _saleId = saleId;
         Lines.Clear();
 
+        // Portion 17: one cover query for the whole bill, so each line shows its medicine.
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Product,
+            lines.Value.Select(line => line.ProductId));
+
         foreach (var line in lines.Value)
         {
-            var row = new ReturnLineRow(line, Recalculate);
+            var row = new ReturnLineRow(line, Recalculate)
+            {
+                PhotoPath = covers.TryGetValue(line.ProductId, out var path) ? path : null
+            };
             Lines.Add(row);
         }
 
@@ -255,12 +316,13 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private void SearchBills()
     {
+        if (!RefreshPostingAccess()) return;
         var found = _services.Returns.Search(new SaleLookupInput
         {
             Text = SearchText,
             FromDate = FromDate,
             ToDate = ToDate
-        });
+        }, _user);
 
         if (!found.Ok || found.Value is null)
         {
@@ -363,6 +425,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private void Recalculate()
     {
+        if (!RefreshPostingAccess()) return;
         if (_saleId <= 0)
         {
             return;
@@ -392,82 +455,99 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         RefundText = Money.Format(quote.Value.RefundPaisa);
         CashText = Money.Format(quote.Value.CashPaisa);
         CreditText = Money.Format(quote.Value.CreditReducedPaisa);
-        SetStatus("Refund calculated from this bill. Press Take the return to save it.", false);
+        SetStatus("Refund calculated from this bill. Press Take the return to save it. " + string.Join(" ", quote.Value.Warnings), false);
     }
 
     private void TakeReturn()
     {
-        if (_saleId <= 0)
+        if (_returnInProgress) return;
+        _returnInProgress = true;
+        try
         {
-            SetStatus("Find the bill first.", true);
-            return;
+            if (!RefreshPostingAccess()) return;
+            if (_saleId <= 0)
+            {
+                SetStatus("Find the bill first.", true);
+                return;
+            }
+            var input = BuildInput();
+            if (input.Lines.Count == 0)
+            {
+                SetStatus("Type how many units are coming back.", true);
+                return;
+            }
+            var result = _services.Returns.Create(input, _user);
+            if (!result.Ok)
+            {
+                if (!RefreshPostingAccess()) return;
+                SetStatus(result.Error ?? "The return could not be saved.", true);
+                return;
+            }
+            var saved = result.Value;
+            // Invalidate the consumed bill before binding callbacks can enter another return.
+            _saleId = 0;
+            try
+            {
+                ResetBill();
+                BillCode = string.Empty;
+                Note = string.Empty;
+                Reason = ReturnService.ReasonChangedMind;
+                Restock = true;
+                if (saved is null) throw new InvalidOperationException("Acknowledged return has no result document.");
+                var where = saved.QuarantineCodes.Count > 0
+                    ? " In quarantine: " + string.Join(", ", saved.QuarantineCodes) + "." : " Back in stock.";
+                var message = $"SAVED. {saved.Code} · refund {Money.Format(saved.RefundPaisa)}" +
+                              (saved.CreditReducedPaisa > 0 ? $", of which {Money.Format(saved.CreditReducedPaisa)} off the khata" : string.Empty) + "." + where;
+                LoadQuarantine();
+                if (!_lastQuarantineLoadSucceeded)
+                {
+                    SetStatus("SAVED. Return was stored, but quarantine history could not refresh. Do not return or refund these goods again; refresh and check return history.", true);
+                    return;
+                }
+                SetStatus(message + " " + string.Join(" ", saved.Warnings), false);
+                Print(saved.Code); // Expected print failure must not be overwritten by success.
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Customer return was committed but its page or receipt could not finish.", exception);
+                SetStatus("SAVED. Return was stored, but the page or receipt could not finish. Do not return or refund these goods again; refresh and check return history.", true);
+            }
         }
-
-        var input = BuildInput();
-        if (input.Lines.Count == 0)
-        {
-            SetStatus("Type how many units are coming back.", true);
-            return;
-        }
-
-        var result = _services.Returns.Create(input, _user);
-        if (!result.Ok || result.Value is null)
-        {
-            SetStatus(result.Error ?? "The return could not be saved.", true);
-            return;
-        }
-
-        var saved = result.Value;
-        var where = saved.QuarantineCodes.Count > 0
-            ? " In quarantine: " + string.Join(", ", saved.QuarantineCodes) + "."
-            : " Back in stock.";
-
-        var message = $"{saved.Code} saved · refund {Money.Format(saved.RefundPaisa)}" +
-                      (saved.CreditReducedPaisa > 0
-                          ? $", of which {Money.Format(saved.CreditReducedPaisa)} off the khata"
-                          : string.Empty) + "." + where;
-
-        Print(saved.Code);
-        LoadQuarantine();
-
-        // Clear the form but keep the message: the cashier must be able to read the RET number.
-        BillCode = string.Empty;
-        Note = string.Empty;
-        Reason = ReturnService.ReasonChangedMind;
-        Restock = true;
-        ResetBill();
-        SetStatus(message, false);
+        finally { _returnInProgress = false; }
     }
 
     private void Print(string returnCode)
     {
-        if (!_services.Settings.GetBool("printer.autoPrint", true))
+        _lastWindowsReturnCode = returnCode; // Remember the committed identity only; never the draft or receipt data.
+        var access = _services.Returns.CheckPostingAccess(_user);
+        if (!access.Ok)
         {
+            SetStatus("SAVED. " + returnCode + ". Do not refund again. Current Returns access is required before printing.", true);
             return;
         }
-
-        var document = _services.ReturnReceipts.Build(returnCode);
+        if (!_services.Settings.GetBool("printer.autoPrint", true)) return;
+        var document = _services.ReturnReceipts.Build(returnCode, _user);
         if (!document.Ok || document.Value is null)
         {
-            SetStatus(document.Error ?? "The return was saved, but its receipt could not be prepared.", true);
+            SetStatus("SAVED. " + returnCode + ". Do not refund again. Its receipt could not be prepared: " + (document.Error ?? "unknown reason"), true);
             return;
         }
-
         var printed = _services.Printer.Print(document.Value);
         if (!printed.Ok)
-        {
-            SetStatus($"{returnCode} is saved. The printer did not answer: {printed.Error}", true);
-        }
+            SetStatus($"SAVED. {returnCode}. Do not refund again. The printer did not answer: {printed.Error}", true);
     }
 
     // --------------------------------------------------------- quarantine
 
     public void LoadQuarantine()
     {
+        _lastQuarantineLoadSucceeded = false;
+        OnPropertyChanged(nameof(CanDecideQuarantine));
+        if (!RefreshPostingAccess()) return;
         Pending.Clear();
         History.Clear();
 
-        var pending = _services.Quarantine.Pending();
+        var pending = _services.Quarantine.Pending(_user);
         if (pending.Ok && pending.Value is not null)
         {
             foreach (var item in pending.Value)
@@ -476,7 +556,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             }
         }
 
-        var history = _services.Quarantine.History();
+        var history = _services.Quarantine.History(_user);
         if (history.Ok && history.Value is not null)
         {
             foreach (var item in history.Value)
@@ -485,6 +565,15 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             }
         }
 
+        if (!pending.Ok || pending.Value is null || !history.Ok || history.Value is null)
+        {
+            Pending.Clear();
+            History.Clear();
+            QuarantineCaption = "Quarantine was not loaded. Refresh before reviewing goods.";
+            return;
+        }
+        _lastQuarantineLoadSucceeded = true;
+        OnPropertyChanged(nameof(CanDecideQuarantine));
         QuarantineCaption = Pending.Count == 0
             ? "No goods are waiting for a decision."
             : $"{Pending.Count} item(s) waiting. Goods stay here (and the alert stays on) until you decide.";
@@ -492,26 +581,48 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private void Decide(QuarantineRow row, string outcome)
     {
-        if (_busy)
+        if (!RefreshPostingAccess()) return;
+        if (_busy) return;
+        if (!CanDecideQuarantine || !Pending.Contains(row))
         {
+            row.NoteText = string.Empty;
+            SetStatus("Refresh quarantine and use a current row. Only an allowed owner or manager can decide.", true);
             return;
         }
-
         _busy = true;
-
+        var saved = false;
+        var description = row.QCode + ": " + row.OutcomeLabel(outcome) + ".";
         try
         {
             var result = _services.Quarantine.Dispose(_user, row.ReturnId, outcome, row.NoteText);
-            SetStatus(result.Ok
-                ? $"{row.QCode}: {row.OutcomeLabel(outcome)}."
-                : (result.Error ?? "The decision could not be saved."), !result.Ok);
+            if (!result.Ok)
+            {
+                LoadQuarantine();
+                SetStatus(result.Error ?? "The decision could not be saved. Refresh before trying again.", true);
+                return;
+            }
+            saved = true;
+            // Consume the committed row/note before a reload that can fail or pump UI events.
+            row.NoteText = string.Empty;
+            Pending.Remove(row);
+            LoadQuarantine();
+            SetStatus("SAVED. " + description + " Do not decide these goods again."
+                + (_lastQuarantineLoadSucceeded ? string.Empty : " Quarantine was not reloaded; refresh to see current goods."),
+                !_lastQuarantineLoadSucceeded);
         }
-        finally
+        catch (Exception exception)
         {
-            _busy = false;
+            _lastQuarantineLoadSucceeded = false;
+            Pending.Clear();
+            History.Clear();
+            OnPropertyChanged(nameof(CanDecideQuarantine));
+            QuarantineCaption = "Quarantine was not loaded. Refresh before reviewing goods.";
+            _services.Log.Error("Quarantine decision or post-decision refresh failed.", exception);
+            SetStatus(saved
+                ? "SAVED. " + description + " Do not decide these goods again; refresh quarantine."
+                : "The decision outcome could not be confirmed. Refresh quarantine before trying again.", true);
         }
-
-        LoadQuarantine();
+        finally { _busy = false; }
     }
 
     private void SetStatus(string message, bool isError)
@@ -532,8 +643,9 @@ public sealed class ReturnLineRow : ObservableObject
         _changed = changed;
 
         SaleItemId = line.SaleItemId;
+        ProductId = line.ProductId;
         Name = line.Name;
-        UnitLabel = line.UnitSold;
+        UnitLabel = Packs.Display(line.UnitSold);
         SoldLabel = line.SoldLabel;
         ReturnedLabel = line.ReturnedLabel;
         RemainingLabel = line.RemainingLabel;
@@ -543,6 +655,14 @@ public sealed class ReturnLineRow : ObservableObject
     }
 
     public int SaleItemId { get; }
+
+    /// <summary>Portion 17: which medicine this bill line was, for its cover thumbnail.</summary>
+    public int ProductId { get; }
+
+    /// <summary>Portion 17: the cover path, filled by the page - display only.</summary>
+    public string? PhotoPath { get; set; }
+
+    public bool HasNoPhoto => string.IsNullOrWhiteSpace(PhotoPath);
 
     public string Name { get; }
 

@@ -6,9 +6,43 @@ namespace Area11.Core.Utils;
 /// </summary>
 public class ServiceResult
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.EditVersion? EditVersion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.SettingsEditForm? SettingsEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.PermissionEditForm? PermissionEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.User? StaffEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.RecoveryEditForm? RecoveryEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.FormFieldDefinition? NativeFieldEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.CustomDefinitionEditForm? CustomDefinitionEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.StockTakeCountEditForm? StockTakeCountEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.StockTakeSessionEditForm? StockTakeSessionEdit { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Area11.Core.Models.StockTakeApplyReceipt? StockTakeApply { get; init; }
+
     public bool Ok { get; init; }
 
     public string? Error { get; init; }
+
+    /// <summary>Failure only: creator did not run, or a pre-COMMIT transaction rollback returned successfully.
+    /// Default false is unknown, never infer safety from wording. Not a durable exactly-once token.</summary>
+    public bool NoCommitConfirmed { get; init; }
 
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 

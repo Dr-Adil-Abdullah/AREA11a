@@ -1,4 +1,5 @@
 <UserControl x:Class="Area11.Desktop.Views.HardwareView"
+             xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="system.hardware"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
@@ -13,7 +14,7 @@
         <DockPanel Grid.Row="0" Margin="0,0,0,10">
             <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                 <TextBlock Text="{DynamicResource AppLabel.hardware}" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="Test the thermal printer and the barcode scanner on this PC, and keep a record of what you saw (F-46)."
+                <TextBlock Text="Test the thermal printer and the barcode scanner on this PC, and keep a record of what you saw."
                            Style="{StaticResource PageSubtitle}" TextWrapping="Wrap" />
             </StackPanel>
 

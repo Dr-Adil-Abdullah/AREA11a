@@ -52,14 +52,27 @@ public sealed class CustomerLedgerService
     /// <summary>Collection methods the counter may use. "credit" is never one of them.</summary>
     public static readonly string[] CollectionMethods = { "cash", "online", "card" };
 
+    /// <summary>Current Customers access and independent profit visibility; not a session token.</summary>
+    public ServiceResult<bool> CheckAccess(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
+            return ServiceResult<bool>.Success(ProfitPolicy.CanSee(_permissions, _settings, reader));
+        }
+        catch (Exception) { return ServiceResult<bool>.Fail("Current Customer access could not be confirmed."); }
+    }
+
     /// <summary>The customer list: search by name or phone, optional "only with udhaar".</summary>
-    public ServiceResult<List<CustomerSummary>> List(string? search = null, bool onlyCredit = false)
+    public ServiceResult<List<CustomerSummary>> List(User? user, string? search = null, bool onlyCredit = false)
     {
         try
         {
             var term = (search ?? string.Empty).Trim();
 
             using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
 
             // Every sum is CAST to INTEGER: `qty_base` is REAL (a strip can be half a box), so SUM
             // returns a floating point number, and a floating paisa must never reach a rupee field.
@@ -75,7 +88,9 @@ SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
                WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0) AS INTEGER) AS lifetimePaisa,
        CAST(IFNULL((SELECT SUM(si.line_total_paisa - si.qty_base * si.cost_paisa_at_sale)
                FROM sale_items si JOIN sales s ON s.id = si.sale_id
-               WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
+               WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0)
+            - IFNULL((SELECT SUM(es.extra_discount_paisa) FROM sales es
+               WHERE es.customer_id = c.id AND es.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
        CAST(IFNULL((SELECT SUM(r.refund_paisa) FROM sale_returns r
                JOIN sales rs ON rs.id = r.sale_id WHERE rs.customer_id = c.id), 0) AS INTEGER) AS returnsPaisa,
        (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate
@@ -86,30 +101,36 @@ WHERE c.active = 1
 ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
                 new { term, pattern = "%" + term + "%", onlyCredit = onlyCredit ? 1 : 0 });
 
+            var canSeeProfit = ProfitPolicy.CanSee(_permissions, _settings, reader);
             foreach (var row in rows)
             {
                 row.Stars = StarsFor(row.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
+                row.ProfitKnown = canSeeProfit;
+                if (!canSeeProfit) row.ProfitPaisa = 0;
             }
 
             return ServiceResult<List<CustomerSummary>>.Success(rows);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<CustomerSummary>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The customer list could not be loaded.", exception);
 
-            // The technical reason is shown, not hidden: "database is locked" tells the owner to close
-            // the second copy of Area11, while a bare "could not be loaded" tells him nothing.
-            return ServiceResult<List<CustomerSummary>>.Fail(
-                "The customers could not be loaded. (" + exception.GetType().Name + ": " + exception.Message + ")");
+            return ServiceResult<List<CustomerSummary>>.Fail("The customers could not be loaded. Refresh and try again.");
         }
     }
 
     /// <summary>The whole page: the numbers, every movement, and the balance check.</summary>
-    public ServiceResult<CustomerPage> Page(int customerId)
+    public ServiceResult<CustomerPage> Page(User? user, int customerId)
     {
         try
         {
-            using var connection = _db.Open();
+            return _db.Snapshot(connection =>
+            {
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
 
             var summary = _db.QuerySingle<CustomerSummary>(connection, @"
 SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
@@ -121,7 +142,9 @@ SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
                WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0) AS INTEGER) AS lifetimePaisa,
        CAST(IFNULL((SELECT SUM(si.line_total_paisa - si.qty_base * si.cost_paisa_at_sale)
                FROM sale_items si JOIN sales s ON s.id = si.sale_id
-               WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
+               WHERE s.customer_id = c.id AND s.status IN ('paid','partial','credit')), 0)
+            - IFNULL((SELECT SUM(es.extra_discount_paisa) FROM sales es
+               WHERE es.customer_id = c.id AND es.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
        CAST(IFNULL((SELECT SUM(r.refund_paisa) FROM sale_returns r
                JOIN sales rs ON rs.id = r.sale_id WHERE rs.customer_id = c.id), 0) AS INTEGER) AS returnsPaisa,
        (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate
@@ -133,6 +156,8 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
             }
 
             summary.Stars = StarsFor(summary.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
+            summary.ProfitKnown = ProfitPolicy.CanSee(_permissions, _settings, reader);
+            if (!summary.ProfitKnown) summary.ProfitPaisa = 0;
 
             var movements = ReadMovements(connection, customerId);
 
@@ -180,13 +205,17 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
             page.ExpectedPaisa = running;
 
             return ServiceResult<CustomerPage>.Success(page);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<CustomerPage>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The page of customer " + customerId + " could not be loaded.", exception);
             return ServiceResult<CustomerPage>.Fail(
-                "The customer's account could not be loaded. (" + exception.GetType().Name + ": "
-                + exception.Message + ")");
+                "The customer's account could not be loaded. Refresh and try again.");
         }
     }
 
@@ -201,26 +230,23 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
     /// </summary>
     public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note)
     {
-        if (!_permissions.Can(user, Modules.Customers))
-        {
-            return ServiceResult<CollectionResult>.Fail("You do not have permission to receive customer money.");
-        }
-
+        var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
         {
-            return ServiceResult<CollectionResult>.Fail("The amount must be more than zero.");
+            return new ServiceResult<CollectionResult> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
         }
 
         var cleanMethod = (method ?? "cash").Trim().ToLowerInvariant();
         if (Array.IndexOf(CollectionMethods, cleanMethod) < 0)
         {
-            return ServiceResult<CollectionResult>.Fail("Choose cash, online or card. Credit is not a way of receiving money.");
+            return new ServiceResult<CollectionResult> { Error = "Choose cash, online or card. Credit is not a way of receiving money.", NoCommitConfirmed = true };
         }
 
         try
         {
             return _db.Tx(connection =>
             {
+                var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
                 var customer = _db.QuerySingle<BalanceRow>(connection,
                     "SELECT id, name, balance_paisa AS balancePaisa FROM customers WHERE id = @id AND active = 1;",
                     new { id = customerId })
@@ -250,7 +276,7 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                         method = cleanMethod,
                         amount = amountPaisa,
                         customerId,
-                        userId = user?.Id,
+                        userId = reader.Id,
                         note = cleanNote
                     });
 
@@ -260,7 +286,7 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                 _db.Execute(connection, "UPDATE customers SET balance_paisa = @balance WHERE id = @id;",
                     new { balance = newBalance, id = customerId });
 
-                _audit.Record(connection, user, "Customers", "customer_collect", "customers", customerId.ToString(),
+                _audit.Record(connection, reader, "Customers", "customer_collect", "customers", customerId.ToString(),
                     oldValue: customer.BalancePaisa.ToString(CultureInfo.InvariantCulture),
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
                     details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
@@ -272,16 +298,21 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                     NewBalancePaisa = newBalance,
                     Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
                 });
-            });
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<CollectionResult>.Fail(exception.Message);
+            return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("A customer collection for " + customerId + " could not be saved.", exception);
-            return ServiceResult<CollectionResult>.Fail("The money could not be recorded. Nothing was changed.");
+            return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed
+                ? "The collection was not recorded. Refresh before retrying."
+                : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -289,7 +320,7 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
     /// The paper the customer takes home: every movement and the closing balance. Printed by the same
     /// 58 / 80 mm pipeline as every other slip, so the shop needs no second printer.
     /// </summary>
-    public ServiceResult<ReceiptDocument> Statement(int customerId) => Statement(customerId, null);
+    public ServiceResult<ReceiptDocument> Statement(User? user, int customerId) => Statement(user, customerId, null);
 
     /// <summary>
     /// The month's paper (F-49): the movements of **one month** between an opening and a closing
@@ -300,7 +331,7 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
     /// from the khata. Profit is deliberately absent: the customer's copy is not the owner's report
     /// (F-44 puts lifetime profit behind the owner's permission).
     /// </summary>
-    public ServiceResult<ReceiptDocument> Statement(int customerId, string? month)
+    public ServiceResult<ReceiptDocument> Statement(User? user, int customerId, string? month)
     {
         var cleanMonth = NormalizeMonth(month);
 
@@ -310,7 +341,7 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                 "Write the month as 2026-10 (four-digit year, a dash, two-digit month). Nothing was printed.");
         }
 
-        var page = Page(customerId);
+        var page = Page(user, customerId);
 
         if (!page.Ok || page.Value is null)
         {
@@ -433,16 +464,85 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
     /// the day. The "before" figure is that plus the amount received, because a collection moves the
     /// khata by exactly its own amount.
     /// </summary>
-    public ServiceResult<ReceiptDocument> PaymentReceipt(User? user, int paymentId)
+    /// <summary>
+    /// Portion 11: one bulk job for several picked customers. Full statements only (the month
+    /// statement stays a single print); every customer must build or none does. The summary
+    /// lists name, phone and balance for the a4_list format.
+    /// </summary>
+    public ServiceResult<BulkPrintJob> BuildBulkStatements(User? user, IReadOnlyList<int> ids)
     {
-        if (!_permissions.Can(user, Modules.Customers))
+        var clean = ids.Where(id => id > 0).Distinct().OrderBy(id => id).ToList();
+        if (clean.Count == 0)
         {
-            return ServiceResult<ReceiptDocument>.Fail("You do not have permission to print customer receipts.");
+            return ServiceResult<BulkPrintJob>.Fail("Pick at least one customer first.");
         }
 
         try
         {
+            var documents = new List<ReceiptDocument>();
+            var summaries = new List<CustomerSummary>();
+            foreach (var id in clean)
+            {
+                var page = Page(user, id);
+                if (!page.Ok || page.Value is null)
+                {
+                    return ServiceResult<BulkPrintJob>.Fail(
+                        "Customer " + id + " could not be prepared; nothing was printed.");
+                }
+
+                var built = Statement(user, id);
+                if (!built.Ok || built.Value is null)
+                {
+                    return ServiceResult<BulkPrintJob>.Fail(
+                        "Customer " + id + " could not be prepared; nothing was printed.");
+                }
+
+                documents.Add(built.Value);
+                summaries.Add(page.Value.Summary);
+            }
+
+            var width = ReceiptService.ColumnsForMillimetres(_settings.GetInt("printer.width", 58));
+            var summary = new ReceiptDocument
+            {
+                Title = "Customers (" + summaries.Count + ")",
+                Width = width,
+                AutoCut = _settings.GetBool("printer.autoCut", true),
+                Copies = 1
+            };
+            summary.Lines.Add(new ReceiptLine(ReceiptService.Fit("CUSTOMERS (" + summaries.Count + ")", width), ReceiptAlign.Center, bold: true));
+            summary.Lines.Add(ReceiptLine.Sep(width));
+            foreach (var row in summaries)
+            {
+                summary.Lines.Add(new ReceiptLine(ReceiptService.Fit(row.Name, width), ReceiptAlign.Left, bold: true));
+                summary.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(
+                    (row.Phone ?? string.Empty).Trim(), Money.Format(row.BalancePaisa), width)));
+            }
+
+            summary.Lines.Add(ReceiptLine.Sep(width));
+            summary.Lines.Add(new ReceiptLine(
+                ReceiptService.TwoColumns("TOTAL OWED", Money.Format(summaries.Sum(row => row.BalancePaisa)), width),
+                ReceiptAlign.Left, bold: true));
+
+            return ServiceResult<BulkPrintJob>.Success(new BulkPrintJob
+            {
+                Title = "Customers (" + summaries.Count + ")",
+                Documents = documents,
+                Summary = summary
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The bulk statements could not be prepared.", exception);
+            return ServiceResult<BulkPrintJob>.Fail("The bulk statements could not be prepared. Check current Customer access and try again.");
+        }
+    }
+
+    public ServiceResult<ReceiptDocument> PaymentReceipt(User? user, int paymentId)
+    {
+        try
+        {
             using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
 
             var payment = _db.QuerySingle<PaymentRow>(connection, @"
 SELECT p.id AS id, p.date AS date, p.method AS method, p.amount_paisa AS amountPaisa,
@@ -508,7 +608,7 @@ WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
             }
 
             document.Lines.Add(ReceiptLine.Sep(width));
-            Add("Received by: " + (user?.Name ?? "the shop"));
+            Add("Received by: " + reader.Name);
             Add("Signature: ______________");
             document.Lines.Add(ReceiptLine.Sep(width));
 
@@ -520,10 +620,14 @@ WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
 
             return ServiceResult<ReceiptDocument>.Success(document);
         }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<ReceiptDocument>.Fail(exception.Message);
+        }
         catch (Exception exception)
         {
             _log.Error("The receipt for payment " + paymentId + " could not be prepared.", exception);
-            return ServiceResult<ReceiptDocument>.Fail("The receipt could not be prepared. " + exception.Message);
+            return ServiceResult<ReceiptDocument>.Fail("The receipt could not be prepared. Refresh and try again.");
         }
     }
 

@@ -70,13 +70,14 @@ public sealed class SupplierLedgerService
     // --------------------------------------------------------------------- reads
 
     /// <summary>The supplier list with the payable, searchable by name, agency or phone.</summary>
-    public ServiceResult<List<SupplierSummary>> List(string? search = null, bool onlyOwing = false)
+    public ServiceResult<List<SupplierSummary>> List(User? user, string? search = null, bool onlyOwing = false)
     {
         try
         {
             var term = (search ?? string.Empty).Trim();
 
             using var connection = _db.Open();
+            LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
 
             var rows = _db.Query<SupplierSummary>(connection, SummarySql + @"
 WHERE s.active = 1
@@ -87,6 +88,10 @@ ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
 
             return ServiceResult<List<SupplierSummary>>.Success(rows);
         }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<SupplierSummary>>.Fail(exception.Message);
+        }
         catch (Exception exception)
         {
             _log.Error("The supplier list could not be loaded.", exception);
@@ -95,11 +100,13 @@ ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
     }
 
     /// <summary>One supplier: the numbers, every movement, and the payable rebuilt from history.</summary>
-    public ServiceResult<SupplierPage> Page(int supplierId)
+    public ServiceResult<SupplierPage> Page(User? user, int supplierId)
     {
         try
         {
-            using var connection = _db.Open();
+            return _db.Snapshot(connection =>
+            {
+            LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
 
             var summary = _db.QuerySingle<SupplierSummary>(connection, SummarySql + @"
 WHERE s.id = @id;", new { id = supplierId });
@@ -142,6 +149,11 @@ WHERE s.id = @id;", new { id = supplierId });
             page.ExpectedPaisa = running;
 
             return ServiceResult<SupplierPage>.Success(page);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<SupplierPage>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
@@ -151,11 +163,13 @@ WHERE s.id = @id;", new { id = supplierId });
     }
 
     /// <summary>Expired stock still on the shelf - the goods the owner sends back first (9.3.3).</summary>
-    public ServiceResult<List<ExpiredBatchRow>> ExpiredBatches(int limit = 50)
+    public ServiceResult<List<ExpiredBatchRow>> ExpiredBatches(User? user, int limit = 50)
     {
         try
         {
             using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
 
             var rows = _db.Query<ExpiredBatchRow>(connection, @"
 SELECT b.id AS batchId, b.product_id AS productId, p.name AS productName, b.batch_no AS batchNo,
@@ -169,12 +183,72 @@ WHERE b.active = 1 AND b.qty_base > 0
 ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE
 LIMIT @limit;", new { limit = Math.Clamp(limit, 1, 500) });
 
+            foreach (var row in rows)
+            {
+                row.CostKnown = canSeeCost;
+                if (!canSeeCost) row.CostPaisa = 0;
+            }
             return ServiceResult<List<ExpiredBatchRow>>.Success(rows);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<ExpiredBatchRow>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The expired batches could not be read.", exception);
             return ServiceResult<List<ExpiredBatchRow>>.Fail("The expired stock could not be loaded.");
+        }
+    }
+
+    /// <summary>D-114: accounting stays module-authorized; only direct cost previews need Cost/main.</summary>
+    public ServiceResult<SupplierAccess> CheckReadAccess(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+            return ServiceResult<SupplierAccess>.Success(new SupplierAccess
+                { CostKnown = CostPolicy.CanSee(_permissions, _settings, reader) });
+        }
+        catch (Exception) { return ServiceResult<SupplierAccess>.Fail("Current Supplier access could not be confirmed."); }
+    }
+
+    /// <summary>Quantity-only SR preparation is allowed by D-114. Never accepts a caller price.</summary>
+    public ServiceResult<SupplierReturnPreparation> PrepareReturnLine(User? user, int productId, int batchId)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+            var product = _db.QuerySingle<ProductDbRow>(connection, @"
+SELECT id, name, base_unit AS baseUnit, box_strips AS boxStrips, strip_tablets AS stripTablets,
+       cost_paisa AS costPaisa
+FROM products WHERE id = @id AND active = 1;", new { id = productId })
+                ?? throw new ValidationException("Choose a current active medicine.");
+            var batch = _db.QuerySingle<BatchDbRow>(connection, @"
+SELECT id, product_id AS productId, batch_no AS batchNo, qty_base AS qtyBase,
+       cost_paisa AS costPaisa, expiry_date AS expiryDate, supplier_id AS supplierId
+FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
+                new { id = batchId, productId })
+                ?? throw new ValidationException("Choose a current batch belonging to this medicine.");
+            if (!double.IsFinite(batch.QtyBase) || batch.QtyBase <= 0)
+                throw new ValidationException("There is no positive stock in that batch to send back.");
+            var costKnown = CostPolicy.CanSee(_permissions, _settings, reader);
+            return ServiceResult<SupplierReturnPreparation>.Success(new SupplierReturnPreparation
+            {
+                ProductId = product.Id, ProductName = product.Name, BatchId = batch.Id,
+                BatchNo = batch.BatchNo, QtyBase = batch.QtyBase, BaseUnit = product.BaseUnit,
+                BoxStrips = product.BoxStrips, StripTablets = product.StripTablets,
+                CostKnown = costKnown,
+                CostPaisa = costKnown ? (batch.CostPaisa > 0 ? batch.CostPaisa : product.CostPaisa) : 0
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<SupplierReturnPreparation>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Supplier return preparation failed.", exception);
+            return ServiceResult<SupplierReturnPreparation>.Fail("The return line could not be prepared. Refresh and try again.");
         }
     }
 
@@ -187,26 +261,23 @@ LIMIT @limit;", new { limit = Math.Clamp(limit, 1, 500) });
     public ServiceResult<SupplierPayment> Pay(
         User? user, int supplierId, long amountPaisa, string? method, string? note)
     {
-        if (!_permissions.Can(user, Modules.Suppliers))
-        {
-            return ServiceResult<SupplierPayment>.Fail("You do not have permission to pay a supplier.");
-        }
-
+        var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
         {
-            return ServiceResult<SupplierPayment>.Fail("The amount must be more than zero.");
+            return new ServiceResult<SupplierPayment> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
         }
 
         var cleanMethod = (method ?? "cash").Trim().ToLowerInvariant();
         if (Array.IndexOf(PaymentMethods, cleanMethod) < 0)
         {
-            return ServiceResult<SupplierPayment>.Fail("Choose cash, online or card.");
+            return new ServiceResult<SupplierPayment> { Error = "Choose cash, online or card.", NoCommitConfirmed = true };
         }
 
         try
         {
             return _db.Tx(connection =>
             {
+                var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
                 var supplier = _db.QuerySingle<SupplierBalanceRow>(connection, @"
 SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND active = 1;",
                     new { id = supplierId })
@@ -244,7 +315,7 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                         method = cleanMethod,
                         amount = amountPaisa,
                         supplierId,
-                        userId = user?.Id,
+                        userId = reader.Id,
                         note = cleanNote
                     });
 
@@ -254,7 +325,7 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                 _db.Execute(connection, "UPDATE suppliers SET balance_paisa = @balance WHERE id = @id;",
                     new { balance = newBalance, id = supplierId });
 
-                _audit.Record(connection, user, "Suppliers", "supplier_pay", "suppliers", supplierId.ToString(),
+                _audit.Record(connection, reader, "Suppliers", "supplier_pay", "suppliers", supplierId.ToString(),
                     oldValue: supplier.PayablePaisa.ToString(CultureInfo.InvariantCulture),
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
                     details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
@@ -266,16 +337,21 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                     NewBalancePaisa = newBalance,
                     Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
                 });
-            });
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<SupplierPayment>.Fail(exception.Message);
+            return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("A supplier payment for " + supplierId + " could not be saved.", exception);
-            return ServiceResult<SupplierPayment>.Fail("The payment could not be recorded. Nothing was changed.");
+            return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed
+                ? "The supplier payment was not recorded. Refresh before retrying."
+                : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -287,15 +363,13 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
     /// </summary>
     public ServiceResult<SupplierReturnResult> Return(User user, SupplierReturnInput input)
     {
-        if (!_permissions.Can(user, Modules.Suppliers))
-        {
-            return ServiceResult<SupplierReturnResult>.Fail(
-                "Only the owner or a manager can send goods back to a supplier.");
-        }
-
         try
         {
-            return _db.Tx(connection => SaveReturn(connection, input, user));
+            return _db.Tx(connection =>
+            {
+                var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+                return SaveReturn(connection, input, reader);
+            });
         }
         catch (ValidationException exception)
         {
@@ -311,9 +385,81 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
     // ------------------------------------------------------------------ statement
 
     /// <summary>The supplier's statement on the same 58 / 80 mm pipeline as every other slip.</summary>
-    public ServiceResult<ReceiptDocument> Statement(int supplierId)
+    /// <summary>
+    /// Portion 11: one bulk job for several picked suppliers. Every supplier must build or none
+    /// does. The summary lists name, phone and what the shop owes for the a4_list format.
+    /// </summary>
+    public ServiceResult<BulkPrintJob> BuildBulkStatements(User? user, IReadOnlyList<int> ids)
     {
-        var page = Page(supplierId);
+        var clean = ids.Where(id => id > 0).Distinct().OrderBy(id => id).ToList();
+        if (clean.Count == 0)
+        {
+            return ServiceResult<BulkPrintJob>.Fail("Pick at least one supplier first.");
+        }
+
+        try
+        {
+            var documents = new List<ReceiptDocument>();
+            var summaries = new List<SupplierSummary>();
+            foreach (var id in clean)
+            {
+                var page = Page(user, id);
+                if (!page.Ok || page.Value is null)
+                {
+                    return ServiceResult<BulkPrintJob>.Fail(
+                        "Supplier " + id + " could not be prepared; nothing was printed.");
+                }
+
+                var built = Statement(user, id);
+                if (!built.Ok || built.Value is null)
+                {
+                    return ServiceResult<BulkPrintJob>.Fail(
+                        "Supplier " + id + " could not be prepared; nothing was printed.");
+                }
+
+                documents.Add(built.Value);
+                summaries.Add(page.Value.Summary);
+            }
+
+            var width = ReceiptService.ColumnsForMillimetres(_settings.GetInt("printer.width", 58));
+            var summary = new ReceiptDocument
+            {
+                Title = "Suppliers (" + summaries.Count + ")",
+                Width = width,
+                AutoCut = _settings.GetBool("printer.autoCut", true),
+                Copies = 1
+            };
+            summary.Lines.Add(new ReceiptLine(ReceiptService.Fit("SUPPLIERS (" + summaries.Count + ")", width), ReceiptAlign.Center, bold: true));
+            summary.Lines.Add(ReceiptLine.Sep(width));
+            foreach (var row in summaries)
+            {
+                summary.Lines.Add(new ReceiptLine(ReceiptService.Fit(row.Name, width), ReceiptAlign.Left, bold: true));
+                summary.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(
+                    (row.Phone ?? string.Empty).Trim(), Money.Format(row.PayablePaisa), width)));
+            }
+
+            summary.Lines.Add(ReceiptLine.Sep(width));
+            summary.Lines.Add(new ReceiptLine(
+                ReceiptService.TwoColumns("TOTAL OWED", Money.Format(summaries.Sum(row => row.PayablePaisa)), width),
+                ReceiptAlign.Left, bold: true));
+
+            return ServiceResult<BulkPrintJob>.Success(new BulkPrintJob
+            {
+                Title = "Suppliers (" + summaries.Count + ")",
+                Documents = documents,
+                Summary = summary
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The bulk statements could not be prepared.", exception);
+            return ServiceResult<BulkPrintJob>.Fail("The bulk statements could not be prepared. Check current Supplier access and try again.");
+        }
+    }
+
+    public ServiceResult<ReceiptDocument> Statement(User? user, int supplierId)
+    {
+        var page = Page(user, supplierId);
 
         if (!page.Ok || page.Value is null)
         {

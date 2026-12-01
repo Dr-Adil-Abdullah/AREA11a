@@ -64,6 +64,8 @@ VIEW_MODEL_OF = {
     "ProductsView.xaml": "ProductsViewModel",
     "ProductEditorWindow.xaml": "ProductsViewModel",
     "PosView.xaml": "PosViewModel",
+    "LinePricingWindow.xaml": "LinePricingViewModel",
+    "PermissionDetailsWindow.xaml": "PermissionDetailsViewModel",
     "PageFaultView.xaml": "PageFaultViewModel",
     "PurchasesView.xaml": "PurchasesViewModel",
     "SettingsView.xaml": "SettingsViewModel",
@@ -96,6 +98,7 @@ VIEW_MODEL_OF = {
     "CloudSyncView.xaml": "CloudSyncViewModel",
     "SaleHistoryView.xaml": "SaleHistoryViewModel",
     "BookCheckView.xaml": "BookCheckViewModel",
+    "TimeCorrectionWindow.xaml": "TimeCorrectionViewModel",
 }
 
 
@@ -1356,7 +1359,8 @@ def check_app_labels() -> None:
 
     # Partners is deliberately a three-tab container: it has a menu title but no PageTitle of its
     # own. Do not add a duplicate heading merely to make this set uniform.
-    titleless = {"partners"}
+    # Owner removed Counter's duplicate in-page heading in v0.76.0; its selected shell label stays.
+    titleless = {"partners", "counter"}
     partners_text = partners_view.read_text(encoding="utf-8-sig")
     if "PageTitle" in partners_text or "<views:CustomersView" not in partners_text:
         fail("PartnersView is no longer the known titleless tab container; update the label route check")
@@ -1407,7 +1411,7 @@ def check_app_labels() -> None:
 
     vm_text = settings_vm.read_text(encoding="utf-8-sig")
     for needle in ("_services.AppLabels.Validate", "AppLabelService.SettingKey",
-                   "_services.AppLabels.Reset(_user)", "_onSaved?.Invoke()"):
+                   "_services.AppLabels.ResetChecked(_user, form)", "_onSaved?.Invoke()"):
         if needle not in vm_text:
             fail(f"SettingsViewModel is missing the label save/reset route: {needle}")
 
@@ -2993,10 +2997,11 @@ def check_shift_report_gate() -> None:
         return
 
     start = code.index(marker)
-    try_at = code.find("try", start)
-    guard = code[start:try_at if try_at > start else start + 1500]
+    # Current role/module is resolved inside try, before the first money query.
+    query_at = code.find("var people = _db.Query<ShiftPersonSummary>", start)
+    guard = code[start:query_at if query_at > start else start + 2000]
 
-    if "Modules.Cash" not in guard or "CanManage" not in guard:
+    if "RequireCash(connection, user)" not in guard or "reader.CanManage" not in guard:
         fail("ByPerson does not ask for both the Cash permission and a manager - "
              "a cashier with the till permission could read a colleague's differences")
 
@@ -3021,7 +3026,7 @@ def check_shift_report_gate() -> None:
     if not can_line:
         fail("ShiftViewModel has no CanSeePeople - the card's visibility has no rule")
 
-    if "CanManage" not in can_line:
+    if "_canSeePeople" not in can_line or "SetAccess(true, page.Value.CanSeePeople)" not in screen:
         fail("ShiftViewModel shows the per-person card to somebody who is not a manager - "
              "CanSeePeople must be the same rule the service refuses on")
 
@@ -3874,7 +3879,7 @@ def check_audit_recovery() -> None:
     for needle in (
         "public AuditRow? Selected",
         "public AuditSnapshot? Snapshot",
-        "AuditSnapshot.For(value)",
+        "_services.AuditHistory.ReadSnapshot(value.Id, _user)",
         "Selected = null;",
         "public bool HasSnapshot",
     ):
@@ -4262,7 +4267,7 @@ def check_native_workbook() -> None:
         "if (text.Length == 0)",
         "if (text == ClearToken)",
         "VerifyCurrentRow(connection, record);",
-        "user is not null && user.CanManage && _permissions.Can(user, Modules.Import)",
+        "BulkDataAccess.Require(_db, connection, _permissions, _settings, user, mixed: true);",
         "Snapshot = currentFingerprint",
         "ReadRows(connection, schema, record.KeyValue)",
         "Fingerprint(schema, current)",
@@ -4289,11 +4294,11 @@ def check_native_workbook() -> None:
         if needle not in service:
             fail(f"T-10 workbook preview/apply protection is missing: {needle}")
 
-    if "PreviewWorkbook(string kind, byte[] bytes)" not in imports:
+    if "PreviewWorkbook(User? user, string kind, byte[] bytes)" not in imports:
         fail("T-10 new-record import no longer accepts the matching native worksheet")
 
     for needle in (
-        "_services.Import.PreviewWorkbook(Kind, bytes)",
+        "_services.Import.PreviewWorkbook(_user, Kind, bytes)",
         "WorkbookService.Template()",
         "_services.Workbooks.ExportAll(_user)",
         "_services.Workbooks.PreviewBulk(_user, bytes, IncludeSettings)",
@@ -4323,7 +4328,7 @@ def check_native_workbook() -> None:
         "BulkUpdate_RefusesStockAndAccountBalanceChanges",
         "BulkUpdate_SettingsNeedTheTick_AndKeepStringNumberAndArrayTypes",
         "BulkUpdate_LockedSettingsCannotBeAddedByHand",
-        "BulkUpdate_CashierCannotDownloadPreviewOrApply",
+        "BulkUpdate_ImportAndSettingsAloneCannotExposeMixedFinancialWorkbook",
         "BulkApply_StaleLaterRowRollsBackTheEarlierValidRow",
         "BulkUpdate_BatchExpiryAlsoUpdatesItsMonth_NotItsQuantity",
         "BulkUpdate_CategoryCycleIsRefusedBeforeAnythingIsWritten",
@@ -4407,9 +4412,9 @@ def check_backup_restore_gate() -> None:
         fail("Backup restore safety guard could not isolate the public Restore method")
     else:
         body = restore.group(0)
-        safety = body.find("var safety = Create(user, includePhotos: true")
+        safety = body.find("var safety = CreateCore(user, includePhotos: true")
         replacement_call = body.find("ReplaceDatabase(unpacked);")
-        rollback = body.find("TryRollback(safetyPath, databaseReplaced, photosTouched, previousPhotos)")
+        rollback = body.find("TryRollback(safetyPath, databaseReplaced, photosTouched, previousPhotos, recoveryPassword, stage)")
         if safety < 0 or replacement_call < 0 or safety > replacement_call:
             fail("Backup restore must make a full safety copy before replacing the live database")
         if rollback < 0:
@@ -4482,9 +4487,14 @@ def check_shop_clock() -> None:
 
     source_text = source.read_text(encoding="utf-8", errors="replace")
 
-    if "LargestAcceptedOffset" not in source_text or "FromDays(2)" not in source_text:
-        fail("TimeSource no longer refuses an answer that is more than two days out - one wrong "
-             "server would move every bill in the shop")
+    if "LargestAcceptedOffset" not in source_text or "FromDays(30)" not in source_text:
+        fail("TimeSource lost the thirty-day garbage bound - one wrong server would move every "
+             "bill in the shop (the two-day refusal is gone on the owner's word, Nov 2026, but "
+             "a garbage answer must still be refused)")
+
+    if "IsPlausible" not in source_text:
+        fail("TimeSource lost the pure plausibility question - the tests could no longer ask about "
+             "a three-day drift without moving every stamp in the program")
 
     policy_text = policy.read_text(encoding="utf-8", errors="replace")
 
@@ -4513,6 +4523,48 @@ def check_shop_clock() -> None:
 
     if "status = 'open'" not in sales_text:
         fail("SaleService does not read the open shift - the drawer gate cannot be answered")
+
+    # The bill-time fix (v0.68.0, owner's word Nov 2026): the counter records the drift on every
+    # bill, the owner fixes the wrongly-stamped ones together in one action, and the paper and the
+    # black box keep both times. Each half is pinned - a fix that forgets the money rows, the audit
+    # lines or the paper would look perfect on the screen and be wrong in the books.
+    if "time_offset_seconds" not in sales_text or "TimeSource.Offset" not in sales_text:
+        fail("SaleService no longer records the drift on the bill - the fix could not know which "
+             "bills were stamped with the wrong clock")
+
+    fix = DOTNET / "Area11.Core/Services/TimeCorrectionService.cs"
+    receipts = DOTNET / "Area11.Core/Services/ReceiptService.cs"
+
+    if not fix.exists():
+        fail("TimeCorrectionService.cs is missing - the wrongly-stamped bills could not be fixed together")
+    else:
+        fix_text = fix.read_text(encoding="utf-8", errors="replace")
+
+        if "OwnerAccess.Require(_db, connection, user);" not in fix_text or "Only the owner can fix the time on bills" not in fix_text:
+            fail("TimeCorrectionService lost the owner gate - a cashier could move the day's حساب")
+
+        if '"sale_time_fixed"' not in fix_text or "oldValue" not in fix_text or "newValue" not in fix_text:
+            fail("TimeCorrectionService does not write both times into the black box - a moved bill "
+                 "could never be traced back to its wrong stamp")
+
+        if "UPDATE payments SET date" not in fix_text:
+            fail("TimeCorrectionService leaves the money rows on the wrong day - the day's collection "
+                 "and the day's sales would sit in different days")
+
+        if "_db.Tx(" not in fix_text:
+            fail("TimeCorrectionService does not fix the range in one transaction - a half-fixed range "
+                 "would be worse than none")
+
+    if receipts.exists():
+        receipts_text = receipts.read_text(encoding="utf-8", errors="replace")
+
+        if "First stamped" not in receipts_text or "Correct time" not in receipts_text:
+            fail("ReceiptService no longer prints both times on a corrected bill - the wrong stamp "
+                 "would be rewritten out of history")
+
+        if "big: true" not in receipts_text and "doubleHeight: true" not in receipts_text:
+            fail("ReceiptService no longer prints the correct time BIG - the customer would read the "
+                 "small wrong stamp as the day of his bill")
 
     pos_text = pos.read_text(encoding="utf-8", errors="replace")
 
@@ -4552,7 +4604,7 @@ def check_checklist() -> None:
     hand would be right on the day it was written and wrong from the next round on - and a wrong list
     is worse than no list, because he would stop asking and start trusting it. So the list is
     **generated** from `docs/PROGRESS.md` by `tools/make_checklist.py`, and this gate refuses a
-    commit where the two disagree: same features, same marks, same totals.
+    commit where feature membership disagrees. Legacy source-only ticks map to ongoing until current evidence exists.
     """
     board = ROOT / "docs" / "PROGRESS.md"
     markdown = ROOT / "docs" / "CHECKLIST-URDU.md"
@@ -4576,7 +4628,7 @@ def check_checklist() -> None:
 
     wanted = states(board.read_text(encoding="utf-8"), r"^\| (F-\d+) \| .+? \| (✅|🟡|⬜) \|")
     listed = states(markdown.read_text(encoding="utf-8"),
-                    r"^\| ☐ \| (F-\d+) \| .+ \| (✅|🟡|❌) ")
+                    r"^\| ☐ \| (F-\d+) \| .+ \| (✅|⏳|❌) ")
 
     if not wanted:
         fail("docs/PROGRESS.md has no feature rows - the tick-list has nothing to be built from")
@@ -4593,19 +4645,19 @@ def check_checklist() -> None:
              + ", ".join(extra[:6]))
 
     wrong = [feature for feature, mark in listed.items()
-             if feature in wanted and mark != (wanted[feature] if wanted[feature] != "⬜" else "❌")]
+             if feature in wanted and mark != ("❌" if wanted[feature] == "⬜" else "⏳")]
     if wrong:
         fail("docs/CHECKLIST-URDU.md disagrees with the board about "
              + ", ".join(sorted(wrong)[:6]) + " - run: python3 tools/make_checklist.py")
 
-    counts = {"✅": 0, "🟡": 0, "❌": 0}
+    counts = {"✅": 0, "⏳": 0, "❌": 0}
     for mark in wanted.values():
-        counts["❌" if mark == "⬜" else mark] += 1
+        counts["❌" if mark == "⬜" else "⏳"] += 1
     total = sum(counts.values())
 
     page = printable.read_text(encoding="utf-8")
 
-    for mark, word in (("✅", "مکمل"), ("🟡", "جاری"), ("❌", "شروع نہیں")):
+    for mark, word in (("✅", "مکمل"), ("⏳", "جاری"), ("❌", "شروع نہیں")):
         if f"<td>{mark} {word}</td><td>{counts[mark]}</td>" not in page:
             fail(f"docs/CHECKLIST-URDU.html does not print the {word} count ({counts[mark]}) - the "
                  "printable page must show the same totals as the board")
@@ -4624,7 +4676,7 @@ def check_checklist() -> None:
     if "pause" not in script.lower():
         fail("PRINT-CHECKLIST.cmd does not pause - a double-clicked file must leave its window open")
 
-    REPORT.append(f"Checklist: {total} features ({counts['✅']} done, {counts['🟡']} in progress, "
+    REPORT.append(f"Checklist: {total} features ({counts['✅']} done, {counts['⏳']} in progress, "
                   f"{counts['❌']} not started) match the board, the printable page and "
                   "PRINT-CHECKLIST.cmd agree")
 
@@ -4867,8 +4919,8 @@ def check_phase_one_shell() -> None:
         if needle not in window:
             fail(f"Shell header section binding missing {needle}")
 
-    if shell.count("SettingsTabItems.Add(new SettingsTabItem(") != 7:
-        fail("Settings shell must expose the original sections and the Fields section")
+    if shell.count("SettingsTabItems.Add(new SettingsTabItem(") != 8:
+        fail("Settings shell must expose all eight contents, including identity and Fields")
 
     for obsolete in ("menu.collapsedGroups", "menu.pinnedOpen", "ToggleGroup", "SetCollapsed"):
         if obsolete in shell:
@@ -4890,6 +4942,109 @@ def check_phase_one_shell() -> None:
         fail("Products no longer exposes a read-only filter id for header synchronization")
     if "public bool IsCurrentModule" not in nav or "public bool IsCurrentPage" not in nav:
         fail("NavItem no longer exposes distinct active module and active page states")
+
+    # Owner's 2026-11-11 crash (InvalidOperationException, "while a Window is closing"): setting
+    # DialogResult on a modal dialog already closes it, so an explicit Close() on the next line
+    # runs against a closing window and explodes. WPF cannot run here, so the ban is structural.
+    dialog_result = re.compile(r"^\s*(\w+\.)?DialogResult\s*=\s*(true|false)\s*;\s*$")
+    for behind in sorted((DOTNET / "Area11.Desktop").rglob("*.xaml.cs")):
+        lines = behind.read_text(encoding="utf-8-sig").splitlines()
+        for index, line in enumerate(lines[:-1]):
+            if dialog_result.match(line) and lines[index + 1].strip() == "Close();":
+                fail(f"{rel(behind)}:{index + 2} calls Close() right after DialogResult - "
+                     "the dialog already closes itself and this crashes (Nov 2026)")
+
+    # Kiosk login (owner's word, Nov 2026, v0.66.0): auto-start PCs sign in fullscreen with the
+    # taskbar really hidden. WPF cannot run here, so the wiring is pinned structurally: the login
+    # hides on kiosk entry (auto/protected only) and restores on close, the crash box parents to
+    # the open window (an ownerless box would hide UNDER the topmost login), and the app heals a
+    # kill-orphaned taskbar at startup and forces it back at exit (first copy only, both times).
+    taskbar_path = DOTNET / "Area11.Desktop/TaskbarHider.cs"
+    login_path = DOTNET / "Area11.Desktop/Views/LoginWindow.xaml.cs"
+    crash_path = DOTNET / "Area11.Desktop/CrashReporter.cs"
+    app_shell_path = DOTNET / "Area11.Desktop/App.xaml.cs"
+    for path in (taskbar_path, login_path, crash_path, app_shell_path):
+        if not path.exists():
+            fail(f"Kiosk login is incomplete: {rel(path)} is missing")
+    if all(path.exists() for path in (taskbar_path, login_path, crash_path, app_shell_path)):
+        taskbar_text = taskbar_path.read_text(encoding="utf-8-sig")
+        login_text = login_path.read_text(encoding="utf-8-sig")
+        crash_text = crash_path.read_text(encoding="utf-8-sig")
+        app_shell_text = app_shell_path.read_text(encoding="utf-8-sig")
+        for needle, reason in (
+            ("Shell_TrayWnd", "the taskbar window is not addressed"),
+            ("Shell_SecondaryTrayWnd", "extra monitors keep their taskbar"),
+        ):
+            if needle not in taskbar_text:
+                fail(f"Kiosk TaskbarHider: {reason}")
+        for needle, reason in (
+            ("WantsAutoStart", "fullscreen is not limited to auto-start PCs"),
+            ("WindowStyle.None", "the kiosk login keeps its frame"),
+            ("Topmost = true", "another window can sit above the kiosk login"),
+            ("TaskbarHider.Hide()", "the kiosk login does not hide the taskbar"),
+            ("TaskbarHider.Show()", "a closed login can orphan the taskbar hidden"),
+        ):
+            if needle not in login_text:
+                fail(f"Kiosk LoginWindow: {reason} ({needle})")
+        if "MessageBox.Show(owner" not in crash_text:
+            fail("Kiosk CrashReporter: the crash box can open under the topmost login")
+        if app_shell_text.count("TaskbarHider.EnsureVisible()") < 2:
+            fail("Kiosk App: the startup heal and the exit restore are not both present")
+
+    # Owner's 2026-11-11 stack trace (VerifyNotClosing <- InternalClose <- ConfirmShellClosing):
+    # calling Close() re-entrantly from inside a Closing handler explodes, so the post-unlock
+    # close must be deferred past the event (Dispatcher.BeginInvoke). Both guarded windows carry
+    # the pattern, so both are pinned: no bare Close() line, and the deferred close must exist.
+    for guarded in (DOTNET / "Area11.Desktop/Views/ShellWindow.xaml.cs",
+                    DOTNET / "Area11.Desktop/Views/LoginWindow.xaml.cs"):
+        guarded_lines = guarded.read_text(encoding="utf-8-sig").splitlines()
+        if not any("BeginInvoke" in line and "Close" in line for line in guarded_lines):
+            fail(f"{rel(guarded)} must defer its post-unlock Close past the Closing event (Nov 2026)")
+        for index, line in enumerate(guarded_lines):
+            if line.strip() == "Close();":
+                fail(f"{rel(guarded)}:{index + 1} calls Close() directly - a guarded window must "
+                     "defer it past Closing or VerifyNotClosing crashes (Nov 2026)")
+
+    # Repair (owner's word, Nov 2026, v0.67.0): every Settings section opened its NEIGHBOUR's tab -
+    # the headerless TabControl starts with "App name & icon" at 0, so Shop is 1, not 0. WPF cannot
+    # run here, so each section number is pinned against its true tab, with "My settings" too.
+    for needle, reason in (
+        ('SettingsTabItems.Add(new SettingsTabItem(1, "Shop"))', "Shop section lost tab 1"),
+        ('SettingsTabItems.Add(new SettingsTabItem(2, "Printing"))', "Printing lost tab 2"),
+        ('SettingsTabItems.Add(new SettingsTabItem(3, "Sales rules"))', "Sales rules lost tab 3"),
+        ('SettingsTabItem(4, _services.AppLabels.Get("cloud")', "Cloud section lost tab 4"),
+        ('SettingsTabItems.Add(new SettingsTabItem(5, "Staff & permissions"))', "Staff lost tab 5"),
+        ('SettingsTabItems.Add(new SettingsTabItem(6, "App words"))', "App words lost tab 6"),
+        ('SettingsTabItems.Add(new SettingsTabItem(7, "Fields"))', "Fields section lost tab 7"),
+        ("ShowSettings(5)", "My settings no longer opens the Staff tab"),
+    ):
+        if needle not in shell:
+            fail(f"Settings sections: {reason} ({needle})")
+
+    # Lockdown chrome (v0.67.0): no minimize, maximized, taskbar hidden while the guard is on; the
+    # settings page raises the refresh, the shell re-raises it, the frame applies it. Structural.
+    settings_vm_path = DOTNET / "Area11.Desktop/ViewModels/SettingsViewModel.cs"
+    shell_behind_path = DOTNET / "Area11.Desktop/Views/ShellWindow.xaml.cs"
+    for path in (settings_vm_path, shell_behind_path):
+        if not path.exists():
+            fail(f"Lockdown chrome is incomplete: {rel(path)} is missing")
+    if all(path.exists() for path in (settings_vm_path, shell_behind_path)):
+        settings_vm_text = settings_vm_path.read_text(encoding="utf-8-sig")
+        shell_behind_text = shell_behind_path.read_text(encoding="utf-8-sig")
+        if "LockdownChromeChanged" not in settings_vm_text:
+            fail("Lockdown chrome: the settings page does not raise the refresh")
+        if "ForwardChromeChanged" not in shell:
+            fail("Lockdown chrome: the shell does not forward the refresh to the frame")
+        for needle, reason in (
+            ("ApplyLockdownChrome", "the frame never applies the guard chrome"),
+            ("ResizeMode.NoResize", "the minimize box survives the guard"),
+            ("TaskbarHider.Hide()", "the taskbar survives the guard"),
+            ("TaskbarHider.Show()", "a closed/unlocked frame can orphan the taskbar hidden"),
+            ("_chromeHidden", "repeated applies can stack taskbar hides"),
+            ("OnShellStateChanged", "Win+Down minimizes past the guard"),
+        ):
+            if needle not in shell_behind_text:
+                fail(f"Lockdown chrome: {reason} ({needle})")
 
     REPORT.append(
         "Shell: fixed Area11, 44px bell, permission-filtered modules, Counter-first startup, "
@@ -5036,7 +5191,9 @@ def check_phase_three_packaging() -> None:
         (product_editor, product_editor_path, ('{Binding PackSizeLabel, UpdateSourceTrigger=PropertyChanged}',)),
         (products_view, products_view_path, ('{Binding PackSizeLabel, Mode=OneWay}',)),
         (pos_view, pos_view_path, ('{Binding PackSizeLabel, Mode=OneWay}',)),
-        (purchase_view, purchase_view_path, ('DisplayMemberPath="ProductChoiceLabel"',)),
+        # v0.71.0: the label moved into the photo ItemTemplate - DisplayMemberPath plus a
+        # template is the pair that killed the page on open, so the pin follows the template.
+        (purchase_view, purchase_view_path, ('{Binding ProductChoiceLabel}',)),
     ):
         for needle in needles:
             if needle not in text:
@@ -5080,7 +5237,7 @@ def check_phase_three_packaging() -> None:
     for needle in ("MessageBoxResult.No", "ConfirmEditorClosing", "_viewModel.EditorSaved -= OnEditorSaved"):
         if needle not in editor_code:
             fail(f"Product form is missing a safe close/unsubscribe guard: {needle}")
-    for needle in ("ProductEditorDoor.Show(this)", "_editingId = created.Value", "Editor.Load(created.Value)",
+    for needle in ("ProductEditorDoor.Show(this)", "_editingId = created.Value", "Editor.Load(_editingId!.Value)",
                    "Product and extra fields saved.", "MessageBoxResult.No"):
         if needle not in products_vm:
             fail(f"Product editor lost a save, dialog or removal guard: {needle}")
@@ -5090,7 +5247,7 @@ def check_phase_three_packaging() -> None:
 
     # The list projection carries category display text, not the edit form's tag IDs.
     # Loading an edit directly from a list row silently wipes existing tags on Save.
-    for needle in ("_services.Products.Get(product.Id)", "LoadForm(full.Value)", "Editor.Load(full.Value.Id)"):
+    for needle in ("_services.Products.LoadEditForm(_user, product.Id)", "LoadForm(full.Value.Record)", "Editor.LoadPrepared(full.Value.Record.Id, full.Value.Extra)"):
         if needle not in products_vm:
             fail(f"Product editing must load the complete record and category IDs: {needle}")
     for needle in ("primaryCategoryId is null && clean.Count > 0", "Choose a primary category before adding additional category tags."):
@@ -5185,7 +5342,7 @@ def check_master_foundation() -> None:
     tests_path = DOTNET / "Area11.Tests/MasterFoundationTests.cs"
     sync_tests_path = DOTNET / "Area11.Tests/SyncTests.cs"
     paths = (migration_path, models_path, sync_models_path, sync_service_path, settings_path,
-             reset_path, app_services_path, tests_path, sync_tests_path)
+             app_services_path, tests_path, sync_tests_path)
     if any(not path.exists() for path in paths):
         for path in paths:
             if not path.exists():
@@ -5197,7 +5354,6 @@ def check_master_foundation() -> None:
     sync_models = sync_models_path.read_text(encoding="utf-8-sig")
     sync_service = sync_service_path.read_text(encoding="utf-8-sig")
     settings = settings_path.read_text(encoding="utf-8-sig")
-    reset = reset_path.read_text(encoding="utf-8-sig")
     app_services = app_services_path.read_text(encoding="utf-8-sig")
     tests = tests_path.read_text(encoding="utf-8-sig")
     sync_tests = sync_tests_path.read_text(encoding="utf-8-sig")
@@ -5268,25 +5424,12 @@ def check_master_foundation() -> None:
         if f'"{key}"' not in settings:
             fail(f"Master Phase-1 setting contract is missing: {key}")
 
-    for needle, reason in (
-        ('ConfirmationPhrase = "REBUILD ISOLATED TEST COPY"',
-         "isolated rebuild has no exact confirmation barrier"),
-        ('DatabaseFileName = "area11-test.db"',
-         "test rebuild must never target the genuine area11.db filename"),
-        ("IsProtectedLiveFolder(workspace)", "the genuine data-folder guard is not called"),
-        ("ShopConfig.IsUnc(workspace)", "network-share rebuild is not refused"),
-        ("backups.SafetyCopy(\"test-rebuild\")", "an untrimmed technical snapshot is not made"),
-        ("File.Move(staged, databasePath, overwrite: true)", "fresh schema is not staged before replacement"),
-        ("PRAGMA quick_check;", "staged test database is not checked"),
-        ("TryRecoverPrevious(databasePath, technicalBackupPath", "post-replacement failure has no snapshot recovery path"),
-        ("The previous isolated copy was not replaced.", "pre-replacement failure state is not explicit"),
-        ("The database state is uncertain", "failed recovery could falsely claim the database was untouched"),
-        ("test_schema_rebuild", "fresh test copy does not record its rebuild audit row"),
-    ):
-        if needle not in reset:
-            fail(f"Master Phase-1 isolated rebuild: {reason}")
-    if reset.index("backups.SafetyCopy") > reset.index("File.Move(staged, databasePath"):
-        fail("Master Phase-1 isolated rebuild replaces the test database before its technical backup")
+    # v0.65.0 (owner's word, Nov 2026): the isolated test-copy service was removed from the
+    # shipped program - no screen used it, and the release must carry no dev/test machinery. Its
+    # absence is pinned here instead of its shape: resurrecting the file fails the check until
+    # this guard is consciously updated. Restorable from git if the owner's test results ask for it.
+    if reset_path.exists():
+        fail("IsolatedTestCopyService.cs was removed in v0.65.0 - bring it back only on the owner's word")
     if "IsolatedTestCopyService" in app_services:
         fail("The isolated test rebuild must not become a genuine-shop desktop service or demo mode")
 
@@ -5301,9 +5444,6 @@ def check_master_foundation() -> None:
         "MasterSettings_DefaultToSinglePrintManualSyncAndVisibleProfit",
         "MasterSettings_RefuseInvalidBulkFormatAndAutomaticInterval",
         "Migration030_PreservesLegacyProductTextAndAddsHistoryWithoutGuessingLinks",
-        "IsolatedTestRebuild_AlwaysBacksUpBeforeReplacingAndStartsWithoutBusinessRows",
-        "IsolatedTestRebuild_RefusesWrongConfirmationAndUnmarkedExistingFolders",
-        "IsolatedTestRebuild_BackupFaultLeavesTheOriginalIsolatedCopyUntouched",
     ):
         if fact not in tests:
             fail(f"Master Phase-1 regression fact is missing: {fact}")
@@ -5312,8 +5452,430 @@ def check_master_foundation() -> None:
 
     REPORT.append(
         "Master Phase 1: native override/draft/catalog/supplier/drawer contracts, REAL quantities, "
-        "local-only drafts, format-3 parent ordering, guarded isolated rebuild/technical backup and "
-        "fourteen focused regression facts")
+        "local-only drafts, format-3 parent ordering, isolated rebuild removed in v0.65.0 and "
+        "eleven focused regression facts")
+
+
+# ---------------------------------------------------------------------------
+# De-workshop: the shop must never see the workshop (v0.69.0, owner's word)
+# ---------------------------------------------------------------------------
+def check_deworkshop() -> None:
+    """No dev names, spec codes, vendor names or workshop wording on the shop's face.
+
+    Why a check and not a cleanup: every one of these looks perfect to the person who typed it.
+    A window titled "Photos - Area11" after the owner named his app, a subtitle ending in (F-52),
+    a crash box asking him to "send it in the chat" - each reads as an unfinished program, and
+    each would come back the next time someone copies an old line. So the face is checked here.
+    """
+    views = sorted((DOTNET / "Area11.Desktop/Views").glob("*.xaml"))
+    attr_code = re.compile(
+        r'(?:Text|Content|ToolTip|Title)="[^"]*\((?:F|D|U|E|Z|T|CAT|NAV|UNIT|PHOTO)-[0-9A-Z-]+')
+
+    for path in views:
+        text = path.read_text(encoding="utf-8-sig")
+
+        if ' - Area11"' in text:
+            fail(f"{rel(path)} still titles a window with the dev name 'Area11' - the shop named "
+                 "its app, and every window carries that name (v0.69.0)")
+
+        match = attr_code.search(text)
+        if match:
+            fail(f"{rel(path)} shows a spec code on the screen ({match.group(0)[:60]}...) - codes "
+                 "live in comments, never in front of the shop")
+
+        if "Supabase" in text:
+            fail(f"{rel(path)} names the vendor 'Supabase' on the screen - the shop reads 'cloud' "
+                 "(v0.69.0)")
+
+    crash = (DOTNET / "Area11.Desktop/CrashReporter.cs").read_text(encoding="utf-8-sig")
+
+    if "in the chat" in crash:
+        fail("CrashReporter still asks the owner to 'send it in the chat' - the shop has a support "
+             "person, not a dev chat")
+
+    if "supports your shop" not in crash:
+        fail("CrashReporter lost the support wording - a crash box that names no one leaves the "
+             "owner with a file and no address")
+
+    if "public static string AppName" not in crash:
+        fail("CrashReporter lost the shop's app name - the crash box would call every shop 'Area11'")
+
+    guard = (DOTNET / "Area11.Core/Utils/PageGuard.cs").read_text(encoding="utf-8-sig")
+    button = (DOTNET / "Area11.Core/Utils/CommandGuard.cs").read_text(encoding="utf-8-sig")
+
+    for name, text in (("PageGuard.cs", guard), ("CommandGuard.cs", button)):
+        if "tools\\\\SEND-REPORT.cmd" in text:
+            fail(f"{name} still tells the operator to run tools\\SEND-REPORT.cmd - the file is "
+                 "named, and the support person is named; the command line is not (v0.69.0)")
+
+    close_unlock = (DOTNET / "Area11.Desktop/Views/CloseUnlockWindow.xaml.cs").read_text(
+        encoding="utf-8-sig")
+
+    if '"Who is closing " +' not in close_unlock:
+        fail("CloseUnlockWindow no longer asks with the shop's app name - 'Who is closing Area11?' "
+             "is the workshop talking")
+
+    shell_code = (DOTNET / "Area11.Desktop/Views/ShellWindow.xaml.cs").read_text(encoding="utf-8-sig")
+
+    if '"Area11", MessageBoxButton.OK, MessageBoxImage.Warning' in shell_code:
+        fail("the guard's 'not allowed' box is captioned 'Area11' - it carries the shop's app name "
+             "(v0.69.0)")
+
+    REPORT.append("De-workshop: every window carries the shop's app name, no spec code, vendor name "
+                  "or workshop wording on the screen")
+
+
+# ---------------------------------------------------------------------------
+# Warn-once save: the Fields tab must actually warn (v0.70.0, owner's word)
+# ---------------------------------------------------------------------------
+def check_save_warning() -> None:
+    """The product form warns about the owner's necessary fields - and still saves.
+
+    The owner clicked "Mark required" and nothing happened: the policy only reached the file
+    import, and the selling price was not even in the catalog. Now the catalog holds the price
+    as necessary, the editor names the missing fields in a popup with a save-anyway choice,
+    and the service itself never blocks (that is the owner's chosen warn-once).
+    """
+    policy = (DOTNET / "Area11.Core/Services/NativeFieldPolicyService.cs").read_text(encoding="utf-8-sig")
+
+    if '"product.retail"' not in policy:
+        fail("the built-in field catalog lost the selling price - a product without a price "
+             "breaks the Counter total with no warning at save time")
+
+    if 'item.Key == "product.retail"' not in policy:
+        fail("the selling price no longer ships necessary - the owner's word is that a price "
+             "is expected unless he relaxes it himself")
+
+    products = (DOTNET / "Area11.Core/Services/ProductService.cs").read_text(encoding="utf-8-sig")
+
+    if "MissingRequiredLabels" not in products:
+        fail("ProductService lost MissingRequiredLabels - the editor popup would have nothing to name")
+
+    editor = (DOTNET / "Area11.Desktop/ViewModels/ProductsViewModel.cs").read_text(encoding="utf-8-sig")
+
+    if "MissingRequiredLabels(patch)" not in editor or "Save anyway?" not in editor:
+        fail("the product editor no longer warns about the necessary fields with a save-anyway "
+             "choice - the Fields tab would be a dead switch again")
+
+    fields = (DOTNET / "Area11.Desktop/ViewModels/NativeFieldsViewModel.cs").read_text(encoding="utf-8-sig")
+
+    if '"product.retail"' not in fields:
+        fail("the Fields tab status no longer counts the selling price as connected - it would "
+             "tell the owner his price rule is a mere preference")
+
+    REPORT.append("Warn-once save: the selling price ships necessary, the product form names what "
+                  "is missing with a save-anyway choice, and the service never blocks the save")
+
+
+# ---------------------------------------------------------------------------
+# Template conflict: DisplayMemberPath + ItemTemplate must never meet (v0.71.0)
+# ---------------------------------------------------------------------------
+def check_counter_search_trial() -> None:
+    """Trial B: reserved results pane, unchanged search safety and fixed actions; final choice pending."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(DOTNET / "Area11.Desktop/Views/PosView.xaml").getroot()
+    ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+    named = {node.get(xname): node for node in root.iter() if node.get(xname)}
+    parents = {child: parent for parent in root.iter() for child in parent}
+    results = named.get("SearchResultsPanel")
+    workspace = named.get("CounterWorkspace")
+    cart = named.get("CartPanel")
+    actions = named.get("CounterActions")
+    footer = named.get("CheckoutFooter")
+    if results is None or workspace is None or cart is None:
+        fail("Counter trial B: reserved search and cart panels must be named")
+    else:
+        if parents.get(results) is not workspace or parents.get(cart) is not workspace:
+            fail("Counter trial B: results and cart must share the bounded workspace")
+        if results.get("Grid.Column") != "0" or cart.get("Grid.Column") != "2":
+            fail("Counter trial B: results must be beside the cart, never on top of it")
+        if results.get("Visibility") is not None or results.get("Grid.ColumnSpan") is not None or results.get("Panel.ZIndex") is not None:
+            fail("Counter trial B: the search panel must stay reserved, not conditional or overlaid")
+        columns = workspace.find(ns + "Grid.ColumnDefinitions")
+        if columns is None or len(columns) != 3:
+            fail("Counter trial B: reserve narrow search / gap / wider cart columns")
+        elif [node.get("Width") for node in columns] != ["1*", "8", "2.4*"] or columns[0].get("MaxWidth") != "340":
+            fail("Counter trial B: search must remain narrower and capped, leaving most width to cart")
+        grids = [node for node in root.iter(ns + "DataGrid") if node.get("ItemsSource") == "{Binding Products}"]
+        if len(grids) != 1 or grids[0] not in list(results.iter()):
+            fail("Counter trial B: the only products grid must live inside the reserved pane")
+        elif grids[0].get("Visibility") != "{Binding IsSearchResultsOpen, Converter={StaticResource BoolToVis}}":
+            fail("Counter trial B: blank search must leave the reserved pane empty of products")
+        else:
+            templates = grids[0].find(ns + "DataGrid.Columns")
+            if templates is None or len(templates) != 1 or templates[0].tag != ns + "DataGridTemplateColumn":
+                fail("Counter trial B: narrow results need a single stacked-card column, not a wide table")
+        if named.get("SearchStandbyHint") is None:
+            fail("Counter trial B: the empty pane needs a search instruction")
+    if actions is None or footer is None or actions not in list(footer.iter()):
+        fail("Counter trial B: compact actions must remain in the fixed footer")
+    else:
+        for command in ["HoldCommand", "SaveDraftCommand", "DraftsCommand", "ToggleParkedCartsCommand", "PrintLastCommand", "ToggleCheckoutDetailsCommand"]:
+            if not any(node.get("Command") == "{Binding " + command + "}" for node in actions.iter()):
+                fail("Counter trial B: missing fixed action " + command)
+        node = actions
+        while node in parents:
+            node = parents[node]
+            if node.tag == ns + "ScrollViewer": fail("Counter trial B: routine buttons must not scroll away")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    filter_code = vm.split("private void FilterProducts()", 1)[1].split("private void ScanBarcode()", 1)[0]
+    for needle in ["if (term.Length == 0)", "SelectedProduct = null;", "IsSearchResultsOpen = false;", "return;", "IsSearchResultsOpen = true;", "PackagingPolicy.Matches(product, term, codes)", "Fuzzy.Rank"]:
+        if needle not in filter_code: fail("Counter trial B: missing blank/exact/fuzzy search rule " + needle)
+    if filter_code.index("if (term.Length == 0)") > filter_code.index("foreach (var product in _catalog)"):
+        fail("Counter trial B: blank search must return before iterating the catalog")
+    add_code = vm.split("private void AddToCart()", 1)[1].split("private void RemoveLast()", 1)[0]
+    for needle in ['SearchText = string.Empty;', 'SelectedProduct = null;', 'IsSearchResultsOpen = false;']:
+        if needle not in add_code: fail("Counter trial B: successful add must reset search: " + needle)
+    if "if (IsSplit) ShowCheckoutDetails = true;" not in vm:
+        fail("Counter trial B: split inputs must open when split is selected")
+    REPORT.append("Counter trial B: blank search empty, reserved narrow results pane, compact fixed actions, optional side details")
+
+
+def check_counter_keyboard_phase_one() -> None:
+    """Source contracts only; Windows input routing and layout still need PT-20."""
+    root = ET.parse(DOTNET / "Area11.Desktop/Views/PosView.xaml").getroot()
+    ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+    xkey = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
+    named = {node.get(xname): node for node in root.iter() if node.get(xname)}
+    for name in ["SearchEntryPanel", "SearchResultsPanel", "CartPanel", "CheckoutDetailsPanel",
+                 "ParkedCartsPanel", "CheckoutFields", "CheckoutMoney", "CounterActions",
+                 "MedicineSearchBox", "UnitPicker", "AddQuantityBox", "CustomerPicker", "CashReceivedBox"]:
+        if name not in named: fail("Counter phase 1: missing keyboard section/anchor " + name)
+    if root.get("Loaded") != "OnCounterLoaded": fail("Counter phase 1: initial search focus must be wired")
+    for node in root.iter(ns + "TextBlock"):
+        if node.get("Text") == "{DynamicResource AppLabel.counter}" or "{Binding CashierName" in node.get("Text", ""):
+            fail("Counter phase 1: duplicate Counter/cashier header must not return")
+    matches = named.get("SearchMatchesGrid")
+    if matches is None or matches.get("PreviewMouseDoubleClick") != "OnSearchMatchDoubleClick":
+        fail("Counter phase 1: double-click Add must be wired to the results grid")
+    search = named.get("MedicineSearchBox")
+    if search is None or not any(node.get("Key") == "Enter" and node.get("Command") == "{Binding ScanCommand}" for node in search.iter()):
+        fail("Counter phase 1: search Enter must remain exact-barcode scan")
+    actions = named.get("CounterActions")
+    if actions is None or not any(node.get("Command") == "{Binding RefreshCommand}" for node in actions.iter()):
+        fail("Counter phase 1: Refresh must remain accessible without the old heading")
+    elif not all(node.get("Style") == "{StaticResource CounterActionButton}" for node in actions.iter(ns + "Button")):
+        fail("Counter phase 1: footer buttons need the quiet rounded action style")
+    style = next((node for node in root.iter(ns + "Style") if node.get(xkey) == "CounterActionButton"), None)
+    if style is None or not any(node.get("CornerRadius") == "9" for node in style.iter()):
+        fail("Counter phase 1: missing softly rounded action template")
+    elif not any(node.get("Property") == "IsKeyboardFocused" for node in style.iter()):
+        fail("Counter phase 1: focused action needs a visible keyboard cue")
+    view = (DOTNET / "Area11.Desktop/Views/PosView.xaml.cs").read_text(encoding="utf-8-sig")
+    for needle in ["ModifierKeys.Shift", "MoveCounterSection(e.Key)", "CartGrid.CommitEdit", "IsDropDownOpen = false",
+                   "grid.CurrentCell = new DataGridCellInfo", "FirstGridCell(row)?.Focus()", "if (!e.IsRepeat) AddFocusedSearchMatch();",
+                   "section.IsAncestorOf(target)",
+                   "FindParent<DataGridRow>(source)", "FindParent<ButtonBase>(source) is not null",
+                   "ItemsControl.ItemsControlFromItemContainer(row), SearchMatchesGrid",
+                   "viewModel.AddCommand.Execute(null)", "viewModel.SearchText.Length != 0",
+                   "viewModel.IsBlocked", "Window.GetWindow(this)?.IsActive", "returnToSearch"]:
+        if needle not in view: fail("Counter phase 1: missing input safety contract " + needle)
+    REPORT.append("Counter phase 1: titleless Counter, quiet fixed actions, guarded initial/Add focus, section navigation and row-only Add gestures (Windows proof pending)")
+
+
+def check_counter_pricing_phase_two() -> None:
+    """Money regression tests are written in Core; pin WPF and alternate-write-path wiring too."""
+    core = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    model = (DOTNET / "Area11.Core/Models/SaleModels.cs").read_text(encoding="utf-8-sig")
+    policy = (DOTNET / "Area11.Core/Services/PricingAllowanceService.cs").read_text(encoding="utf-8-sig")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    settings = (DOTNET / "Area11.Core/Services/SettingsService.cs").read_text(encoding="utf-8-sig")
+    workbook = (DOTNET / "Area11.Core/Services/WorkbookService.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/PosView.xaml.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/PricingPhaseTwoTests.cs").read_text(encoding="utf-8-sig")
+    for needle in ['new PricingAllowanceService(_db, _audit, _log).Read(connection, user)',
+                   'billBasis != defaultBasis && !pricing.OverrideBasis',
+                   'mode == "manual" ? 0 : input.DiscountPercent',
+                   'PricingAllowanceService.CheckDiscount(pricing, lineBasis, linePercent)',
+                   'pricing.ManualReductionPercent', 'const bool blockBelowCost = true;',
+                   'line.GrossPaisa - line.LineCostPaisa', 'line.GrossPaisa - discount < line.LineCostPaisa',
+                   'input.DiscountPercent > 5 && !input.RetailDiscountConfirmed',
+                   'input.RetailDiscountConfirmed = false;', 'pricing_mode, discount_basis, discount_percent']:
+        if needle not in core: fail("Counter phase 2: missing Core pricing guard " + needle)
+    if 'user.Kind switch' in core:
+        fail("Counter phase 2: pricing caps must be per person, not the retired role-wide switch")
+    for needle in ['!actor.IsOwner', 'IsOwner: true, Active: true', 'ManualReductionPercent is < 0 or > 100',
+                   'oldValue: JsonSerializer.Serialize(before)', 'user_pricing_allowances']:
+        if needle not in policy: fail("Counter phase 2: missing owner-managed per-person policy " + needle)
+    for needle in ['JsonIgnore', 'RetailDiscountConfirmed', 'LineDiscountPercent', 'PricingMode', 'InputIndex']:
+        if needle not in model: fail("Counter phase 2: missing durable/ephemeral pricing distinction " + needle)
+    if 'key is "discount.billBasis" or "discount.blockBelowCost"' not in settings or 'key is "discount.billBasis" or "discount.blockBelowCost"' not in workbook:
+        fail("Counter phase 2: UI-only settings and workbook paths must not bypass pricing policy")
+    if 'Text("discount.billBasis", "profit")' not in settings or 'Only the owner can change the default discount basis.' not in settings:
+        fail("Counter phase 2: missing owner-only profit default")
+    for needle in ['EditCartLine(PosCartLine line)', 'window.ShowDialog();', 'if (!editor.Accepted) return;',
+                   'line.PricingMode == "normal"', 'ResetBillBasis();', 'RestoreBillBasis(input.DiscountBasis)',
+                   'RestoreBillBasis(cart.DiscountBasis)', 'input.RetailDiscountConfirmed = true;']:
+        if needle not in vm: fail("Counter phase 2: missing cart/editor/save state contract " + needle)
+    if 'OnCartLineDoubleClick' not in view or 'cartModel.EditCartLine(line)' not in view:
+        fail("Counter phase 2: cart double-click and selected-row Enter must reach the owned editor")
+    root = ET.parse(DOTNET / "Area11.Desktop/Views/PosView.xaml").getroot()
+    if not any(node.get("PreviewMouseDoubleClick") == "OnCartLineDoubleClick" for node in root.iter()):
+        fail("Counter phase 2: wire the cart editor gesture")
+    for needle in ['ExistingShopFutureBillsUseTheNewProfitDefault', 'ManualAndItemDiscountLinesAreExcludedFromBillDiscount',
+                   'ManualRateCannotBypassTheTwentyPercentReductionCap', 'ProfitDiscountUsesBothFefoBatchCosts',
+                   'ADiscountedPartialReturnUsesSavedNetNotTodaysBasis', 'ReopeningARetailDraftRequiresFreshSaveConfirmation']:
+        if needle not in tests: fail("Counter phase 2: missing named money regression " + needle)
+    REPORT.append("Counter phase 2: per-person owner-only limits, batch-profit/retail line and bill basis, manual exclusion, cost floor, ephemeral confirmation, owned editor and persisted hold/draft snapshots (Windows tests pending)")
+
+
+def check_counter_extra_discount_phase_three() -> None:
+    """Pin sale-only allowance, return policy B and display paths; NOT C#/WPF execution."""
+    def read(path: str) -> str:
+        return (DOTNET / path).read_text(encoding="utf-8-sig")
+    core = read("Area11.Core/Services/SaleService.cs")
+    vm = read("Area11.Desktop/ViewModels/PosViewModel.cs")
+    returns = read("Area11.Core/Services/ReturnService.cs")
+    policy = read("Area11.Core/Services/PricingAllowanceService.cs")
+    receipt = read("Area11.Core/Services/ReceiptService.cs")
+    book = read("Area11.Core/Services/BookCheckService.cs")
+    report = read("Area11.Core/Services/ReportService.cs")
+    migration = read("Area11.Core/Data/Migrations/036_sale_extra_discount.sql")
+    tests = read("Area11.Tests/ExtraDiscountTests.cs")
+    for needle in ['input.ExtraDiscountPaisa < 0', '!pricing.ExtraDiscount',
+                   'input.ExtraDiscountPaisa > pricing.ExtraLimitPaisa',
+                   'input.ExtraDiscountPaisa > Math.Max(0, preExtraTotal - costTotal)',
+                   'totalPaisa = preExtraTotal - input.ExtraDiscountPaisa;',
+                   'pre_extra_total_paisa, extra_discount_paisa', '"sale_extra_discount"']:
+        if needle not in core: fail("Counter phase 3: missing sale-level financial guard " + needle)
+    if core.index('var preExtraTotal = totalPaisa;') < core.index('Spread(lines, taxPaisa + roundPaisa - redeem.Paisa, totalPaisa);'):
+        fail("Counter phase 3: Extra Discount must be AFTER normal line allocation")
+    for call in re.findall(r'Spread\([^;]+;', core):
+        if 'ExtraDiscount' in call: fail("Counter phase 3: never spread Extra Discount into products")
+    if 'UPDATE sale_items' in migration or 'UPDATE sales' in migration:
+        fail("Counter phase 3: additive migration must preserve historical records, not fabricate snapshots")
+    for needle in ['extra_limit_paisa', 'extra_discount INTEGER NOT NULL DEFAULT 0', 'pre_extra_total_paisa INTEGER NULL']:
+        if needle not in migration: fail("Counter phase 3: missing safe schema default " + needle)
+    for needle in ['value.ExtraLimitPaisa < 0', 'extra_limit_paisa=excluded.extra_limit_paisa']:
+        if needle not in policy: fail("Counter phase 3: owner allowance must validate and persist " + needle)
+    for needle in ['input.ExtraDiscountPaisa = Money.ToPaisa(rupees)', '_appliedExtraDiscount = input.ExtraDiscountPaisa',
+                   '_appliedExtraDiscount = input.ExtraDiscountPaisa;', '_appliedExtraDiscount = cart.ExtraDiscountPaisa;',
+                   'Money.ToPaisa(extraEntry) != _appliedExtraDiscount', 'MessageBox.Show(owner,']:
+        if needle not in vm: fail("Counter phase 3: missing absolute apply/restore/confirmation wiring " + needle)
+    if '_appliedExtraDiscount +=' in vm: fail("Counter phase 3: Apply must replace, never accumulate")
+    for needle in ['Before Extra Discount', 'Pair("Extra Discount",', 'sale.ExtraDiscountPaisa > 0']:
+        if needle not in receipt: fail("Counter phase 3: receipt must expose separate final allowance " + needle)
+    for needle in ['sale.TotalPaisa - sale.NormalRefundedPaisa - sale.ProvisionalRefundedPaisa',
+                   'for (var index = lines.Count - 1;', 'Extra Discount and earlier refunds limit this bill',
+                   'sale.PaidPaisa - sale.CashRefundedPaisa']:
+        if needle not in returns: fail("Counter phase 3: missing approved policy-B refund/collection guard " + needle)
+    if 'SUM(si.line_total_paisa), 0) - s.extra_discount_paisa' not in book:
+        fail("Counter phase 3: BookCheck must reconcile unchanged items minus extra")
+    if 'Bill Extra Discount (not assigned to products)' not in report:
+        fail("Counter phase 3: category report must show separate unallocated allowance")
+    for needle in ['ReturnPolicyBFirst560Then540AndNoThirdRefund', 'SaleItemRowsAreNotReducedByExtra',
+                   'ExtraCannotTakeFinalBillBelowActualCostEvenForOwner', 'RevokedPermissionBetweenQuoteAndPostIsRechecked',
+                   'TooLittleCashIsNotAutomaticallyForgiven', 'ReportsProfitAndCategoriesReconcileWithoutProductAllocation']:
+        if needle not in tests: fail("Counter phase 3: missing named runtime regression " + needle)
+    REPORT.append("Counter phase 3: separate absolute sale allowance after points/rounding, per-person owner-set cap, immutable product amounts, receipt/report/book reconciliation and policy-B refund guards (Windows tests pending)")
+
+
+def check_counter_checkout() -> None:
+    """Desktop has no test reference: pin the bounded layout, shortcut and post-commit modal."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(DOTNET / "Area11.Desktop/Views/PosView.xaml").getroot()
+    ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+    parents = {child: parent for parent in root.iter() for child in parent}
+    named = {node.get(xname): node for node in root.iter() if node.get(xname)}
+    footer = named.get("CheckoutFooter")
+    button = named.get("CompleteSaleButton")
+    if footer is None or button is None:
+        fail("Counter checkout: fixed footer and completion button must be named")
+    else:
+        ancestors = []
+        node = button
+        while node in parents:
+            node = parents[node]
+            ancestors.append(node)
+        if footer not in ancestors or any(node.tag == ns + "ScrollViewer" for node in ancestors):
+            fail("Counter checkout: Complete sale must remain in the footer, outside scrolling content")
+        rows = parents[footer].find(ns + "Grid.RowDefinitions")
+        if rows is None or [row.get("Height") for row in rows] != ["Auto", "Auto", "*", "Auto"]:
+            fail("Counter checkout: the trial workspace must be a bounded star row, not overflowing Auto content")
+        if footer.get("Grid.Row") != "3" or button.get("Command") != "{Binding CompleteCommand}":
+            fail("Counter checkout: the fixed footer must invoke the existing sale command")
+        for binding in ["{Binding TotalText}", "{Binding ChangeText}", "{Binding TenderedText, UpdateSourceTrigger=PropertyChanged}", "{Binding StatusMessage}"]:
+            if not any(node.get("Text") == binding for node in footer.iter()):
+                fail("Counter checkout: missing fixed-footer money/status field: " + binding)
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/PosView.xaml.cs").read_text(encoding="utf-8-sig")
+    if root.get("PreviewKeyDown") != "OnCounterPreviewKeyDown":
+        fail("Counter checkout: connect the F4 preview handler")
+    for needle in ["Key.F4", "e.IsRepeat", "e.Handled = true", "CartGrid.CommitEdit", "viewModel.CompleteCommand.Execute(null)"]:
+        if needle not in view: fail("Counter checkout: missing F4 safeguard: " + needle)
+    for needle in ["if (_isCompletingSale) return;", "finally", "_isCompletingSale = false;", 'GetBool("sale.successPopup", true)', "var printOk = !AutoPrint || Print(_lastSaleId);", "SaleSuccessDoor.Show(_services, sale, printStatus)"]:
+        if needle not in vm: fail("Counter checkout: missing completion safeguard: " + needle)
+    if vm.index("SaleSuccessDoor.Show") < vm.index("var sale = result.Value;"):
+        fail("Counter checkout: success modal must follow a successful save")
+    door = (DOTNET / "Area11.Desktop/SaleSuccessDoor.cs").read_text(encoding="utf-8-sig")
+    if "window.Owner = owner" not in door or "window.ShowDialog();" not in door:
+        fail("Counter checkout: success must be an owned modal window")
+    popup = ET.parse(DOTNET / "Area11.Desktop/Views/SaleSuccessWindow.xaml").getroot()
+    for binding in ["{Binding TotalText}", "{Binding CashReceivedText}", "{Binding ChangeText}"]:
+        if not any(node.get("Text") == binding for node in popup.iter()):
+            fail("Counter checkout: missing committed success amount: " + binding)
+    REPORT.append("Counter checkout: fixed non-scrolling footer, bounded cart/options, F4 command, guarded post-save modal")
+
+
+def check_counter_availability() -> None:
+    """Counter popup wiring cannot be unit-tested by the Core-only test project."""
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    core = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    for needle in ["_services.Sales.CounterWarnings(input, _user)", "&& !_availabilityWarningShown",
+                   '_availabilityWarningShown = true;', '"Counter availability"',
+                   'MessageBoxButton.OK, MessageBoxImage.Warning']:
+        if needle not in vm:
+            fail("Counter availability: missing popup-once wiring: " + needle)
+    if vm.index('_availabilityWarningShown = true;') > vm.index('MessageBox.Show(string.Join'):
+        fail("Counter availability: set the once flag before the modal opens")
+    if len(re.findall(r'_availabilityWarningShown = false;\s*Cart.Clear\(\);', vm)) != vm.count('Cart.Clear();'):
+        fail("Counter availability: each new/cleared/restored cart must reset the popup")
+    if 'tierPrice <= 0 && lineInput.UnitPricePaisa <= 0' not in core:
+        fail("Counter availability: an owner/manager rate must work without a catalog rate")
+    for name in ['ReceiptService.cs', 'ReturnReceiptService.cs']:
+        text = (DOTNET / ('Area11.Core/Services/' + name)).read_text(encoding="utf-8-sig")
+        if 'CounterWarnings' in text or 'Counter availability' in text:
+            fail("Counter availability: warnings must never enter receipts")
+    REPORT.append("Counter availability: popup once per bill, reset on cart boundaries, no receipt wiring")
+
+
+def check_template_conflict() -> None:
+    """No list control sets both DisplayMemberPath and ItemTemplate.
+
+    WPF refuses that combination with an InvalidOperationException while the page is being
+    drawn, which the shop reads as "Purchase does not open". The Purchases picker died exactly
+    this way (owner screenshot, 12 Nov 2026): the photo template was added without removing the
+    old DisplayMemberPath. The template alone shows the label, so the path must stay away.
+    """
+    for path in sorted((DOTNET / "Area11.Desktop/Views").glob("*.xaml")):
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
+        index = 0
+        while index < len(lines):
+            match = re.match(r"\s*<(ComboBox|ListBox|ListView|ItemsControl)\b", lines[index])
+            if not match:
+                index += 1
+                continue
+            tag = match.group(1)
+            start = index
+            chunk = []
+            while index < len(lines):
+                chunk.append(lines[index])
+                if "/>" in lines[index]:
+                    break
+                if re.match(r"\s*</" + tag + r"\s*>", lines[index]):
+                    break
+                index += 1
+            text = "\n".join(chunk)
+            if "DisplayMemberPath" in text and "ItemTemplate" in text:
+                fail(f"{rel(path)}:{start + 1}: a {tag} sets both DisplayMemberPath and "
+                     "ItemTemplate - WPF refuses that pair and the page dies on open (v0.71.0)")
+            index += 1
+
+    REPORT.append("Template conflict: no list control sets DisplayMemberPath together with "
+                  "ItemTemplate, so no page can die on open this way")
 
 
 # ---------------------------------------------------------------------------
@@ -5520,6 +6082,846 @@ def _parameters(source: bytes, node) -> tuple[int, int, bool]:
         required += 1
 
     return required, total, variadic
+
+
+def check_photo_file_fault_boundaries() -> None:
+    """P41 lexical contracts only. NOT .NET/file-provider/WPF execution."""
+    photo = (DOTNET / 'Area11.Core/Services/PhotoService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/PhotoGalleryViewModel.cs').read_text()
+    tests = (DOTNET / 'Area11.Tests/PhotoFileFaultTests.cs').read_text()
+    def need(text, token):
+        if token not in text: FAILURES.append('P41 missing contract: ' + token)
+    copy = photo.split('internal static void CopyOwned(',1)[-1].split('internal static void DiscardCopy(',1)[0]
+    for token in ('ownedPath = null;', 'FileMode.CreateNew', 'FileShare.None', 'ownedPath = destination;',
+                  'new byte[64 * 1024]', 'source.Read(buffer, 0, buffer.Length)', 'read > limit - total',
+                  'output.Write(buffer, 0, read)', 'total == 0', 'output.Flush(flushToDisk: true)'):
+        need(copy, token)
+    if not (copy.find('FileMode.CreateNew') < copy.find('ownedPath = destination;') < copy.find('source.Read(') < copy.find('output.Write(')):
+        FAILURES.append('P41 exclusive ownership must precede reading/writing partial output')
+    cleanup = photo.split('internal static void DiscardCopy(',1)[-1].split('public ServiceResult SetProductCover(',1)[0]
+    for token in ('if (string.IsNullOrEmpty(path)) return;', 'if (!outcome.NoCommitConfirmed)',
+                  'retained for verification:', 'return;', 'File.Delete(path);', 'IOException or UnauthorizedAccessException', 'could not be removed'):
+        need(cleanup, token)
+    if not (cleanup.find('if (!outcome.NoCommitConfirmed)') < cleanup.find('retained for verification:') < cleanup.find('return;', cleanup.find('retained for verification:')) < cleanup.find('File.Delete(path);')):
+        FAILURES.append('P41 unknown copy must return before delete')
+    if 'new PhotoService' in cleanup: FAILURES.append('P41 cleanup must not instantiate photo folders')
+    add = photo.split('public ServiceResult<PhotoItem> Add(',1)[-1].split('internal string? ValidateSource(',1)[0]
+    for token in ('var outcome = new TransactionOutcome();', 'out copiedPath), outcome);',
+                  'DiscardCopy(copiedPath, outcome, _log);', 'NoCommitConfirmed = outcome.NoCommitConfirmed'):
+        need(add, token)
+    need(photo, 'Guid.NewGuid().ToString("N")')
+    if 'File.Copy(source, destination' in photo: FAILURES.append('P41 photo copy must be exclusively bounded/tracked')
+    for path, start, end, catches in (
+        ('ProductService.cs','public ServiceResult<int> Create(','public ServiceResult Update(',3),
+        ('PartnerService.cs','public ServiceResult<int> CreateCustomer(','public ServiceResult<CustomerEditResult> UpdateCustomer(',2),
+        ('PartnerService.cs','public ServiceResult<int> CreateSupplier(',None,2)):
+        source = (DOTNET / 'Area11.Core/Services' / path).read_text().split(start,1)[-1]
+        if end: source = source.split(end,1)[0]
+        for token in ('var outcome = new TransactionOutcome();', '}, outcome);', 'NoCommitConfirmed = outcome.NoCommitConfirmed'):
+            need(source, token)
+        if source.count('PhotoService.DiscardCopy(stagedCopy, outcome, _log);') != catches:
+            FAILURES.append('P41 parent cleanup must observe outcome: ' + start)
+        if 'Photos().DiscardCopy(' in source: FAILURES.append('P41 unsafe parent cleanup')
+    addvm = vm.split('public void AddFile(string path)',1)[-1].split('private void TakePhoto()',1)[0]
+    for token in ('if (!CanBeginAdd() || !RefreshAccess()) return;', '_addNeedsVerification = true;',
+                  'if (!added.Ok && added.NoCommitConfirmed) _addNeedsVerification = false;',
+                  'acknowledged = true;', 'if (!_lastLoadSucceeded)', 'if (!CanEdit || Selected?.Item.Id != added.Value.Id || !HasPreview)', 'catch (Exception exception)'):
+        need(addvm, token)
+    if not (addvm.find('_addNeedsVerification = true;') < addvm.find('_services.Photos.Add(') < addvm.find('acknowledged = true;') < addvm.find('Load();') < addvm.rfind('_addNeedsVerification = false;')):
+        FAILURES.append('P41 Add latch must surround service/ack/refresh')
+    if vm.count('_addNeedsVerification = false;') != 2: FAILURES.append('P41 Refresh/regrant must not release Add latch')
+    for token in ('CleanupRequiresPositiveNoCommitEvidence', 'CollisionNeverClaimsOrOverwritesExistingFile',
+                  'CopyFaultTracksPartialOwnedOutputForConfirmedRollbackCleanup', 'CleanupIoFailureIsLoggedNotThrown',
+                  'AuditFaultRollsBackRowsAndOnlyNewOwnedCopy', 'Assert.Equal(before, Counts(t));',
+                  '[InlineData(true, true, true, false)]', 'Assert.True(result.NoCommitConfirmed);'):
+        need(tests, token)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests)) != 28: FAILURES.append('P41 expected28 source cases')
+    need((DOTNET / 'Area11.Core/Properties/AssemblyInfo.cs').read_text(), 'InternalsVisibleTo("Area11.Tests")')
+    REPORT.append('P41 photo file faults: exclusive bounded owned-copy/partial tracking, observed parent outcomes, conservative cleanup and window-local Add latch;28 source cases UNRUN')
+
+
+def check_ledger_outcome_fault_boundaries() -> None:
+    """P42 lexical evidence only; does not execute services/UI/provider outcomes."""
+    def need(text, token):
+        if token not in text: FAILURES.append('P42 missing contract: ' + token)
+    for file, start, end, kind in (
+        ('CustomerLedgerService.cs','public ServiceResult<CollectionResult> Collect(', 'public ServiceResult<ReceiptDocument> Statement(', 'CollectionResult'),
+        ('SupplierLedgerService.cs','public ServiceResult<SupplierPayment> Pay(', 'public ServiceResult<SupplierReturnResult> Return(', 'SupplierPayment')):
+        source = (DOTNET / 'Area11.Core/Services' / file).read_text().split(start,1)[-1].split(end,1)[0]
+        for token in ('var outcome = new TransactionOutcome();', '}, outcome);', 'NoCommitConfirmed = true',
+                      'Error = outcome.NoCommitConfirmed ? exception.Message', 'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                      'Verify payment history, account and drawer before retrying.'):
+            need(source, token)
+        if 'Nothing was changed' in source: FAILURES.append('P42 unknown outcome must not promise no change: ' + file)
+        preflight = source.split('        try',1)[0]
+        if preflight.count('NoCommitConfirmed = true') != 2: FAILURES.append('P42 two definite ledger preflight refusals required')
+        if source.count('NoCommitConfirmed = outcome.NoCommitConfirmed') != 2: FAILURES.append('P42 both catch paths must expose observed outcome')
+    for who, method, guard, result, invoke, loaded, note in (
+        ('Customers','Collect','_collectionPosting','result','_services.Ledger.Collect(', '_lastCustomerLoadSucceeded','Note'),
+        ('Suppliers','Pay','_paymentPosting','result','_services.SupplierLedger.Pay(', '_lastSupplierLoadSucceeded','PayNote'),
+        ('Recovery','Receive','_receivePosting','collected','_services.Ledger.Collect(', '_reportLoaded','Note')):
+        vm = (DOTNET / ('Area11.Desktop/ViewModels/'+who+'ViewModel.cs')).read_text()
+        body = vm.split('private void '+method+'()',1)[-1].split('\n    private ',1)[0]
+        for token in ('private readonly PostingAttemptGuard '+guard+' = new();',): need(vm, token)
+        for token in ('if (!'+guard+'.Ready)', 'if (!'+guard+'.TryBegin()) return;',
+                      guard+'.ObserveFailure('+result+');', guard+'.AcknowledgeCommit();', guard+'.ObserveException();',
+                      guard+'.WasAcknowledged', guard+'.CompleteReset();', 'if (!'+loaded+')',
+                      'AmountText = string.Empty;', note+' = string.Empty;', 'Do not '+('pay' if who=='Suppliers' else 'receive')+' again;'):
+            need(body, token)
+        order = [body.find(token) for token in (guard+'.TryBegin()', invoke, guard+'.AcknowledgeCommit();', 'AmountText = string.Empty;', guard+'.CompleteReset();')]
+        if -1 in order or order != sorted(order): FAILURES.append('P42 guard/write/ack/reset order: ' + who)
+        if vm.count(guard+'.CompleteReset();') != 1: FAILURES.append('P42 Refresh/regrant must not reset guard: ' + who)
+        if body.count('AmountText = string.Empty;') < 2: FAILURES.append('P42 reload autofill must be consumed: ' + who)
+        reset = body.rfind(guard+'.CompleteReset();')
+        if body.rfind('SetStatus(',0,reset) < body.find(guard+'.AcknowledgeCommit();'): FAILURES.append('P42 complete reset must follow acknowledged status')
+    tests = (DOTNET / 'Area11.Tests/LedgerOutcomeFaultTests.cs').read_text()
+    for token in ('ConfirmedStageRollbackExplicitlyAllowsOneLocalRetry', 'Assert.True(result.NoCommitConfirmed);',
+                  'Assert.Equal(before, f.Snapshot());', 'DefiniteRefusalsAreNotAmbiguousAndLeaveBooksUnchanged',
+                  'DistinctLegitimatePartialPaymentsRemainAllowed', 'SyntheticGuardObservationsDoNotTreatUnknownAsNoCommit',
+                  '[InlineData("recovery", "ack-fault")]', 'drawer.ExpectedPaisa'):
+        need(tests, token)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests)) != 47: FAILURES.append('P42 requires47 source cases')
+    REPORT.append('P42 ledger observed no-commit verdicts and three local UI guards/acknowledged cleanup;47 source cases UNRUN,not provider/WPF/durable identity proof')
+
+
+def check_document_field_expense_reader() -> None:
+    """Narrow regression for the required reader argument; not a C# compilation."""
+    tests = (DOTNET / 'Area11.Tests/DocumentFieldTests.cs').read_text()
+    body = tests.split('public void TheExpenseList_CarriesTheAnswersLine()', 1)[-1].split('[Fact]', 1)[0]
+    for token in ('var cashOut = TestData.CashOut(test);', 'var rows = cashOut.List(TestData.Owner);',
+                  'Assert.Single(rows);', 'Assert.Contains("Approved by: Owner", rows[0].ExtraLabel);',
+                  'Assert.True(rows[0].HasExtra);'):
+        if token not in body: FAILURES.append('DocumentField expense-reader regression missing: ' + token)
+    service = (DOTNET / 'Area11.Core/Services/ExpenseService.cs').read_text()
+    if 'public List<CashOutRow> List(User? user, int limit = 200)' not in service:
+        FAILURES.append('Expense List must keep its explicitly required reader; do not add an actorless fallback')
+    factory = (DOTNET / 'Area11.Tests/TestData.cs').read_text()
+    if 'public static ExpenseService CashOut(TestDatabase test)' not in factory:
+        FAILURES.append('DocumentField cashOut fixture must remain an ExpenseService')
+    REPORT.append('DocumentField expense list: explicit Owner reader,required API argument and existing answer assertions retained;C# build still required')
+
+
+def check_windows_v1201_regressions() -> None:
+    """Owner's real 22 failures: fixture contracts only,not C# execution."""
+    def read(name): return (DOTNET / 'Area11.Tests' / name).read_text()
+    def body(name, method): return read(name).split('public void '+method+'(',1)[-1].split('\n    [',1)[0]
+    def need(text, token):
+        if token not in text: FAILURES.append('v0.120.1 regression missing: ' + token)
+    for method in ('ProfitGrantWithoutCustomersCannotReadLifetimeProfit','ProductsOnlyCanReadAndEditRepButNotCustomerSummaries'):
+        t = body('CustomerCurrentAccessTests.cs', method)
+        need(t, 'Grant(t, u, Modules.Customers, false);')
+        need(t, 'Assert.False(reps.ListDoctors(u).Ok);' if method.startswith('Products') else 'Assert.False(Reps(t).ListCustomerProfit(u).Ok);')
+    receipts = read('ReceiptTests.cs')
+    if re.search(r'test.Settings.Set\([^;]*, null\)', receipts): FAILURES.append('Receipt setup must not silently submit actorless Settings writes')
+    for token in ('Assert.True(test.Settings.Set("printer.width", 80, TestData.Owner).Ok);',
+                  'Assert.True(test.Settings.Set("store.name", "Al-Shifa Pharmacy", TestData.Owner).Ok);',
+                  'Assert.True(test.Settings.Set("printer.copies", 2, TestData.Owner).Ok);',
+                  'Assert.True(test.Settings.Set("receipt.showDiscount", false, TestData.Owner).Ok);',
+                  'Assert.Equal(48, Service(test).PaperWidth);', 'Assert.Equal(2, restarts);',
+                  'Assert.Contains("Al-Shifa Pharmacy", text);', 'Assert.DoesNotContain("Discount", text);'):
+        need(receipts, token)
+    split = read('SplitPaymentTests.cs')
+    if split.count('Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);') != 2:
+        FAILURES.append('Both split-credit fixtures must verify authorized blocking setting')
+    for token in ('Assert.True(test.Settings.Set("credit.managerCanOverride", false, TestData.Owner).Ok);',
+                  'Assert.True(test.Settings.Set("credit.managerCanOverride", true, TestData.Owner).Ok);',
+                  'Assert.False(sales.Create(again, manager).Ok);', 'Assert.True(byManager.Ok, byManager.Error);',
+                  'Assert.Equal(5000L, ok.Value!.DuePaisa);'):
+        need(split, token)
+    need(body('RecoveryTests.cs','TheListNeedsTheCustomersPermission_AndAStoredNoWins'), 'Report(TestData.AddUser(test, "manager"), Today)')
+    need(body('MasterFoundationTests.cs','MasterSettings_RefuseInvalidBulkFormatAndAutomaticInterval'), 'Assert.Equal(TestData.SeedOwnerName, audit.UserName);')
+    partner = body('PartnerTests.cs','ACashierCannotSendGoodsBackToAClaimingCompany')
+    for token in ('Assert.False(refused.Ok);','Assert.Contains("permission", refused.Error!, StringComparison.OrdinalIgnoreCase);','Assert.Equal(before, StockOf(test, productId));'):
+        need(partner, token)
+    supplier = body('SupplierLedgerTests.cs','ACashierCannotPayOrSendGoodsBack')
+    for token in ('var cashier = TestData.Cashier(test);','Modules.Suppliers, false).Ok);','Assert.False(paid.Ok);','Assert.False(returned.Ok);',
+                  'Assert.Equal(balance,','Assert.Equal(stock,','Assert.Equal(paymentCount,','Assert.Equal(before,'):
+        need(supplier, token)
+    counter = body('CounterPostingIntegrityTests.cs','ClosedOrUnreadableDrawerCannotPostAnyRows')
+    for token in ('var sales = TestData.Sales(f.T);','Assert.False(sales.Create(f.Bill(), TestData.Owner).Ok);','Assert.Equal(before, f.Snapshot());'):
+        need(counter, token)
+    if not 0 <= counter.find('var sales = TestData.Sales(f.T);') < counter.find('f.Execute(unreadable ?'):
+        FAILURES.append('Drawer helper must run BEFORE closing/removing the drawer')
+    need(body('AutomaticDraftPostingTests.cs','AnySuppliedDraftIntentCannotBecomeAnotherParkedCopy'), "status='posted',posted_document_id=-1,posted_at='2026-11-10 12:00:00'")
+    need(body('StockTests.cs','AManager_MayWriteOff_AButNeverEditsHistory'), 'var manager = TestData.AddUser(test, "manager");')
+    provisional = body('ProvisionalTests.cs','OnlyTheOwnerOrAManager_CanAttachOrCancel')
+    for token in ('var cashier = TestData.Cashier(test);','var manager = TestData.AddUser(test, "manager");','Assert.False(TestData.Provisionals(test).Cancel(', 'Assert.True(TestData.Provisionals(test).Link('): need(provisional, token)
+    purchase = read('PurchasePreparationTests.cs')
+    for token in ('record Fixture(PurchaseInput Input, int Draft, DraftService Drafts)', 'return new Fixture(input, saved.Value!.Id, drafts);',
+                  'var purchases = TestData.Purchases(t); var drafts = f.Drafts;', 'Assert.Equal(before, Snapshot(t));'):
+        need(purchase, token)
+    denied = purchase.split('private static void Denied(',1)[-1].split('[Fact]',1)[0]
+    if 'TestData.Drafts(t)' in denied: FAILURES.append('Owner denial helper must not construct an auto-opening drawer factory')
+    need(body('ShiftHandoverTests.cs','SomebodyWhoCannotWorkTheTill_CannotTakeTheDrawer'), 'Assert.Contains("permission", refused.Error!, StringComparison.OrdinalIgnoreCase);')
+    need(body('ShiftHandoverTests.cs','TheSlip_CarriesBothSignaturesAndFitsThirtyTwoColumns'), 'Assert.Contains("From: " + TestData.SeedOwnerName, text);')
+    pricing = body('PricingPhaseTwoTests.cs','RoleMismatchCannotBorrowStoredOwnerPricingRights')
+    for token in ('Assert.Contains("account has changed", quote.Error ?? string.Empty);','Assert.False(sales.Create(cart, actor).Ok);',
+                  'SELECT COUNT(*) FROM sales;', 'SELECT COUNT(*) FROM payments;'): need(pricing, token)
+    REPORT.append('v0.120.1 owner Windows22-failure fixture guards:checked Settings/current identities/explicit denials/stored names/pre-fault services/schema-valid marker;new C# rerun required')
+
+
+def check_permission_edit_boundaries() -> None:
+    """Lexical checked staff permission editor;not .NET/WPF/auth/provider certification."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Permission edit contract missing: ' + token)
+    def order(text, *tokens):
+        indices = [text.find(t) for t in tokens]
+        if -1 in indices or indices != sorted(indices): FAILURES.append('Permission edit ordering: ' + ' -> '.join(tokens))
+    service = read('Area11.Core/Services/PermissionService.cs')
+    load = service.split('public ServiceResult<PermissionEditForm> LoadEditForm(',1)[-1].split('private IReadOnlyDictionary<string, bool> ReadMap(',1)[0]
+    order(load, 'return _db.Snapshot(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+          'SELECT id, name, role, active FROM users WHERE id = @id;', 'Success(CaptureEdit(connection, target))')
+    need(load, 'ServiceResult<PermissionEditForm>.Fail(')
+    need(service, 'new PermissionEditForm(target.Id, target.Kind, map, EditConcurrency.Capture(_db, connection, "permissions", target.Id))',
+         '(target.IsOwner && !IsFinancialVisibility(module))', 'RoleDefault(target.Kind, module)',
+         'if (expected is null) throw new ValidationException(', 'EditConcurrency.Require(_db, connection, "permissions", userId, expected);',
+         'SetCore(actor, userId, module, allowed, null, checkedEdit: false)',
+         'SetCore(actor, userId, module, allowed, expected, checkedEdit: true)',
+         'ResetCore(actor, userId, null, checkedEdit: false)', 'ResetCore(actor, userId, expected, checkedEdit: true)')
+    for name, end, sql, action in [('SetCore', 'public ServiceResult ResetToRoleDefaults', 'INSERT INTO user_permissions', 'permission_change'),
+                                    ('ResetCore', 'private void RequireEditor', 'DELETE FROM user_permissions', 'permission_reset')]:
+        body = service.split('private ServiceResult ' + name + '(',1)[-1].split(end,1)[0]
+        order(body, 'var outcome = new TransactionOutcome();', 'return _db.Tx(connection =>',
+              'var owner = OwnerAccess.Require(_db, connection, actor);', 'if (checkedEdit) RequireEditor(connection, userId, expected);',
+              sql, '"' + action + '"', 'var form = CaptureEdit(connection, target);',
+              'PermissionEdit = form', '}, outcome);')
+        need(body, 'NoCommitConfirmed = outcome.NoCommitConfirmed', 'unconfirmed. Reload')
+    capture = read('Area11.Core/Services/EditConcurrency.cs')
+    need(capture, '"permissions" => null,', 'if (scope == "permissions")',
+         'SELECT id,role,active FROM users WHERE id=@id;', 'SELECT module_key,allowed FROM user_permissions WHERE user_id=@id ORDER BY module_key;')
+    model = read('Area11.Core/Models/PermissionEditForm.cs')
+    need(model, 'new ReadOnlyDictionary<string, bool>', '[System.Text.Json.Serialization.JsonIgnore]\n    public EditVersion EditVersion { get; }')
+    need(read('Area11.Core/Utils/ServiceResult.cs'), '[System.Text.Json.Serialization.JsonIgnore]\n    public Area11.Core.Models.PermissionEditForm? PermissionEdit { get; init; }')
+    vm = read('Area11.Desktop/ViewModels/SettingsViewModel.cs')
+    need(vm, 'private PermissionEditForm? _permissionEdit;', 'private bool _savingPermission;',
+         '_services.Permissions.LoadEditForm(_user, _selectedUser.Id)', 'ShowPermissions(loaded.Value);', 'var editable = form.Role != UserRole.Owner && CanManageStaff;',
+         '_services.Permissions.ResetToRoleDefaults(_user, target.Id, form.EditVersion)',
+         '_services.Permissions.Set(_user, target.Id, toggle.Module, toggle.Allowed, form.EditVersion)',
+         'if (_savingPermission || _savingStaff) { RestorePermissionToggle(toggle); return; }', 'try { toggle.Allowed = _permissionEdit.Values[toggle.Module]; }')
+    ui = vm.split('private void SavePermissionChange(',1)[-1].split('// ----------------------------- Helpers',1)[0]
+    order(ui, 'if (_savingPermission || _savingStaff) return;', 'var form = _permissionEdit;', '_savingPermission = true;',
+          '_services.Permissions.ResetToRoleDefaults(', 'acknowledged = true;', '_permissionEdit = result.PermissionEdit;',
+          'ShowPermissions(_permissionEdit);')
+    need(ui, 'if (!result.NoCommitConfirmed) { _permissionEdit = null; ClearPermissionRows(); }',
+         'SAVED. Permissions were stored but the page could not refresh.', 'finally { _savingPermission = false; _services.NotifyHistoryAccessChanged(); }')
+    if 'LoadPermissions();' in ui or 'LoadEditForm(' in ui: FAILURES.append('Permission save/reset must not rebase through a new read')
+    need(vm.split('private void ClearStaffData()',1)[-1].split('private void LoadPermissions()',1)[0], '_permissionEdit = null;')
+    tests = read('Area11.Tests/PermissionEditConcurrencyTests.cs')
+    need(tests, 'StaleResetCannotDeleteANewerPermissionGrant', 'AnotherModuleChangeAlsoInvalidatesTheWholeLoadedList',
+         'FailedReadIsNotASuccessfulDefaultPermissionEditor', 'DeferredCommitFailureCannotReturnASuccessTokenOrSafeRetryVerdict',
+         'OwnerFinancialCheckboxesRemainIndependentButOtherOwnerGrantsAndResetStayProtected')
+    if tests.count('[Fact]') != 18 or tests.count('[InlineData(') != 6: FAILURES.append('Permission editor needs24 written additive cases')
+    REPORT.append('Part5.1 Permissions:explicit coherent map/full relevant baseline/checked Set+Reset/exact handoff/unknown UI invalidation;24 written cases NOT runtime/all imperative writers/Settings closure')
+
+
+def check_workbook_settings_edit_boundaries() -> None:
+    """Lexical workbook Settings checks;NOT C#/provider/Excel/WPF/durable request identity."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Workbook Settings contract missing: ' + token)
+    def order(text, *tokens):
+        indices = [text.find(t) for t in tokens]
+        if -1 in indices or indices != sorted(indices): FAILURES.append('Workbook Settings ordering: ' + ' -> '.join(tokens))
+    workbook = read('Area11.Core/Services/WorkbookService.cs')
+    export = workbook.split('public ServiceResult<byte[]> ExportAll(',1)[-1].split('public ServiceResult<BulkUpdatePreview> PreviewBulk(',1)[0]
+    preview = workbook.split('public ServiceResult<BulkUpdatePreview> PreviewBulk(',1)[-1].split('public ServiceResult<BulkUpdateOutcome> ApplyBulk(',1)[0]
+    need(export, 'return _db.Snapshot(connection =>')
+    need(preview, 'return _db.Snapshot(connection =>', 'SourceDatabase = _db',
+         '_settings.LoadEditForm(user, SettingsService.WorkbookEditKeys(preview.SettingValues.Keys))', 'preview.SettingsEdit = loaded.Value;')
+    write = workbook.split('private ServiceResult<BulkUpdateOutcome> ApplyBulkOnce(',1)[-1].split('// ============================== Preview: data sheets',1)[0]
+    need(workbook, 'lock (preview) return ApplyBulkOnce(user, preview);', '_settings.PrepareBulk(values, connection);')
+    need(write, 'if (preview.ApplyBlocked)', 'if (hasSettings && !ReferenceEquals(preview.SourceDatabase, _db))',
+         'var observation = new TransactionOutcome();', '}, observation);',
+         'if (observation.NoCommitConfirmed) preview.ApplyBlocked = false;', 'NoCommitConfirmed = observation.NoCommitConfirmed',
+         'if (committed && applied is not null)', 'SAVED. The workbook was applied but local refresh failed.')
+    order(write, 'preview.ApplyBlocked = true;', 'applied = _db.Tx(connection =>',
+          '_settings.RequireBulkWriter(connection, user, preview.SettingValues.Keys)',
+          '_settings.RequireWorkbookEdit(connection, preview.SettingsEdit, preview.SettingValues.Keys)',
+          '_settings.PrepareBulk(preview.SettingValues, connection)', 'VerifyCurrentRow(connection, record);',
+          'var sql = $"UPDATE', '_db.Execute(connection, sql, parameters);', '}, observation);', 'committed = true;', '_settings.Reload();')
+    setting_preview = workbook.split('private void PreviewSettings(',1)[-1].split('private static object ParseSetting',1)[0]
+    if '_settings.Reload();' in setting_preview: FAILURES.append('Workbook preview must not validate through shared Settings cache')
+    settings = read('Area11.Core/Services/SettingsService.cs')
+    dependencies = settings.split('internal static IEnumerable<string> WorkbookEditKeys(',1)[-1].split('// Preflight before icon file I/O',1)[0]
+    need(dependencies, 'selected.UnionWith(new[] { "discount.maxPercentCashier", "discount.maxPercentManager" });',
+         'selected.UnionWith(new[] { "supplier.returnCutoffDays", "supplier.returnAlertDays" });',
+         'if (expected is null)', 'RequireEdit(connection, expected, WorkbookEditKeys(keys));')
+    prepare = settings.split('internal ServiceResult<IReadOnlyDictionary<string, string>> PrepareBulk(',1)[-1].split('private static string TextValue',1)[0]
+    need(prepare, 'SqliteConnection? connection = null', 'Guard(pair.Key, pair.Value, values, connection)')
+    guard = settings.split('private string? Guard(',1)[-1].split('private static double? ToNumber',1)[0]
+    need(guard, 'if (connection is null) return GetDouble(otherKey, fallback);',
+         '_db.QuerySingle<string>(connection, "SELECT value FROM settings WHERE key=@key;", new { key = otherKey })')
+    need(read('Area11.Core/Models/WorkbookModels.cs'), 'internal SettingsEditForm? SettingsEdit { get; set; }', 'internal bool ApplyBlocked { get; set; }')
+    vm = read('Area11.Desktop/ViewModels/ImportExportViewModel.cs')
+    need(vm, 'private readonly PostingAttemptGuard _bulkApplyAttempt = new();', 'if (!_bulkApplyAttempt.Ready)',
+         'if (!_bulkApplyAttempt.TryBegin())', '_bulkApplyAttempt.ObserveFailure(result);', '_bulkApplyAttempt.ObserveException();',
+         'SAVED. Workbook applied but the page could not refresh.')
+    ui = vm.split('private void ApplyBulk()',1)[-1].split('private void ClearBulk()',1)[0]
+    order(ui, '_services.Workbooks.ApplyBulk(_user, _bulkPreview)', '_bulkApplyAttempt.AcknowledgeCommit();',
+          'ClearBulk();', 'SetStatus(result.Value.SummaryText', '_bulkApplyAttempt.CompleteReset();')
+    if '_bulkApplyAttempt' in vm.split('private void ClearBulk()',1)[-1].split('private void RaiseBulkState()',1)[0]:
+        FAILURES.append('Workbook clearing must not release an unknown/ack-failed guard')
+    tests = read('Area11.Tests/WorkbookSettingsConcurrencyTests.cs')
+    need(tests, 'UntouchedValidationPartnerChangesInvalidateTheReviewedSettings',
+         'ConcurrentEditedSettingRefusesTheWholeMixedWorkbook', 'PreviewValidatesAgainstItsDatabaseSnapshotNotAnOldSharedCache',
+         'AuditFailureRollsBackAndAllowsTheSameReviewedPlanToRetry', 'DeferredCommitFailureDoesNotPromiseRollbackOrPermitPlanReuse')
+    if tests.count('[Fact]') != 9 or tests.count('[InlineData(') != 4: FAILURES.append('Workbook Settings needs13 additive C# cases')
+    REPORT.append('Part5.1 Workbook Settings:coherent export/preview,checked dependencies/current-Tx preparation,observed Apply/plan+UI latch;13 written cases NOT runtime/remaining bulk/Settings closure')
+
+
+def check_icon_edit_boundaries() -> None:
+    """Icon lexical contracts only;not codec,provider/filesystem durability or WPF proof."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Icon edit contract missing: ' + token)
+    def order(text, *tokens):
+        indices = [text.find(t) for t in tokens]
+        if -1 in indices or indices != sorted(indices): FAILURES.append('Icon edit ordering: ' + ' -> '.join(tokens))
+    core = read('Area11.Core/Services/IconAssetService.cs')
+    need(core, 'public const string Key = "appearance.iconFileName";', 'public const int MaximumBytes = 2 * 1024 * 1024;',
+         'bytes.Length < 6 || bytes.Length > MaximumBytes', 'var content = (byte[])bytes.Clone();',
+         'content[0] != 0 || content[1] != 0 || content[2] != 1 || content[3] != 0', '(content[4] == 0 && content[5] == 0)',
+         'var name = "area11-icon-" + Guid.NewGuid().ToString("N") + ".ico";',
+         'if (result.NoCommitConfirmed) Discard(destination);',
+         'if (created && !writerStarted && destination is not null) Discard(destination);',
+         'else if (created) _log.Info("Unconfirmed icon save;retain copied file for verification:',
+         'NoCommitConfirmed = !writerStarted', 'FileMode.CreateNew, FileAccess.Write, FileShare.None',
+         'file.Flush(flushToDisk: true)', 'catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)')
+    choose = core.split('public ServiceResult Choose(',1)[-1].split('public ServiceResult Reset(',1)[0]
+    order(choose, '_settings.CheckIconEdit(owner, expected)', 'Directory.CreateDirectory(_folder)', '_files.CreateNew(destination)',
+          'created = true;', 'output.Write(content, 0, content.Length);', '_files.Flush(output);',
+          'writerStarted = true;', '_settings.Set(Key, name, owner, expected)', 'if (result.NoCommitConfirmed) Discard(destination);', 'return result;')
+    reset = core.split('public ServiceResult Reset(',1)[-1].split('private void Discard(',1)[0]
+    order(reset, '_settings.CheckIconEdit(owner, expected)', '_settings.Set(Key, string.Empty, owner, expected)')
+    if 'Delete(' in reset or 'Discard(' in reset: FAILURES.append('Icon reset must retain old assets')
+    settings = read('Area11.Core/Services/SettingsService.cs')
+    preflight = settings.split('internal ServiceResult CheckIconEdit(',1)[-1].split('internal bool HardwareBaselineRequired',1)[0]
+    order(preflight, '_db.Tx(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+          'RequireWriter(connection, actor, new[] { IconAssetService.Key });', 'if (expected is null)',
+          'RequireEdit(connection, expected, new[] { IconAssetService.Key });')
+    if 'INSERT INTO' in preflight or '_db.Execute(' in preflight: FAILURES.append('Icon preflight must not change shop data')
+    desktop = read('Area11.Desktop/IconAssets.cs')
+    need(desktop, 'bytes = ReadBounded(source);', 'Decode(bytes);', '.Choose(owner, bytes, expected)', '.Reset(owner, expected)',
+         'return ApplySaved(services, result);', 'if (!result.Ok) return result;', 'try { Apply(services); }',
+         'Ok = true, SettingsEdit = result.SettingsEdit', 'SAVED. The icon could not be displayed.',
+         'MaximumBytes + 1L - buffer.Length', 'if (buffer.Length > MaximumBytes)', 'icon = Decode(ReadBounded(path));')
+    if 'File.ReadAllBytes(' in desktop or 'File.Delete(' in desktop or 'Settings.Set(' in desktop:
+        FAILURES.append('Icon desktop must not bypass bounded read/checked file service')
+    vm = read('Area11.Desktop/ViewModels/SettingsViewModel.cs')
+    need(vm.split('private static readonly string[] FormKeys',1)[-1].split('private static readonly string[] CloudFormKeys',1)[0], 'IconAssetService.Key,')
+    ui = vm.split('private void ChangeAppIcon(',1)[-1].split('/// <summary>Takes the saved key',1)[0]
+    order(ui, 'if (_changingIcon) return;', 'var form = _editForm;', 'if (form is null)', '_changingIcon = true;',
+          'dialog.ShowDialog()', 'IconAssets.Reset(_services, _user, form)', 'acknowledged = true;', '_editForm = result.SettingsEdit;')
+    need(ui, 'IconAssets.Choose(_services, _user, source, form)', 'if (!result.NoCommitConfirmed) _editForm = null;',
+         'result.Warnings.Count > 0', 'SAVED. The icon was stored but the page could not refresh.', 'finally { _changingIcon = false; }')
+    for method in ('private void Load()', 'private void Save()'):
+        need(vm.split(method,1)[-1].split('\n    }',1)[0], 'if (_changingIcon) return;')
+    tests = read('Area11.Tests/IconAssetConcurrencyTests.cs')
+    need(tests, 'TwoLoadedChoicesCannotOverwriteTheFirstSavedIcon', 'OldResetCannotClearTheNewlySelectedIcon',
+         'CopyFaultRemovesOnlyItsOwnedFileBeforeAnySettingWrite', 'CollisionNeverDeletesOrOverwritesThePreexistingFile',
+         'AuditFaultRollsBackPointerAndRemovesOnlyTheNewOwnedCopy', 'DeferredCommitFailureRetainsTheOwnedFileWithoutClaimingSafeRetry',
+         'IconHandoffDoesNotBlessAStaleUntouchedMainSetting', 'ConcurrentChangeAfterCopyIsComparedAgainAndNewCopyIsDiscarded')
+    if tests.count('[Fact]') != 17 or tests.count('[InlineData(') != 6: FAILURES.append('Icon needs23 additive written C# cases')
+    REPORT.append('Part5.1 Icon:checked Choose/Reset,owned exclusive bounded copy,rollback-only cleanup/unknown retention,exact partial handoff;23 written cases NOT runtime/codec/cross-resource atomicity/Settings closure')
+
+
+def check_hardware_edit_boundaries() -> None:
+    """Hardware source structure only;not provider,auth,WPF or physical-printer proof."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Hardware edit contract missing: ' + token)
+    def order(text, *tokens):
+        indices = [text.find(t) for t in tokens]
+        if -1 in indices or indices != sorted(indices): FAILURES.append('Hardware edit ordering: ' + ' -> '.join(tokens))
+    hardware = read('Area11.Core/Services/HardwareService.cs')
+    need(hardware, 'internal static readonly string[] EditKeys = { SettingAt, SettingBy, SettingNote, SettingWidth, SettingPassed,',
+         '"printer.name", "printer.width", "printer.copies", "printer.autoCut"',
+         '_settings.LoadEditForm(user, EditKeys)', 'report.SettingsEdit = form;', 'var report = Build(form);',
+         '_settings.LoadEditForm(user, EditKeys.Concat(new[] { "store.name" }))', 'var report = Build(loaded.Value);',
+         'var report = Build(expected);', 'if (_settings.HardwareBaselineRequired)',
+         '_settings.SaveHardwareTest(user, report, expected)', 'NoCommitConfirmed = saved.NoCommitConfirmed',
+         'report.SettingsEdit = saved.SettingsEdit;', 'SettingsEditForm? expected = null',
+         '_settings.Set("printer.name", wanted, user, expected)', 'SettingsEdit = saved.SettingsEdit')
+    if 'SetUiOnly(' in hardware or 'RecordStandalone(' in hardware: FAILURES.append('Hardware record must not use independent writes/audit')
+    build = hardware.split('private HardwareReport Build(', 1)[-1].split('private static string Ruler(', 1)[0]
+    need(build, 'SettingsEditForm form', 'form.GetInt("printer.width", 58)', 'form.GetString("printer.name")',
+         'form.GetInt("printer.copies", 1)', 'form.GetBool("printer.autoCut", true)')
+    if '_settings.Get' in build: FAILURES.append('Hardware report must not mix the settings cache into its snapshot')
+    settings = read('Area11.Core/Services/SettingsService.cs')
+    need(settings, 'internal bool HardwareBaselineRequired => _db.Sessions.Enabled;')
+    write = settings.split('internal ServiceResult SaveHardwareTest(',1)[-1].split('internal ServiceResult SaveRecoveryHash',1)[0]
+    need(write, 'var outcome = new TransactionOutcome();', '}, outcome);', 'NoCommitConfirmed = !committed && outcome.NoCommitConfirmed',
+         'lock (_gate) foreach (var pair in prepared) _cache[pair.Key] = pair.Value;',
+         'HardwareService.SettingAt', 'HardwareService.SettingBy', 'HardwareService.SettingNote', 'HardwareService.SettingWidth', 'HardwareService.SettingPassed')
+    order(write, 'var next = _db.Tx(connection =>', 'var writer = RequireWriter(connection, actor, HardwareService.EditKeys);',
+          'RequireEdit(connection, expected, HardwareService.EditKeys);', 'INSERT INTO settings',
+          '_audit.Record(connection, writer, Modules.Settings, "hardware_test", details: report.SummaryText);',
+          'return expected.WithSaved(prepared, baselines, null);', '}, outcome);', 'committed = true;',
+          'return new ServiceResult { Ok = true, SettingsEdit = next };')
+    need(read('Area11.Core/Models/HardwareModels.cs'), '[System.Text.Json.Serialization.JsonIgnore]\n    public SettingsEditForm? SettingsEdit { get; internal set; }')
+    vm = read('Area11.Desktop/ViewModels/HardwareViewModel.cs')
+    need(vm, 'private SettingsEditForm? _edit;', 'private bool _saving;',
+         '_services.Hardware.ChoosePrinter(_user, wanted, _edit)', '_services.Hardware.Save(_user, passed, NoteText, _edit)',
+         'if (!saved.NoCommitConfirmed) _edit = null;', 'finally { _saving = false; }',
+         'SAVED. The test was stored but the page could not refresh.', 'SAVED. Printer selection stored but the page could not refresh.')
+    load = vm.split('public void Load()',1)[-1].split('private void Recount()',1)[0]
+    order(load, 'if (_saving) return;', '_edit = null;', 'Rows.Clear();', 'NoteText = string.Empty;', '_services.Hardware.Load(_user)', '_edit = report.SettingsEdit;')
+    save = vm.split('private void Save()',1)[-1].split('private void SetStatus(',1)[0]
+    order(save, 'if (_saving) return;', 'if (_edit is null)', '_saving = true;', '_services.Hardware.Save(',
+          'acknowledged = true;', '_edit = saved.Value.SettingsEdit;', 'LastRunText = report.LastRunLabel;')
+    if 'Load();' in save: FAILURES.append('Hardware Save must not silently rebase through Load')
+    tests = read('Area11.Tests/HardwareEditConcurrencyTests.cs')
+    need(tests, 'OldHardwareFormCannotOverwriteTheOtherRecordedTest', 'EveryRecordAndPrinterDependencyIsCompared',
+         'AuditFaultRollsBackAllFiveValuesAndAllowsReviewedRetry', 'CurrentDatabaseReadDoesNotUseTheOldSettingsCache',
+         'PrinterChoiceDoesNotRebaseUntouchedStaleHardwareFields', 'EnabledHostRequiresLoadedBaselineForRecordAndPrinterChoice')
+    if tests.count('[Fact]') != 11 or tests.count('[InlineData(') != 9: FAILURES.append('Hardware needs20 additive written C# cases')
+    REPORT.append('Part5.1 Hardware:coherent form/record+printer dependencies/one checked Tx+audit/exact handoff;20 written cases NOT runtime/physical test/full Settings closure')
+
+
+def check_schedule_pricing_edit_boundaries() -> None:
+    """Part5.1 lexical coverage only;not .NET/provider/UI or real backup evidence."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Schedule/pricing edit contract missing: ' + token)
+    def order(text, *tokens):
+        ix = [text.find(t) for t in tokens]
+        if -1 in ix or ix != sorted(ix): FAILURES.append('Schedule/pricing ordering: ' + ' -> '.join(tokens))
+    backup = read('Area11.Desktop/ViewModels/BackupViewModel.cs')
+    need(backup, 'private SettingsEditForm? _scheduleForm;', 'private bool _savingSchedule;',
+         'private static readonly string[] ScheduleKeys = { "backup.autoEnabled", "backup.everyHours", "backup.keep" };',
+         '_services.Settings.LoadEditForm(_user, ScheduleKeys)', 'ShowSchedule(_scheduleForm);',
+         'EveryHoursText = KeepText = string.Empty;', 'if (_scheduleForm is null)',
+         'if (_savingSchedule) return;', 'finally { _savingSchedule = false; }',
+         '_services.Settings.SaveEditForm(values, _user, _scheduleForm)',
+         'if (!result.NoCommitConfirmed) _scheduleForm = null;',
+         'SAVED. The schedule was stored but the page could not refresh.')
+    body = backup.split('private void SaveScheduleOnce(',1)[-1].split('private void OpenFolder()',1)[0]
+    order(body, '_services.Settings.SaveEditForm(', 'if (!result.Ok)', 'saved = true;',
+          '_scheduleForm = result.SettingsEdit;', 'ShowSchedule(_scheduleForm);', '_services.Backup.RunAutomaticIfDue();')
+    if 'Load();' in body or 'LoadEditForm(' in body: FAILURES.append('Schedule save must not silently load/rebase another writer state')
+    for token in ('backup.AutomaticEnabled', 'backup.EveryHours', 'backup.KeepCount'):
+        if token in backup: FAILURES.append('Schedule editor must not load cached fields: ' + token)
+    capture = read('Area11.Core/Services/EditConcurrency.cs')
+    need(capture, '"pricing" => null,', 'if (scope == "pricing")',
+         'SELECT id,role,active FROM users WHERE id=@id;', 'SELECT * FROM user_pricing_allowances WHERE user_id=@id;')
+    pricing = read('Area11.Core/Services/PricingAllowanceService.cs')
+    owner_read = pricing.split('public PricingAllowance ForUser(User actor, User target)',1)[-1].split('public PricingAllowance Read(',1)[0]
+    order(owner_read, 'return _db.Snapshot(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+          'var allowance = ReadTarget(connection, target);', 'allowance.EditVersion = EditConcurrency.Capture')
+    need(pricing, 'return _db.Snapshot(connection => Read(connection, user));')
+    write = pricing.split('public ServiceResult Save(',1)[-1].split('public static string Basis',1)[0]
+    need(write, 'EditVersion? expected = null', '!actor.Active || !actor.IsOwner || owner is not { IsOwner: true, Active: true }',
+         'var outcome = new TransactionOutcome();', '}, outcome);', 'NoCommitConfirmed = outcome.NoCommitConfirmed')
+    order(write, '_db.Sessions.Require(actor);', 'Only the owner can change pricing permissions.',
+          'EditConcurrency.Require(_db, connection, "pricing", value.UserId, expected);',
+          'var before = ReadTarget(connection, target);', 'INSERT INTO user_pricing_allowances',
+          '_audit.Record(connection, owner, "Users",', 'EditVersion = EditConcurrency.Capture(_db, connection, "pricing", value.UserId)', '}, outcome);')
+    need(read('Area11.Core/Models/PricingModels.cs'), '[System.Text.Json.Serialization.JsonIgnore]\n    public EditVersion? EditVersion { get; internal set; }')
+    vm = read('Area11.Desktop/ViewModels/SettingsViewModel.cs')
+    need(vm, 'private EditVersion? _pricingVersion;', '_pricingVersion = allowance.EditVersion;',
+         'if (_pricingVersion is null)', '}, _pricingVersion);', 'if (result.Ok) _pricingVersion = result.EditVersion;',
+         'else if (!result.NoCommitConfirmed) _pricingVersion = null;')
+    need(vm.split('private void ClearPricing()',1)[-1].split('private void ClearStaffData()',1)[0], '_pricingVersion = null;')
+    tests = read('Area11.Tests/SettingsSchedulePricingConcurrencyTests.cs')
+    need(tests, 'AnotherScheduleEditRefusesTheEntireOldSchedule', 'BackupOnlyGranteeCanLoadAndSaveWithoutSettingsModule',
+         'AutomaticBackupTelemetryDoesNotInvalidateTheSchedule', 'TwoPricingEditorsCannotOverwriteTheFirstSavedGrant',
+         'TargetRoleChangeInvalidatesTheDefaultsAndAllowanceBaseline', 'PricingAuditFailureRollsBackGrantAndOriginalTokenStillRetries',
+         'StaffTargetNeedsNoOwnLoginWhenOwnerOpensItsPricingForm', 'Assert.Equal(before, Snapshot(t));')
+    if tests.count('[Fact]') != 22 or tests.count('[InlineData(') != 3: FAILURES.append('Schedule/pricing needs25 additive written cases')
+    REPORT.append('Part5.1 Backup schedule and pricing editors:loaded baselines/current writer/atomic compare/exact handoff;25 written cases NOT runtime/full Settings closure')
+
+
+def check_settings_edit_boundaries() -> None:
+    """Part5.1 bounded Settings form lexical contracts,not Roslyn/provider/WPF execution."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Settings edit contract missing: ' + token)
+    def order(text, *tokens):
+        positions = [text.find(t) for t in tokens]
+        if -1 in positions or positions != sorted(positions): FAILURES.append('Settings edit ordering: ' + ' -> '.join(tokens))
+    service = read('Area11.Core/Services/SettingsService.cs')
+    load = service.split('public ServiceResult<SettingsEditForm> LoadEditForm(',1)[-1].split('private string SettingFingerprint',1)[0]
+    need(load, 'k == AuthService.RecoveryWordKey', 'return _db.Snapshot(connection =>',
+         'baselines[key] = SettingFingerprint(connection, key);', 'if (key == SyncService.KeyKey)',
+         'else values[key] = raw ?? Defaults[key];', 'hasCloudKey = false;')
+    order(load, 'RequireWriter(connection, actor, selected);', 'SELECT value FROM settings WHERE key=@key;', 'baselines[key] =')
+    gate = service.split('private void RequireEdit(',1)[-1].split('internal ServiceResult CheckStartupEdit(',1)[0]
+    need(gate, '_db.RequireWriteTransaction(connection);', '!ReferenceEquals(expected.Database, _db)',
+         '!expected.Baselines.TryGetValue(key, out var old) || old != SettingFingerprint(connection, key)')
+    need(service, 'SELECT key,value FROM settings WHERE key=@entity;', 'System.Security.Cryptography.SHA256.HashData',
+         'expected is null ? ServiceResult.Fail("Load Settings again before saving this form.") : SetMany(values, actor, expected);')
+    write = service.split('public ServiceResult SetMany(',1)[-1].split('internal ServiceResult SaveRecoveryHash',1)[0]
+    order(write, '_db.Tx(connection =>', 'var writer = RequireWriter(connection, actor, values.Keys);',
+          'if (ownerOnly) OwnerAccess.Require(_db, connection, actor);',
+          'if (expected is not null) RequireEdit(connection, expected, checkedKeys);', 'foreach (var pair in values)',
+          'savedForm = expected.WithSaved(visible, baselines, hasKey);', '}, outcome);', 'committed = true;', 'lock (_gate)')
+    need(write, 'values.Keys.Concat(values.Keys.Any(IsCloudConfiguration)', '? new[] { SyncService.KeyKey } : Array.Empty<string>()',
+         'values.Keys.ToDictionary(k => k, k => SettingFingerprint(connection, k)', 'prepared.Where(p => p.Key != SyncService.KeyKey)',
+         'return new ServiceResult { Ok = true, SettingsEdit = savedForm };', 'NoCommitConfirmed = !committed && outcome.NoCommitConfirmed')
+    model = read('Area11.Core/Models/SettingsEditForm.cs')
+    need(model, 'internal Database Database { get; }', 'internal IReadOnlyDictionary<string, string> Baselines { get; }',
+         'var nextBaselines = Baselines.ToDictionary', 'foreach (var pair in baselines) nextBaselines[pair.Key] = pair.Value;',
+         'private readonly Dictionary<string, string> _values;', 'public string GetRaw(string key)')
+    need(read('Area11.Core/Utils/ServiceResult.cs'), '[System.Text.Json.Serialization.JsonIgnore]\n    public Area11.Core.Models.SettingsEditForm? SettingsEdit { get; init; }')
+    vm = read('Area11.Desktop/ViewModels/SettingsViewModel.cs')
+    need(vm, '_services.Settings.LoadEditForm(_user, keys)', 'var settings = loaded.Value;', '_editForm = settings;',
+         'settings.GetBool(FocusGuardService.GuardKey)', 'if (form is null)', '_services.Settings.SaveEditForm(values, _user, form)',
+         'form.ExpiryBands', 'form.HasCloudKey', 'form = result.SettingsEdit;', '_services.AppLabels.ResetChecked(_user, form)',
+         'private static readonly string[] FormKeys', 'private static readonly string[] CloudFormKeys', 'if (cloudChanged) _editForm = null;')
+    load_ui = vm.split('private void Load()',1)[-1].split('private void LoadCloud()',1)[0]
+    if 'var settings = _services.Settings;' in load_ui: FAILURES.append('Settings form must not load shared cached values')
+    save_ui = vm.split('private void Save()',1)[-1].split('// ---------------------------- Cloud sync',1)[0]
+    if 'LoadEditForm(' in save_ui: FAILURES.append('Settings Save must not silently reload/rebase stale fields')
+    startup = read('Area11.Core/Services/StartupService.cs').split('public ServiceResult SetMode(',1)[-1].split('public ServiceResult SetMachineAutoStart',1)[0]
+    order(startup, '_settings.CheckStartupEdit(actor, form)', '_compatibilityAttempt.TryBegin()', '? SetModeChecked(actor, clean, exePath, form)', ': SetLegacyMode(actor, clean, exePath, form)')
+    legacy = startup.split('private ServiceResult SetLegacyMode(',1)[-1].split('public ServiceResult SetModeChecked(',1)[0]
+    order(legacy, 'var machineBefore = _machine.IsEnabled()', 'attempted = true;', '_settings.SaveEditForm(new Dictionary<string, object?> { [ModeKey] = clean }, actor, form)')
+    tests = read('Area11.Tests/SettingsEditConcurrencyTests.cs')
+    if tests.count('[Fact]') != 25: FAILURES.append('Settings edit requires25 additive written facts')
+    need(tests, 'HandoffDoesNotRebaseAnUntouchedKeyChangedBySomeoneElse', 'BulkConflictDoesNotPartiallyWriteEarlierKeysOrAudit',
+         'CloudConfigurationCannotUseAStaleMaskedKeyDependency', 'AuditFaultRollsBackValuesAndCacheAndKeepsTheOriginalBaselineRetryable',
+         'StaleStartupFormIsRefusedBeforeTouchingFakeWindowsEntries', '.Take(c, "sale")')
+    REPORT.append('Part5.1 Settings main form:coherent detached reads/per-key checked atomic writes/exact partial handoff/masked key dependency;25 written cases NOT runtime/full Settings completion')
+
+
+def check_shared_draft_edit_boundaries() -> None:
+    """First shared-draft CAS checkpoint. Lexical checks,not C#/provider/runtime proof."""
+    def read(path): return (DOTNET / path).read_text()
+    def body(text, start, end):
+        if start not in text: FAILURES.append('Draft CAS method missing: ' + start); return ''
+        return text.split(start, 1)[1].split(end, 1)[0]
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Draft CAS contract missing: ' + token)
+    def order(text, *tokens):
+        positions = [text.find(t) for t in tokens]
+        if -1 in positions or positions != sorted(positions): FAILURES.append('Draft CAS ordering: ' + ' -> '.join(tokens))
+    draft = read('Area11.Core/Services/DraftService.cs')
+    capture = read('Area11.Core/Services/EditConcurrency.cs')
+    need(capture, '"draft" => "document_drafts"', 'db.Fingerprint(connection, $"SELECT {columns} FROM {table} WHERE id=@id;", id)')
+    gate = 'EditConcurrency.Require(_db, connection, "draft", draftId, expected);'
+    save = body(draft, 'private ServiceResult<DocumentDraft> Save<TInput>(', '// ------------------------------------------------------------------ list & open')
+    need(save, 'EditVersion? expected', gate, 'row = ReadRow(connection, draftId)!;',
+         'row.EditVersion = EditConcurrency.Capture(_db, connection, "draft", draftId);',
+         'row.EditVersion = EditConcurrency.Capture(_db, connection, "draft", id);')
+    order(save, 'var reader = RequireReader(connection, user, type, includePayload: true);', gate,
+          'UPDATE document_drafts SET payload_json', 'row = ReadRow(connection, draftId)!;',
+          'row.EditVersion = EditConcurrency.Capture', 'return ServiceResult<DocumentDraft>.Success(row);', '}, outcome);')
+    listed = body(draft, 'public ServiceResult<List<DraftSummary>> List(', 'public ServiceResult<SaleInput> OpenSale')
+    need(listed, 'return _db.Snapshot(connection =>', 'EditVersion = EditConcurrency.Capture(_db, connection, "draft", row.Id),')
+    order(listed, 'RequireReader(connection, user, type, includePayload: false);', 'var rows =', 'EditVersion = EditConcurrency.Capture')
+    opened = body(draft, 'private ServiceResult<TInput> Open<TInput>(', '// ------------------------------------------------------------------ discard')
+    need(opened, 'return _db.Snapshot(connection =>', 'EditVersion = EditConcurrency.Capture(_db, connection, "draft", draftId)')
+    order(opened, 'RequireReader(connection, user, type, includePayload: true);', 'var row = ReadRow', 'JsonSerializer.Deserialize<TInput>', 'EditVersion = EditConcurrency.Capture')
+    discard = body(draft, 'public ServiceResult Discard(', '// ------------------------------------------------------------------ final post')
+    order(discard, 'var reader = RequireReader(connection, user, type, includePayload: false);', gate, "SET status = 'discarded'", '_audit.Record(')
+    for kind, reader in [('Sale', '_sales.RequirePostingReader'), ('Purchase', '_purchases.RequireEntryReader')]:
+        public_post = body(draft, 'public ServiceResult<' + kind + 'Result> Post' + kind + '(',
+                           'public ServiceResult<PurchaseResult> PostPurchase' if kind == 'Sale' else 'private ServiceResult<TResult> Post<')
+        need(public_post, 'EditVersion? expected = null', 'expected ??= stored.EditVersion;', gate)
+        closure = public_post.rsplit('connection =>', 1)[-1]
+        order(closure, reader + '(connection, user);', gate)
+    premark = body(draft, 'private ServiceResult<TResult> Post<', 'ServiceResult<TResult> created;')
+    need(premark, 'var markOutcome = new TransactionOutcome();', 'return true;', '}, markOutcome);',
+         'NoCommitConfirmed = markOutcome.NoCommitConfirmed')
+    order(premark, '_db.Tx(connection =>', 'authorizeBeforeMark?.Invoke(connection);', 'var row = ReadRow(connection, draftId);',
+          "SET payload_json = @payload, status = 'posted'", '}, markOutcome);')
+    restore_result = body(draft, 'if (!created.Ok || created.Value is null)', 'var documentId =')
+    order(restore_result, 'if (!created.NoCommitConfirmed)', 'var restored = RestoreAfterFailure(draftId, type);', 'EditVersion = restored,')
+    need(restore_result, 'NoCommitConfirmed = restored is not null')
+    restore = body(draft, 'private EditVersion? RestoreAfterFailure(', 'private ServiceResult Finalize(')
+    need(restore, 'return changed == 1 && row is { Status: DraftStatus.Draft, PostedDocumentId: null } && row.DraftType == type',
+         '? EditConcurrency.Capture(_db, connection, "draft", draftId) : null;', 'return null;',
+         "WHERE id = @id AND draft_type = @type AND status = 'posted' AND posted_document_id = @marker;")
+    for page, kind in [('Pos', 'Sale'), ('Purchases', 'Purchase')]:
+        vm = read('Area11.Desktop/ViewModels/' + page + 'ViewModel.cs')
+        need(vm, 'private EditVersion? _openDraftVersion;',
+             '_services.Drafts.Post' + kind + '(_user, _openDraftId, input, _openDraftVersion)',
+             '_services.Drafts.Save' + kind + 'Draft(_user, input, _openDraftId, _openDraftVersion)',
+             'if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;',
+             '_openDraftVersion = saved.Value.EditVersion;', '_openDraftVersion = opened.EditVersion;')
+        # A clear/consumption must clear its token;grant/Refresh must never replace it with a fresh read.
+        for after_reset in vm.split('_openDraftId = 0;')[1:]:
+            if not after_reset.lstrip().startswith('_openDraftVersion = null;'): FAILURES.append('Draft ID/token consumption mismatch: ' + page)
+        need(vm, '_openDraftVersion = null;')
+    hold = read('Area11.Core/Services/HoldCartService.cs')
+    need(hold, 'EditVersion = EditConcurrency.Capture(_db, connection, "draft", recoveryId),')
+    need(read('Area11.Desktop/ViewModels/PosViewModel.cs'), '_openDraftVersion = cart.EditVersion;')
+    drawer = read('Area11.Desktop/ViewModels/DraftsViewModel.cs')
+    need(drawer, 'PostPurchase(draft) : PostSale(draft)',
+         '_services.Drafts.PostSale(_user, draft.Id, expected: draft.EditVersion)',
+         '_services.Drafts.PostPurchase(_user, draft.Id, expected: draft.EditVersion)',
+         '_services.Drafts.Discard(_user, draft.Id, expected: draft.EditVersion)')
+    for file, cls in [('MasterFoundationModels', 'DraftSummary'), ('MasterFoundationModels', 'DocumentDraft'), ('SaleModels', 'HeldCart')]:
+        need(body(read('Area11.Core/Models/' + file + '.cs'), 'public sealed class ' + cls + '\n{', '\n}'),
+             '[System.Text.Json.Serialization.JsonIgnore]', 'public EditVersion? EditVersion { get; internal set; }')
+    tests = read('Area11.Tests/DraftEditConcurrencyTests.cs')
+    need(tests, 'TwoOpenFormsCannotSaveOverAnotherPersonsWork', 'StaleEditedPostCannotRewritePayloadOrStartTheCreator',
+         'DrawerConfirmationIsBoundToTheDisplayedDraftNotAFreshReplacement',
+         'EnabledDesktopHostRequiresLoadedBaselineForEditedWriters', 'ConfirmedFailedCreatorReturnsExactRestorationTokenForCorrection',
+         'FailedRestorationCannotHandBackAFreshRetryToken', 'ResumedHeldCartCarriesItsExactRecoveryDraftBaseline',
+         'PurchaseSummaryCanStillBeDiscardedWithBaselineButWithoutCostPermission', 'Assert.Equal(before, f.Snapshot());')
+    if tests.count('[InlineData(') != 32 or tests.count('[Fact]') != 4:
+        FAILURES.append('Draft CAS requires36 additive written cases;execution still required')
+    REPORT.append('Part5 shared drafts:expected-state Save/premark/discard,snapshot Open/list,exact restore/held handoff;36 written cases NOT runtime/durable identity proof')
+
+
+def check_edit_concurrency_boundaries() -> None:
+    """Lexical CAS/read-snapshot invariants only;not provider execution or complete concurrency proof."""
+    def read(path): return (DOTNET / path).read_text()
+    def body(text, sig):
+        if sig not in text:
+            FAILURES.append('Concurrency method missing: ' + sig); return ''
+        return re.split(r'\n    (?:public|private|internal) ', text.split(sig, 1)[1], 1)[0]
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Concurrency contract missing: ' + token)
+    db = read('Area11.Core/Data/Database.cs')
+    snapshot = body(db, 'public T Snapshot<T>(')
+    need(snapshot, 'lock (_transactionGate)', 'if (_transaction is not null)', 'read(_transaction.Connection',
+         'PRAGMA query_only=ON;', 'connection.BeginTransaction(deferred: true)',
+         '_transaction = transaction;', '_readSnapshot = true;', 'transaction.Commit();',
+         'finally { _transaction = null; _readSnapshot = false; }', 'PRAGMA query_only=OFF;')
+    need(body(db, 'internal void RequireWriteTransaction('),
+         '_readSnapshot || _transaction is null || !ReferenceEquals(_transaction.Connection, connection)')
+    need(body(db, 'public T Tx<T>('), 'connection.BeginTransaction(deferred: false)', 'if (_transaction is not null)')
+    capture = read('Area11.Core/Services/EditConcurrency.cs')
+    need(capture, 'db.RequireWriteTransaction(connection);',
+         'if (expected is null && !db.Sessions.Enabled) return;', '!ReferenceEquals(expected.Database, db)',
+         'expected.Scope != scope || expected.Id != id',
+         '!string.Equals(expected.Fingerprint, Capture(db, connection, scope, id).Fingerprint, StringComparison.Ordinal)',
+         'id,name,phone,category,credit_limit_paisa,photo,active',
+         'SELECT category_id FROM product_category_tags WHERE product_id=@id ORDER BY category_id;',
+         'SELECT * FROM custom_fields WHERE entity=@entity ORDER BY id;',
+         'SELECT field_id,value,updated_at FROM custom_values WHERE entity=@entity AND entity_id=@id ORDER BY field_id;',
+         'SHA256.HashData(', 'System.Text.Json.JsonSerializer.Serialize(parts)')
+    product = read('Area11.Core/Services/ProductService.cs')
+    partner = read('Area11.Core/Services/PartnerService.cs')
+    custom = read('Area11.Core/Services/CustomFieldService.cs')
+    native = read('Area11.Core/Services/NativeFieldPolicyService.cs')
+    for name, scope in (('Update','product'), ('UpdateCategory','category'), ('UpdateCompany','company'),
+                        ('UpdateFormula','formula'), ('UpdateBrand','brand'), ('UpdateUnit','unit'), ('SetBrandCompany','brand')):
+        text = body(product, 'public ServiceResult ' + name + '(')
+        gate = f'EditConcurrency.Require(_db, connection, "{scope}", {"brandId" if name == "SetBrandCompany" else "id"}, expected);'
+        need(text, 'EditVersion? expected = null', gate, '}, outcome);')
+        if not 0 <= text.find('actor = RequireProductWriter(connection, actor);') < text.find(gate) < text.find('var before ='):
+            FAILURES.append('Compare must follow authorization and precede read/first writes: ' + name)
+    need(body(partner, 'public ServiceResult<CustomerEditResult> UpdateCustomer('),
+         'EditConcurrency.Require(_db, connection, EditConcurrency.Customer, input.Id, expected);')
+    for name in ('Update','SetActive','Move'):
+        need(body(custom, 'public ServiceResult ' + name + '('),
+             'EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);')
+    need(body(custom, 'public ServiceResult SaveValues('), 'EditConcurrency.Require(_db, connection, "answers:" + key, entityId, expected);')
+    need(body(native, 'public ServiceResult SetRequired('), 'EditConcurrency.Require(_db, connection, EditConcurrency.NativeField, fieldId, expected);')
+    for text, sig in [(product,'public ServiceResult<Product> Get('), (product,'public ServiceResult<RecordEditForm<Product>> LoadEditForm('),
+                      (partner,'public ServiceResult<RecordEditForm<Customer>> LoadCustomerEditForm('),
+                      (custom,'public ServiceResult<ExtraFieldsSnapshot> EditorSnapshot('),
+                      (custom,'public ServiceResult<Dictionary<int, string>> Values('),
+                      (native,'public ServiceResult<List<FormFieldDefinition>> List(')]:
+        need(body(text, sig), 'return _db.Snapshot(connection =>')
+    for name, cls in [('GetCategories','Category'), ('GetCompanies','Company'), ('GetFormulas','GenericFormula'), ('GetBrands','BrandDefinition'), ('GetUnits','Unit')]:
+        need(body(product, 'public ServiceResult<List<' + cls + '>> ' + name + '('),
+             'return _db.Snapshot(connection =>', 'row.EditVersion = EditConcurrency.Capture(')
+    for file, sig in [('CustomerLedgerService','public ServiceResult<CustomerPage> Page('),
+                      ('SupplierLedgerService','public ServiceResult<SupplierPage> Page('), ('SaleService','public ServiceResult<SaleQuote> Quote(')]:
+        need(body(read('Area11.Core/Services/' + file + '.cs'), sig), 'return _db.Snapshot(connection =>')
+    need(partner, 'SELECT name FROM customers WHERE active=1 AND IFNULL(phone,\'\')=@phone LIMIT 1;')
+    for file in ('CostPolicy','ProfitPolicy'):
+        need(read('Area11.Core/Services/' + file + '.cs'), 'settings.CurrentFinancialVisibility()')
+    need(read('Area11.Core/Services/SettingsService.cs'), 'public bool CurrentFinancialVisibility()', 'return false;')
+    for file, tokens in [
+        ('Products', ['_services.Products.LoadEditForm(_user, product.Id)', 'Editor.LoadPrepared(full.Value.Record.Id, full.Value.Extra)', 'patch, answers, _editVersion)']),
+        ('Customers', ['_services.Partners.LoadCustomerEditForm(_user, Selected.Id)', 'EditEditor.LoadPrepared(current.Id, prepared.Value.Extra)', 'EditEditor.AnswerValues(), _editVersion)']),
+        ('CustomFieldsEditor', ['_services.CustomFields.EditorSnapshot(_user, _entity, entityId)', 'values, _editVersion)']),
+        ('CustomFields', ['HelpText, selected.Field.EditVersion)', 'direction, selected.Field.EditVersion)', 'fieldId, active, selected.Field.EditVersion)']),
+        ('NativeFields', ['required, confirmed, field.EditVersion)']),
+        ('UnitWindow', ['WholeOnly, SelectedUnit.EditVersion)']),
+        ('CatalogWindow', ['SelectedCategory.EditVersion)', 'SelectedCompany.EditVersion)', 'SelectedFormula.EditVersion)', 'SelectedBrand.EditVersion)', 'brandVersion = added.EditVersion;', 'brandVersion = updated.EditVersion;', 'wantCompanyId, brandVersion)'])]:
+        need(read('Area11.Desktop/ViewModels/' + file + 'ViewModel.cs'), *tokens)
+    need(body(product, 'public ServiceResult<int> AddBrand('), 'EditVersion = EditConcurrency.Capture(_db, connection, "brand", id)')
+    need(body(product, 'public ServiceResult UpdateBrand('), 'EditVersion = EditConcurrency.Capture(_db, connection, "brand", id)')
+    model = read('Area11.Core/Models/EditVersion.cs')
+    need(model, 'internal EditVersion(', 'internal string Fingerprint { get; }', 'JsonIgnore]')
+    tests = read('Area11.Tests/EditConcurrencyTests.cs')
+    need(tests, 'TwoDatabaseHandlesCannotSilentlyOverwriteTheSameProduct', 'SameTimestampButDifferentPersistedValueIsAConflict',
+         'ParentAndExtraAnswersDoNotOverwriteAConcurrentAnswerSave', 'EnabledDesktopStyleHostRejectsMissingBaseline',
+         'SnapshotKeepsBothReadsConsistentAcrossAnotherConnectionCommit', 'ReadSnapshotBlocksAccidentalWriteAndLeavesTheDatabaseUsable')
+    REPORT.append('Part5 first checkpoint:edit expected-state/BEGIN IMMEDIATE/read-snapshot contracts;not full concurrency/runtime proof')
+
+
+def check_authenticated_session_boundaries() -> None:
+    """Lexical regressions only. Not authentication/security or WPF runtime certification."""
+    def read(path): return (DOTNET / path).read_text()
+    def need(text, *tokens):
+        for token in tokens:
+            if token not in text: FAILURES.append('Authenticated-session contract missing: ' + token)
+    def method(text, signature):
+        if signature not in text:
+            FAILURES.append('Session method missing: ' + signature); return ''
+        return re.split(r'\n    (?:public|private|internal) ', text.split(signature, 1)[1], 1)[0]
+    session = read('Area11.Core/Services/AuthenticatedSessionService.cs')
+    need(session, 'ConditionalWeakTable<User, Lease>', 'internal AuthenticatedSessionService(Database db)',
+         'public void Enable() => Interlocked.Exchange(ref _enabled, 1)',
+         '_proofs.TryGetValue(actor, out var lease)', 'actor.Id != lease.Id', 'actor.Kind != lease.Role',
+         '(lease.CloseOnly && !closeOnlyAllowed)', 'Stopwatch.GetElapsedTime(lease.Started)',
+         'TimeSpan.FromMinutes(2)', 'TimeSpan.FromHours(12)',
+         'Interlocked.Exchange(ref lease.Revoked, 1)', 'UserRoles.Parse(row.Role) != lease.Role',
+         '!string.Equals(lease.CredentialStamp, Stamp(row.PasswordHash, row.PinHash), StringComparison.Ordinal)',
+         'row is not { Active: true }', 'current.Id != lease.Id', '_proofs.Add(current, lease)')
+    need(method(session, 'internal void Issue('),
+         '!string.Equals(Stamp(row.PasswordHash, row.PinHash), Stamp(passwordHash, pinHash), StringComparison.Ordinal)',
+         '_proofs.Add(user, new Lease')
+    if re.search(r'public void (Disable|Reset|Issue|Carry)', session):
+        FAILURES.append('Session proof must not expose public mint/reset/disable')
+    auth = read('Area11.Core/Services/AuthService.cs')
+    need(auth, '_db.Sessions.Issue(user, secrets?.PasswordHash, secrets?.PinHash, closeOnly: !touchLogin);',
+         '_db.Sessions.Revoke(user);', '_db.Sessions.IssueRecoveredOwner(user);',
+         '!string.Equals(stored, ReadRecoveryHash(), StringComparison.Ordinal)')
+    need(method(auth, 'public ServiceResult CheckSession('), '_db.Sessions.Require(user);',
+         'if (!_db.Sessions.Enabled) return ServiceResult.Fail')
+    for filename in ('OwnerAccess','LedgerReadAccess','SnapshotReadAccess','ProductReadAccess'):
+        text = read('Area11.Core/Services/' + filename + '.cs')
+        need(text, 'db.Sessions.Require(actor);', 'db.Sessions.Carry(actor, current);')
+    for filename in ('CustomFieldService','PhotoService'):
+        need(read('Area11.Core/Services/' + filename + '.cs'),
+             '_db.Sessions.Require(actor);', '_db.Sessions.Carry(actor, current);')
+    permissions = read('Area11.Core/Services/PermissionService.cs')
+    need(permissions, '_db.Sessions.Require(user, closeOnlyAllowed: module == Modules.CloseApp);',
+         'public IReadOnlyDictionary<string, bool> MapFor(User actor, User target)',
+         'if (_db.Sessions.Enabled) return Modules.All.ToDictionary(module => module, _ => false);')
+    pricing = read('Area11.Core/Services/PricingAllowanceService.cs')
+    need(pricing, 'public PricingAllowance ForUser(User actor, User target)',
+         'OwnerAccess.Require(_db, connection, actor);', '_db.Sessions.Require(user);')
+    need(read('Area11.Core/Services/PartnerService.cs'),
+         'GetCustomers(string? search = null, User? actor = null)', 'GetSuppliers(User? actor = null)',
+         '_db.Sessions.Require(actor);', '!permissions.Can(actor, Modules.Pos)',
+         '!permissions.Can(actor, Modules.Purchases)', '!permissions.Can(actor, Modules.Products)')
+    need(read('Area11.Core/Services/ShiftService.cs'),
+         'var recipient = RequireCashTarget(connection, next);', '_db.Sessions.Require(actor);')
+    app = read('Area11.Desktop/AppServices.cs')
+    need(app, 'Database.Sessions.Enable();', 'CommandGuard.CaptureAuthorization = CaptureCommandAuthorization;',
+         'var origin = CurrentUser;', 'ReferenceEquals(CurrentUser, origin) && CheckInteractiveSession()',
+         'var proof = Auth.CheckSession(user);', 'if (!proof.Ok) throw',
+         'InputManager.Current.PreProcessInput', '&& !CheckInteractiveSession()) e.Cancel();',
+         'SessionWatch.LastActivityAt', '_authenticationLost = true;', 'AuthenticationLost?.Invoke();')
+    relay = read('Area11.Desktop/ViewModels/RelayCommand.cs')
+    if relay.count('if (_authorize?.Invoke() == false) return;') != 2:
+        FAILURES.append('Both RelayCommand forms must authorize the captured origin')
+    shell = read('Area11.Desktop/ViewModels/ShellViewModel.cs')
+    need(shell, 'if (_services.CheckInteractiveSession()) SessionWatch.Touch();',
+         '_services.AuthenticationLost += OnAuthenticationLost;',
+         '_services.AuthenticationLost -= OnAuthenticationLost;',
+         '!ReferenceEquals(_services.CurrentUser, _user)', '_services.Auth.Logout(_user);', '_services.SignOut();')
+    need(read('Area11.Desktop/Views/ShellWindow.xaml.cs'),
+         '!shell.Services.CheckInteractiveSession()', '!counter.CheckCounterInputAccess()', 'e.Handled = true;')
+    pos = read('Area11.Desktop/ViewModels/PosViewModel.cs')
+    need(pos, 'RefreshCommand = new RelayCommand(RefreshCounter);',
+         '_services.Partners.GetCustomers(actor: _user)', 'private void HideCounterOutputs()',
+         '(CanAddCustomer && !NewCustomerEditor.LoadedSuccessfully)',
+         'LastBill = string.Empty; _lastSaleId = 0;', 'DocEditor.Load(0); NewCustomerEditor.Load(0);',
+         '_catalog.Clear(); Products.Clear(); _codesByProduct.Clear(); Customers.Clear(); Doctors.Clear();',
+         'if (_checkingCounterAccess) return;', 'HideCounterOutputs();',
+         'var currentQuote = _services.Sales.Quote(input, _user);')
+    basis = method(pos, 'public string BillDiscountBasis')
+    if basis.count('!EnsureCounterAccess()') != 2:
+        FAILURES.append('Bill basis must revalidate before and after its modal')
+    need(read('Area11.Desktop/Views/PosView.xaml'), 'Binding CounterAccessAllowed', 'Binding CounterAccessDenied')
+    need(read('Area11.Desktop/ViewModels/SettingsViewModel.cs'),
+         '_services.Permissions.LoadEditForm(_user, _selectedUser.Id)', '_services.Pricing.ForUser(_user, _selectedUser)')
+    tests = read('Area11.Tests/AuthenticatedSessionTests.cs')
+    need(tests, 't.Database.Sessions.Enable();', 'ProofCannotBeUsedOnAnotherDatabaseInstanceEvenForSameFile',
+         'ProtectedCloseProofCannotBePromotedToInteractiveLogin',
+         'SelfPasswordResetRevokesEveryExistingLoginBeforeNextServiceAction',
+         'PickerListsRequireProofButPreserveCounterParentAccess',
+         'FreshReadersCarryTheVerifiedLeaseForQuoteAndCustomValues',
+         'CustomFieldsAndCounterRefuseAStaleSessionAfterPasswordReset')
+    REPORT.append('Authenticated-session/D-116 lexical boundaries retained;not runtime security proof')
+
+
+def check_parent_record_save_outcomes() -> None:
+    """Bounded form guards and per-call observations;not runtime or durable deduplication."""
+    def read(path): return (DOTNET / path).read_text()
+    def method(source, signature):
+        if signature not in source:
+            FAILURES.append('Parent save method missing: ' + signature); return ''
+        return re.split(r'\n    (?:public|private|internal) ', source.split(signature,1)[1],1)[0]
+    def need(text, token):
+        if token not in text: FAILURES.append('Parent save outcome contract missing: ' + token)
+    product = read('Area11.Core/Services/ProductService.cs'); partners = read('Area11.Core/Services/PartnerService.cs')
+    for name, source, signature in (
+        ('product',product,'public ServiceResult<int> Create('),
+        ('customer',partners,'public ServiceResult<int> CreateCustomer('),
+        ('supplier',partners,'public ServiceResult<int> CreateSupplier(')):
+        t = method(source, signature)
+        for token in ('ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };',
+                      '}, outcome);', 'NoCommitConfirmed = outcome.NoCommitConfirmed'):
+            need(t,token)
+        if t.rfind('return Refuse(') > t.find('_db.Tx('): FAILURES.append('Only prewrite creator refusals may be unconditionally retryable: ' + name)
+    observed = ['Update','AddCategory','UpdateCategory','AddCompany','UpdateCompany','AddFormula','UpdateFormula','AddBrand','UpdateBrand','AddUnit','UpdateUnit','SetBrandCompany']
+    for name in observed + ['UpdateCustomer']:
+        source = partners if name == 'UpdateCustomer' else product
+        match = re.search(r'public ServiceResult(?:<[^>]+>)? '+name+r'\(',source)
+        t = method(source,match[0]) if match else ''
+        for token in ('var outcome = new TransactionOutcome();','Error = outcome.NoCommitConfirmed ? error',
+                      'NoCommitConfirmed = outcome.NoCommitConfirmed','}, outcome);','catch (ValidationException exception)'):
+            need(t,token)
+        if re.search(r'ServiceResult(?:<[^>]+>)?\.Fail\(',t): FAILURES.append('Unobserved failure in parent/catalog save: '+name)
+        if 'NoCommitConfirmed = true' in t: FAILURES.append('Observed save must not assume no commit: '+name)
+    for name, action, guard, call, refresh in (
+        ('Products','Save','_recordSave','_services.Products.Create(','Editor.Load(_editingId!.Value);'),
+        ('Customers','SaveNew','_newRecordSave','_services.Partners.CreateCustomer(','NewEditor.LoadNew();'),
+        ('Customers','SaveEdit','_editRecordSave','_services.Partners.UpdateCustomer(','ClearEditForm();'),
+        ('Pos','SaveNewCustomer','_newCustomerSave','_services.Partners.CreateCustomer(','NewCustomerEditor.LoadNew();'),
+        ('Purchases','AddSupplier','_newSupplierSave','_services.Partners.CreateSupplier(','NewSupplierEditor.LoadNew();'),
+        ('Products','SaveQuickCatalog','_quickCatalogSave','var result = create();','if (!consume(result.Value))')):
+        vm = read('Area11.Desktop/ViewModels/'+name+'ViewModel.cs'); t = method(vm,'private void '+action+'(')
+        for token in (guard+'.TryBegin()',guard+'.ObserveFailure(',guard+'.AcknowledgeCommit();',guard+'.CompleteReset();',
+                      guard+'.ObserveException();',guard+'.WasAcknowledged', 'SAVED.', 'unconfirmed'):
+            need(t,token)
+        if not 0 <= t.find(guard+'.TryBegin()') < t.find(call) < t.find(guard+'.AcknowledgeCommit();') < t.rfind(refresh) < t.rfind(guard+'.CompleteReset();'):
+            FAILURES.append('Save observation/ack/cleanup order: '+name+'.'+action)
+        if vm.count(guard+'.CompleteReset();') != 1: FAILURES.append('Guard may reset only in its successful consumed flow: '+name+guard)
+        if vm.count(guard+' = new') != 1: FAILURES.append('Do not reconstruct a save guard on refresh: '+guard)
+    products = read('Area11.Desktop/ViewModels/ProductsViewModel.cs')
+    for token in ('if (!writeStarted && _recordSave.InFlight) _recordSave.CancelBeforeWrite();','if (!_quickCatalogSave.Ready)',
+                  '_editingId = created.Value;','else _recordSave.ObserveException();'):
+        need(products,token)
+    for name in ('Category','Company','Formula','Brand'):
+        need(method(products,'private void Add'+name+'('), 'SaveQuickCatalog(() => _services.Products.Add'+name+'(')
+    for name,actions in (('Catalog',['SaveCategory','SaveCompany','SaveFormula','SaveBrand']),('Unit',['Save'])):
+        vm = read('Area11.Desktop/ViewModels/'+name+'WindowViewModel.cs')
+        for action in actions:
+            t = method(vm,'private void '+action+'(')
+            for token in ('_recordSave.TryBegin()', '_recordSave.ObserveFailure(added);','_recordSave.ObserveFailure(updated);',
+                          '_recordSave.AcknowledgeCommit();','_recordSave.CompleteReset();','_recordSave.ObserveException();',
+                          '_recordSave.WasAcknowledged','ReloadAfterWrite('): need(t,token)
+            if t.rfind('_recordSave.CompleteReset();') < t.rfind('ReloadAfterWrite('): FAILURES.append('Catalog reset precedes checked reload: '+action)
+        need(method(vm,'private bool RequireEdit('), 'if (!_recordSave.Ready)')
+        if vm.count('_recordSave.CompleteReset();') != len(actions): FAILURES.append('Catalog guard reset outside successful Save path: '+name)
+    brand = method(read('Area11.Desktop/ViewModels/CatalogWindowViewModel.cs'),'private void SaveBrand(')
+    for token in ('SetStatus(linked.NoCommitConfirmed','the company link outcome is unconfirmed','Do not repeat the whole save;'): need(brand,token)
+    for name,action,forbidden in (('Pos','SaveNewCustomer',('Cart.Clear(', 'ClearCart(', '_draftSaveNeedsVerification =')),
+                                  ('Purchases','AddSupplier',('Lines.Clear(', 'ClearForm(', '_draftSaveNeedsVerification ='))):
+        t = method(read('Area11.Desktop/ViewModels/'+name+'ViewModel.cs'),'private void '+action+'(')
+        if any(x in t for x in forbidden): FAILURES.append('Quick parent creation must not consume its financial document: '+name)
+    tests = read('Area11.Tests/RecordSaveOutcomeTests.cs')
+    for token in ('AuditFaultRollsBackEveryParentAndAllowsOneLocalRetry','ValidationRefusalIsConfirmedAndDoesNotStrandAnOrdinaryCorrection',
+                  'AcknowledgedSaveCannotBeReenteredAfterSimulatedRefreshFailure','SyntheticFormObservationsNeverReleaseUnverifiedWork',
+                  'Assert.Equal(before, f.Snapshot());','Assert.True(failed.NoCommitConfirmed);', 'Assert.False(guard.TryBegin());'):
+        need(tests,token)
+    # An expression-bodied throw also converts to Func<Task>;xUnit marks that overload error CS0619.
+    # Keep this fault synchronous and retain the guard assertions after the caught exception.
+    callback = method(tests, 'public void AcknowledgedSaveCannotBeReenteredAfterSimulatedRefreshFailure(')
+    need(callback, 'Assert.Throws<InvalidOperationException>((Action)(() => throw new InvalidOperationException("synthetic UI refresh")));')
+    if tests.count('[InlineData(') != 72: FAILURES.append('Parent Save outcome regression matrix must retain72 written cases')
+    REPORT.append('Parent/quick-create Save:16 observed Core operations,11 guarded UI flows with retained outcome/ack reset gates,72 written C# cases;NOT execution/durable retry/session proof')
 
 
 def check_csharp_grammar() -> None:
@@ -5777,6 +7179,4168 @@ def rel(path: pathlib.Path) -> str:
         return str(path)
 
 
+def check_owner_boundary_review():
+    """Narrow source contracts, NOT executed authorization/security tests."""
+    core = DOTNET / 'Area11.Core' / 'Services'
+    def need(text, markers, label):
+        for marker in markers:
+            if marker not in text:
+                FAILURES.append(f'Phase4 {label}: missing {marker!r}')
+    owner = (core / 'OwnerAccess.cs').read_text()
+    need(owner, ['SELECT id, name, role, active FROM users WHERE id = @id;',
+                 'IsOwner: true, Active: true', 'throw new ValidationException'], 'live owner')
+    auth = (core / 'AuthService.cs').read_text()
+    permission = (core / 'PermissionService.cs').read_text()
+    # Count the write region only: owner-only roster reads now use the same current-owner helper.
+    auth_writes = auth.split('public ServiceResult<int> CreateStaff(', 1)[1]
+    if auth_writes.count('OwnerAccess.Require(_db, connection, actor)') != 3:
+        FAILURES.append('Phase4 Auth create/reset/activation must each validate owner in write transaction')
+    if permission.split('public ServiceResult Set(', 1)[1].count('OwnerAccess.Require(_db, connection, actor)') != 2:
+        FAILURES.append('Phase4 Permission Set/Reset must validate current owner')
+    need(auth, ['{otherColumn} = NULL', 'if (target is null)', 'target.IsOwner && !active',
+                '_settings.SaveRecoveryHash(actor, stored)'], 'staff credentials')
+    settings = (core / 'SettingsService.cs').read_text()
+    need(settings, ['values.ContainsKey(AuthService.RecoveryWordKey)',
+                    'key == AuthService.RecoveryWordKey', 'key == FocusGuardService.GuardKey', 'internal ServiceResult SaveRecoveryHash',
+                    'if (ownerOnly) OwnerAccess.Require(_db, connection, actor);'], 'secret settings')
+    recovery = settings.split('internal ServiceResult SaveRecoveryHash', 1)[-1].split('private bool IsCurrentOwner', 1)[0]
+    need(recovery, ['OwnerAccess.Require', '_audit.Record(connection, owner, "Auth", "recovery_word_changed"',
+                    '_cache[AuthService.RecoveryWordKey] = json'], 'atomic recovery')
+    if recovery.find('_cache[') < recovery.find('_audit.Record('):
+        FAILURES.append('Phase4 recovery cache must not precede transaction audit')
+    photo = (core / 'PhotoService.cs').read_text()
+    need(photo, ['Path.IsPathRooted(fileName)', 'fileName.Contains("..", StringComparison.Ordinal)',
+                 'row.FullPath = CoverPath(row.FileName) ?? string.Empty;',
+                 'CoverPath(selected.FileName) is null', 'var path = CoverPath(file);',
+                 'var path = CoverPath(row.FileName);'], 'shared photo filename boundary')
+    if 'Path.Combine(PhotosFolder, row.FileName)' in photo or 'Path.Combine(PhotosFolder, selected.FileName)' in photo:
+        FAILURES.append('Phase4 stored gallery/cover names bypass safe resolver')
+    boundary = (DOTNET / 'Area11.Tests' / 'OwnerBoundaryReviewTests.cs').read_text()
+    need(boundary, ['RecoveryAuditFailureRollsBackHashAndCache', 'SecretResetAuditFailureRestoresOldCredential',
+                    'PasswordResetInvalidatesAnOldPinToo', 'PinResetInvalidatesAnOldPasswordToo',
+                    'ForgedOwnerCannotGrantAnyModule', 'ProtectedOwnerSettingsRejectForgedOwnerAtomically'], 'regressions')
+    need((DOTNET / 'Area11.Tests' / 'PhotoTests.cs').read_text(),
+         ['ThumbnailsNeverResolveAnExistingFileOutsidePhotoFolder', 'GalleryRowsCannotCarryAnOutsideFullPath',
+          'BulkCoversIgnoreUnsafeStoredNames', 'ChoosingCoverCannotBlessAnOutsideFile',
+          'StaffAvatarRejectsDriveRelativeAndNetworkNames'], 'photo regressions')
+    doc = (ROOT / 'docs/POS-PHASE4-EVIDENCE.md').read_text()
+    shell = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text()
+    routes = set(re.findall(r'AddPage\("\w+",\s*"(\w+)"', shell)) | {'dashboard'}
+    inventoried = set(re.findall(r'^\| ([a-zA-Z]+) \|', doc, re.M)) - {'Route', 'Lesson'}
+    if routes != inventoried:
+        FAILURES.append(f'Phase4 route evidence drift: missing {routes-inventoried}, extra {inventoried-routes}')
+    lessons = set(re.findall(r'^\| (\d{2}) \|', doc, re.M))
+    if lessons != {f'{n:02}' for n in range(1, 37)}:
+        FAILURES.append('Phase4 evidence must map all36 guide lessons')
+    # Top-level contents, not nested Built-in/Extra field TabItems.
+    ns = {'w': 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'}
+    view = ET.parse(DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').getroot()
+    tabs = view.findall('./w:Grid/w:TabControl/w:TabItem', ns)
+    if len(tabs) != 8 or not all(f'| {n} ' in doc for n in range(8)):
+        FAILURES.append('Phase4 Settings inventory drift: review all top-level contents')
+    need(doc, ['IN PROGRESS', 'not a full audit PASS', 'filename containment', 'Windows'], 'evidence honesty')
+    REPORT.append('Phase4 portion1: bounded live-owner/alternate-secret/recovery/photo contracts and 26-route/eight-Settings/36-lesson inventory present; full audit and Windows runtime pending')
+
+
+def check_phase_four_access_projections():
+    """Bounded source contracts only. In particular, these cannot prove live session authentication."""
+    core = DOTNET / 'Area11.Core/Services'
+    desktop = DOTNET / 'Area11.Desktop'
+    shell = (desktop / 'ViewModels/ShellViewModel.cs').read_text()
+    vm = (desktop / 'ViewModels/SettingsViewModel.cs').read_text()
+    ns = {'w': 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'}
+    tabs = ET.parse(desktop / 'Views/SettingsView.xaml').getroot().findall('./w:Grid/w:TabControl/w:TabItem', ns)
+    indices = [int(n) for n in re.findall(r'SettingsTabItems.Add\(new SettingsTabItem\((\d+),', shell)]
+    if indices != list(range(len(tabs))):
+        FAILURES.append('Phase4 portion2: every Settings content needs its matching shell section, including identity0 and Fields7')
+    clamp = re.search(r'Math.Clamp\(value, 0, (\d+)\)', vm)
+    if clamp is None or int(clamp[1]) != len(tabs) - 1:
+        FAILURES.append('Phase4 portion2: Settings selected-index clamp loses an existing tab')
+    if 'SettingsTabItems.Add(new SettingsTabItem(0, "App name & icon"))' not in shell:
+        FAILURES.append('Phase4 portion2: identity section0 label/address missing')
+    native = (core / 'NativeFieldPolicyService.cs').read_text()
+    if native.count('OwnerAccess.Require(_db, connection, user);') != 3:
+        FAILURES.append('Phase4 native-field read AND write paths need current-owner validation')
+    for token in ('OwnerAccess.Require(_db, connection, user);', 'by = overriding ? owner.Name.Trim() : null',
+                  '_audit.Record(connection, owner, Modules.Settings, "native_field_required_changed"'):
+        if token not in native:
+            FAILURES.append(f'Phase4 native-field boundary missing {token}')
+    write = native.split('public ServiceResult SetRequired', 1)[-1]
+    if not (write.find('OwnerAccess.Require') >= 0 and write.find('OwnerAccess.Require') < write.find('if (field.Required == required)')):
+        FAILURES.append('Phase4 native-field current owner check must precede no-op success inside transaction')
+    reps = (core / 'RepService.cs').read_text()
+    if 'MaskProfit(rows, ProfitPolicy.CanSee(_permissions, _settings, reader));' not in reps:
+        FAILURES.append('Phase4 Doctors must respect the same global-plus-person profit policy')
+    history = (core / 'ProductHistoryService.cs').read_text()
+    if 'if (!history.CanSeeProfit)\n                foreach (var row in history.Sales) row.ProfitPaisa = 0;' not in history:
+        FAILURES.append('Phase4 ProductHistory.Load must mask raw denied profit, not only UI/CSV')
+    tests = (DOTNET / 'Area11.Tests/PhaseFourAccessProjectionTests.cs').read_text()
+    for name in ('NativeFieldNoOpDoesNotBypassCurrentOwnerCheck', 'NativeFieldAcknowledgementUsesCurrentStoredOwnerName',
+                 'DoctorProfitGrantDoesNotOverrideGlobalHideSwitch', 'ProductHistoryDoesNotReturnHiddenRawProfitToManager',
+                 'ProductHistoryMasksOwnerRawProfitWhenGlobalOffAndRestoresFromSnapshots'):
+        if name not in tests:
+            FAILURES.append(f'Phase4 access projection regression missing {name}')
+    REPORT.append('Phase4 portion2: all eight Settings indices/clamp, live-owner native fields, Doctors global profit switch and raw history-profit masking contracts; Windows/runtime/session and remaining access matrix pending')
+
+
+def check_ledger_read_boundaries():
+    """Narrow source contracts; not a compiler or authentication/transaction-revocation proof."""
+    core = DOTNET / 'Area11.Core/Services'
+    access = (core / 'LedgerReadAccess.cs').read_text()
+    for token in ('actor is not { Active: true }', 'SELECT id, name, role, active FROM users WHERE id = @id;',
+                  'current is not { Active: true }', 'current.Kind != actor.Kind',
+                  'permissions.Can(current, module)'):
+        if token not in access:
+            FAILURES.append(f'Ledger reader current-account boundary missing {token}')
+    for stem, module, direct in (
+        ('CustomerLedgerService', 'Customers', ('List', 'Page', 'PaymentReceipt')),
+        ('SupplierLedgerService', 'Suppliers', ('List', 'Page', 'ExpiredBatches')),
+    ):
+        text = (core / f'{stem}.cs').read_text()
+        methods = re.findall(r'public ServiceResult<[^\n]+?>\s+(List|Page|Statement|BuildBulkStatements|ExpiredBatches)\(([^)]*)\)', text)
+        for name, args in methods:
+            if not args.startswith('User? user,'):
+                FAILURES.append(f'{stem}.{name} retains an actorless ledger read overload')
+        for name in direct:
+            match = re.search(r'public ServiceResult<[^\n]+?>\s+' + name + r'\(', text)
+            if match is None:
+                FAILURES.append(f'{stem}.{name} missing')
+                continue
+            body = text[match.end():].split('\n    public ', 1)[0]
+            token = f'LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.{module});'
+            if token not in body:
+                FAILURES.append(f'{stem}.{name} bypasses live-reader authorization')
+        for token in ('Page(user, id)', 'Statement(user, id)', f'Page(user, {"customerId" if module == "Customers" else "supplierId"})'):
+            if token not in text:
+                FAILURES.append(f'{stem} print/bulk must propagate caller: {token}')
+    customer = (core / 'CustomerLedgerService.cs').read_text()
+    for token in ('row.ProfitKnown = canSeeProfit;', 'if (!canSeeProfit) row.ProfitPaisa = 0;',
+                  'summary.ProfitKnown = ProfitPolicy.CanSee(_permissions, _settings, reader);',
+                  'if (!summary.ProfitKnown) summary.ProfitPaisa = 0;',
+                  'Statement(User? user, int customerId) => Statement(user, customerId, null);'):
+        if token not in customer:
+            FAILURES.append(f'Customer ledger caller/profit contract missing {token}')
+    for stem in ('Customers', 'Suppliers'):
+        vm = (DOTNET / f'Area11.Desktop/ViewModels/{stem}ViewModel.cs').read_text()
+        for method, first in re.findall(r'_services\.(?:Ledger|SupplierLedger)\.(List|Page|Statement|BuildBulkStatements|ExpiredBatches)\(\s*([^,)]+)', vm):
+            if first.strip() != '_user':
+                FAILURES.append(f'{stem} UI {method} does not pass actual _user')
+    tests = (DOTNET / 'Area11.Tests/LedgerReadBoundaryTests.cs').read_text()
+    for name in ('AnonymousCustomerReadsIncludingMonthlyAndBulkRefuse', 'AnonymousSupplierReadsIncludingExpiredAndBulkRefuse',
+                 'ForgedOwnerRoleOnCashierIdCannotReadEitherLedger', 'GlobalSwitchMasksOwnerListAndPageThenRestoresWithoutReposting',
+                 'PaymentReceiptChecksCurrentAccountBeforeReturningExistingPayment', 'SupplierGrantRevocationAffectsNextReadOnSameService'):
+        if name not in tests:
+            FAILURES.append(f'Ledger read regression missing {name}')
+    REPORT.append('Phase4 portion3: required ledger reader on list/page/statement/month/bulk/expired paths, current active account/module gates, customer raw-profit masking and UI caller propagation; catalog/cost/session/full audit and C# runtime pending')
+
+
+def check_product_read_boundaries():
+    """Bounded source contracts, deliberately not authentication/runtime proof."""
+    core = DOTNET / 'Area11.Core'
+    access = (core / 'Services/ProductReadAccess.cs').read_text()
+    for token in ('actor is not { Active: true }', 'current is not { Active: true }',
+                  'current.Kind != actor.Kind', 'permissions.Can(current, module)',
+                  'if (!product.CostKnown) product.CostPaisa = 0;',
+                  'product.CostKnown = financialRow && canSeeCost;',
+                  'product.MarginKnown = financialRow && canSeeProfit;'):
+        if token not in access:
+            FAILURES.append(f'Product read/projection boundary missing {token}')
+    purposes = {'Catalog': 'Products', 'Counter': 'Pos', 'Purchase': 'Purchases',
+                'SupplierReturn': 'Suppliers', 'WriteOff': 'Stock', 'Expense': 'Cash',
+                'ProvisionalReturn': 'Returns'}
+    for purpose, module in purposes.items():
+        if f'ProductReadPurpose.{purpose} => Modules.{module}' not in access:
+            FAILURES.append(f'Product workflow {purpose} lost module gate {module}')
+    text = (core / 'Services/ProductService.cs').read_text()
+    for name in ('Search', 'SearchSmart', 'Get'):
+        signatures = re.findall(r'public ServiceResult<[^\n]+?>\s+' + name + r'\(\s*([^)]*)\)', text)
+        if len(signatures) != 1 or not signatures[0].startswith('User? user,'):
+            FAILURES.append(f'ProductService.{name} must require reader; no actorless overload')
+        if name == 'SearchSmart':
+            for token in ('Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose)',
+                          'Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose)'):
+                if token not in text:
+                    FAILURES.append(f'Product smart search lost projected path: {token}')
+        else:
+            match = re.search(r'public ServiceResult<[^\n]+?>\s+' + name + r'\(', text)
+            body = text[match.end():].split('\n    public ', 1)[0] if match else ''
+            for token in ('ProductReadAccess.Require(_db, connection, _permissions, user, purpose)',
+                          'ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit)'):
+                if token not in body:
+                    FAILURES.append(f'ProductService.{name} lost {token}')
+    product = (core / 'Models/Product.cs').read_text()
+    for token in ('CostKnown ? Money.Format(CostPaisa) : "hidden"', '!MarginKnown || RetailPaisa <= 0',
+                  'return $"{MarginPercent:0.#}%";'):
+        if token not in product:
+            FAILURES.append(f'Product cost/margin formatter contract missing {token}')
+    report = (core / 'Services/ReportService.cs').read_text()
+    for token in ('CostPaisa = canSeeCost ? items.Cost : 0', 'RestockCostPaisa = canSeeCost ? returns.RestockCost : 0',
+                  'PurchasesPaisa = canSeeCost ? outflow.Purchases : 0'):
+        if token not in report:
+            FAILURES.append(f'Report hidden raw cost contract missing {token}')
+    vms = DOTNET / 'Area11.Desktop/ViewModels'
+    for stem, purpose in (('Products', None), ('Pos', 'Counter'), ('Purchases', 'Purchase'),
+                          ('Suppliers', 'SupplierReturn'), ('WriteOff', 'WriteOff'),
+                          ('Expenses', 'Expense'), ('Provisional', 'ProvisionalReturn')):
+        vm = (vms / f'{stem}ViewModel.cs').read_text()
+        calls = re.findall(r'_services\.Products\.(?:Search|SearchSmart|Get)\(([^;]+?)\);', vm)
+        if not calls:
+            FAILURES.append(f'{stem} product caller missing')
+        for args in calls:
+            if not args.startswith('_user,') or (purpose and f'purpose: ProductReadPurpose.{purpose}' not in args):
+                FAILURES.append(f'{stem} must pass current reader and correct product workflow')
+    vm = (vms / 'ProductsViewModel.cs').read_text()
+    if '!full.Value.Record.CostKnown' not in vm:
+        FAILURES.append('Product edit must not load masked zero cost')
+    tests = (DOTNET / 'Area11.Tests/ProductReadBoundaryTests.cs').read_text()
+    for name in ('AnonymousCatalogAndWorkflowReadsRefuse', 'ForgedOwnerRoleCannotReadProductsThroughAnotherAccount',
+                 'ExactTokenAndFuzzyCounterRowsShareTheSameProjection', 'OperationalCostPreparationNeedsModuleAndSeparateCostGrant',
+                 'PurposeGrantRevocationAffectsNextReadOnSameService', 'CostFreeCounterResultDoesNotZeroActualPostedBatchCost',
+                 'CostFreeCatalogObjectCannotBypassCoreActualCostFloor', 'ManagerReportDoesNotReturnRawHiddenCostInputs'):
+        if name not in tests:
+            FAILURES.append(f'Product read regression missing {name}')
+    REPORT.append('Phase4 portion4: current reader/module/purpose on product search/smart/get, cost-free Counter/PR, bounded operational cost and margin projection, report hidden raw-cost masking and caller propagation; session/full cost audit and C# runtime pending')
+
+
+def check_snapshot_read_boundaries():
+    """Focused snapshot/export contracts, not authentication or C# runtime proof."""
+    core = DOTNET / 'Area11.Core'
+    access = (core / 'Services/SnapshotReadAccess.cs').read_text()
+    for token in ('actor is not { Active: true }', 'current is not { Active: true }',
+                  'current.Kind != actor.Kind', 'permissions.Can(current, module)',
+                  'alternateModule is null || !permissions.Can(current, alternateModule)'):
+        if token not in access:
+            FAILURES.append(f'Snapshot current-reader boundary missing {token}')
+    for stem, method, modules in (
+            ('ProductHistory', 'Load', 'Modules.Products'), ('Reorder', 'Report', 'Modules.Reorder'),
+            ('Dashboard', 'GetSnapshot', 'Modules.Pos, Modules.Reports'),
+            ('Report', 'Build', 'Modules.Reports'), ('Report', 'Days', 'Modules.Reports')):
+        text = (core / f'Services/{stem}Service.cs').read_text()
+        match = re.search(r'public ServiceResult<[^\n]+?>\s+' + method + r'\(', text)
+        body = text[match.end():].split('\n    public ', 1)[0] if match else ''
+        token = f'SnapshotReadAccess.Require(_db, connection, _permissions, user, {modules});'
+        if token not in body:
+            FAILURES.append(f'{stem}.{method} lost current-reader/module validation')
+        if stem != 'Reorder' and 'ProfitPolicy.CanSee(_permissions, _settings, reader)' not in body:
+            FAILURES.append(f'{stem}.{method} must use resolved reader for profit')
+        if stem == 'Reorder' and not (0 <= body.find(token) < body.find('if (!_settings.GetBool("reorder.enabled"')):
+            FAILURES.append('Disabled reorder must still validate current reader')
+    history = (core / 'Services/ProductHistoryService.cs').read_text()
+    for token in ('CanSeeCost = CostPolicy.CanSee(_permissions, _settings, reader)', 'row.CostKnown = history.CanSeeCost;',
+                  'if (!row.CostKnown)', 'row.RatePaisa = 0;', 'row.LineTotalPaisa = 0;',
+                  'history.BoughtQtyLabel + " / " + history.BoughtTotalLabel',
+                  'row.CostKnown ? row.RatePaisa.ToString(CultureInfo.InvariantCulture) : "\\\"\\\""',
+                  'row.CostKnown ? row.LineTotalPaisa.ToString(CultureInfo.InvariantCulture) : "\\\"\\\""'):
+        if token not in history:
+            FAILURES.append(f'History purchase-cost projection/export missing {token}')
+    if history.count('var loaded = Load(user, productId);') != 2:
+        FAILURES.append('History print/CSV preparation must both use current Load boundary')
+    models = (core / 'Models/ProductHistoryModels.cs').read_text()
+    for token in ('CostKnown ? Money.Format(RatePaisa) : "hidden"',
+                  'CostKnown ? Money.Format(LineTotalPaisa) : "hidden"',
+                  'CanSeeCost ? Money.Format(BoughtPaisa) : "hidden"'):
+        if token not in models:
+            FAILURES.append(f'History masked formatter missing {token}')
+    reorder = (core / 'Services/ReorderService.cs').read_text()
+    for token in ('row.LastCostKnown = canSeeCost;', 'row.LastCostPaisa = row.LastCostKnown ? supply.CostPaisa : 0;'):
+        if token not in reorder:
+            FAILURES.append(f'Reorder central cost rule missing {token}')
+    report = (core / 'Services/ReportService.cs').read_text()
+    if re.search(r'public List<ReportDayRow> Days\(', report) or 'Days(ReportRange range, User? user)' not in report:
+        FAILURES.append('Public daily rows must require reader and return checked result')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ProductHistoryViewModel.cs').read_text()
+    projection = (core / 'Services/ProductHistoryLiveState.cs').read_text()
+    if 'history.BoughtTotalLabel' not in projection or 'Money.Format(history.BoughtPaisa)' in vm + projection:
+        FAILURES.append('History screen summary must distinguish hidden purchase money from zero')
+    tests = (DOTNET / 'Area11.Tests/SnapshotReadBoundaryTests.cs').read_text()
+    for name in ('AnonymousSnapshotAndHistoryExportReadsRefuse', 'InactiveDatabaseOwnerCannotUseSnapshotOrExportDefaults',
+                 'StaffHistoryKeepsPurchaseQuantityButMasksBothCostInputsAndAggregate',
+                 'ProfitGrantDoesNotOverrideIndependentHistoricalCostGrant',
+                 'HistoryCsvLeavesBothDeniedPurchaseMoneyCellsEmptyButKeepsSales',
+                 'HistoryDocumentMasksPurchaseRowsAndSummaryNotOnlyScreenColumns',
+                 'DisabledReorderStillChecksCurrentReaderBeforeEarlySuccess',
+                 'PublicDaysRequiresReportModuleAndRespectsGlobalProfitToggle',
+                 'DashboardKeepsPosOrReportsRatherThanRequiringBoth'):
+        if name not in tests:
+            FAILURES.append(f'Snapshot boundary regression missing {name}')
+    REPORT.append('Phase4 portion5: history/Reorder purchase-cost masks (D-110 now supplies independent grants), masked screen/print/CSV summaries, current reader/module for five snapshot paths, checked public daily rows; wider session/finance/export/Windows audit pending')
+
+
+def check_definition_time_boundaries():
+    """Owner definition writes and one-transaction clock correction; source contracts only."""
+    core = DOTNET / 'Area11.Core/Services'
+    fields = (core / 'CustomFieldService.cs').read_text()
+    for name in ('Add', 'Update', 'SetActive', 'Move'):
+        match = re.search(r'public ServiceResult(?:<CustomField>)?\s+' + name + r'\(', fields)
+        body = fields[match.end():].split('\n    public ', 1)[0] if match else ''
+        tx_match = re.search(r'return _db\.Tx(?:<ServiceResult(?:<CustomField>)?>)?\(connection =>', body)
+        tx = tx_match.start() if tx_match else -1
+        gate = body.find('var owner = OwnerAccess.Require(_db, connection, user);')
+        first = min((pos for pos in (body.find('LabelExists(connection'), body.find('ReadField(connection')) if pos >= 0), default=-1)
+        if not (0 <= tx < gate < first):
+            FAILURES.append(f'CustomField.{name} must validate current owner inside transaction before duplicate/target/no-op checks')
+        if '_audit.Record(connection, owner, Modules.Settings' not in body:
+            FAILURES.append(f'CustomField.{name} must audit resolved owner')
+    for name in ('List', 'Values', 'DescribeValues'):
+        match = re.search(r'public ServiceResult<[^\n]+?>\s+' + name + r'\(', fields)
+        body = fields[match.end():].split('\n    public ', 1)[0] if match else ''
+        module = 'module' if name == 'List' else 'CustomFieldEntity.ModuleFor(key)'
+        if f'SnapshotReadAccess.Require(_db, connection, _permissions, user, {module});' not in body:
+            FAILURES.append(f'CustomField.{name} lost current reader/module gate')
+        if name == 'List' and 'if (manage || includeInactive) OwnerAccess.Require(_db, connection, reader);' not in body:
+            FAILURES.append('Custom field management/inactive listing must validate current owner')
+    public_save = fields.split('public ServiceResult SaveValues(', 1)[-1].split('    // The creator', 1)[0]
+    for token in ('return _db.Tx(connection =>',
+                  'var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));',
+                  'return SaveValuesInTransaction(connection, reader, key, entityId, values);'):
+        if token not in public_save:
+            FAILURES.append(f'Public custom answer save lost checked transaction/reader: {token}')
+    fix = (core / 'TimeCorrectionService.cs').read_text()
+    if fix.count('OwnerAccess.Require(_db, connection, user);') != 3:
+        FAILURES.append('Time eligibility, list and transactional apply all need current-owner gates')
+    apply = fix.split('User? user, IReadOnlyList<int>? ids, TimeSpan currentOffset)', 1)[-1].split('    private static TimeSpan ShiftFor', 1)[0]
+    stages = [apply.find(token) for token in ('return _db.Tx(connection =>',
+              'var owner = OwnerAccess.Require(_db, connection, user);',
+              'var row = _db.QuerySingle<BillRow>(connection', 'var planned = new List<',
+              'UPDATE sales SET date = @date, time_offset_seconds = @offset',
+              '_audit.Record(connection, owner, Modules.Sales, "sale_time_fixed"')]
+    if any(pos < 0 for pos in stages) or stages != sorted(stages):
+        FAILURES.append('Time correction must read/plan/write/audit after owner check in same transaction')
+    if apply.count('_db.Tx(') != 1 or '_db.Open()' in apply:
+        FAILURES.append('Time apply must not use detached read connection or nested write transaction')
+    db = (DOTNET / 'Area11.Core/Data/Database.cs').read_text()
+    if 'connection.BeginTransaction(deferred: false)' not in db:
+        FAILURES.append('Time correction depends on Database.Tx immediate transaction')
+    tests = (DOTNET / 'Area11.Tests/OwnerDefinitionTimeBoundaryTests.cs').read_text()
+    for name in ('ForgedOwnerLabelCannotAdministerDefinitionsOrBillTimes',
+                 'InactiveDatabaseOwnerCannotUseNoOpOrDefinitionAndTimeWrites',
+                 'DefinitionAuditsUseCurrentStoredOwnerName', 'CashierKeepsAuthorizedCustomerAnswerWorkflow',
+                 'SameFieldServiceChecksNextReadAndPublicSaveAfterModuleRevocation',
+                 'AuthorizedTimeCorrectionKeepsCreatedAtAndAllMoneySnapshots',
+                 'SecondApplyOfSameOffsetIsIdempotentAndStillRequiresOwner',
+                 'BadPaymentDateRollsBackEarlierBillAndItsAuditInSameTransaction',
+                 'TimeAuditFailureRollsBackBillPaymentAndOffset'):
+        if name not in tests:
+            FAILURES.append(f'Definition/time boundary regression missing {name}')
+    REPORT.append('Phase4 portion6: current owner inside four custom-definition write transactions, public field read/save current account/module, resolved audits and immediate one-transaction owner/read/plan/write time correction; delegated parent workflows/full sessions/concurrency/Windows pending')
+
+
+def check_photo_current_boundaries():
+    """Bounded photo-source guards only, not file/SQLite/C#/WPF execution."""
+    photo = (DOTNET / 'Area11.Core/Services/PhotoService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/PhotoGalleryViewModel.cs').read_text()
+    window = (DOTNET / 'Area11.Desktop/Views/PhotoGalleryWindow.xaml.cs').read_text()
+    tests = (DOTNET / 'Area11.Tests/PhotoCurrentAccessTests.cs').read_text()
+    for token in ('public ServiceResult CheckAccess(User? user, string entity, int entityId)',
+                  'actor is not { Active: true } || actor.Id <= 0',
+                  'current is not { Active: true } || current.Kind != actor.Kind',
+                  '!PhotoEntity.IsKnown(entity) || entityId <= 0',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, actor, PhotoEntity.ModuleFor(key))',
+                  'if (key == PhotoEntity.Product) RequireActor(connection, user);',
+                  'else SnapshotReadAccess.Require(_db, connection, _permissions, user, PhotoEntity.ModuleFor(key));',
+                  'WHERE id=@id;', 'That photo record no longer exists.'):
+        if token not in photo: FAILURES.append(f'Current photo boundary missing {token}')
+    for start,end,token in (
+        ('public ServiceResult<List<PhotoItem>> List(', 'public ServiceResult<PhotoItem> Add(', 'RequireGallery(connection, user, key, entityId);'),
+        ('internal ServiceResult<PhotoItem> AddInTransaction(', 'internal static void CopyOwned(', 'var writer = RequireGallery(connection, user, key, entityId);'),
+        ('public ServiceResult SetProductCover(', 'public ServiceResult Restore(', 'var writer = RequireGallery(connection, user, selected.Entity, selected.EntityId);'),
+        ('private ServiceResult ChangeActive(', 'private ServiceResult<PhotoItem> Read(', 'var writer = RequireGallery(connection, user, row.Entity, row.EntityId);'),
+        ('private ServiceResult<PhotoItem> Read(', 'public ServiceResult CheckAccess(', 'RequireGallery(connection, user, row.Entity, row.EntityId);'),
+        ('public ServiceResult<string> OwnAvatar(', 'public ServiceResult<string> PathOf(', 'RequireActor(connection, user);')):
+        body = photo.split(start,1)[-1].split(end,1)[0]
+        if token not in body: FAILURES.append(f'Current photo check missing in {start}')
+    add = photo.split('internal ServiceResult<PhotoItem> AddInTransaction(',1)[-1].split('internal static void CopyOwned(',1)[0]
+    if not (add.find('RequireGallery(') < add.find('CopyOwned(') < add.find('_audit.Record(connection, writer,')):
+        FAILURES.append('Current photo writer must be checked before file copy and stored audit')
+    if photo.count('_audit.Record(connection, writer,') != 3 or 'DiscardCopy(copiedPath, outcome, _log);' not in photo:
+        FAILURES.append('Photo add/cover/visibility audit needs stored current writer; failed new copy cleanup retained')
+    for token in ('public bool RefreshAccess()', '_services.Photos.CheckAccess(_user, Entity, EntityId)',
+                  'Selected = null;', 'Preview = null;', 'CountText = "Photos not loaded";',
+                  'Title = "Photos";', 'HiddenText = string.Empty;',
+                  'var path = _services.Photos.PathOf(_user, row.Item.Id);', 'Preview = Decode(path.Value, decodeWidth: null);',
+                  'CanEdit = true;', '_lastLoadSucceeded = CanEdit;', 'public bool HasNoPhotos => CanEdit && Photos.Count == 0;',
+                  'SAVED. The photo change was stored, but the gallery could not refresh.'):
+        if token not in vm: FAILURES.append(f'Current gallery lifecycle missing {token}')
+    if vm.count('SAVED. The photo change was stored, but the gallery could not refresh.') != 3 or 'SAVED. The photo was stored, but the gallery could not refresh.' not in vm:
+        FAILURES.append('Each of four gallery write actions needs explicit postcommit SAVED refresh failure')
+    if 'Preview = Decode(row.Item.FullPath' in vm: FAILURES.append('Gallery preview must not open cached path without current service read')
+    for method in ('Add()', 'AddFile(string path)', 'TakePhoto()', 'SetCover()', 'Hide()', 'Restore()', 'OpenFile()'):
+        body = vm.split('void ' + method,1)[-1].split('}',1)[0]
+        if not any(token in body for token in ('if (!RefreshAccess()) return;', 'if (!CanBeginAdd() || !RefreshAccess()) return;')): FAILURES.append(f'Current gallery command missing check: {method}')
+    for token in ('TimeSpan.FromSeconds(3)', 'viewModel.RefreshAccess()', 'accessTimer.Start()', 'Closed += (_, _) => accessTimer.Stop();'):
+        if token not in window: FAILURES.append(f'Current gallery window lifecycle missing {token}')
+    if 'Title = "Photos - " + viewModel.Title;' in window:
+        FAILURES.append('Gallery OS title must not retain a denied record name')
+    if tests.count('[Fact]') != 30:
+        FAILURES.append('Current photo30 isolated regression facts missing')
+    for name in ('RevokedCustomerGrantDeniesCachedGalleryActions','ProductCoversRemainAvailableToCurrentPosOnlyReader',
+                 'CurrentWriterStoredNameIsUsedForPhotoAudit','StagedPhotoCurrentActorFailureRollsBackParentCreation',
+                 'AddAuditFaultRemovesOnlyTheNewCopiedFileAndRollsBackRow','InactiveParentRetainsHistoricalReadAndPutAwayButCannotAdd'):
+        if 'void ' + name + '(' not in tests: FAILURES.append(f'Current photo regression missing {name}')
+    REPORT.append('Phase4 portion24: current gallery/own-avatar/cover readers and transactional photo writers with stored audits,known parent checks,stale gallery/preview/path/timer cleanup;30 facts written, native/custom/session/files/Windows/globalPhase4 OPEN')
+
+
+def check_settings_current_boundaries():
+    """Source contracts only; actual C#/WPF/provider checks remain required."""
+    core = DOTNET / 'Area11.Core/Services'
+    settings = (core / 'SettingsService.cs').read_text()
+    startup = (core / 'StartupService.cs').read_text()
+    workbook = (core / 'WorkbookService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    view = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    tests = (DOTNET / 'Area11.Tests/SettingsCurrentAccessTests.cs').read_text()
+    runtime = settings.split('private static bool IsRuntimePreference', 1)[-1].split('/// <summary>', 1)[0]
+    expected = {'session.lastUser','session.lastStart','session.lastSeen','session.cleanExit','session.handoverAt','session.handoverBy',
+                'backup.lastRunAt','backup.lastFile','backup.lastRestoreSummary','sync.lastSyncAt','sync.status','sync.lastError',
+                'hardware.testedAt','hardware.testedBy','hardware.note','hardware.testedWidth','hardware.passed'}
+    if set(re.findall(r'"([^"\n]+)"', runtime)) != expected or 'if (!IsRuntimePreference(key))' not in settings:
+        FAILURES.append('Current Settings quiet door must allow exactly17 runtime metadata keys')
+    for token in ('public ServiceResult CheckAccess(User? actor)', 'public ServiceResult CheckCloudAccess(User? actor)',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, actor, module, Modules.Settings)',
+                  'if (_permissions is null) throw', 'keyList.All(IsCloudConfiguration)', 'keyList.All(IsBackupSchedule)',
+                  'keyList.Length == 1 && keyList[0] == "printer.autoPrint"',
+                  'keyList.Any(IsCloudConfiguration) && !_permissions.Can(current, Modules.Sync)',
+                  'var ownerOnly = values.Keys.Any(RequiresOwner);',
+                  'var writer = RequireWriter(connection, actor, values.Keys);',
+                  '_audit.Record(connection, writer, "Settings", "settings_change"',
+                  'var secret = pair.Key == SyncService.KeyKey;',
+                  'secret ? "{\\"secret\\":\\"not disclosed\\"}" : old',
+                  'secret ? "{\\"secret\\":\\"changed\\"}" : json',
+                  'if (keyList.Any(RequiresOwner)) OwnerAccess.Require(_db, connection, actor);'):
+        if token not in settings:
+            FAILURES.append(f'Current Settings writer/secret contract missing {token}')
+    owner = settings.split('private static bool RequiresOwner',1)[-1].split('// Workbook',1)[0]
+    for token in ('"security."', '"startup.mode"', '"discount.maxPercentCashier"', '"discount.maxPercentManager"',
+                  '"brand.appName"', '"appearance.iconFileName"', '"lockdown.focusGuard"', 'MasterFoundationSettings.ProfitShowMargins'):
+        if token not in owner: FAILURES.append(f'Current Settings owner policy missing {token}')
+    write = settings.split('public ServiceResult SetMany(', 1)[-1].split('internal ServiceResult SaveRecoveryHash',1)[0]
+    if not (write.find('_db.Tx(connection =>') < write.find('RequireWriter(') < write.find('foreach (var pair in values)')):
+        FAILURES.append('Current Settings writer must be checked inside Tx before first write')
+    for token in ('_settings.SaveSystemStartupMode(automatic: true)', '_settings.ResetStartupForRecovery()',
+                  'var access = _settings.CheckAccess(actor);', '_recoveryAttempt.ObserveFailure(saved);'):
+        if token not in startup: FAILURES.append(f'Current startup settings boundary missing {token}')
+    if '_settings.SetUiOnly(ModeKey,' in startup or 'actor: null' in startup:
+        FAILURES.append('Startup must not use a general actorless configuration setter')
+    if workbook.count('!_settings.CheckAccess(user).Ok') != 2:
+        FAILURES.append('Workbook Settings preview/apply each need current Settings access')
+    token = 'if (hasSettings) _settings.RequireBulkWriter(connection, user, preview.SettingValues.Keys);'
+    if token not in workbook:
+        FAILURES.append('Workbook Settings require current writer inside apply Tx')
+    for token in ('public bool CanUseSettings => _settingsAccessAllowed;', '_services.Settings.CheckAccess(_user)',
+                  '_services.Settings.CheckCloudAccess(_user).Ok', 'ClearCloudData(); ClearStaffData(); LabelRows.Clear();',
+                  'SyncKey = SyncUrl = SyncTable = SyncShopId = SyncAutomaticMinutesText = string.Empty;',
+                  'public bool CanChangeCloud => CanUseSettings && _cloudAccessAllowed;',
+                  'if (CanChangeCloud && (!int.TryParse', 'SetStartupSaveHint("Settings SAVED; " + saved.Error)',
+                  'Screen-lock result: '):
+        if token not in vm: FAILURES.append(f'Current Settings UI lifecycle missing {token}')
+    if '_services.Cloud.KeyLabel' in vm or 'Visibility="{Binding CanUseSettings, Converter={StaticResource BoolToVis}}"' not in view:
+        FAILURES.append('Settings must hide denied content and avoid showing key fragments')
+    if tests.count('[Fact]') != 32:
+        FAILURES.append('Current Settings32 isolated regression facts missing')
+    for file, names in (
+        ('StartupCloseTests.cs', ('InactiveStoredOwnerCannotTouchStartupStores','ForgedOwnerCannotTouchStartupStores')),
+        ('WorkbookTests.cs', ('DelegatedWorkbookCannotSmuggleOwnerOnlySettingWithOrdinaryChange','WorkbookSettingsRevokedAfterPreviewDeniesWholeFile'))):
+        body = (DOTNET / 'Area11.Tests' / file).read_text()
+        for name in names:
+            if 'public void ' + name + '(' not in body: FAILURES.append(f'Current Settings regression missing {name}')
+    REPORT.append('Phase4 portion23: current transactional Settings/own-module exceptions and workbook settings writer,17-key quiet allowlist,future cloud-key audit redaction,fixed startup system paths and stale Settings/cloud UI cleanup;36 facts written, C#/Windows/session/record/globalPhase4 OPEN')
+
+
+def check_transaction_permission_boundaries():
+    """Source-only connection ownership/fail-closed contracts, not SQLite/.NET execution."""
+    database = (DOTNET / 'Area11.Core/Data/Database.cs').read_text()
+    permission = (DOTNET / 'Area11.Core/Services/PermissionService.cs').read_text()
+    tests = (DOTNET / 'Area11.Tests/TransactionPermissionTests.cs').read_text()
+    for token in ('private readonly object _transactionGate = new();',
+                  'ReferenceEquals(_transaction?.Connection, connection) ? _transaction : null;',
+                  'lock (_transactionGate) return command(TransactionFor(connection));'):
+        if token not in database:
+            FAILURES.append(f'Transaction/permission connection ownership missing {token}')
+    for method in ('Execute', 'Query', 'QuerySingle', 'Scalar', 'NextId'):
+        # All five wrappers must select by connection before invoking Dapper.
+        declaration = re.search(r'public [^\n]+ ' + method + r'(?:<T>)?\(SqliteConnection connection[^\n]*\) =>\s*([^;]+);', database)
+        if declaration is None or 'Command(connection, transaction =>' not in declaration[1]:
+            FAILURES.append(f'Transaction/permission wrapper must bind its own connection: {method}')
+    read = database.split('public T Read<T>', 1)[-1].split('/// <summary>All-or-nothing', 1)[0]
+    for token in ('lock (_transactionGate)', 'return read(_transaction.Connection ?? throw',
+                  'using var connection = Open();', 'return read(connection);'):
+        if token not in read:
+            FAILURES.append(f'Transaction/permission synchronous read contract missing {token}')
+    tx = database.split('public T Tx<T>', 1)[-1].split('public void Tx(', 1)[0]
+    for token in ('lock (_transactionGate)', 'if (_transaction is not null)', 'BeginTransaction(deferred: false)',
+                  '_transaction = transaction;', 'transaction.Commit();', 'transaction.Rollback();', '_transaction = null;'):
+        if token not in tx:
+            FAILURES.append(f'Transaction/permission Tx cleanup/serialization missing {token}')
+    ordinary = permission.split('public bool Can(', 1)[-1].split('public static bool IsFinancialVisibility', 1)[0]
+    financial = permission.split('private bool CanSeeFinancial', 1)[-1].split('public IReadOnlyDictionary', 1)[0]
+    for label, body in (('ordinary', ordinary), ('financial', financial)):
+        if 'return _db.Read(connection =>' not in body or '_db.Open()' in body:
+            FAILURES.append(f'Transaction/permission {label} grant must use synchronous current read')
+        failure = body.split('catch (Exception exception)', 1)[-1]
+        if 'return false;' not in failure or 'return RoleDefault(' in failure:
+            FAILURES.append(f'Transaction/permission {label} failed grant read must deny')
+    if 'return row is null ? RoleDefault(user.Kind, module) : row.Value != 0;' not in ordinary:
+        FAILURES.append('Transaction/permission successful missing ordinary grant must retain role defaults')
+    mapping = permission.split('public IReadOnlyDictionary<string, bool> MapFor', 1)[-1].split('public ServiceResult Set', 1)[0]
+    if 'return _db.Snapshot(connection =>' not in mapping or 'private PermissionEditForm CaptureEdit(SqliteConnection connection, User target)' not in mapping or 'var stored = _db.Query<PermissionRow>(connection,' not in mapping:
+        FAILURES.append('Transaction/permission assignment map must use current read')
+    for name in (
+        'ExecuteDoesNotLendTransactionToForeignConnection', 'QueryDoesNotLendTransactionToForeignConnection',
+        'QuerySingleDoesNotLendTransactionToForeignConnection', 'ScalarDoesNotLendTransactionToForeignConnection',
+        'NextIdDoesNotLendTransactionToForeignConnection', 'ReadBorrowsCurrentConnectionWithoutDisposingIt',
+        'OutsideReadOwnsAndDisposesItsConnection', 'ReadFailureDoesNotDisposeBorrowedTransaction',
+        'SameConnectionCommandsStillRollBackTogetherAndNextTxWorks', 'NestedTxStillRejectedWithoutLosingOuterTransaction',
+        'OtherThreadReadWaitsUntilCommitAndDoesNotBorrowTheWriterConnection', 'OtherThreadTxWaitsInsteadOfReceivingNestedTxError',
+        'CommittedDelegatedCashIsAllowedInsideTx', 'CommittedRevokedCustomersCannotRegainCashierDefaultInsideTx',
+        'PendingDelegatedGrantIsVisibleInsideTx', 'PendingRevocationIsVisibleAndRollbackRestoresRoleDefault',
+        'RolledBackDelegationDoesNotLeakThroughPermissionCache', 'MissingGrantKeepsRoleDefaultWhenReadSucceeds',
+        'OrdinaryPermissionReadFailureIsDeniedOutsideTx', 'OrdinaryPermissionReadFailureIsDeniedInsideTx',
+        'OwnerOrdinaryBypassAndExplicitFinancialRevocationRemainSeparate', 'BothFinancialGrantsReadPendingChangesIndependently',
+        'FinancialGrantReadsCurrentPendingAccountState', 'FinancialReadFailureStillFailsClosedForOwner',
+        'AssignmentMapReadsPendingAssignmentsWithoutBecomingAuthorizationApi',
+        'DelegatedCustomerCollectionStillPostsExactlyOnePayment', 'RevokedCustomerCollectionDoesNotPostOrAudit'):
+        if 'public void ' + name + '(' not in tests:
+            FAILURES.append(f'Transaction/permission regression missing {name}')
+    REPORT.append('Phase4 portion22: connection-owned five command wrappers, synchronous current Read/Tx serialization, permission own-write visibility and failed grant read deny;27 facts written, C#/Windows/global concurrency/session/settings certification OPEN')
+
+
+def check_financial_visibility_grants():
+    """D-110 independent financial grants. Named paths only, not whole-application secrecy proof."""
+    core = DOTNET / 'Area11.Core'
+    permission = (core / 'Services/PermissionService.cs').read_text()
+    for token in ('public const string PurchaseCost = "purchasecost";', 'PurchaseCost => "View Purchase Cost"',
+                  'Profit => "View Profit"', 'Modules.Profit or Modules.PurchaseCost or Modules.Audit',
+                  'if (IsFinancialVisibility(module)) return CanSeeFinancial(user, module);',
+                  'current is not { Active: true } || current.Kind != actor.Kind',
+                  'if (target.IsOwner && !IsFinancialVisibility(module))',
+                  'target.IsOwner && !IsFinancialVisibility(module)'):
+        if token not in permission:
+            FAILURES.append(f'Central financial permission contract missing {token}')
+    if not (permission.find('if (IsFinancialVisibility(module))') < permission.find('if (user.IsOwner)')):
+        FAILURES.append('Owner module bypass must not override explicit financial checkbox')
+    financial = permission.split('private bool CanSeeFinancial', 1)[-1].split('public IReadOnlyDictionary', 1)[0]
+    if 'return false; // never fall back' not in financial:
+        FAILURES.append('Financial DB failure must refuse visibility, not role-fallback')
+    cost = (core / 'Services/CostPolicy.cs').read_text()
+    for token in ('settings.CurrentFinancialVisibility()',
+                  'permissions.Can(user, Modules.PurchaseCost)'):
+        if token not in cost:
+            FAILURES.append(f'Cost policy must use main switch and independent cost grant: {token}')
+    history = (core / 'Services/ProductHistoryService.cs').read_text()
+    if 'CanSeeCost = CostPolicy.CanSee(_permissions, _settings, reader)' not in history or 'CanSeeCost = reader.CanManage' in history:
+        FAILURES.append('History must supersede D-109 role-based cost rule with D-110 grant')
+    report = (core / 'Services/ReportService.cs').read_text()
+    for token in ('DeadStock = ReadDeadStock(connection, canSeeCost)', 'projected.CostKnown = canSeeCost;',
+                  'if (!canSeeCost) projected.ValuePaisa = 0;', 'CostPaisa = canSeeCost ? items.Cost : 0',
+                  'RestockCostPaisa = canSeeCost ? returns.RestockCost : 0',
+                  'PurchasesPaisa = canSeeCost ? outflow.Purchases : 0'):
+        if token not in report:
+            FAILURES.append(f'Report independent purchase-cost projection missing {token}')
+    if 'CostKnown ? Money.Format(ValuePaisa) : "hidden"' not in (core / 'Models/ReportModels.cs').read_text():
+        FAILURES.append('Dead stock must distinguish hidden valuation from actual zero')
+    products = (core / 'Services/ProductService.cs').read_text()
+    if products.count('ProductReadAccess.RequirePreparationCost(reader, purpose, _permissions, settings);') != 2:
+        FAILURES.append('Product search/get must refuse unauthorized preparation instead of feeding masked zero')
+    project = (core / 'Services/ProductReadAccess.cs').read_text()
+    for token in ('!CostPolicy.CanSee(permissions, settings, reader)',
+                  'product.CostKnown = financialRow && canSeeCost;', 'product.MarginKnown = financialRow && canSeeProfit;',
+                  '(product.RetailPaisa - product.CostPaisa) * 100m / product.RetailPaisa'):
+        if token not in project:
+            FAILURES.append(f'Independent product cost/profit projection missing {token}')
+    quote = (core / 'Services/SaleService.cs').read_text()
+    for token in ('var canSeeCost = CostPolicy.CanSee(_permissions, _settings, user);',
+                  'CostKnown = canSeeCost', 'ProfitKnown = canSeeProfit', 'CostPaisa = canSeeCost',
+                  'ProfitPaisa = canSeeProfit'):
+        if token not in quote:
+            FAILURES.append(f'Quote independent financial projection missing {token}')
+    ui = DOTNET / 'Area11.Desktop'
+    vm = (ui / 'ViewModels/SettingsViewModel.cs').read_text()
+    if 'editable || (CanManageFinancialVisibility && PermissionService.IsFinancialVisibility(module))' not in vm:
+        FAILURES.append('Owner must be able to edit own two financial visibility checkboxes')
+    if 'if (_user.IsOwner) values[MasterFoundationSettings.ProfitShowMargins] = ShowMargins;' not in vm or '["profit.showMargins"] = ShowMargins,' in vm:
+        FAILURES.append('Ordinary manager Settings save must omit the owner-only main financial switch')
+    pricing = (ui / 'ViewModels/LinePricingViewModel.cs').read_text()
+    for token in ('if (line.CostKnown)', 'if (line.ProfitKnown)', 'Money.Format(line.ProfitPaisa)'):
+        if token not in pricing:
+            FAILURES.append(f'Item editor must render independent Core quote flags: {token}')
+    settings = (core / 'Services/SettingsService.cs').read_text()
+    if 'if (key == MasterFoundationSettings.ProfitShowMargins)' not in settings or 'or MasterFoundationSettings.ProfitShowMargins;' not in settings:
+        FAILURES.append('Main financial switch must be protected from UI-only/manager saves')
+    if 'or MasterFoundationSettings.ProfitShowMargins ||' not in (core / 'Services/WorkbookService.cs').read_text():
+        FAILURES.append('Workbook must not bypass owner-only main financial switch')
+    tests = (DOTNET / 'Area11.Tests/FinancialVisibilityTests.cs').read_text()
+    for name in ('StaffHasTwoDistinctFinancialCheckboxKeysAndLabels', 'CostOnlyGrantWorksAcrossNamedViewsWithoutGrantingProfit',
+                 'ProfitOnlyGrantDoesNotReturnNamedPurchaseCostFields', 'MainSwitchOffMasksBothEvenForOwner',
+                 'OwnerCostCheckboxMayBeRevokedWithoutLosingSettingsAccess',
+                 'FinancialDatabaseReadFailureDoesNotFallBackToOwnerVisibility',
+                 'QuoteProfitOnlyReturnsActualProfitButNoAllocatedCost',
+                 'CostPreparationRequiresCostGrantRatherThanReturningFakeZeroInputs'):
+        if name not in tests:
+            FAILURES.append(f'Central financial visibility regression missing {name}')
+    REPORT.append('Phase4 portion7/D-110: two independent financial checkboxes + common owner-only main switch, current-account fail-closed financial reads, named cost/profit projections and safe preparation refusal; remaining batch/invoice/ledger/export propagation and full runtime audit OPEN')
+
+
+def check_windows_failure_regressions():
+    """Contracts from the owner's actual v0.80.0 Windows failure excerpt."""
+    service = (DOTNET / 'Area11.Core/Services/PricingAllowanceService.cs').read_text()
+    for token in ('if (!user.Active || person is not { Active: true })', 'if (person.Kind != user.Kind)'):
+        if token not in service:
+            FAILURES.append(f'Pricing read must refuse inactive/mismatched actor snapshot: {token}')
+    counter = (DOTNET / 'Area11.Tests/CounterAvailabilityTests.cs').read_text()
+    if 'var cashier = TestData.Cashier(test);' not in counter or 'new User { Id = 1' in counter:
+        FAILURES.append('Counter role tests must not relabel owner ID1 as staff')
+    book = (DOTNET / 'Area11.Core/Services/BookCheckService.cs').read_text()
+    snapshot = book.split('private BookCheckRule BillImpossibleMoney(', 1)[-1].split('private BookCheckRule ', 1)[0]
+    for token in ('THEN s.total_paisa ELSE 0 END AS ExpectedPaisa',
+                  'THEN s.pre_extra_total_paisa - s.extra_discount_paisa'):
+        if token not in snapshot:
+            FAILURES.append(f'Snapshot mismatch must report gap, not entire bill: {token}')
+    tests = (DOTNET / 'Area11.Tests/BookCheckTests.cs').read_text()
+    for token in ('Assert.Equal(4, report.Problems);', 'Assert.Equal(5, lines.Length);',
+                  'SnapshotOnlyMismatchReportsTheGapNotTheWholeBill', 'LegacyNullSnapshotDoesNotInventAFourthFinding'):
+        if token not in tests:
+            FAILURES.append(f'BookCheck snapshot/legacy regression missing {token}')
+    runner = (ROOT / 'tools/RUN-TESTS.cmd').read_text()
+    if 'findstr /r /i /c:"^[ ]*Failed Area11.Tests[.]"' not in runner:
+        FAILURES.append('Test runner must include indented VSTest failure names, not only final15 lines')
+    if not (ROOT / 'tools/check_bookcheck_snapshot_sqlite.py').is_file():
+        FAILURES.append('Reproducible isolated BookCheck snapshot SQL regression missing')
+    REPORT.append('Windows v0.80 report: real counter-role fixtures, active/same-role pricing read, snapshot gap vs whole-bill correction, new-vs-legacy finding counts and indented failure-name extraction; all four old-run failures now identified and mapped; patched xUnit rerun still UNRUN')
+
+
+def check_permission_inspector_ui():
+    core = DOTNET / 'Area11.Core'
+    inspector = (core / 'Services/PermissionInspectionService.cs').read_text()
+    for token in ('actor is not { Active: true, IsOwner: true }',
+                  'owner is not { Active: true, IsOwner: true }', 'Modules.All.Contains(module)',
+                  'BeginTransaction(deferred: true)', 'p.module_key = @module',
+                  'p.allowed AS savedGrant', 'JsonSerializer.Deserialize<bool>(json)',
+                  'PermissionService.RoleDefault(role, module)', 'transaction.Commit()',
+                  'Blocked: inactive account', 'Blocked: main switch OFF'):
+        if token not in inspector:
+            FAILURES.append(f'Owner-only live permission inspector missing {token}')
+    for forbidden in ('SELECT *', 'pin_hash', 'password_hash', '_db.Tx(', 'INSERT INTO', 'UPDATE users', 'UPDATE user_permissions'):
+        if forbidden in inspector:
+            FAILURES.append(f'Permission inspector must be a secret-free read-only projection: {forbidden}')
+    help_text = (core / 'Services/PermissionDocumentation.cs').read_text()
+    for token in ('Modules.Profit', 'Modules.PurchaseCost', 'Modules.Suppliers', 'Modules.Customers',
+                  'GLOBAL ROLLOUT OPEN', 'related totals', 'line total AND Bought aggregate'):
+        if token not in help_text:
+            FAILURES.append(f'Permission hover/scope must preserve independent grants and honest rollout: {token}')
+    ui = DOTNET / 'Area11.Desktop'
+    view = (ui / 'Views/SettingsView.xaml').read_text()
+    for token in ('Sensitive financial &amp; ledger permissions', 'Binding PagePermissions',
+                  'Binding FinancialPermissions', 'Binding Summary', 'PermissionMouseDown', 'PermissionDetailsClick'):
+        if token not in view:
+            FAILURES.append(f'Settings permission UI missing {token}')
+    pointer = (ui / 'Views/SettingsView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromMilliseconds(GetDoubleClickTime() + 1)', 'e.Handled = true;', 'e.ClickCount >= 2',
+                  'CancelPermissionClick();', '_pendingPermissionClick = () => viewModel.TogglePermissionFromPointer(toggle);',
+                  'viewModel.OpenPermissionDetails(toggle);'):
+        if token not in pointer:
+            FAILURES.append(f'Double-click details must not accidentally persist a checkbox toggle: {token}')
+    settings = (ui / 'ViewModels/SettingsViewModel.cs').read_text()
+    if '!Permissions.Contains(toggle)' not in settings or 'PermissionInspector.Inspect(_user, toggle.Module)' not in settings:
+        FAILURES.append('Pending old-selection permission toggles/details need a current object/owner check')
+    details = (ui / 'ViewModels/PermissionDetailsViewModel.cs').read_text()
+    if details.find('People.Clear();') > details.find('PermissionInspector.Inspect(') or 'People.Clear();' not in details:
+        FAILURES.append('Permission inspector must clear stale names BEFORE any denied/failed refresh')
+    window = (ui / 'Views/PermissionDetailsWindow.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)', '_refreshTimer.Stop();', '_refreshTimer.Tick -= RefreshAssignments;'):
+        if token not in window:
+            FAILURES.append(f'Live permission modal refresh/lifetime missing {token}')
+    tests = (DOTNET / 'Area11.Tests/PermissionInspectionTests.cs').read_text()
+    for name in ('EveryExistingCheckboxHasSummaryScopeAndPrerequisites',
+                 'ManagerWithStaffAndSettingsGrantsStillCannotInspect',
+                 'SameInspectorShowsCostGrantAndRevocationOnNextRead',
+                 'MainOffShowsAssignedGrantSeparatelyFromBlockedAccess',
+                 'DatabaseFailureDoesNotReturnAnOwnerDefaultOrCachedPeople',
+                 'InspectionDoesNotWriteGrantsSettingsAuditsOrFinancialRows'):
+        if name not in tests:
+            FAILURES.append(f'Permission inspector regression missing {name}')
+    REPORT.append('Phase4 permission UI: separate sensitive grants, shared hover/scope metadata, owner-only secret-free DB snapshot inspector, 3-second refresh with stale-name clearing, delayed single-click vs double-click details; Windows gestures and global D-110 route rollout OPEN')
+
+
+def check_purchase_read_visibility():
+    core = DOTNET / 'Area11.Core'
+    purchase = (core / 'Services/PurchaseService.cs').read_text()
+    invoice = purchase.split('public ServiceResult<ReceiptDocument> BuildInvoiceDocument(', 1)[-1].split('private ServiceResult<PurchaseResult> Save(', 1)[0]
+    for token in ('int purchaseId, User? user',
+                  'var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Purchases);',
+                  'var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);',
+                  'canSeeCost ? Money.Format(line.LineTotalPaisa) : "hidden"',
+                  'canSeeCost ? Money.Format(header.TotalPaisa) : "hidden"',
+                  'if (!canSeeCost)', 'Pair("Paid", "hidden");', 'Pair("Due", "hidden");',
+                  'else if (header.PaidPaisa > 0)', 'catch (ValidationException exception)'):
+        if token not in invoice:
+            FAILURES.append(f'Purchase invoice current-reader/independent rate-total mask missing {token}')
+    if invoice.find('SnapshotReadAccess.Require') > invoice.find('_db.QuerySingle<PurchaseInvoiceHeader>'):
+        FAILURES.append('Invoice authorization must precede header lookup, including missing records')
+    if ' + exception.Message' in invoice:
+        FAILURES.append('Invoice read failure must not return internal database values/messages')
+    supplier = (core / 'Services/SupplierLedgerService.cs').read_text()
+    expired = supplier.split('public ServiceResult<List<ExpiredBatchRow>> ExpiredBatches(', 1)[-1].split('// -------------------------------------------------------------------- paying', 1)[0]
+    for token in ('var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);',
+                  'var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);',
+                  'row.CostKnown = canSeeCost;', 'if (!canSeeCost) row.CostPaisa = 0;'):
+        if token not in expired:
+            FAILURES.append(f'Expired supplier batches must independently project cost/valuation: {token}')
+    model = (core / 'Models/SupplierLedgerModels.cs').read_text().split('public sealed class ExpiredBatchRow', 1)[-1]
+    for token in ('public bool CostKnown', 'CostKnown ? Calc.Round(QtyBase * CostPaisa) : 0',
+                  'CostKnown ? Money.Format(ValuePaisa) : "hidden"'):
+        if token not in model:
+            FAILURES.append(f'Expired valuation must distinguish hidden from known-zero: {token}')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SuppliersViewModel.cs').read_text()
+    add = vm.split('private void AddExpired()', 1)[-1].split('private void RefreshTrayTotal()', 1)[0]
+    for token in ('_services.SupplierLedger.ExpiredBatches(_user, 500)',
+                  'current.Value?.FirstOrDefault(item => item.BatchId == selectedBatchId)',
+                  'if (!current.Ok || row is null)', '_services.SupplierLedger.PrepareReturnLine(_user, row.ProductId, row.BatchId)',
+                  'if (!prepared.Ok || prepared.Value is null)', 'CostKnown = fresh.CostKnown'):
+        if token not in add:
+            FAILURES.append(f'One-click expired preparation must re-read/refuse masked/stale inputs: {token}')
+    if add.find('if (!prepared.Ok') > add.find('Tray.Remove('):
+        FAILURES.append('Do not mutate supplier return tray before the current known-cost gate')
+    tests = (DOTNET / 'Area11.Tests/PurchaseReadVisibilityTests.cs').read_text()
+    for name in ('ProfitOnlyCannotRevealInvoiceLineTotalPaidOrDue', 'MainOffMasksOwnerInvoiceAndOnRestoresWithoutReposting',
+                 'ManagerExpiredListRetainsQuantityButMasksRateAndValuation', 'AuthorizedActualZeroExpiredCostIsKnownNotHidden',
+                 'FinancialGrantDatabaseFailureDoesNotFallBackToOwnerCost', 'MaskedReadsDoNotRewriteMoneyStockPaymentsOrAudits'):
+        if name not in tests:
+            FAILURES.append(f'Purchase/expired read regression missing {name}')
+    REPORT.append('Phase4 portion9: current-reader purchase invoice masks line/Total/Paid/Due money, expired supplier batch raw cost/valuation + known flags, one-click current-row preparation uses D-114 quantity-only DTO, never masked0 as known; posting/supplier payable policy/global route rollout and Windows remain OPEN')
+
+
+def check_batch_read_visibility():
+    core = DOTNET / 'Area11.Core'
+    stock = (core / 'Services/StockService.cs').read_text()
+    read = stock.split('public ServiceResult<List<BatchRow>> Batches(', 1)[-1].split('public ServiceResult<BatchCostPreparation>', 1)[0]
+    for token in ('User? user, int productId', 'RequireBatchPurpose(purpose);',
+                  'var reader = ProductReadAccess.Require(_db, connection, _permissions, user, purpose);',
+                  'var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);',
+                  'row.CostKnown = canSeeCost;', 'if (!canSeeCost) row.CostPaisa = 0;'):
+        if token not in read:
+            FAILURES.append(f'Batch reader/current workflow/independent raw mask missing: {token}')
+    if read.find('ProductReadAccess.Require') > read.find('_db.Query<BatchRow>'):
+        FAILURES.append('Batch reader must be resolved before batch lookup')
+    prep = stock.split('public ServiceResult<BatchCostPreparation> PrepareBatchCost(', 1)[-1].split('/// <summary>Writes the goods off', 1)[0]
+    for token in ('RequireBatchPurpose(purpose);',
+                  'var reader = ProductReadAccess.Require(_db, connection, _permissions, user, purpose);',
+                  'ProductReadAccess.RequirePreparationCost(reader, purpose, _permissions, _settings);',
+                  'WHERE product_id = @productId AND active = 1 AND (@batchId IS NULL OR id = @batchId)',
+                  'if (batchId is not null && batch is null)',
+                  'if (batchId is null && (batch is not null || purpose == ProductReadPurpose.SupplierReturn))',
+                  'CostPaisa = batch is not null && batch.CostPaisa > 0 ? batch.CostPaisa : product.CostPaisa',
+                  'ProductReadPurpose.WriteOff or ProductReadPurpose.Expense or ProductReadPurpose.SupplierReturn'):
+        if token not in prep:
+            FAILURES.append(f'Fresh preparation must gate money/current product-batch before fallback: {token}')
+    if prep.find('RequirePreparationCost') > prep.find('_db.QuerySingle<ProductRow>'):
+        FAILURES.append('Batch cost authorization must precede cost lookup')
+    if ' + exception.Message' in prep:
+        FAILURES.append('Batch preparation must not disclose database exception details')
+    model = (core / 'Models/StockModels.cs').read_text().split('public sealed class WriteOffInput', 1)[0]
+    for token in ('public bool CostKnown', 'CostKnown ? Area11.Core.Utils.Calc.Round(QtyBase * CostPaisa) : 0',
+                  'CostKnown ? Area11.Core.Utils.Money.Format(ValuePaisa) : "hidden"'):
+        if token not in model:
+            FAILURES.append(f'Batch valuation needs known flag/hidden label: {token}')
+    for name, purpose in (('WriteOff', 'WriteOff'), ('Expenses', 'Expense'), ('Suppliers', 'SupplierReturn')):
+        vm = (DOTNET / f'Area11.Desktop/ViewModels/{name}ViewModel.cs').read_text()
+        if f'_services.Stock.Batches(_user, SelectedProduct.Id, ProductReadPurpose.{purpose})' not in vm:
+            FAILURES.append(f'{name} batch picker must pass current actor and own workflow')
+        part = vm.split('private void AddLine()' if name == 'Suppliers' else 'private void RefreshPreview()', 1)[-1]
+        part = part.split('private void RemoveLine()' if name == 'Suppliers' else 'private void Save()', 1)[0]
+        prep_tokens = ('_services.SupplierLedger.PrepareReturnLine(_user, SelectedProduct.Id, SelectedBatch.Id)',) if name == 'Suppliers' else (
+            '_services.Stock.PrepareBatchCost(_user, SelectedProduct.Id, SelectedBatch', f'ProductReadPurpose.{purpose}')
+        for token in (*prep_tokens, 'if (!prepared.Ok || prepared.Value is null)',
+                      'var cost = fresh.CostPaisa;', 'Packs.PerUnit(fresh.BoxStrips, fresh.StripTablets, Unit)'):
+            if token not in part:
+                FAILURES.append(f'{name} preview/tray must use fresh authorized input: {token}')
+        if name == 'Suppliers':
+            if part.find('if (!prepared.Ok') > part.find('Tray.Remove('):
+                FAILURES.append('Do not mutate manual SR tray before fresh preparation succeeds')
+        elif ' = "hidden";' not in part:
+            FAILURES.append(f'{name} denied preview must be hidden, not fake0')
+        if 'SelectedProduct.CostPaisa' in part or 'SelectedBatch.CostPaisa' in part:
+            FAILURES.append(f'{name} must not reuse stale/masked displayed cost')
+    tests = (DOTNET / 'Area11.Tests/BatchReadVisibilityTests.cs').read_text()
+    for name in ('EverySupportedWorkflowRequiresItsOwnModuleEvenWithCost', 'ProfitOnlyDoesNotRevealBatchCostInAnyWorkflow',
+                 'HiddenBatchCostCannotBecomeZeroPreparation', 'PreparationReReadsCurrentCostQuantityAndPackInsteadOfDisplayedRow',
+                 'MissingOrInactiveSelectedBatchNeverFallsBackToAnother', 'NullSelectionWithLiveBatchesMustNotSilentlyPickFirstBatch',
+                 'ReadAndPreparationDoNotPostMoneyStockOrAudit'):
+        if name not in tests:
+            FAILURES.append(f'Batch read/preparation regression missing {name}')
+    REPORT.append('Phase4 portion10: current-reader batch workflow gate, independent raw/aggregate masks and fresh cost/pack/quantity preparation for write-off/expense previews and manual SR tray; posting, frozen stock-take and histories/results/global rollout remain OPEN')
+
+
+def check_stock_valuation_visibility():
+    core = DOTNET / 'Area11.Core'
+    stock = (core / 'Services/StockService.cs').read_text()
+    take = (core / 'Services/StockTakeService.cs').read_text()
+    for text, signature, end, module in (
+        (stock, 'public List<WriteOffRow> History(', '/// <summary>Money written off', 'Stock'),
+        (stock, 'public long? LossTodayPaisa(', '// ------------------------------------------------------------------- saving', 'Stock'),
+        (take, 'public StockTakeSession? Current(', '/// <summary>Every session', 'StockTake'),
+        (take, 'public List<StockTakeSession> History(', '/// <summary>The sheet', 'StockTake'),
+        (take, 'public List<StockTakeLine> Sheet(', '/// <summary>\n    /// Portion 11', 'StockTake'),
+        (take, 'public List<Product> NotOnSheet(', '// ------------------------------------------------------------------ helpers', 'StockTake'),
+        (take, 'public ServiceResult<ReceiptDocument> BuildSheetDocument(', '/// <summary>Searches medicines', 'StockTake')):
+        part = text.split(signature, 1)[-1].split(end, 1)[0]
+        gate = f'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.{module})'
+        if 'User? user' not in part or gate not in part or 'CostPolicy.CanSee(_permissions, _settings, reader)' not in part:
+            FAILURES.append(f'Stock valuation reader/module/cost gate missing: {signature}')
+        lookup = min((part.find(x) for x in ('_db.Query', '_db.Scalar', 'ReadSheet(connection', 'LoadSession(connection') if part.find(x) >= 0), default=len(part))
+        if part.find(gate) > lookup:
+            FAILURES.append(f'Stock valuation gate must precede read: {signature}')
+    for token in ('row.CostKnown = canSeeCost;', 'if (!canSeeCost) row.ValuePaisa = 0;',
+                  'if (!CostPolicy.CanSee(_permissions, _settings, reader)) return null;',
+                  'value.CostKnown = canSeeCost;', 'if (!canSeeCost) value.LossPaisa = 0;'):
+        if token not in stock: FAILURES.append(f'Stock raw result/aggregate mask missing {token}')
+    for token in ('ProjectSession(result.Value, canSeeCost);', 'ProjectSession(LoadSession(connection, openId), canSeeCost)',
+                  'foreach (var row in rows) ProjectSession(row, canSeeCost);', 'ProjectLines(lines, canSeeCost);',
+                  'if (!canSeeCost) { session.ShortPaisa = 0; session.ExtraPaisa = 0; }',
+                  'if (!canSeeCost) { value.ShortPaisa = 0; value.ExtraPaisa = 0; }',
+                  'if (!canSeeCost) line.ValuePaisa = null;', 'if (!canSeeCost) product.CostPaisa = 0;',
+                  'Pair("Value", canSeeCost ? Money.Format(valueTotal) : "hidden", bold: true);'):
+        if token not in take: FAILURES.append(f'Frozen stock-take projection missing {token}')
+    for text, start, end, inner in (
+        (stock, 'public ServiceResult<WriteOffResult> WriteOff(', '/// <summary>The write-off history', 'Save(connection, input, user)'),
+        (take, 'public ServiceResult<StockTakeSession> Open(', 'private ServiceResult<StockTakeSession> OpenInside', 'OpenInside(connection, user!, room, categoryId, note)'),
+        (take, 'public ServiceResult<StockTakeResult> Apply(', 'private ServiceResult<StockTakeResult> ApplyInside', 'ApplyInside(connection, user, sessionId, note)')):
+        part = text.split(start, 1)[-1].split(end, 1)[0]
+        if part.find('SnapshotReadAccess.Require') < 0 or part.find('CostPolicy.CanSee') < 0 or part.find('CostPolicy.CanSee') > part.find(inner):
+            FAILURES.append(f'Posting output projection must resolve reader/cost before write in transaction: {start}')
+    doc = take.split('public ServiceResult<ReceiptDocument> BuildSheetDocument(', 1)[-1].split('public List<Product> NotOnSheet', 1)[0]
+    if 'var lines = ReadSheet(connection, sessionId, differencesOnly);' not in doc or ' + exception.Message' in doc:
+        FAILURES.append('Document must use throwing same-connection raw sheet, not failure-as-empty public Sheet or DB error details')
+    model = (core / 'Models/StockTakeModels.cs').read_text()
+    for token in ('!CostKnown ? "hidden" : ValuePaisa is null ? "—"', 'CostKnown ? Money.Format(ShortPaisa) : "hidden"', 'CostKnown ? Money.Format(ExtraPaisa) : "hidden"'):
+        if token not in model: FAILURES.append(f'Frozen value formatter needs hidden/zero/not-counted distinction: {token}')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    if '?? _session;' in vm or 'private void InvalidateSessionView()' not in vm:
+        FAILURES.append('Stock-take failed review must not silently authorize retained session/rows')
+    for token in ('applied.ShortLabel', 'applied.ExtraLabel', 'StockTake.LoadReview(_user, id)', 'StockTake.LoadSessionEdit(_user,'):
+        if token not in vm: FAILURES.append(f'Stock-take UI must consume explicit masked read/result: {token}')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/WriteOffViewModel.cs').read_text()
+    if 'saved.LossLabel' not in vm or 'Stock.LossTodayPaisa(_user)' not in vm or 'Stock.History(_user)' not in vm:
+        FAILURES.append('Write-off UI must consume masked history/today/result labels')
+    tests = (DOTNET / 'Area11.Tests/StockValuationVisibilityTests.cs').read_text()
+    for name in ('MaskedWriteOffResultStillPostsActualCostAndStock', 'MaskedOpenResultDoesNotZeroFrozenCostUsedByCountAndApply',
+                 'LaterLiveCostChangeCannotRewriteFrozenApplyOrReadValues', 'NewDocumentHidesNetValueButPreservesBookAndCounted',
+                 'MissingDocumentAndDatabaseFailureNeverProduceSuccessfulEmptySheet', 'KnownZeroTodayIsNotHiddenNull'):
+        if name not in tests: FAILURES.append(f'Stock valuation regression missing {name}')
+    REPORT.append('Phase4 portion11: current-reader stock history/daily/result and frozen stock-take current/history/sheet/found/document/Open/Apply money projections, no public actorless fallbacks; private valuation/posting retained; generic exports/expense/session/Windows still OPEN')
+
+
+def check_expense_visibility():
+    core = DOTNET / 'Area11.Core'
+    text = (core / 'Services/ExpenseService.cs').read_text()
+    for signature, end in (
+        ('public List<CashOutRow> List(', '/// <summary>\n    /// Portion 11'),
+        ('public CashOutToday Today(', '/// <summary>True while'),
+        ('public ServiceResult<ReceiptDocument> BuildVoucherDocument(', '/// <summary>Today')):
+        part = text.split(signature, 1)[-1].split(end, 1)[0]
+        gate = 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash)'
+        if 'User? user' not in part or gate not in part or 'CostPolicy.CanSee(_permissions, _settings, reader)' not in part:
+            FAILURES.append(f'Cash output requires current Cash reader + independent cost: {signature}')
+        query = min((part.find(x) for x in ('_db.Query', 'CashOutVoucher? voucher') if part.find(x) >= 0), default=len(part))
+        if part.find(gate) > query:
+            FAILURES.append(f'Cash reader must precede money lookup: {signature}')
+    for token in ('row.AmountKnown = row.Kind != KindDrawingGoods || canSeeCost;',
+                  'if (!row.AmountKnown) row.AmountPaisa = 0;', 'today.CashKnown = true;',
+                  'today.GoodsCostKnown = canSeeCost;', 'if (!canSeeCost) today.DrawingGoodsCostPaisa = 0;',
+                  'var showAmount = what != KindDrawingGoods || CostPolicy.CanSee(_permissions, _settings, reader);',
+                  'AND d.type = @type;', 'Pair("Amount", showAmount ? Money.Format(voucher.AmountPaisa) : "hidden", bold: true);'):
+        if token not in text: FAILURES.append(f'Goods-only cash output projection/type constraint missing {token}')
+    for start,end in (('public ServiceResult<ExpenseResult> AddExpense(', '// ------------------------------------------------------------------ drawings'),
+                      ('private ServiceResult<DrawingResult> AddCashDrawing(', '/// <summary>\n    /// Medicine taken')):
+        part = text.split(start,1)[-1].split(end,1)[0]
+        if 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);' not in part or part.find('SnapshotReadAccess.Require') > part.find('INSERT INTO'):
+            FAILURES.append(f'Cash write must resolve current reader before transaction write: {start}')
+    goods = text.split('private ServiceResult<DrawingResult> AddGoodsDrawing(',1)[-1].split('private ServiceResult<DrawingResult> SaveGoods(',1)[0]
+    for token in ('SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);',
+                  'var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);',
+                  'value.AmountKnown = canSeeCost;', 'if (!canSeeCost) value.AmountPaisa = 0;'):
+        if token not in goods: FAILURES.append(f'Goods result projection inside transaction missing {token}')
+    if goods.find('CostPolicy.CanSee') > goods.find('SaveGoods(connection, user, input)'):
+        FAILURES.append('Resolve goods cost visibility before posting, not after commit')
+    doc = text.split('public ServiceResult<ReceiptDocument> BuildVoucherDocument(',1)[-1].split('public CashOutToday Today(',1)[0]
+    if ' + exception.Message' in doc:
+        FAILURES.append('Voucher must not return database exception details')
+    model = (core / 'Models/ExpenseModels.cs').read_text()
+    for token in ('AmountKnown ? Money.Format(AmountPaisa) : "hidden"',
+                  'CashKnown ? ExpensePaisa + DrawingCashPaisa : 0',
+                  'CashKnown ? Money.Format(CashOutPaisa) : "hidden"',
+                  'GoodsCostKnown ? Money.Format(DrawingGoodsCostPaisa) : "hidden"'):
+        if token not in model: FAILURES.append(f'Cash/goods known-zero/hidden formatter missing {token}')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ExpensesViewModel.cs').read_text()
+    for token in ('_services.CashOut.List(_user)', '_services.CashOut.Today(_user)', 'SelectedRow = null;', '+ saved.AmountLabel + ".";'):
+        if token not in vm: FAILURES.append(f'Expense UI must consume explicit projected current reads/result: {token}')
+    tests = (DOTNET / 'Area11.Tests/ExpenseVisibilityTests.cs').read_text()
+    for name in ('MainOffMasksGoodsButKeepsActualCashExpenseAndDrawingAmounts', 'GoodsRowCannotBeReadAsCashKindToBypassCostMask',
+                 'MainOffGoodsDrawingMasksReturnedAmountButPostsActualStockAndCost', 'GoodsDrawingStillDoesNotMoveDrawerCashWhenMainOff',
+                 'StockCategoryIsOnlyACashExpenseLabelNotReceivingOrGoodsValuation', 'FinancialGrantDatabaseFailureMasksGoodsButNotOrdinaryCash'):
+        if name not in tests: FAILURES.append(f'Expense goods/cash regression missing {name}')
+    REPORT.append('Phase4 portion12: current Cash readers, goods-drawing raw/history/today/result/voucher independent cost masks, cash expense/drawing totals retained, current account before writes; purchase/supplier/generic exports/session/Windows OPEN')
+
+
+
+def check_purchase_preparation():
+    core = DOTNET / 'Area11.Core'
+    text = (core / 'Services/PurchaseService.cs').read_text()
+    create = text.split('public ServiceResult<PurchaseResult> Create(', 1)[-1].split('/// <summary>Fresh preparation gate', 1)[0]
+    required = ('User? user', '_db.Tx(connection =>', 'RequireEntryReader(connection, user);',
+                'var saved = Save(connection, input, user!);', 'value.CostKnown = true;')
+    for token in required:
+        if token not in create: FAILURES.append(f'Purchase create current preparation/result gate missing {token}')
+    if not (create.find('_db.Tx(connection =>') < create.find('RequireEntryReader(connection, user);') < create.find('Save(connection, input, user!)')):
+        FAILURES.append('Purchase gate must be inside transaction before unchanged Save')
+    gate = text.split('internal User RequireEntryReader(', 1)[-1].split('/// <summary>', 1)[0]
+    for token in ('SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Purchases)',
+                  'ProductReadAccess.RequirePreparationCost(reader, ProductReadPurpose.Purchase, _permissions, _settings);'):
+        if token not in gate: FAILURES.append(f'Purchase preparation must resolve current module and separate Cost/main: {token}')
+    model = (core / 'Models/PurchaseModels.cs').read_text()
+    if 'CostKnown ? Money.Format(TotalPaisa) : "hidden"' not in model:
+        FAILURES.append('Purchase result must distinguish known0 from hidden')
+    drafts = (core / 'Services/DraftService.cs').read_text()
+    save = drafts.split('private ServiceResult<DocumentDraft> Save<TInput>(', 1)[-1].split('// ------------------------------------------------------------------ list & open', 1)[0]
+    if save.count('var reader = RequireReader(connection, user, type, includePayload: true);') != 2:
+        FAILURES.append('Purchase draft insert AND update transactions must recheck preparation')
+    opened = drafts.split('private ServiceResult<TInput> Open<TInput>(', 1)[-1].split('// ------------------------------------------------------------------ discard', 1)[0]
+    if 'RequireReader(connection, user, type, includePayload: true);' not in opened or opened.find('RequireReader') > opened.find('ReadRow(connection, draftId)'):
+        FAILURES.append('Purchase draft open must gate before reading/deserializing raw payload')
+    listed = drafts.split('public ServiceResult<List<DraftSummary>> List(', 1)[-1].split('public ServiceResult<SaleInput> OpenSale', 1)[0]
+    if 'RequireReader(connection, user, type, includePayload: false);' not in listed or 'RequireEntryReader(' in listed:
+        FAILURES.append('Purchase draft summaries need current module, not cost-bearing preparation')
+    if 'if (includePayload && type == DraftType.Purchase)' not in drafts or 'return _purchases.RequireEntryReader(connection, user);' not in drafts:
+        FAILURES.append('Shared draft reader must retain current purchase Cost/main payload gate')
+    posted = drafts.split('public ServiceResult<PurchaseResult> PostPurchase(', 1)[-1].split('private ServiceResult<TResult> Post<', 1)[0]
+    for token in ('_purchases.CheckEntryAccess(user)', 'payload => _purchases.Create(payload, user!)',
+                  'connection =>\n            {\n                _purchases.RequireEntryReader(connection, user);'):
+        if token not in posted: FAILURES.append(f'Purchase draft post must guard current payload and premark/Create: {token}')
+    post = drafts.split('private ServiceResult<TResult> Post<', 1)[-1].split('private EditVersion? RestoreAfterFailure', 1)[0]
+    if 'authorizeBeforeMark?.Invoke(connection);' not in post or post.find('authorizeBeforeMark?.Invoke(connection);') > post.find('var row = ReadRow(connection, draftId);'):
+        FAILURES.append('Recheck purchase preparation before terminal draft marker')
+    discard = drafts.split('public ServiceResult Discard(', 1)[-1].split('// ------------------------------------------------------------------ post', 1)[0]
+    if 'RequireReader(connection, user, type, includePayload: false);' not in discard or 'row.DraftType != type' not in discard:
+        FAILURES.append('Purchase draft discard needs current module/type recheck')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/PurchasesViewModel.cs').read_text()
+    for token in ('get => CanPrepare ? _costText : string.Empty;', 'get => CanPrepare ? _paidText : string.Empty;',
+                  'foreach (var line in Lines) line.CostVisible = access.Ok;', 'public string TotalText => CanPrepare',
+                  'public string CostText => !CostVisible ? "hidden"', '{purchase.TotalLabel}',
+                  'purpose: ProductReadPurpose.Purchase'):
+        if token not in vm: FAILURES.append(f'Purchase UI must mask but preserve unsaved values: {token}')
+    for method in ('LoadLookups()', 'FilterProducts()', 'AddLine()', 'Save()', 'SavePurchaseDraft()', 'OpenPurchaseDraft(int draftId)'):
+        prefix = 'public void ' if method.startswith('OpenPurchaseDraft') else 'private void '
+        part = vm.split(prefix + method, 1)[-1]
+        gate_prefix = '{\n        if (!RefreshEntryAccess()) return;'
+        if method == 'LoadLookups()':
+            gate_prefix = '{\n        _lastLookupsSucceeded = false;\n        if (!RefreshEntryAccess()) return;'
+        elif method == 'Save()':
+            gate_prefix = '{\n        if (_saveInProgress) return;\n        _saveInProgress = true;\n        try\n        {\n            if (!RefreshEntryAccess()) return;'
+        if not part.lstrip().startswith(gate_prefix):
+            FAILURES.append(f'Purchase interaction must check before using retained money: {method}')
+    refresh = vm.split('public bool RefreshEntryAccess()', 1)[-1].split('private void LoadLookups()', 1)[0]
+    if any(token in refresh for token in ('Lines.Clear(', '_costText =', '_paidText =', '.CostPaisa =')):
+        FAILURES.append('Permission mask must not erase/zero unsaved purchase work')
+    view = (DOTNET / 'Area11.Desktop/Views/PurchasesView.xaml').read_text()
+    for cmd in ('SaveCommand', 'SaveDraftCommand'):
+        if 'Command="{Binding ' + cmd + '}" IsEnabled="{Binding CanPrepare}"' not in view:
+            FAILURES.append(f'Purchase save UI enabled state missing: {cmd}')
+    timer = (DOTNET / 'Area11.Desktop/Views/PurchasesView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)', 'Loaded += OnLoaded;', 'Unloaded += (_, _) => _accessTimer.Stop();',
+                  'viewModel.RefreshEntryAccess();'):
+        if token not in timer: FAILURES.append(f'Purchase page access timer/lifecycle missing {token}')
+    tests = (DOTNET / 'Area11.Tests/PurchasePreparationTests.cs').read_text()
+    for name in ('ProfitOnlyDoesNotAuthorizeCostBearingPreparation', 'MainOffBlocksEvenOwnerAndKeepsRawDraftIntact',
+                 'ExistingDraftServiceCannotPostPreviouslyOpenedPayloadAfterRevocation',
+                 'RestoringGrantOpensOriginalNotMaskedZeroDraft', 'SummaryListRemainsAvailableWithoutCostOrMainButReturnsNoPayload',
+                 'PurchaseValidationFailureKeepsDraftRetryableWithoutPartialStock'):
+        if name not in tests: FAILURES.append(f'Purchase preparation regression missing {name}')
+    REPORT.append('Phase4 portion13: current Purchases+Cost/main preparation/create/draft open-save-post; module-only summaries/discard; result known flag; retained unsaved form masked/commands blocked with next-interaction and nominal3s timer checks. Supplier/export/session/Windows OPEN')
+
+
+def check_bulk_audit_access():
+    core = DOTNET / 'Area11.Core/Services'
+    gate = (core / 'BulkDataAccess.cs').read_text()
+    for token in ('SnapshotReadAccess.Require(db, connection, permissions, actor, Modules.Import)',
+                  '(cost || mixed) && !CostPolicy.CanSee', 'mixed && !ProfitPolicy.CanSee'):
+        if token not in gate: FAILURES.append(f'Bulk current-module/independent financial gate missing {token}')
+    perms = (core / 'PermissionService.cs').read_text()
+    manager = perms.split('UserRole.Manager => module is not (',1)[-1].split('),',1)[0]
+    if 'Modules.Import' not in manager or 'Import => "Allow Excel/CSV Bulk Export & Import"' not in perms:
+        FAILURES.append('Bulk checkbox must be explicit and default denied to manager/staff')
+    imports = (core / 'ImportService.cs').read_text()
+    if '_permissions.Can(user, Modules.Products)' in imports.split('private bool CanImport(',1)[-1]:
+        FAILURES.append('Products module must not replace bulk-file grant')
+    for method in ('PreviewProducts', 'PreviewCustomers', 'PreviewSuppliers', 'PreviewWorkbook'):
+        part = imports.split('public ImportPreview '+method+'(',1)[-1].split('\n    }',1)[0]
+        if 'User? user,' not in part or 'RequirePreviewAccess(user, cost:' not in part:
+            FAILURES.append(f'Upload preview must gate current actor before parsing/lookup: {method}')
+    for method in ('ApplyProducts','ApplyCustomers','ApplySuppliers','ApplyPrices'):
+        part = imports.split(' '+method+'(',1)[-1].split('\n    }',1)[0]
+        if 'BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost:' not in part:
+            FAILURES.append(f'Apply transaction must recheck bulk reader: {method}')
+    workbook = (core / 'WorkbookService.cs').read_text()
+    if 'user.CanManage' in workbook or workbook.count('BulkDataAccess.Require(_db, connection, _permissions, _settings, user, mixed: true);') < 3:
+        FAILURES.append('Mixed workbook requires explicit bulk+both financial, including inside Apply Tx; rank not substitute')
+    audit = (core / 'AuditHistoryService.cs').read_text()
+    for token in ('SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Audit)',
+                  'CostPolicy.CanSee(_permissions, _settings, reader) && ProfitPolicy.CanSee(_permissions, _settings, reader)',
+                  "CASE WHEN @detailsKnown THEN IFNULL(old_value, '') ELSE '' END AS oldValue",
+                  "CASE WHEN @detailsKnown THEN IFNULL(new_value, '') ELSE '' END AS newValue",
+                  "CASE WHEN @detailsKnown THEN IFNULL(details, '') ELSE 'hidden' END AS details",
+                  'foreach (var row in rows) row.DetailKnown = detailsKnown;',
+                  'public ServiceResult<AuditSnapshot> ReadSnapshot(int id, User? user)',
+                  'public ServiceResult<string> BuildCsv(AuditFilter? filter, User? user)',
+                  'BulkDataAccess.Require(_db, connection, _permissions, _settings, user);'):
+        if token not in audit: FAILURES.append(f'Audit current metadata/detail/export boundary missing {token}')
+    if audit.count("OR (@detailsKnown AND (IFNULL(details, '') LIKE @pattern") != 2:
+        FAILURES.append('Both audit page/count must exclude hidden fields from text-search oracle')
+    if '+ exception.Message' in audit: FAILURES.append('Audit errors must not return raw database details')
+    models = (DOTNET / 'Area11.Core/Models/AuditModels.cs').read_text()
+    if 'if (!row.DetailKnown)' not in models or 'EarlierText = "hidden", RecordedText = "hidden", DetailsText = "hidden"' not in models:
+        FAILURES.append('Unknown audit snapshot must not expose old/new raw or details')
+    for stem in ('ProductHistory','BookCheck'):
+        part = (core / (stem+'Service.cs')).read_text().split('public ServiceResult<string> BuildCsv(',1)[-1]
+        if 'BulkDataAccess.Require(' not in part: FAILURES.append(stem+' CSV missing dedicated bulk gate')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/AuditViewModel.cs').read_text()
+    if '_page.ToCsv()' in vm or '_services.AuditHistory.BuildCsv(_page.Filter, _user)' not in vm:
+        FAILURES.append('Audit CSV must prepare fresh gated page, never old raw DTO')
+    books = (DOTNET / 'Area11.Desktop/ViewModels/BookCheckViewModel.cs').read_text()
+    if '_report.ToCsv()' in books or '_services.Books.BuildCsv(_user)' not in books:
+        FAILURES.append('Books CSV must be rebuilt behind current gates')
+    for stem in ('Audit','ImportExport'):
+        view = (DOTNET / ('Area11.Desktop/Views/'+stem+'View.xaml.cs')).read_text()
+        for token in ('TimeSpan.FromSeconds(3)', 'Unloaded += (_, _) => _accessTimer.Stop();', 'viewModel.RefreshAccess();'):
+            if token not in view: FAILURES.append(f'{stem} active-view stale cleanup missing {token}')
+    tests = (DOTNET / 'Area11.Tests/BulkAndAuditAccessTests.cs').read_text()
+    for name in ('ProductsPageGrantIsNotABulkFileGrant', 'ExplicitStaffCanPreviewAndApplyAuthorizedProductImport',
+                 'NoCostRefusesWholeEditableProductFileRatherThanBlankingItsPrice', 'MetadataSearchCannotMatchHiddenValueDetailsOrEntity',
+                 'AuditExportRereadsAfterRevocationInsteadOfUsingEarlierRawPage', 'MetadataReadsNeverRewriteStoredAuditValues'):
+        if name not in tests: FAILURES.append(f'Bulk/audit regression missing {name}')
+    shell = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text()
+    if 'var canAudit = _services.AuditHistory.CheckAccess(_user) is { Ok: true, Value: true };' not in shell:
+        FAILURES.append('D-115 Black box menu must require successful current Audit access AND full financial visibility')
+    if 'BlackBoxMenuEligibilityRequiresCurrentAuditBothFinancialAndMain' not in tests:
+        FAILURES.append('D-115 Black box menu eligibility regression missing')
+    REPORT.append('Phase4 portion14/D-113: owner-default explicit bulk gate, editable data refused not zeroed, actorful previews/current Tx checks; audit metadata/search boundary and fresh details/CSV; all four CSV doors gated; password backup was pending at portion14 (portion15 has its own gate), global/Windows OPEN')
+
+
+def check_encrypted_backup_contract() -> None:
+    """Structural regression guard only, NOT crypto/runtime/ACL certification."""
+    core = DOTNET / 'Area11.Core/Services'
+    service = (core / 'BackupService.cs').read_text()
+    codec = (core / 'BackupPackage.cs').read_text()
+    store = (DOTNET / 'Area11.Desktop/WindowsBackupPasswordStore.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/BackupViewModel.cs').read_text()
+    dialog = (DOTNET / 'Area11.Desktop/Views/BackupPasswordDialog.cs').read_text()
+    for token in ('Iterations = 600000', 'ChunkBytes = 1024 * 1024', 'MaxPayloadBytes = 32L',
+                  'new AesGcm(key, 16)', 'Rfc2898DeriveBytes.Pbkdf2(',
+                  'header.CopyTo(aad, 0)', 'WriteUInt32LittleEndian(aad.AsSpan(HeaderBytes), index)',
+                  'source.Length - source.Position != encodedLength - HeaderBytes',
+                  'CryptographicOperations.FixedTimeEquals(digest, plain.AsSpan(0, 32))',
+                  'CryptographicOperations.ZeroMemory(key)', 'if (source.ReadByte() != -1)'):
+        if token not in codec: fail(f'Encrypted backup codec contract missing {token}')
+    for token in ('OwnerAccess.Require(_db, connection, user)',
+                  'string.Equals(password, confirmation, StringComparison.Ordinal)',
+                  '_passwordStore.Save(password)', 'var password = passwordOverride ?? StoredPassword();',
+                  'private ServiceResult<BackupFile> CreateCore(',
+                  'File.Move(pending, path);', 'FileMode.CreateNew', 'output.Flush(flushToDisk: true)',
+                  'if (!CanUse(user)) throw new ValidationException(',
+                  'private static void PreflightArchive(', 'MaxArchiveEntries = 60000',
+                  'bytes > 128UL * 1024 * 1024', 'if (copied > expected)',
+                  'entry.Length / Math.Max(1, entry.CompressedLength) > 10000',
+                  '!names.Add(name)', 'if (!acknowledgeUnverified || user is not { Active: true, IsOwner: true })',
+                  '.Where(file => file.IsAutomatic && file.IsEncrypted)',
+                  'BackupPackage.Decrypt(input, output, recoveryPassword);'):
+        if token not in service: fail(f'Encrypted backup service contract missing {token}')
+    restore = service.split('public ServiceResult<RestoreResult> Restore(', 1)[-1].split('public ServiceResult<RestoreResult> RestoreLegacy(', 1)[0]
+    points = [restore.find(token) for token in ('BackupPackage.Decrypt(', 'ValidateArchive(archive);', 'return RestoreArchive(')]
+    if any(point < 0 for point in points) or points != sorted(points):
+        fail('Encrypted restore must authenticate/checksum before ZIP/SQLite processing')
+    archive = service.split('private static void ValidateArchive(', 1)[-1].split('private static int PhotosInside', 1)[0]
+    if not 0 <= archive.find('PreflightArchive(path);') < archive.find('ZipFile.OpenRead(path)'):
+        fail('Archive preflight bounds must precede central-directory allocation')
+    public_create = service.split('public ServiceResult<BackupFile> Create(',1)[-1].split('private ServiceResult<BackupFile> CreateCore(',1)[0]
+    if 'if (!CanUse(user))' not in public_create or 'if (!automatic' in public_create:
+        fail('Public automatic flag must never bypass current actor permission')
+    for token in ('CryptProtectData', 'CryptUnprotectData', 'SpecialFolder.LocalApplicationData',
+                  'backup-credentials', 'File.Move(temporary, _path, overwrite: true)',
+                  'CryptographicOperations.ZeroMemory(plain)'):
+        if token not in store: fail(f'Windows protected backup storage contract missing {token}')
+    if 'CRYPTPROTECT_LOCAL_MACHINE' in store or 'Settings.' in store:
+        fail('Automatic backup credential must stay current-user DPAPI, outside Settings')
+    for token in ('PasswordBox', 'dialog._password.Clear()', 'dialog._confirmation.Clear()'):
+        if token not in dialog: fail(f'Unbound backup password dialog missing {token}')
+    for token in ('BackupPasswordDialog.Prompt(setup: false)', 'RestoreLegacy(path, _user, acknowledgeUnverified: true)',
+                  'new OpenFileDialog', 'UNVERIFIED legacy recovery'):
+        if token not in vm: fail(f'Backup password / new-PC / legacy UI missing {token}')
+    app = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text()
+    if 'new WindowsBackupPasswordStore(Database.FilePath)' not in app:
+        fail('Desktop must inject Windows protected backup credential storage')
+    shell = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text()
+    if '"Automatic backup FAILED"' not in shell: fail('Automatic failure must be conspicuous at sign-in')
+    tests = (DOTNET / 'Area11.Tests/BackupPackageTests.cs').read_text() + (DOTNET / 'Area11.Tests/EncryptedBackupTests.cs').read_text()
+    for name in ('IndependentPythonVector_Decrypts', 'ReorderedFullChunks_AreRejected',
+                 'MissingCredential_ManualAutomaticAndSafetyFailWithoutPlaintext',
+                 'Rotation_OldFileNeedsOriginalPassword_NewSafetyUsesLocalPassword',
+                 'Legacy_RequiresExplicitAcceptanceAndCurrentOwner',
+                 'AuthenticatedButUnsafeArchive_IsRejectedBeforeSafetyOrLiveChanges',
+                 'Password_IsAbsentFromSettingsAuditAndPackagePlaintext'):
+        if name not in tests: fail(f'Encrypted backup regression missing {name}')
+    REPORT.append('Phase4 portion15: bounded AES-GCM/password package, current-user DPAPI host store, no plaintext fallback, atomic manual/auto/safety, authenticated staged restore/rollback, explicit owner-only legacy recovery. Structural proof only; C#/Windows/DPAPI/fault/new-PC execution OPEN')
+
+
+def check_stock_minus_visibility() -> None:
+    """Structural D-110/D-113 regression guard; not authorization/runtime proof."""
+    service = (DOTNET / 'Area11.Core/Services/StockMinusService.cs').read_text()
+    models = (DOTNET / 'Area11.Core/Models/StockMinusModels.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockMinusViewModel.cs').read_text()
+    view = (DOTNET / 'Area11.Desktop/Views/StockMinusView.xaml.cs').read_text()
+    tests = (DOTNET / 'Area11.Tests/StockMinusVisibilityTests.cs').read_text()
+    for token in ('var access = ReadAccess(connection, user);',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Stock)',
+                  'CostPolicy.CanSee(_permissions, _settings, reader)',
+                  'ReviewNotesKnown = costKnown && ProfitPolicy.CanSee(_permissions, _settings, reader)',
+                  'CostKnown = access.CostKnown',
+                  'ValuePaisa = access.CostKnown ? product.ValuePaisa : 0',
+                  'row.ReviewNote = access.ReviewNotesKnown ? review.Details : null;',
+                  'public ServiceResult<StockMinusAccess> CheckReadAccess(User? user)',
+                  '_audit.Record(connection, reader, Modules.Stock, "stock_minus_review"'):
+        if token not in service: fail(f'StockMinus current reader/projection missing {token}')
+    if service.count('CostKnown = access.CostKnown') != 2:
+        fail('StockMinus report AND row must carry the actual CostKnown flag')
+    report = service.split('public ServiceResult<StockMinusReport> Report(',1)[-1].split('public ServiceResult<StockMinusAccess>',1)[0]
+    if not 0 <= report.find('ReadAccess(connection, user)') < report.find('_db.Query<ProductRow>'):
+        fail('StockMinus must authorize current reader before registry query')
+    review = service.split('public ServiceResult Review(',1)[-1].split('private static Dictionary',1)[0]
+    tx = review.find('_db.Tx(connection =>'); reader = review.find('SnapshotReadAccess.Require('); lookup = review.find('_db.QuerySingle<ProductRow>')
+    if not 0 <= tx < reader < lookup: fail('StockMinus Review must check current reader INSIDE transaction before lookup/audit')
+    if '+ exception.Message' in service: fail('StockMinus errors must not echo raw DB details')
+    for token in ('CostKnown ? Money.Format(ValuePaisa) : "hidden"',
+                  'private bool TotalKnown => CostKnown && Rows.All(row => row.CostKnown);',
+                  'TotalKnown ? Rows.Sum(row => row.ValuePaisa) : 0',
+                  'TotalKnown ? Money.Format(TotalValuePaisa) : "hidden"',
+                  '(ReviewNoteKnown ? ReviewNote! : "hidden")'):
+        if token not in models: fail(f'StockMinus known/hidden model missing {token}')
+    for token in ('Selected = null;', 'TotalText = "hidden";',
+                  'public bool CanReview => CanRead &&',
+                  'public void RefreshAccess()', '_services.StockMinus.CheckReadAccess(_user)',
+                  '_lastCostKnown != access.Value.CostKnown',
+                  '_lastReviewNotesKnown != access.Value.ReviewNotesKnown'):
+        if token not in vm: fail(f'StockMinus selected/status/access cleanup missing {token}')
+    for token in ('TimeSpan.FromSeconds(3)', 'Unloaded += (_, _) => _accessTimer.Stop();', 'viewModel.RefreshAccess();'):
+        if token not in view: fail(f'StockMinus active-view cleanup missing {token}')
+    for name in ('StockOnlyKeepsQuantityButMasksRawRowAggregateAndSummary',
+                 'CostOnlySeesExactValuationButNotRawAuditDetails', 'BothFinancialGrantsRevealStoredReviewDetails',
+                 'FinancialPermissionDatabaseFailureDoesNotFallBackToOwnerCost',
+                 'ReviewRechecksRevokedStockBeforeAuditWrite', 'StockAuthorizedReviewDoesNotRequireCostOrProfit',
+                 'MetadataReadNeverRewritesStoredNegativeValuationOrReview',
+                 'AuditFailureRollsBackReviewWithoutChangingStockOrMovement'):
+        if name not in tests: fail(f'StockMinus regression missing {name}')
+    REPORT.append('Phase4 portion16: current Stock registry reader, independent Cost/main raw row+aggregate masking; raw audit notes BOTH-financial/main; current review writer inside transaction, stock/episode SQL unchanged; active-view stale selection/access cleanup. Windows/runtime/session/fullPhase4 OPEN')
+
+
+
+def check_supplier_accounting_exception():
+    """D-114 bounded source contracts, not session/Windows/runtime proof."""
+    core = DOTNET / 'Area11.Core'
+    source = (core / 'Services/SupplierLedgerService.cs').read_text()
+    prep = source.split('public ServiceResult<SupplierReturnPreparation> PrepareReturnLine(', 1)[1].split('// -------------------------------------------------------------------- paying', 1)[0]
+    required = ('LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);',
+                'FROM products WHERE id = @id AND active = 1;',
+                'FROM batches WHERE id = @id AND product_id = @productId AND active = 1;',
+                '!double.IsFinite(batch.QtyBase) || batch.QtyBase <= 0',
+                'var costKnown = CostPolicy.CanSee(_permissions, _settings, reader);',
+                'CostKnown = costKnown,',
+                'CostPaisa = costKnown ? (batch.CostPaisa > 0 ? batch.CostPaisa : product.CostPaisa) : 0')
+    for token in required:
+        if prep.count(token) != 1:
+            FAILURES.append(f'Supplier quantity preparation needs exactly one checked binding/mask: {token}')
+    if prep.count('CostKnown =') != 1 or prep.count('CostPaisa =') != 1:
+        FAILURES.append('Supplier preparation must not override checked cost visibility in its DTO')
+    if prep.find('LedgerReadAccess.Require') > prep.find('_db.QuerySingle<ProductDbRow>'):
+        FAILURES.append('Supplier preparation must authorize before product lookup')
+    if 'RequirePreparationCost' in prep or ' + exception.Message' in prep:
+        FAILURES.append('Supplier quantity preparation must not require cost or expose DB error')
+    for start, end in (('public ServiceResult<SupplierPayment> Pay(', '// ------------------------------------------------------------------ returning'),
+                       ('public ServiceResult<SupplierReturnResult> Return(', '// ------------------------------------------------------------------ statement')):
+        part = source.split(start, 1)[1].split(end, 1)[0]
+        gate = 'var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);'
+        if part.count(gate) != 1 or not (part.find('_db.Tx(connection =>') < part.find(gate) < min(
+                [x for x in (part.find('_db.QuerySingle<'), part.find('SaveReturn(connection')) if x >= 0])):
+            FAILURES.append('Supplier Pay/Return current-account gate must be inside Tx before data/write')
+        if 'CostPolicy' in part or 'Modules.PurchaseCost' in part:
+            FAILURES.append('Supplier accounting writes may not acquire a direct-cost prerequisite')
+    if 'SaveReturn(connection, input, reader)' not in source or '_audit.Record(connection, reader, "Suppliers", "supplier_pay"' not in source:
+        FAILURES.append('Supplier writes must use current stored actor in posting/audit')
+    products = (core / 'Services/ProductService.cs').read_text()
+    if products.count('if (purpose != ProductReadPurpose.SupplierReturn)\n                ProductReadAccess.RequirePreparationCost') != 2:
+        FAILURES.append('Only SupplierReturn product selection may bypass cost preparation prerequisite')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SuppliersViewModel.cs').read_text()
+    for token in ('public void RefreshAccess()', '_services.SupplierLedger.CheckReadAccess(_user)',
+                  'ClearSensitiveData();', 'MaskDirectCosts();', 'row.CostKnown = false;', 'row.CostPaisa = 0;',
+                  'public bool CanWork => _accessAllowed;', 'OnPropertyChanged(nameof(IsNotAllowed))',
+                  'Tray.Any(row => !row.CostKnown)', 'CostKnown ? Calc.Round(QtyBase * CostPaisa) : 0',
+                  'CostKnown ? Money.Format(ValuePaisa) : "hidden"'):
+        if token not in vm:
+            FAILURES.append(f'Supplier stale UI/known flag contract missing {token}')
+    if vm.count('CostKnown = fresh.CostKnown') != 2 or 'if (!row.CostKnown)' in vm:
+        FAILURES.append('Both Supplier tray paths must preserve fresh known flags without requiring cost')
+    profile = vm.split('private void SendProfileOnWhatsApp()', 1)[1].split('private void SearchProducts()', 1)[0]
+    for token in ('if (!UpdateAccess()) return;', 'ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: true)'):
+        if token not in profile:
+            FAILURES.append(f'Supplier profile must use the fresh authorized period-bounded external account: {token}')
+    if 'BuildSupplierProfile(Selected.' in profile:
+        FAILURES.append('Supplier profile must not share cached financial summary')
+    view = (DOTNET / 'Area11.Desktop/Views/SuppliersView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)', 'Loaded +=', 'Unloaded +=', '_accessTimer.Stop()', 'viewModel.RefreshAccess()'):
+        if token not in view:
+            FAILURES.append(f'Supplier active-view lifecycle check missing {token}')
+    tests = (DOTNET / 'Area11.Tests/SupplierAccountingAccessTests.cs').read_text()
+    if len(re.findall(r'\.Pay\([^(),]+, supplier, \d+, "cash", null\)', tests)) != 6:
+        FAILURES.append('Supplier regressions must pass all five required Pay arguments')
+    if tests.count('[Fact]') != 24:
+        FAILURES.append('Supplier accounting exception requires all24 written regression facts')
+    for name in ('SupplierOnlyCreditReturnUsesServerCostAndReconciles', 'MainOffMasksCostEvenForOwnerButReturnStillSettles',
+                 'SupplierProductSearchAndGetReturnMaskedRowsWithoutCostGrant', 'RevocationAfterPreparationBlocksBothWrites',
+                 'KnownGenuineZeroIsDifferentFromHiddenZero', 'CurrentStoredNameIsUsedForReturnAudit'):
+        if name not in tests:
+            FAILURES.append(f'Supplier accounting exception regression missing {name}')
+    REPORT.append('Phase4 portion17: D-114 Supplier accounting exception, current transactional Pay/SR actor, masked quantity-only preparation and stale UI lifecycle;24 facts written, Windows/runtime/globalPhase4 OPEN')
+
+
+
+def check_customer_current_boundaries():
+    """Portion18 structural contracts only; no authentication/Windows guarantee."""
+    core = DOTNET / 'Area11.Core'
+    ledger = (core / 'Services/CustomerLedgerService.cs').read_text()
+    collect = ledger.split('public ServiceResult<CollectionResult> Collect(', 1)[1].split('public ServiceResult<ReceiptDocument> Statement(', 1)[0]
+    gate = 'var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);'
+    if collect.count(gate) != 1 or not (collect.find('_db.Tx(connection =>') < collect.find(gate) < collect.find('_db.QuerySingle<BalanceRow>')):
+        FAILURES.append('Customer collection needs one current reader inside Tx before customer lookup')
+    for token in ('userId = reader.Id,', '_audit.Record(connection, reader, "Customers", "customer_collect"',
+                  'if (amountPaisa > customer.BalancePaisa)', 'var newBalance = customer.BalancePaisa - amountPaisa;'):
+        if token not in collect: FAILURES.append(f'Collection current actor/cap/accounting missing {token}')
+    if 'CostPolicy' in collect or 'ProfitPolicy' in collect:
+        FAILURES.append('Customer collection must not acquire financial-visibility prerequisite')
+    receipt = ledger.split('public ServiceResult<ReceiptDocument> PaymentReceipt(',1)[1].split('private long? BalanceAt',1)[0]
+    for token in (gate, 'WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL',
+                  'AND p.provisional_return_id IS NULL;', 'Add("Received by: " + reader.Name);'):
+        if token not in receipt: FAILURES.append(f'Collection receipt current reader/typed ID missing {token}')
+    if ' + exception.Message' in ledger:
+        FAILURES.append('Customer ledger must not concatenate raw DB exception into returned error')
+    reps = (core / 'Services/RepService.cs').read_text()
+    methods = [('ListReps', 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);', '_db.Query<RepCompanyRow>'),
+               ('SaveRep', 'var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);', '_db.QuerySingle<RepCompanyRow>'),
+               ('ListDoctors', 'var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);', '_db.Query<DoctorRow>'),
+               ('ListCustomerProfit', 'var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);', '_db.Query<CustomerProfitRow>')]
+    for name, token, query in methods:
+        part = reps.split(' '+name+'(',1)[1].split('\n    }',1)[0]
+        if part.count(token) != 1 or part.find(token) > part.find(query):
+            FAILURES.append(f'{name} needs exactly one current workflow reader before lookup')
+        if name == 'SaveRep' and not part.find('_db.Tx(connection =>') < part.find(token):
+            FAILURES.append('Rep update current reader must be inside Tx')
+        if name == 'ListCustomerProfit' and not (0 <= part.find('if (!ProfitPolicy.CanSee(_permissions, _settings, reader))') < part.find(query)):
+            FAILURES.append('Lifetime profit requires separate Profit/main before query')
+    if '_audit.Record(connection, reader, Modules.Products, "company_rep_update"' not in reps or ' + exception.Message' in reps:
+        FAILURES.append('Rep write must use current actor and safe errors')
+    customer = (DOTNET / 'Area11.Desktop/ViewModels/CustomersViewModel.cs').read_text()
+    for token in ('public void RefreshAccess()', '_services.Ledger.CheckAccess(_user)', 'row.ProfitKnown = false;',
+                  'row.ProfitPaisa = 0;', 'ProfitText = "hidden";', 'ClearSensitiveData();', 'LastPaymentId = 0;',
+                  'CanPrintReceipt = false;', 'OnPropertyChanged(nameof(IsNotAllowed))'):
+        if token not in customer: FAILURES.append(f'Customer stale UI cleanup contract missing {token}')
+    profile = customer.split('private void SendProfileOnWhatsApp()',1)[1].split('private void PrintMonthStatement()',1)[0]
+    for token in ('if (!UpdateAccess()) return;', 'ExternalDocumentDoor.ShareAccount(_services, _user, Selected.Id, supplier: false)'):
+        if token not in profile: FAILURES.append(f'Customer profile must use the fresh authorized period-bounded external account: {token}')
+    doctors = (DOTNET / 'Area11.Desktop/ViewModels/DoctorsViewModel.cs').read_text()
+    for token in ('public void RefreshAccess()', '_services.Reps.CheckAccess(_user)', 'SelectedCompany = null;',
+                  'Doctors.Clear();', 'Customers.Clear();', 'previous.Profit != _access.Profit', 'if (!CanEditReps) return;'):
+        if token not in doctors: FAILURES.append(f'Doctor/rep stale flags/clear contract missing {token}')
+    for name in ('Customers','Doctors'):
+        view = (DOTNET / f'Area11.Desktop/Views/{name}View.xaml.cs').read_text()
+        for token in ('TimeSpan.FromSeconds(3)', 'Loaded +=', 'Unloaded +=', '_accessTimer.Stop()', 'viewModel.RefreshAccess()'):
+            if token not in view: FAILURES.append(f'{name} active-view timer lifecycle missing {token}')
+    tests = (DOTNET / 'Area11.Tests/CustomerCurrentAccessTests.cs').read_text()
+    if tests.count('[Fact]') != 24: FAILURES.append('Portion18 requires all24 written regression facts')
+    for name in ('CollectionDoesNotRequireCostOrProfitAndReconciles', 'AuditFailureRollsBackCollectionAndBalanceWithSafeError',
+                 'RevocationAfterReadBlocksCollectionAndReprint', 'ProfitGrantWithoutCustomersCannotReadLifetimeProfit',
+                 'ProductsOnlyCanReadAndEditRepButNotCustomerSummaries', 'RepAuditUsesCurrentStoredName'):
+        if name not in tests: FAILURES.append(f'Customer/rep current-boundary regression missing {name}')
+    REPORT.append('Phase4 portion18: current transactional customer collection/rep actor, current Customers doctor/profit and Products rep readers, safe ledger errors/fresh profile and stale UI timers;24 facts written, Windows/runtime/globalPhase4 OPEN')
+
+
+def check_recovery_monthly_boundaries():
+    """Portion19 structural guard, deliberately not a runtime or authentication claim."""
+    recovery = (DOTNET / 'Area11.Core/Services/RecoveryService.cs').read_text()
+    tax = (DOTNET / 'Area11.Core/Services/TaxService.cs').read_text()
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(f'{label}: missing {token}')
+    for source, method, gate, query in (
+        (recovery, 'Report', 'LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);', 'return ServiceResult<RecoveryReport>.Success(Build('),
+        (recovery, 'Slip', 'LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);', 'var payment = _db.QuerySingle<PaymentRow>'),
+        (tax, 'Report', 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Reports);', 'var rows = _db.Query<TaxDayRow>')):
+        part = source.split(' ' + method + '(', 1)[1].split('\n    }', 1)[0]
+        if part.count(gate) != 1 or not 0 <= part.find(gate) < part.find(query):
+            FAILURES.append(f'{method}: exactly one current own-module reader must precede data query')
+        if 'CostPolicy' in part or 'ProfitPolicy' in part or '_permissions.Can(user' in part:
+            FAILURES.append(f'{method}: ordinary account/monthly reads must use current own-module access without financial prerequisite')
+    need(recovery, ['public ServiceResult CheckAccess(User? user)', 'CustomerSettlementLedger.Read(_db, connection, payment.CustomerId, payment.Id)',
+                    'WHERE p.id = @id AND p.customer_id IS NOT NULL AND p.sale_id IS NULL AND p.purchase_id IS NULL',
+                    'AND p.provisional_return_id IS NULL;', 'ReceivedBy = payment.UserName,'], 'Recovery typed historical slip')
+    need(tax, ['public ServiceResult CheckAccess(User? user)', "WHERE s.status IN ('paid', 'partial', 'credit') AND s.date LIKE @like", 'TaxPaisa = rows.Sum(row => row.TaxPaisa)'], 'Stored monthly witness')
+    if ' + exception.Message' in tax: FAILURES.append('Monthly report must not expose raw DB exception')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/RecoveryViewModel.cs').read_text()
+    need(vm, ['public bool CanRead => _accessAllowed;', 'public void RefreshAccess()', '_services.Recovery.CheckAccess(_user)',
+              'private void ClearSensitiveData()', 'if (!_accessAllowed) return;', '_lastPaymentId = 0;', 'BooksMatch = false;',
+              'OpeningText = AutoPrintHint = string.Empty;', 'TotalText = OverdueText = Bucket0Text = Bucket1Text = Bucket2Text = Bucket3Text = "hidden";',
+              'if (!_reportLoaded)', 'SAVED, but the recovery list could not refresh. Do not receive again;', 'if (Selected is null) ClearSelection();'], 'Recovery stale-state/save-result')
+    printing = vm.split('private (bool Ok, string? Error) PrintSlip(', 1)[1].split('public void RefreshAccess()', 1)[0]
+    need(printing, ['_services.Recovery.SlipDocument(paymentId, _user)', 'if (!document.Ok || document.Value is null)', 'return (false, document.Error', '_services.Printer.Print(document.Value)'], 'Fail-closed actual slip')
+    if 'new ReceiptDocument' in vm: FAILURES.append('Failed Recovery slip must not hand printer a fabricated empty document')
+    tax_vm = (DOTNET / 'Area11.Desktop/ViewModels/TaxViewModel.cs').read_text()
+    need(tax_vm, ['public void RefreshAccess()', '_services.Tax.CheckAccess(_user)', 'SettingLabel = string.Empty;', 'GrossText = RefundText = "hidden";'], 'Monthly stale-state')
+    for method, end in [('Load', 'private void Previous'), ('Copy', 'public void RefreshAccess')]:
+        part = tax_vm.split(' ' + method + '()', 1)[1].split(end, 1)[0]
+        need(part, ['_services.Tax.Report(_user, _year, _month)', 'ClearReport();'], f'Monthly {method} fresh read and failure cleanup')
+    for name in ('Recovery', 'Tax'):
+        view = (DOTNET / f'Area11.Desktop/Views/{name}View.xaml.cs').read_text()
+        need(view, ['TimeSpan.FromSeconds(3)', 'Loaded +=', 'Unloaded +=', '_accessTimer.Stop()', 'viewModel.RefreshAccess()'], f'{name} timer lifecycle')
+    tests = (DOTNET / 'Area11.Tests/RecoveryReportAccessTests.cs').read_text()
+    if tests.count('[Fact]') != 24: FAILURES.append('Portion19 needs 24 written regression facts')
+    need(tests, ['RecoveryRevocationBlocksFreshReportAndPreparedSlipId', 'ReportRevocationBlocksFreshTextPreparationSource',
+                 'MainOffAndFinancialDenialsDoNotBlockOrdinaryModuleReports', 'LaterCollectionDoesNotRewriteOldSlipBalance',
+                 'MonthReadsStoredAmountsWithoutEnablingOrRecalculatingTax', 'FreshReportAndSlipReadsDoNotWriteFinancialOrAuditRows'], 'Portion19 regressions')
+    REPORT.append('Phase4 portion19: current own-module Recovery/monthly report/slip, fresh copy and failed read/active-view stale cleanup, real-document-only print;24 facts written, C#/Windows/fullPhase4 OPEN')
+
+
+def check_parent_roster_boundaries():
+    """Portion20 source contracts only, not a compiler/session or live-view guarantee."""
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(f'{label}: missing {token}')
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text()
+    roster = auth.split('public ServiceResult<List<User>> ListUsers(User? actor)', 1)[1].split('public ServiceResult<List<User>> ListHandoverPeople', 1)[0]
+    if not 0 <= roster.find('RequireStaffReader(connection, actor);') < roster.find('_db.Query<User>'):
+        FAILURES.append('Administrative roster needs current owner before SELECT')
+    need(auth, ['private User RequireStaffReader(SqliteConnection connection, User? actor)',
+                'actor is not { Active: true, IsOwner: true } || actor.Id <= 0',
+                'return OwnerAccess.Require(_db, connection, actor);', 'public ServiceResult CheckStaffAccess(User? actor)'], 'Current roster owner')
+    picker = auth.split('public ServiceResult<List<User>> ListHandoverPeople(User? actor)', 1)[1].split('public ServiceResult CheckStaffAccess', 1)[0]
+    gate = 'SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Cash);'
+    if not 0 <= picker.find(gate) < picker.find('_db.Query<User>'):
+        FAILURES.append('Operational picker needs current Cash reader before SELECT')
+    need(picker, ['SELECT id, name, role, active FROM users WHERE active = 1 AND id <> @id', 'new { id = reader.Id }'], 'Bound active other-person roster')
+    if 'public ServiceResult<List<User>> ListUsers()' in auth:
+        FAILURES.append('No actorless administrative roster API may remain')
+    for part in (roster, picker):
+        if 'password_hash' in part or 'pin_hash' in part or '_audit.Record(' in part or ' + exception.Message' in part:
+            FAILURES.append('Roster reads must not query secrets/write audit/expose raw DB exceptions')
+    service = (DOTNET / 'Area11.Core/Services/PartnerAccessService.cs').read_text()
+    need(service, ['SnapshotReadAccess.Require(_db, connection, _permissions, user,', 'Modules.Customers, Modules.Suppliers);',
+                   'Customers = _permissions.Can(reader, Modules.Customers)', 'Suppliers = _permissions.Can(reader, Modules.Suppliers)'], 'Current partner parent')
+    if 'CostPolicy' in service or 'ProfitPolicy' in service:
+        FAILURES.append('Partner navigation must not gain financial prerequisite')
+    model = (DOTNET / 'Area11.Core/Models/PartnerAccess.cs').read_text()
+    need(model, ['0 or 1 when Customers => requested', '2 when Suppliers => 2', '_ => Customers ? 0 : Suppliers ? 2 : -1'], 'Allowed physical tab index')
+    parent = (DOTNET / 'Area11.Desktop/ViewModels/PartnersViewModel.cs').read_text()
+    need(parent, ['public void RefreshAccess()', '_services.PartnerAccess.Read(_user)', 'result.Value : new PartnerAccess()',
+                  'if (!next.Customers', 'if (!next.Suppliers', '_customers = null;', '_recovery = null;', '_suppliers = null;',
+                  'Unwatch(_customers);', 'Unwatch(_recovery);', 'Unwatch(_suppliers);', '_access.SelectTab(value)',
+                  '0 when HasCustomers', '1 when HasRecovery', '2 when HasSuppliers', 'if (_customers is null)', 'if (_recovery is null)', 'if (next.Suppliers && _suppliers is null)'], 'Parent detach/retain/fallback')
+    settings = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    need(settings, ['public void RefreshStaffAccess()', '_services.Auth.CheckStaffAccess(_user)', '_services.Auth.ListUsers(_user)',
+                    'public bool CanManageStaff => _staffAccessAllowed;', 'public bool CanManageFinancialVisibility => _staffAccessAllowed;',
+                    'private void ClearStaffData()', '_selectedUser = null;', 'Users.Clear();', 'Permissions.Clear();',
+                    'PagePermissions.Clear();', 'FinancialPermissions.Clear();', 'ClearPricing();',
+                    'NewStaffName = NewStaffPin = ResetStaffSecret = NewRecoveryWord = string.Empty;',
+                    '!Permissions.Contains(toggle)', '!Users.Contains(value)'], 'Owner staff UI cleanup')
+    load = settings.split('public void LoadUsers()', 1)[1].split('public void RefreshStaffAccess()', 1)[0]
+    need(load, ['if (!UpdateStaffAccess()) return;', 'ClearStaffData();'], 'Failed roster must clear stale data')
+    for method in ('OpenStaffPhotos', 'AddStaff', 'SaveStaffChange', 'SaveRecoveryWord', 'ResetPermissions'):
+        signature = '(bool secret)' if method == 'SaveStaffChange' else '()'
+        part = settings.split('private void ' + method + signature, 1)[1].split('\n    }', 1)[0]
+        need(part, ['if (!UpdateStaffAccess()) return;'], 'Fresh owner staff command ' + method)
+    shift = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text()
+    need(shift, ['public void RefreshPeople()', '_services.Auth.ListHandoverPeople(_user)', 'NextPeople.Clear();'], 'Operational picker UI')
+    if '_services.Auth.ListUsers()' in settings or '_services.Auth.ListUsers()' in shift:
+        FAILURES.append('All administrative roster callers must explicitly supply current actor/purpose')
+    for name, timer, method in [('Partners', '_accessTimer', 'RefreshAccess'), ('Settings', '_staffAccessTimer', 'RefreshStaffAccess'), ('Shift', '_accessTimer', 'RefreshPeople')]:
+        view = (DOTNET / f'Area11.Desktop/Views/{name}View.xaml.cs').read_text()
+        need(view, ['TimeSpan.FromSeconds(3)', 'Loaded +=', 'Unloaded +=', timer + '.Stop()', 'viewModel.' + method + '()'], name + ' timer lifecycle')
+    tests = (DOTNET / 'Area11.Tests/ParentRosterAccessTests.cs').read_text()
+    if tests.count('[Fact]') != 28: FAILURES.append('Portion20 requires 28 written regression facts')
+    need(tests, ['ParentRechecksRevokeAndRestoreOnSameService', 'OwnerRosterIncludesInactiveAccountsWithoutSecretFields',
+                 'CashDelegationAllowsOperationalPickerButNotAdministration', 'PickerRechecksCashRevocationAndRestore',
+                 'ParentAndBothRosterReadsDoNotWriteAuditOrAccountData', 'SupplierOnlyAlwaysSelectsItsPhysicalIndexTwo'], 'Parent/roster regressions')
+    REPORT.append('Phase4 portion20: current Customers/Suppliers parent tabs with detach/fallback, current-owner administrative roster vs current-Cash active-person picker, stale staff state cleanup/timers;28 facts written, fullSettings/galla/session/Windows/globalPhase4 OPEN')
+
+
+def check_shift_current_boundaries():
+    """Portion21 structural contracts, never C#/concurrency/Windows certification."""
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(f'{label}: missing {token}')
+    core = (DOTNET / 'Area11.Core/Services/ShiftService.cs').read_text()
+    gate = 'var reader = RequireCash(connection, user);'
+    for name in ('Open', 'Close', 'Handover'):
+        part = core.split(' ' + name + '(', 1)[1].split('\n    }', 1)[0]
+        if not 0 <= part.find('return _db.Tx(connection =>') < part.find(gate) < part.find('ReadOpen(connection)'):
+            FAILURES.append(f'Shift {name}: current Cash actor must be inside Tx before drawer lookup')
+        need(part, ['connection, reader, "Cash"'], 'Stored shift actor ' + name)
+        if name == 'Open': need(part, ['userId = reader.Id', 'throw new ValidationException("The shift could not be opened.'], 'Opening rollback/actor')
+        if name == 'Close': need(part, ['shift.UserId != reader.Id && !reader.CanManage', 'RecordDiscrepancy(connection'], 'Closing current senior/reason')
+        if name == 'Handover':
+            recipient = 'var recipient = RequireCashTarget(connection, next);'
+            if not 0 <= part.find(recipient) < part.find('ReadOpen(connection)'):
+                FAILURES.append('Handover needs current same-role active Cash recipient inside transaction')
+            need(part, ['GivenBy = reader.Name.Trim()', 'GivenTo = recipient.Name.Trim()', 'userId = recipient.Id',
+                        'openingFloat = countedPaisa', '?? throw new ValidationException("The recorded handover',
+                        'throw new ValidationException("The next shift could not be opened.'], 'Handover result/rollback')
+        if 'CostPolicy' in part or 'ProfitPolicy' in part or '_permissions.Can(user' in part:
+            FAILURES.append('Ordinary Cash operation must use current Cash only, not financial or cached-role shortcut')
+    cash = core.split('private User RequireCash(', 1)[1].split('private static bool HasDifferenceReason', 1)[0]
+    need(cash, ['actor is not { Active: true } || actor.Id <= 0', 'current.Kind != actor.Kind',
+                'if (current.IsOwner) return current;', 'SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;',
+                'new { userId = current.Id, module = Modules.Cash }', 'PermissionService.RoleDefault(current.Kind, Modules.Cash)'], 'Same-connection Cash reader')
+    if '_db.Open(' in cash or '_permissions.Can(' in cash or 'catch (' in cash:
+        FAILURES.append('Cash authorization must use provided connection and propagate grant query errors, not cross-connection/default fallback')
+    need(core, ['shift.ExpectedPaisa = shift.OpeningFloatPaisa + shift.CashSalesPaisa + shift.CashCollectionsPaisa',
+                'sql.Replace(">= @from", "> @from", StringComparison.Ordinal)'], 'Preserved drawer formula/boundary')
+    page = core.split('public ServiceResult<ShiftPage> Page(', 1)[1].split('\n    }', 1)[0]
+    if not 0 <= page.find(gate) < page.find('ReadOpen(connection)'):
+        FAILURES.append('Drawer Page must current-check before any money lookup')
+    need(page, ['Previous = ReadLastCounted(connection)', 'History = ReadHistory(connection, limit)',
+                'Discrepancies = ReadDiscrepancies(connection, limit)', 'CanSeePeople = reader.CanManage', 'ServiceResult<ShiftPage>.Fail'], 'Known page vs failed read')
+    for old in ('public ShiftMoney? Current()', 'public ShiftMoney? LastCounted()', 'public List<ShiftMoney> History(', 'public List<ShiftDiscrepancy> Discrepancies('):
+        if old in core: FAILURES.append('Actorless financial shift read must not remain: ' + old)
+    state = core.split('public ServiceResult<bool> DrawerState(', 1)[1].split('\n    }', 1)[0]
+    need(state, ['SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash, Modules.Pos)',
+                 'SELECT COUNT(1) FROM shifts WHERE status =', 'ServiceResult<bool>.Fail'], 'State-only Cash/POS read')
+    if 'ReadOpen(' in state or 'FillDrawer(' in state: FAILURES.append('POS state check must not fetch drawer money')
+    people = core.split('public ServiceResult<ShiftPersonReport> ByPerson(', 1)[1].split('\n    }', 1)[0]
+    if not 0 <= people.find(gate) < people.find('if (!reader.CanManage)') < people.find('_db.Query<ShiftPersonSummary>'):
+        FAILURES.append('ByPerson requires current Cash + stored senior role before monetary aggregates')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text()
+    need(vm, ['_services.Shifts.Page(_user)', 'public bool CanWork => _accessAllowed;', 'public bool CanSeePeople => _canSeePeople;',
+              'if (!UpdateAccess()) return;', '_services.Shifts.CheckAccess(_user)', 'private void ClearSensitiveData()',
+              '_lastHandover = null;', 'History.Clear();', 'Discrepancies.Clear();', 'PeopleSummary.Clear();',
+              'SelectedPerson = null;', 'OpenFloatText = ActualText = HandoverCashText = string.Empty;',
+              '= ExpensesText = DrawingsText = ExpectedText = "hidden";', 'Handover SAVED,', 'Opening SAVED,', 'Closing SAVED,'], 'Shift stale data/output/save-result')
+    for name in ('HandOver', 'PrintSlip', 'SendSlipOnWhatsApp', 'OpenShift', 'CloseShift'):
+        part = vm.split('private void ' + name + '()', 1)[1].split('\n    }', 1)[0]
+        need(part, ['if (!UpdateAccess()) return;'], 'Shift fresh action ' + name)
+    pos = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    need(pos, ['_services.Shifts.DrawerState(_user)', 'ShiftClosed = !state.Ok || !state.Value;', 'BlockedText = !state.Ok ?'], 'Counter unknown status blocks, not closed claim')
+    shell = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text()
+    need(shell, ['_services.Shifts.DrawerState(_user)', 'if (!drawer.Ok || drawer.Value)', 'Drawer state was unknown during session expiry'], 'Session status-only known open')
+    note = (DOTNET / 'Area11.Core/Utils/SessionHandover.cs').read_text()
+    need(note, ['The drawer needs checking after ', 'signed out at '], 'Conservative session count note')
+    tests = (DOTNET / 'Area11.Tests/ShiftCurrentAccessTests.cs').read_text()
+    if tests.count('[Fact]') != 35: FAILURES.append('Portion21 requires35 written regression facts')
+    need(tests, ['OpenAuditFaultRollsBackInsertedShift', 'CloseAuditFaultRestoresOpenShift',
+                 'HandoverDiscrepancyFaultRollsBackUpdateInsertAndAudits', 'PosOnlyGetsStateButNotDrawerMoney',
+                 'DatabaseFailureIsNotSuccessfulClosedOrEmpty', 'TwoDatabaseInstancesCannotBothOpenTheDrawer',
+                 'HandoverPostwriteRereadFailureRollsBackBothHalves'], 'Shift regression suite')
+    REPORT.append('Phase4 portion21: current Cash Page/ByPerson, POS/session state-only unknown-aware reads, transactional Open/Close and current actor+recipient Handover, stale UI/cached output cleanup;35 facts written, real concurrency/Windows/session/globalPhase4 OPEN')
+
+
+def check_custom_value_current_boundaries():
+    """Bounded custom-value identity/record/editor and native stale metadata source contracts."""
+    core = DOTNET / 'Area11.Core/Services'
+    fields = (core / 'CustomFieldService.cs').read_text()
+    native = (core / 'NativeFieldPolicyService.cs').read_text()
+    editor = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsEditorViewModel.cs').read_text()
+    policy_vm = (DOTNET / 'Area11.Desktop/ViewModels/NativeFieldsViewModel.cs').read_text()
+    view = (DOTNET / 'Area11.Desktop/Views/CustomFieldsEditorView.xaml').read_text()
+    tests = (DOTNET / 'Area11.Tests/CustomValueCurrentAccessTests.cs').read_text()
+    native_tests = (DOTNET / 'Area11.Tests/NativeFieldCurrentAccessTests.cs').read_text()
+    for name in ('Values', 'DescribeValues'):
+        marker = re.search(r'public ServiceResult<[^\n]+?>\s+' + name + r'\(', fields)
+        body = fields[marker.end():].split('\n    public ',1)[0] if marker else ''
+        gate, query = body.find('RequireValueRecord(connection, key, entityId);'), body.find('var rows = _db.Query' if name == 'Values' else 'var lines = _db.Query')
+        if not 0 <= gate < query: FAILURES.append(f'Custom {name} requires existing positive parent before answer query')
+    internal = fields.split('internal ServiceResult SaveValuesInTransaction(',1)[-1].split('public ServiceResult CheckValueAccess(',1)[0]
+    stages = [internal.find(t) for t in ('!CustomFieldEntity.IsKnown(key) || entityId <= 0',
+              'key = CustomFieldEntity.Clean(key);', 'var writer = RequireValueActor(connection, user);',
+              'if (!RecordExists(connection, key, entityId))', 'var fields = _db.Query', 'foreach (var (field, stored) in prepared)',
+              '_audit.Record(connection, writer, CustomFieldEntity.ModuleFor(key), "custom_value_set",')]
+    if any(x < 0 for x in stages) or stages != sorted(stages):
+        FAILURES.append('Internal custom save must validate known positive record/current stored actor before reads/writes/stored audit')
+    actor = fields.split('private User RequireValueActor(',1)[-1].split('private void RequireValueRecord(',1)[0]
+    for token in ('actor is not { Active: true } || actor.Id <= 0',
+                  'SELECT id, name, role, active FROM users WHERE id = @id;',
+                  'current is not { Active: true } || current.Kind != actor.Kind', 'return current;'):
+        if token not in actor: FAILURES.append(f'Current custom actor resolution missing {token}')
+    if 'SnapshotReadAccess.Require' in internal or 'SnapshotReadAccess.Require' in actor or '_permissions.Can' in actor:
+        FAILURES.append('Internal quick-create answer path must not invent a new module gate; caller owns workflow authorization')
+    preflight = fields.split('public ServiceResult CheckValueAccess(',1)[-1].split('private User RequireValueActor(',1)[0]
+    for token in ('!CustomFieldEntity.IsKnown(entity) || entityId < 0',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));',
+                  'if (entityId > 0) RequireValueRecord(connection, key, entityId);'):
+        if token not in preflight: FAILURES.append(f'Custom editor current access missing {token}')
+    if '"The answers could not be loaded. " + exception.Message' in fields or '"The answers could not be saved. " + exception.Message' in fields:
+        FAILURES.append('Custom answer infrastructure failures must not expose provider exception text')
+    for token in ('_canEdit = false;', 'public bool ShowPanel => HasFields || HasStatus;',
+                  'if (!RefreshAccess() || !LoadedSuccessfully) return values;',
+                  'if (values is null || !RefreshAccess() || !LoadedSuccessfully) return;',
+                  'RefreshAccess() && HasStagedPhoto', 'if (!RefreshAccess() || !LoadedSuccessfully) return;',
+                  'SAVED. Extra answers were stored, but could not be reloaded.'):
+        if token not in editor: FAILURES.append(f'Custom editor current output/save boundary missing {token}')
+    cleanup = editor.split('public bool RefreshAccess()',1)[-1].split('private void SetStatus(',1)[0]
+    for token in ('_services.CustomFields.CheckValueAccess(_user, _entity, _entityId)',
+                  'CanEdit = false;', 'LoadedSuccessfully = false;', 'Rows.Clear();',
+                  '_hasPhotoField = false;', 'ClearStagedPhoto();', 'RaiseListState();', 'RaiseStagedState();'):
+        if token not in cleanup: FAILURES.append(f'Custom editor denial must drop stale data: {token}')
+    if 'Visibility="{Binding ShowPanel, Converter={StaticResource BoolToVis}}"' not in view:
+        FAILURES.append('Custom editor failure status must remain visible after rows cleared')
+    for name, action in (('CustomFieldsEditorView','(DataContext as CustomFieldsEditorViewModel)?.RefreshAccess()'),
+                         ('NativeFieldsView','(DataContext as NativeFieldsViewModel)?.RefreshAccess()')):
+        lifecycle = (DOTNET / f'Area11.Desktop/Views/{name}.xaml.cs').read_text()
+        for token in ('TimeSpan.FromSeconds(3)', action, 'accessTimer.Start()', 'Unloaded += (_, _) => accessTimer.Stop();'):
+            if token not in lifecycle: FAILURES.append(f'{name} loaded access timer missing {token}')
+    if native.count('!user.Active || user.Id <= 0') != 3:
+        FAILURES.append('Native policy supplied active-positive owner preflight required on read/write')
+    for token in ('_selected = null;', 'Fields.Clear();', 'if (_needsReload) return false;',
+                  'SAVED. The preference was stored, but fields could not be reloaded.'):
+        if token not in policy_vm: FAILURES.append(f'Native metadata stale/failure boundary missing {token}')
+    for start, end in (('public void Refresh()', 'public bool RefreshAccess()'),
+                       ('public bool RefreshAccess()', 'private void Change(bool required)')):
+        body = policy_vm.split(start,1)[-1].split(end,1)[0]
+        for token in ('ClearFields();',):
+            if token not in body: FAILURES.append(f'Native metadata failed {start} must clear stale data: {token}')
+    clear = policy_vm.split('private void ClearFields()',1)[-1].split('public void Refresh()',1)[0]
+    for token in ('_selected = null;', 'Fields.Clear();', '_lastLoadSucceeded = false;'):
+        if token not in clear: FAILURES.append(f'Native shared invalidation missing: {token}')
+    allowed_tick = policy_vm.split('public bool RefreshAccess()',1)[-1].split('private void Change(bool required)',1)[0]
+    if 'if (result.Ok && result.Value is not null) return true;' not in allowed_tick:
+        FAILURES.append('Native allowed timer check must not churn its grid/selection')
+    change = policy_vm.split('private void Change(bool required)',1)[-1]
+    if 'Refresh();' in change or not 0 <= change.find('PrepareRequiredEdit(_user, selected.Id, selected.EditVersion)') < change.find('MessageBox.Show('):
+        FAILURES.append('Native change must verify loaded baseline before risk prompt without refresh-rebasing')
+    if tests.count('[Fact]') != 26 or native_tests.count('[Fact]') != 6:
+        FAILURES.append('Portion25 requires26custom+6native isolated regression facts')
+    for name in ('InternalQuickCustomerCreationDoesNotAddCustomersGrantRequirement',
+                 'InternalCreationChecksActorEvenWhenNoAnswersWereSupplied',
+                 'MissingParentIsNotCertifiedEmptyOrOrphanAnswerOutput',
+                 'AuditFaultRollsBackAllAnswersAndParentCreation',
+                 'InternalCustomValueAuditUsesStoredCurrentActorName'):
+        if 'void ' + name + '(' not in tests: FAILURES.append(f'Custom current regression missing {name}')
+    REPORT.append('Phase4 portion25: current internal custom-answer actor/stored audit,existing-parent read checks,stale editor/output and native metadata cleanup;32 facts written/1977cases UNRUN,caller policy/session/records/Windows/fullPhase4 OPEN')
+
+def check_custom_manager_current_boundaries():
+    """Number8 bounded definition manager source contracts; not WPF or atomic concurrency proof."""
+    core = DOTNET / 'Area11.Core'
+    service = (core / 'Services/CustomFieldService.cs').read_text()
+    state = (core / 'Models/CustomFieldDefinitionState.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs').read_text()
+    view = (DOTNET / 'Area11.Desktop/Views/CustomFieldsView.xaml').read_text()
+    window = (DOTNET / 'Area11.Desktop/Views/CustomFieldsView.xaml.cs').read_text()
+    tests = (DOTNET / 'Area11.Tests/CustomDefinitionCurrentAccessTests.cs').read_text()
+    if service.count('!user.Active || user.Id <= 0') != 4:
+        FAILURES.append('All four definition writers require supplied active-positive Owner before existing stored-owner Tx checks')
+    if '(manage || includeInactive) && (user is not { Active: true } || user.Id <= 0)' not in service:
+        FAILURES.append('Management/inactive definition list requires supplied active-positive Owner')
+    for text in ('The extra fields could not be loaded.', 'The field could not be added.',
+                 'The field could not be changed.', 'The field could not be moved.'):
+        if '"' + text + ' " + exception.Message' in service:
+            FAILURES.append('Definition infrastructure error exposes provider details: ' + text)
+    for field in ('Id', 'Entity', 'FieldKey', 'Label', 'Type', 'OptionsJson', 'HelpText', 'Required', 'Active', 'Sort', 'CreatedAt'):
+        if not re.search(r'expected\.' + field + r'(?: == current\.' + field + r'|, current\.' + field + r', StringComparison.Ordinal)', state):
+            FAILURES.append('Persisted manager snapshot comparison missing ' + field)
+    if 'expected is not null && current is not null' not in state:
+        FAILURES.append('Missing definitions must not compare as matching')
+    if 'public bool CanManage => _user.IsOwner;' in vm:
+        FAILURES.append('Definition manager must not enable commands from stale supplied Owner role')
+    for token in ('public bool HasNoFields => _lastLoadSucceeded && CanManage && Fields.Count == 0;',
+                  'public void Refresh() => Load();',
+                  'if (_updatingList) return;', 'value.Field.Entity != SelectedTab.Entity',
+                  'if (!RefreshAccess() || !Fields.Contains(value)) return;'):
+        if token not in vm: FAILURES.append('Definition manager lifecycle/selection boundary missing ' + token)
+    cleanup = vm.split('private void ClearManager(',1)[-1].split('private void ReplaceRows(',1)[0]
+    for token in ('CanManage = false;', '_lastLoadSucceeded = false;',
+                  'ReplaceRows(Array.Empty<CustomField>(), 0);', 'ResetEditor();', 'CountText = "Fields not loaded";', 'RaiseListState();'):
+        if token not in cleanup: FAILURES.append('Definition denial must clear all stale state: ' + token)
+    reset = vm.split('private void ResetEditor()',1)[-1].split('private void Edit(',1)[0]
+    for token in ('_editingId = 0;', 'IsEditing = false;', '_selectedField = null;',
+                  'LabelText = string.Empty;', 'OptionsText = string.Empty;', 'HelpText = string.Empty;',
+                  'Required = false;', 'SelectedType = Types[0];', 'RaiseSelection();'):
+        if token not in reset: FAILURES.append('Definition denial/editor reset missing ' + token)
+    refresh = vm.split('public bool RefreshAccess()',1)[-1].split('private void ClearManager(',1)[0]
+    for token in ('includeInactive: true, manage: true', 'ClearManager(',
+                  'CustomFieldDefinitionState.Matches(_selectedField?.Field, current)',
+                  'The selected field changed or disappeared.', 'ResetEditor();',
+                  'Fields.Count != result.Value.Count || Fields.Where((row, index) =>',
+                  'CustomFieldDefinitionState.Matches(row.Field, result.Value[index])'):
+        if token not in refresh: FAILURES.append('Definition current snapshot conflict/stable-tick boundary missing ' + token)
+    for method in ('BeginNew()', 'UseSuggestion(CustomFieldSuggestion? suggestion)'):
+        body = vm.split('void ' + method,1)[-1].split('}',1)[0]
+        if 'if (!RefreshAccess()) return;' not in body:
+            FAILURES.append('Definition action requires current management/snapshot check: ' + method)
+    save = vm.split('private void Save()',1)[-1].split('private void SaveExisting()',1)[0]
+    if 'if (_editingId > 0) { SaveExisting(); return; }' not in save or 'SaveNew();' not in save:
+        FAILURES.append('Definition Save must dispatch Add and existing Update into their guarded transaction paths')
+    if 'FinishWrite(' in vm:
+        FAILURES.append('All four definition writes must use exact observed handoffs,not shared reload')
+    for token in ('_services.CustomFields.MoveChecked(',
+                  'suggestion is null || !Types.Any(option => option.Key == suggestion.Type)'):
+        if token not in vm: FAILURES.append('Definition postcommit/document suggestion guard missing ' + token)
+    if 'Visibility="{Binding HasNoFields, Converter={StaticResource BoolToVis}}"' not in view:
+        FAILURES.append('Definition failure must not show successful empty-list overlay')
+    for token in ('TimeSpan.FromSeconds(3)', '(DataContext as CustomFieldsViewModel)?.RefreshAccess()',
+                  'accessTimer.Start()', 'Unloaded += (_, _) => accessTimer.Stop();'):
+        if token not in window: FAILURES.append('Definition manager loaded/unloaded lifecycle missing ' + token)
+    if tests.count('[Fact]') != 32:
+        FAILURES.append('Definition manager needs32 source regression facts (14 snapshot +18 real-schema Core)')
+    for name in ('InactiveSuppliedOwnerCannotManageDefinitions','AllDefinitionWritesAuditStoredCurrentOwnerName',
+                 'MoveAuditFailureRollsBackWholeOrdering','HideRestoreAndRenamePreserveStableKeyAndHistoricalAnswer',
+                 'ChangedActiveFlagDoesNotMatch','ChangedOrderDoesNotMatch'):
+        if 'void ' + name + '(' not in tests: FAILURES.append('Definition regression missing ' + name)
+    tracker = (ROOT / 'docs/NUMBERED-WORK-STATUS-URDU.md').read_text()
+    if [int(x) for x in re.findall(r'^\|(\d+)۔', tracker, re.M)] != list(range(1, 37)):
+        FAILURES.append('Owner stable1–36 work IDs must remain complete and in order;not36Nexts')
+    REPORT.append('Phase4 portion26/number8: current definition manager/stale selection and input cleanup,persisted target comparison,stable allowed ticks,SAVED postcommit reload verdict;32 facts/2009cases UNRUN,not atomic CAS/session/Windows/globalPhase4 certification')
+
+def check_record_write_current_boundaries():
+    """Stable5/6/7 source contracts, not executable authorization, rollback or WPF proof."""
+    product = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
+    partner = (DOTNET / 'Area11.Core/Services/PartnerService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ProductsViewModel.cs').read_text()
+    customer = (DOTNET / 'Area11.Desktop/ViewModels/CustomersViewModel.cs').read_text()
+    window = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml.cs').read_text()
+    view = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml').read_text()
+    tests = (DOTNET / 'Area11.Tests/RecordWriteCurrentAccessTests.cs').read_text()
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Record current boundary ' + label + ': ' + token)
+    update = partner.split('public ServiceResult<CustomerEditResult> UpdateCustomer(', 1)[-1].split('private ServiceResult<CustomerEditResult> SaveCustomer(', 1)[0]
+    gate = 'actor = SnapshotReadAccess.Require(_db, connection, new PermissionService(_db, _log, _audit), actor, Modules.Customers);'
+    need(update, [gate, 'var result = SaveCustomer(connection, actor, input, name, phone, category);', 'if (!result.Ok || customValues is null) return result;'], 'customer null-map writer')
+    if gate in update and update.index(gate) > update.index('var result = SaveCustomer('):
+        FAILURES.append('Customer current writer must precede SaveCustomer even without optional answers')
+    record_writes = product.split('public ServiceResult<List<Category>> GetCategories(', 1)[0]
+    if record_writes.count('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage') != 3:
+        FAILURES.append('All three reviewed product writers need active-positive manager preflight')
+    if record_writes.count('actor = RequireProductWriter(connection, actor);') != 3:
+        FAILURES.append('Create/Update/Deactivate must use stored actor for checks and audit')
+    for start, end in (('public ServiceResult<int> Create(', 'public IReadOnlyList<string> MissingRequiredLabels('),
+                       ('public ServiceResult Update(', 'public ServiceResult Deactivate('),
+                       ('public ServiceResult Deactivate(', 'public ServiceResult CheckEditorAccess(')):
+        body = product.split(start, 1)[-1].split(end, 1)[0]
+        need(body, ['actor = RequireProductWriter(connection, actor);'], start)
+        pos = body.find('actor = RequireProductWriter(connection, actor);')
+        first_write = body.find('_db.Execute(connection,')
+        if first_write >= 0 and pos > first_write: FAILURES.append('Product stored writer follows mutation: ' + start)
+    writer = product.split('private User RequireProductWriter(', 1)[-1].split('private void RequireStoredCostEdit(', 1)[0]
+    need(writer, ['SnapshotReadAccess.Require(_db, connection, _permissions, actor, Modules.Products)', 'if (!current.CanManage)'], 'shared product writer')
+    need(product, ['SnapshotReadAccess.Require(_db, connection, _permissions, actor, Modules.Products)',
+                   'if (!current.CanManage)', 'if (id <= 0) throw new ValidationException',
+                   'if (patch.CostPaisa is not null) RequireStoredCostEdit(connection, actor);',
+                   'if (active is null) throw new ValidationException',
+                   'if (Convert.ToInt64(active) == 0) return;',
+                   'SELECT value FROM settings WHERE key = @key;', 'MasterFoundationSettings.ProfitShowMargins',
+                   'raw is null || (bool.TryParse(raw, out var flag) ? flag',
+                   'System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0',
+                   '!enabled || !_permissions.Can(writer, Modules.PurchaseCost)',
+                   'var writer = RequireProductWriter(connection, actor);', 'RequireStoredCostEdit(connection, writer);',
+                   'if (active is null || Convert.ToInt64(active) == 0)'], 'Core parent/cost/editor')
+    need(customer, ['_editingCustomerId = current.Id;',
+                    'if (!IsEditing || _editingCustomerId <= 0 || Selected?.Id != _editingCustomerId)',
+                    'Id = _editingCustomerId,', 'SAVED. The customer change was stored, but the page could not refresh.'], 'pinned customer form')
+    cleanup = customer.split('private void ClearEditForm()', 1)[-1].split('private void ClearSensitiveData()', 1)[0]
+    need(cleanup, ['IsEditing = false;', '_editingCustomerId = 0;', 'EditName = EditPhone = EditLimitText = string.Empty;',
+                   'EditCategory = "Normal";', 'EditEditor.Load(0);'], 'customer cleanup')
+    need(customer.split('private void ClearSensitiveData()',1)[-1], ['ClearEditForm();', 'NewName = NewPhone = string.Empty;', 'NewEditor.Load(0);', 'Editor.Load(0);'], 'customer denied state')
+    need(vm, ['_lastProductLoadSucceeded && Items.Count == 0,',
+              '_services.Products.CheckEditorAccess(_user, product.Id)',
+              'public bool CanSaveEditor => !_editorAccessLost;',
+              'if (_editorAccessLost) return false;', '_services.Products.CheckEditorAccess(_user, _editingId)',
+              'NewProduct(loadFields: false);', 'else Editor.Load(0);',
+              'SAVED. Product and extra fields were stored, but could not refresh.',
+              'SAVED. The product was put away, but the list could not refresh.',
+              '_services.Log.Error("Product was saved but its editor could not refresh.", exception);',
+              'InvalidateEditor(full.Error ??', 'InvalidateEditor("Extra fields could not be loaded.'], 'product stale/SAVED')
+    for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()', 'DeactivateSelected()'):
+        body = vm.split('void ' + method,1)[-1].split('}',1)[0]
+        need(body, ['if (!RefreshEditorAccess()) return;'], method)
+    if vm.count('if (!RefreshEditorAccess()) return;') < 8:
+        FAILURES.append('Product modal needs fresh access after confirmations as well as action entry')
+    cleanup = vm.split('private void InvalidateEditor(',1)[-1].split('public void ApplyFilter(',1)[0]
+    need(cleanup, ['NewProduct(loadFields: false);', 'CostText = RetailText = VipText = DoctorText = string.Empty;',
+                   'BaseUnit = StrengthUnit = string.Empty;', 'Items.Clear();', 'Categories.Clear();', 'Companies.Clear();',
+                   'Formulas.Clear();', 'Brands.Clear();', 'Suppliers.Clear();', 'SupplierFilterOptions.Clear();',
+                   'CategoryTagOptions.Clear();', 'BaseUnits.Clear();', '_lastProductLoadSucceeded = false;'], 'product cleanup')
+    need(window, ['TimeSpan.FromSeconds(3)', '_viewModel.RefreshEditorAccess()', 'accessTimer.Start();', 'accessTimer.Stop();'], 'modal lifetime')
+    need(view, ['IsEnabled="{Binding CanSaveEditor}"'], 'save button')
+    if tests.count('[Fact]') != 36: FAILURES.append('Reviewed record writes need36 real-schema regression facts')
+    need(tests, ['FreshMainReadDoesNotTrustInjectedSettingsCache', 'ReviewedWritesAuditStoredCurrentActorName',
+                 'CustomerAuditFailureRollsBackNullMapEdit', 'ProductEditAuditFailureRollsBackTagsPriceAndName',
+                 'ProductCreateAuditFailureRollsBackPhotoAndOnlyNewFile', 'ProductHideAuditFailureKeepsProductActive',
+                 'RevokedCustomersGrantBlocksNullMapCustomerEdit', 'NonCostCorePatchRemainsAllowedWithoutCostGrant',
+                 'NewProductTypedCostWorkflowDoesNotRequireStoredCostGrant'], 'regressions')
+    REPORT.append('Phase4 portion27/stable5,6,7: current customer null-map writer,pinned editor;stored product writer/audit,parent checks,fresh stored-cost gate,stale modal cleanup/SAVED;36 facts/2045cases UNRUN,not authenticated session/CAS/WPF/globalPhase4 proof')
+
+def check_catalog_current_boundaries():
+    """Portion28 lexical contracts. Not C# transaction/session or WPF execution."""
+    product = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
+    methods = ('AddCategory', 'UpdateCategory', 'SetCategoryActive', 'AddCompany', 'UpdateCompany',
+               'SetCompanyActive', 'AddFormula', 'AddBrand', 'UpdateFormula', 'UpdateBrand',
+               'SetFormulaActive', 'SetBrandActive', 'SetBrandCompany', 'AddUnit', 'UpdateUnit', 'SetUnitActive')
+    for method in methods:
+        match = re.search(r'    public ServiceResult(?:<int>)? ' + method + r'\(', product)
+        if not match:
+            FAILURES.append('Catalog writer missing ' + method); continue
+        body = product[match.start():].split('\n    public ', 1)[0]
+        for token in ('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage',
+                      'return _db.Tx(connection =>\n            {\n                actor = RequireProductWriter(connection, actor);',
+                      'catch (ValidationException exception)'):
+            if token not in body: FAILURES.append('Current catalog writer ' + method + ' missing ' + token)
+        generic = body.split('catch (Exception exception)',1)[-1]
+        if '+ exception.Message' in generic: FAILURES.append('Catalog provider details exposed: ' + method)
+    capability = product.split('public ServiceResult<bool> CheckCatalogAccess(',1)[-1].split('public ServiceResult<List<Category>> GetCategories',1)[0]
+    for token in ('SnapshotReadAccess.Require(_db, connection, _permissions, actor, Modules.Products)',
+                  'ServiceResult<bool>.Success(reader.CanManage)', 'Catalog access could not be checked.'):
+        if token not in capability: FAILURES.append('Catalog current reader/capability missing ' + token)
+    if 'PurchaseCost' in capability or 'ProfitShowMargins' in capability:
+        FAILURES.append('Catalog access must not gain financial requirements')
+    for name, actions, cleanup in (
+        ('Catalog', ('NewCategory','SaveCategory','ToggleCategory','NewCompany','SaveCompany','ToggleCompany',
+                     'NewFormula','SaveFormula','ToggleFormula','NewBrand','SaveBrand','ToggleBrand','ClearBrandCompany'),
+         ('SelectedCategory = null;', 'SelectedCompany = null;', 'SelectedFormula = null;', 'SelectedBrand = null;',
+          'SelectedParent = null;', 'SelectedBrandCompany = null;', '_brandCompanyId = null;',
+          'Categories.Clear(); ParentOptions.Clear(); Companies.Clear();', 'Formulas.Clear(); Brands.Clear(); ActiveCompanies.Clear();',
+          'CategoryName = CompanyName = FormulaName = BrandName = string.Empty;',
+          'CategoryOrderText = CompanyOrderText = FormulaOrderText = BrandOrderText = string.Empty;', 'Catalogs not loaded')),
+        ('Unit', ('NewUnit','Save','Toggle'), ('SelectedUnit = null;', 'Units.Clear();', 'Name = OrderText = string.Empty;', 'WholeOnly = false;'))):
+        vm = (DOTNET / ('Area11.Desktop/ViewModels/' + name + 'WindowViewModel.cs')).read_text()
+        for token in ('CanEdit = user.CanManage;', 'public bool CanEdit { get; }'):
+            if token in vm: FAILURES.append('Catalog stale supplied-role capability: ' + name)
+        for method in actions:
+            if 'void ' + method + '()\n    {\n        if (!RequireEdit()) return;' not in vm:
+                FAILURES.append('Catalog current UI action missing: ' + name + '.' + method)
+        for token in ('_services.Products.CheckCatalogAccess(_user)', 'CanEdit = _lastLoadSucceeded && access.Value;',
+                      'if (!RefreshAccess()) return false;', '_lastLoadSucceeded &&', '!_lastLoadSucceeded || !',
+                      'SAVED. The ' + ('catalog' if name == 'Catalog' else 'unit') + ' change was stored, but could not reload.',
+                      'Do not repeat the action; refresh and review first.'):
+            if token not in vm: FAILURES.append('Catalog current UI lifecycle ' + name + ': ' + token)
+        names = ('Categories', 'Companies', 'Formulas', 'Brands') if name == 'Catalog' else ('Units',)
+        for rows in names:
+            if 'public bool HasNo' + rows + ' => _lastLoadSucceeded && ' + rows + '.Count == 0;' not in vm:
+                FAILURES.append('Failed catalog read must not be certified empty: ' + rows)
+        clear = vm.split('private void ClearManager(',1)[-1].split('private bool ReloadAfterWrite(',1)[0]
+        for token in ('CanEdit = false;', '_lastLoadSucceeded = false;', '_loading = true;', '_loading = false;') + cleanup:
+            if token not in clear: FAILURES.append('Catalog denial cleanup ' + name + ': ' + token)
+        refresh = vm.split('public bool RefreshAccess()',1)[-1].split('private bool RequireEdit()',1)[0]
+        if 'Load(' in refresh: FAILURES.append('Access-only timer must preserve allowed authored edits: ' + name)
+        window = (DOTNET / ('Area11.Desktop/Views/' + name + 'Window.xaml.cs')).read_text()
+        for token in ('TimeSpan.FromSeconds(3)', 'viewModel.RefreshAccess()', 'accessTimer.Start();', 'Closed += (_, _) => accessTimer.Stop();'):
+            if token not in window: FAILURES.append('Catalog timer lifetime ' + name + ': ' + token)
+    catalog = (DOTNET / 'Area11.Desktop/ViewModels/CatalogWindowViewModel.cs').read_text()
+    unit = (DOTNET / 'Area11.Desktop/ViewModels/UnitWindowViewModel.cs').read_text()
+    if catalog.count('if (ReloadAfterWrite(') != 9: FAILURES.append('All catalog save/toggle/partial-brand paths need committed-result reload verdict')
+    if unit.count('if (!ReloadAfterWrite(id)) return;') != 2: FAILURES.append('Both unit write paths need committed-result verdict')
+    for token in ('categoryId is null || SelectedCategory?.Id == categoryId', 'companyId is null || SelectedCompany?.Id == companyId',
+                  'formulaId is null || SelectedFormula?.Id == formulaId', 'brandId is null || SelectedBrand?.Id == brandId',
+                  'SAVED. Brand saved, but the company link failed:',
+                  'the company link and lists need verification. Do not repeat the whole save;'):
+        if token not in catalog: FAILURES.append('Catalog postcommit target/partial verdict missing ' + token)
+    if 'SelectedUnit?.Id == id && RefreshAccess() && _lastLoadSucceeded' not in unit:
+        FAILURES.append('Unit postcommit target/access must match')
+    tests = (DOTNET / 'Area11.Tests/CatalogCurrentAccessTests.cs').read_text()
+    if tests.count('[Fact]') != 9 or tests.count('[InlineData(') != 40:
+        FAILURES.append('Catalog source regressions need9facts+40inlinecases=49')
+    for name in ('AllSixteenWritersRejectInvalidCurrentAuthorityWithoutMutation',
+                 'EachWriterAuditsCurrentStoredManagerNameWithoutFinancialGrants',
+                 'EachWriterRollsBackOnAuditFaultWithoutProviderDisclosure',
+                 'UnitRenameAuditFaultPreservesLinkedBaseAndStrengthLabelsAndBatchQuantity',
+                 'BrandNameCommitAndCompanyLinkRemainSeparateTransactions'):
+        if 'void ' + name + '(' not in tests: FAILURES.append('Catalog regression missing ' + name)
+    REPORT.append('Phase4 portion28/stable5,6,7,24,25:16 current catalog/unit writers and stored audits;current reader/edit capability,stale forms/failed lists cleanup,access-only timers,explicit refresh,SAVED/partial-brand verdicts;49cases/2094total UNRUN,not session/CAS/WPF/runtime certification')
+
+def check_ledger_posting_integrity():
+    """Portion29 ledger-pair transaction/source contracts; not C#/WPF execution or idempotency proof."""
+    for file, signature, end, table, action in (
+        ('CustomerLedgerService.cs','public ServiceResult<CollectionResult> Collect(', 'public ServiceResult<ReceiptDocument> Statement(', 'customers','customer_collect'),
+        ('SupplierLedgerService.cs','public ServiceResult<SupplierPayment> Pay(', 'public ServiceResult<SupplierReturnResult> Return(', 'suppliers','supplier_pay')):
+        source = (DOTNET / ('Area11.Core/Services/' + file)).read_text()
+        body = source.split(signature,1)[-1].split(end,1)[0]
+        tokens = ('_db.Tx(connection =>','LedgerReadAccess.Require(', 'INSERT INTO payments(',
+                  'UPDATE '+table+' SET balance_paisa = @balance WHERE id = @id;',
+                  '_audit.Record(connection, reader,', 'return ServiceResult<')
+        positions = [body.find(token) for token in tokens[:-1]]
+        if -1 in positions or positions != sorted(positions): FAILURES.append('Ledger posting mutation order/Tx/authority changed: '+file)
+        if '"'+action+'"' not in body: FAILURES.append('Ledger posting audit action missing: '+file)
+        tx = body.split('_db.Tx(connection =>',1)[-1].split('catch (ValidationException',1)[0]
+        if '.Fail(' in tx: FAILURES.append('Ledger Tx must not return failure after partial writes: '+file)
+    for who, method, flag, note, reload in (
+        ('Customers','Collect','_collectInProgress','Note','Load();'),
+        ('Suppliers','Pay','_payInProgress','PayNote','ReloadKeeping(supplierId);')):
+        vm = (DOTNET / ('Area11.Desktop/ViewModels/'+who+'ViewModel.cs')).read_text()
+        body = vm.split('private void '+method+'()',1)[-1].split('\n    private ',1)[0]
+        for token in ('if ('+flag+') return;', flag+' = true;', 'finally { '+flag+' = false; }',
+                      'if (!UpdateAccess()) return;', 'AmountText = string.Empty;', note+' = string.Empty;',
+                      reload, '_onChanged?.Invoke();', 'catch (Exception exception)',
+                      'ClearSensitiveData();', 'Do not '+('receive' if who=='Customers' else 'pay')+' again;',
+                      'SAVED. '+('Collection' if who=='Customers' else 'Supplier payment')+' was stored, but'):
+            if token not in body: FAILURES.append('Ledger payment committed/reentry boundary '+who+': '+token)
+        committed = body.split('var '+('collection' if who=='Customers' else 'payment')+' = result.Value!;',1)[-1]
+        if not 0 <= committed.find('try') < committed.find('AmountText = string.Empty;') < committed.find(reload):
+            FAILURES.append('Committed ledger cleanup must be inside postcommit try before UI reload: '+who)
+        if '_onChanged?.Invoke();\n                if (!UpdateAccess())' not in committed:
+            FAILURES.append('Ledger callback must be followed by current access check: '+who)
+        clear = vm.split('private void ClearSensitiveData()',1)[-1]
+        if 'AmountText = '+note+' = string.Empty;' not in clear: FAILURES.append('Revoked ledger payment input retained: '+who)
+        success_flag = '_lastCustomerLoadSucceeded' if who=='Customers' else '_lastSupplierLoadSucceeded'
+        if 'if (!'+success_flag+')' not in committed: FAILURES.append('Failed ledger reload overwritten by success: '+who)
+    supplier = (DOTNET / 'Area11.Desktop/ViewModels/SuppliersViewModel.cs').read_text()
+    reload = supplier.split('private void ReloadKeeping(int supplierId)',1)[-1].split('private void OpenPhotos()',1)[0]
+    for token in ('_lastSupplierLoadSucceeded = false;', 'if (!UpdateAccess()) return;', 'if (!result.Ok || result.Value is null)',
+                  'ClearSensitiveData();', '_lastSupplierLoadSucceeded = true;'):
+        if token not in reload: FAILURES.append('Supplier payment reload must not certify unknown data: '+token)
+    tests = (DOTNET / 'Area11.Tests/LedgerPostingIntegrityTests.cs').read_text()
+    if tests.count('[Fact]') != 5 or tests.count('[InlineData(') != 27: FAILURES.append('Ledger pair needs32 real-schema source cases')
+    for token in ('StageFaultRollsBackPaymentBalanceAuditAndDrawerThenOneRetrySucceeds',
+                  'CompetingOverSettlementCannotCommitBothOnSameOrSeparateDatabaseInstances',
+                  'FreshServiceAfterFullSettlementRejectsSameAmountWithoutSecondPayment',
+                  'PartialRepeatsAreDistinctNewPaymentsNotGlobalIdempotency', 'FailedSecondActionDoesNotRollBackFirstCommittedAction',
+                  'AccountingPostsKeepIndependentFinancialGrantsAndSupplierExceptionB', 'durable:false', 'new Barrier(2)',
+                  'BEFORE INSERT ON payments','AFTER INSERT ON payments','BEFORE UPDATE OF balance_paisa',
+                  'AFTER UPDATE OF balance_paisa','BEFORE INSERT ON audit_logs','AFTER INSERT ON audit_logs'):
+        if token not in tests: FAILURES.append('Ledger integration regression missing '+token)
+    REPORT.append('Phase4 portion29/stable23,24,25:ledger-pair stage-fault/retry/books/payments/drawer/concurrency regressions;Customer Collect/Supplier Pay reentry latch and committed reload/callback/receipt SAVED clarity;32cases/2126total UNRUN,not global idempotency/C#/WPF/session/commit-I/O certification')
+
+def check_stock_posting_integrity():
+    """Bounded portion30 stock posting source contracts; not provider/WPF/commit certification."""
+    purchase = (DOTNET / 'Area11.Desktop/ViewModels/PurchasesViewModel.cs').read_text()
+    supplier = (DOTNET / 'Area11.Desktop/ViewModels/SuppliersViewModel.cs').read_text()
+    for source, method, flag, consumed, reload in (
+        (purchase, 'Save', '_saveInProgress', 'Lines.Clear();', 'LoadLookups();'),
+        (supplier, 'PostReturn', '_returnInProgress', 'ClearTray();', 'ReloadKeeping(supplierId);')):
+        body = source.split('private void '+method+'()',1)[-1].split('\n    private ',1)[0]
+        for token in ('if ('+flag+') return;', flag+' = true;', 'finally { '+flag+' = false; }',
+                      'if (!result.Ok)', 'catch (Exception exception)', 'SAVED.', consumed, reload):
+            if token not in body: FAILURES.append('Stock posting committed/reentry boundary '+method+': '+token)
+        committed = body.split('var '+('purchase' if method=='Save' else 'saved')+' = result.Value',1)[-1]
+        if not 0 <= committed.find('try') < committed.find(consumed) < committed.find(reload):
+            FAILURES.append('Stock posting consumed input must clear inside postcommit try before reload: '+method)
+        if method == 'Save':
+            for token in ('_openDraftId = 0;', 'PaidText = string.Empty;', 'PaidMethod = "cash";',
+                          'if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())',
+                          'Do not receive or post this delivery again;', 'PrintInvoice(purchase.PurchaseId, purchase.Code);'):
+                if token not in committed: FAILURES.append('Committed purchase boundary missing '+token)
+            if not 0 <= committed.find('Lines.Clear();') < committed.find('PrintInvoice('): FAILURES.append('Invoice precedes consumed purchase cleanup')
+        else:
+            for token in ('SrNote = string.Empty;', 'CashReceived = false;', 'if (!_lastSupplierLoadSucceeded)',
+                          'if (!LoadExpired())', '_onChanged?.Invoke();\n                if (!UpdateAccess())',
+                          'Do not return these goods again;', 'ClearSensitiveData();'):
+                if token not in committed: FAILURES.append('Committed supplier return boundary missing '+token)
+    lookups = purchase.split('private void LoadLookups()',1)[-1].split('private void FilterProducts()',1)[0]
+    for token in ('_lastLookupsSucceeded = false;', 'if (!suppliers.Ok || suppliers.Value is null)',
+                  'if (!products.Ok || products.Value is null)', '_lastLookupsSucceeded = CanPrepare;'):
+        if token not in lookups: FAILURES.append('Purchase lookup success verdict missing '+token)
+    expired = supplier.split('private bool LoadExpired()',1)[-1].split('private void ShowSupplier()',1)[0]
+    if 'if (!result.Ok || result.Value is null) return false;' not in expired or 'return true;' not in expired:
+        FAILURES.append('Supplier expired-stock refresh must expose failed read verdict')
+    tests = (DOTNET / 'Area11.Tests/StockPostingIntegrityTests.cs').read_text()
+    if tests.count('[InlineData(')!=47 or tests.count('[Fact]')!=3: FAILURES.append('Stock posting needs50 registered real-schema cases')
+    for token in ('DeliveryStageFaultRestoresAllRowsAndNumberThenRetryReconciles',
+                  'GoodsBackStageFaultPreservesCommittedDeliveryThenRetryReconciles',
+                  'DeliveryPaymentMethodAndCashGoodsBackMatchSupplierBooksAndDrawer',
+                  'SampleDeliveryStillAddsStockAtZeroCostWithoutInventingPayable',
+                  'InvalidSecondDeliveryLineRollsBackAlreadyInsertedFirstLine',
+                  'SecondGoodsBackItemFaultRollsBackFirstBatchDecreaseAndKeepsOriginalDelivery',
+                  'Assert.Equal(before, f.Snapshot());', 'BooksMatch', 'SupplierCashInPaisa', 'SupplierCashOutPaisa',
+                  '"custom_values"', '"sqlite_sequence"', 'nextSupplierReturnNo', 'nextPurchaseNo',
+                  'BEFORE UPDATE OF value ON settings', 'BEFORE INSERT ON purchase_items', 'BEFORE INSERT ON supplier_return_items'):
+        if token not in tests: FAILURES.append('Stock posting regression missing '+token)
+    REPORT.append('Phase4 portion30/stable16,18,23,24,25:Purchase/SupplierReturn50sourcecases and acknowledged-commit UI reentry/consumed input/refresh/receipt clarity;2176suiteUNRUN,not global idempotency/draft atomicity/commit-I-O/WPF certification')
+
+def check_counter_posting_integrity():
+    """Portion31 acknowledged counter outcomes and closed/unknown drawer source contracts."""
+    pos = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    returns = (DOTNET / 'Area11.Desktop/ViewModels/ReturnsViewModel.cs').read_text()
+    sales = (DOTNET / 'Area11.Core/Services/SaleService.cs').read_text()
+    create = sales.split('public ServiceResult<SaleResult> Create(',1)[-1].split('private bool HasOpenDrawer()',1)[0]
+    for token in ('if (!HasOpenDrawer())', '_db.Tx(connection =>', 'if (!HasOpenDrawer(connection))', 'return Save(connection, input, reader);'):
+        if token not in create: FAILURES.append('Sale drawer gate missing '+token)
+    tx = create.split('_db.Tx(connection =>',1)[-1]
+    if not 0 <= tx.find('if (!HasOpenDrawer(connection))') < tx.find('return Save(connection, input, reader);'):
+        FAILURES.append('Sale transaction must check drawer before any Save writes')
+    drawer = sales.split('private bool HasOpenDrawer()',1)[-1].split('private ServiceResult<SaleResult> Save(',1)[0]
+    if 'return false;' not in drawer or 'return true;' in drawer or 'return HasOpenDrawer(connection);' not in drawer:
+        FAILURES.append('Unknown drawer cannot authorize a sale')
+    for source, method, consumed, last, action in (
+        (pos, 'CompleteSaleOnce', 'Cart.Clear();', '_openDraftId = 0;', 'bill or collect this sale'),
+        (returns, 'TakeReturn', 'ResetBill();', '_saleId = 0;', 'return or refund these goods')):
+        body = source.split('private void '+method+'()',1)[-1].split('\n    private ',1)[0]
+        for token in ('if (!result.Ok)', 'catch (Exception exception)', 'SAVED.', 'Do not '+action+' again;'):
+            if token not in body: FAILURES.append('Counter acknowledged boundary '+method+': '+token)
+        committed = body.split('var '+('sale' if method=='CompleteSaleOnce' else 'saved')+' = result.Value;',1)[-1]
+        if not 0 <= committed.find(last) < committed.find('try') < committed.find(consumed) < committed.find('Print(' if method=='TakeReturn' else 'Print(_lastSaleId)'):
+            FAILURES.append('Counter committed input/identity must be consumed before printing: '+method)
+        if method == 'CompleteSaleOnce':
+            for token in ('TenderedText = string.Empty;', 'SecondAmountText = string.Empty;', '_appliedExtraDiscount = 0;',
+                          'ResetBillBasis();', 'if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)', 'var printOk = !AutoPrint || Print(_lastSaleId);',
+                          'SaleSuccessDoor.Show(_services, sale, printStatus)'):
+                if token not in committed: FAILURES.append('Sale committed cleanup/result missing '+token)
+        else:
+            for token in ('if (_returnInProgress) return;', '_returnInProgress = true;', 'finally { _returnInProgress = false; }',
+                          'if (!_lastQuarantineLoadSucceeded)', 'Note = string.Empty;'):
+                if token not in body: FAILURES.append('Customer return committed cleanup/reentry missing '+token)
+            if not committed.find('SetStatus(message') < committed.find('Print(saved.Code);'):
+                FAILURES.append('Return print failure overwritten by success')
+    for token in ('_lastLookupsSucceeded = false;', 'products.Ok && products.Value is not null',
+                  '&& customers.Ok && customers.Value is not null && _lastBarcodeLoadSucceeded;',
+                  '_lastBarcodeLoadSucceeded = false;', '_lastBarcodeLoadSucceeded = true;'):
+        if token not in pos: FAILURES.append('Counter refresh verdict missing '+token)
+    if pos.count('if (RefuseCommittedCart()) return;') != 3 or '_committedCartNeedsReset = true;' not in pos:
+        FAILURES.append('Committed cart reset failure must block sale/draft/hold reuse')
+    refuse = pos.split('private bool RefuseCommittedCart()',1)[-1].split('private bool TryGetDiscount(',1)[0]
+    if 'if (!_committedCartNeedsReset) return false;' not in refuse or 'then Clear cart before starting a new bill.' not in refuse:
+        FAILURES.append('Committed cart block needs explicit safe reset guidance')
+    quarantine = returns.split('public void LoadQuarantine()',1)[-1].split('private void Decide(',1)[0]
+    for token in ('_lastQuarantineLoadSucceeded = false;', 'if (!pending.Ok || pending.Value is null || !history.Ok || history.Value is null)',
+                  'Quarantine was not loaded.', '_lastQuarantineLoadSucceeded = true;'):
+        if token not in quarantine: FAILURES.append('Quarantine unknown read verdict missing '+token)
+    tests = (DOTNET / 'Area11.Tests/CounterPostingIntegrityTests.cs').read_text()
+    if tests.count('[InlineData(')!=53 or tests.count('[Fact]')!=2: FAILURES.append('Counter posting needs55 registered source cases')
+    for token in ('SaleFaultRestoresStockMoneyPointsAuditAndNumberThenRetryReconciles',
+                  'CustomerReturnFaultPreservesOriginalBillThenRetryReconciles', 'ClosedOrUnreadableDrawerCannotPostAnyRows',
+                  'SecondItemAbortRestoresFirstItemAndKeepsEarlierCommittedBill', 'RedeemedPointsAndNegativeLoyaltyPaymentRollBackWithLateAuditFault',
+                  'ExtraReturnBStillRefunds560Then540AfterLateFaultAndRetry', 'FullReturnUsesOriginalBillCashCreditAndDrawerAcrossMethods',
+                  'Assert.Equal(before, f.Snapshot());', 'BooksMatch', 'CashRefundsPaisa', 'nextQuarantineNo',
+                  '"sqlite_sequence"', '56000L', '54000L'):
+        if token not in tests: FAILURES.append('Counter posting regression missing '+token)
+    REPORT.append('Phase4 portion31/stable15,17,19,23–25:Sale/customerReturn55sourcecases,acknowledgedcommit form cleanup/SAVED/refresh/print clarity;Sale unknown-drawerfailclosed+transaction recheck;2231suiteUNRUN,not session/durableidentity/draft/COMMIT/WPF certification')
+
+def check_counter_current_access():
+    """Portion32 current local account/module; not session authentication or WPF runtime proof."""
+    for stem, module, readers in (
+        ('Sale', 'Pos', [('CounterWarnings(SaleInput input, User? user)', 'RequirePostingReader(connection, user);'),
+                         ('Quote(SaleInput input, User user)', 'user = RequirePostingReader(connection, user);')]),
+        ('Return', 'Returns', [('FindSale(string? code, User? user)', 'RequirePostingReader(connection, user);'),
+                              ('Search(SaleLookupInput? input, User? user)', 'RequirePostingReader(connection, user);'),
+                              ('Lines(int saleId, User? user)', 'RequirePostingReader(connection, user);'),
+                              ('Quote(ReturnInput input, User user)', 'user = RequirePostingReader(connection, user);')])):
+        source = (DOTNET / ('Area11.Core/Services/'+stem+'Service.cs')).read_text()
+        for signature, gate in readers:
+            body = source.split(signature,1)[-1].split('\n    public ',1)[0]
+            if signature not in source or gate not in body: FAILURES.append('Counter current reader missing '+stem+':'+signature)
+            if gate in body:
+                before = body.split(gate,1)[0].split('try',1)[-1]
+                if any(token in before for token in ('_db.Query', 'LoadSale(connection', 'Compute(connection')):
+                    FAILURES.append('Counter reads financial payload before current gate: '+signature)
+        for token in ('public ServiceResult CheckPostingAccess(User? user)', 'internal User RequirePostingReader(SqliteConnection connection, User? user)',
+                      'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.'+module+');'):
+            if token not in source: FAILURES.append('Counter current helper missing '+stem+':'+token)
+        create = source.split('public ServiceResult<'+stem+'Result> Create(',1)[-1].split('private bool HasOpenDrawer()',1)[0].split('// ------------------------------------------------------------------ saving',1)[0]
+        tokens = ['_db.Tx(connection =>', 'var reader = RequirePostingReader(connection, user);', 'return Save(connection, input, reader);']
+        positions = [create.find(t) for t in tokens]
+        if -1 in positions or positions != sorted(positions): FAILURES.append('Current counter writer/actor must resolve inside Tx before Save: '+stem)
+    draft = (DOTNET / 'Area11.Core/Services/DraftService.cs').read_text().split('public ServiceResult<SaleResult> PostSale(',1)[-1].split('public ServiceResult<PurchaseResult> PostPurchase(',1)[0]
+    for token in ('_sales.CheckPostingAccess(user)', 'connection =>\n            {\n                _sales.RequirePostingReader(connection, user);',
+                  'Finalize(connection, _sales.RequirePostingReader(connection, user), draftId, DraftType.Sale, id)'):
+        if token not in draft: FAILURES.append('Current Sale draft premark/final actor missing '+token)
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ReturnsViewModel.cs').read_text()
+    refresh = vm.split('public bool RefreshPostingAccess()',1)[-1].split('private void Find()',1)[0]
+    for token in ('_services.Returns.CheckPostingAccess(_user)', '_saleId = 0;', 'Clear();', 'Pending.Clear();', 'History.Clear();',
+                  '_lastQuarantineLoadSucceeded = false;', 'old selections were cleared.'):
+        if token not in refresh: FAILURES.append('Return stale cleanup missing '+token)
+    for signature in ('private void Find()', 'private void SearchBills()', 'private void Recalculate()', 'private void TakeReturn()', 'public void LoadQuarantine()', 'private void Decide('):
+        body = vm.split(signature,1)[-1].split('\n    private ',1)[0].split('\n    public ',1)[0]
+        if 'if (!RefreshPostingAccess()) return;' not in body: FAILURES.append('Return next-action gate missing '+signature)
+    for token in ('FindSale(BillCode, _user)', 'Lines(saleId, _user)', '}, _user);'):
+        if token not in vm: FAILURES.append('Return actor propagation missing '+token)
+    view = (DOTNET / 'Area11.Desktop/Views/ReturnsView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)', '_accessTimer.Start();', 'Unloaded += (_, _) => _accessTimer.Stop();', 'model.RefreshPostingAccess();'):
+        if token not in view: FAILURES.append('Return access timer lifecycle missing '+token)
+    if 'IsEnabled="{Binding CanWork}"' not in (DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text(): FAILURES.append('Denied Return editing must disable')
+    pos = (DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('_services.Sales.CounterWarnings(input, _user)', '_services.Sales.CheckPostingAccess(_user)',
+                  'CashPartText = CreditPartText = "—";'):
+        if token not in pos: FAILURES.append('Counter actor/output propagation missing '+token)
+    tests = (DOTNET/'Area11.Tests/CounterCurrentAccessTests.cs').read_text()
+    if tests.count('[InlineData(')!=69 or tests.count('[Fact]')!=5: FAILURES.append('Current counter requires74 registered source regressions')
+    for token in ('CurrentChangeDeniesNextReadOrPostWithoutMutationAndRegrantUsesSameServices',
+                  'InvalidSuppliedActorCannotReadOrPostEvenWithDefaultAllowedRole', 'DeniedSaleDraftPostCannotPremarkOrConsumeDraft',
+                  'SuccessfulPostsUseStoredCurrentNameNotCallerAuthoredName', 'IndependentFinancialGrantsAndMainOffDoNotDisableOrdinarySaleOrRefund',
+                  'CounterAndReturnsModuleGrantsRemainIndependent', 'DenialBeforeSaveDoesNotConsumeRetailDiscountConfirmation',
+                  'Assert.Equal(before, f.Snapshot());', 'grant-read', 'forged-owner'):
+        if token not in tests: FAILURES.append('Current counter regression missing '+token)
+    REPORT.append('Phase4 portion32/stable5,6,7,15,17,23:current Sale/Return readers and transactional stored writer,required lookup actors,Sale draft premark/final actor,Return stale page cleanup/timer;74sourcecases/2305suiteUNRUN,not authenticatedsession/CAS/durableidentity/provider/WPF proof')
+
+def check_receipt_current_access():
+    """Lexical regression guard only; not execution or session certification."""
+    for stem,module,signature,payload in (
+        ('Receipt','Pos','Build(int saleId, User? user, ReceiptReadPurpose purpose = ReceiptReadPurpose.Counter)','var sale = _db.QuerySingle'),
+        ('ReturnReceipt','Returns','Build(string? returnCode, User? user, ReceiptReadPurpose purpose = ReceiptReadPurpose.Counter)','var rows = _db.Query')):
+        source=(DOTNET/('Area11.Core/Services/'+stem+'Service.cs')).read_text()
+        body=source.split(signature,1)[-1].split('catch (ValidationException',1)[0]
+        gate='SnapshotReadAccess.Require(_db, connection, _permissions, user, module);'
+        for token in (signature,'ReceiptReadPurpose.Counter => Modules.'+module,'ReceiptReadPurpose.History => Modules.Sales',
+                      '_ => throw new ValidationException',gate):
+            if token not in source: FAILURES.append('Receipt current contract missing '+stem+':'+token)
+        if gate not in body or payload not in body or body.find(gate)>body.find(payload): FAILURES.append('Receipt payload must follow current gate '+stem)
+    source=(DOTNET/'Area11.Core/Services/SaleHistoryService.cs').read_text()
+    for token in ('CanLook(User? user) => CheckReadAccess(user).Ok;',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Sales)',
+                  '_receipts.Build(saleId, user, ReceiptReadPurpose.History)',
+                  '_returnReceipts.Build(code, user, ReceiptReadPurpose.History)',
+                  '_receipts.Build(id, user, ReceiptReadPurpose.History)',
+                  'RequireReader(receiptConnection, user);','A selected bill changed.',
+                  'if (exists == 0) throw new ValidationException'):
+        if token not in source: FAILURES.append('History current contract missing '+token)
+    for signature in ('public ServiceResult<SaleHistoryPage> Search(', 'public ServiceResult<SaleHistoryDetail> Open(', 'public ServiceResult<BulkPrintJob> BuildBulkBills('):
+        body=source.split(signature,1)[-1].split('\n    public ',1)[0]
+        gate='RequireReader(connection, user);'
+        if gate not in body or body.find(gate)>body.find('_db.Query'): FAILURES.append('History direct payload gate missing '+signature)
+    for signature in ('public ServiceResult RecordReprint(', 'public ServiceResult RecordReturnReprint('):
+        body=source.split(signature,1)[-1].split('\n    public ',1)[0]
+        tokens=['_db.Tx(connection =>','var reader = RequireReader(connection, user);','_audit.Record(connection, reader, Modules.Sales']
+        positions=[body.find(t) for t in tokens]
+        if -1 in positions or positions!=sorted(positions) or 'RecordStandalone(' in body: FAILURES.append('History current transactional audit missing '+signature)
+    vm=(DOTNET/'Area11.Desktop/ViewModels/SaleHistoryViewModel.cs').read_text()
+    for token in ('_services.History.CheckReadAccess(_user)', '_checkingReadAccess = true;', 'finally { _checkingReadAccess = false; }',
+                  '_printSelection = new List<SaleHistoryRow>();','CanPrintSelection = false;', 'Rows.Clear();', 'Selected = null;',
+                  'CountText = "-";', 'TotalText = "-";', 'DueText = "-";', 'ClearDetail();',
+                  'if (_checkingReadAccess || _clearingHistoryPayload) return false;',
+                  'var selected = Selected;', 'RecordReprint(_user, selected.Id)'):
+        if token not in vm: FAILURES.append('History stale cleanup missing '+token)
+    for signature in ('public void Load()', 'public void SetPrintSelection(', 'private void Open()', 'private void PrintAgain()', 'private void PrintSelection()', 'private void Preview()', 'private void SendOnWhatsApp()', 'private void PrintSelectedReturn()'):
+        body=vm.split(signature,1)[-1].split('\n    private ',1)[0].split('\n    public ',1)[0]
+        if 'if (!RefreshReadAccess()) return;' not in body: FAILURES.append('History action current gate missing '+signature)
+    for stem in ('Pos','Returns'):
+        text=(DOTNET/('Area11.Desktop/ViewModels/'+stem+'ViewModel.cs')).read_text()
+        token='_services.'+('Receipts.Build(saleId, _user)' if stem=='Pos' else 'ReturnReceipts.Build(returnCode, _user)')
+        if token not in text: FAILURES.append('Receipt actor propagation missing '+stem)
+    view=(DOTNET/'Area11.Desktop/Views/SaleHistoryView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)', '_accessTimer.Start();', 'Unloaded += (_, _) => _accessTimer.Stop();', 'model.RefreshReadAccess();'):
+        if token not in view: FAILURES.append('History timer lifecycle missing '+token)
+    tests=(DOTNET/'Area11.Tests/ReceiptCurrentAccessTests.cs').read_text()
+    if tests.count('[InlineData(')!=88 or tests.count('[Fact]')!=7: FAILURES.append('Receipt current requires95 registered source regressions')
+    for token in ('Assert.Equal(before, f.Snapshot());','Assert.Equal(default(T), result.Value);','IndependentSalesPosAndReturnsGrantsCannotSubstituteForEachOther',
+                  'BothReprintAuditsUseStoredCurrentNameNotCallerAuthoredName','AuditInsertFaultIsFailureAndDoesNotSilentlyClaimRecorded',
+                  'MissingReturnCannotInventAReprintAudit','UnknownReceiptPurposeFailsClosedWithoutPayloadOrMutation',
+                  'StoredOwnerMustStillBeActiveAndSameRoleBeforeOrdinaryBypass','BulkMissingBillReturnsNoPartialJobAndDoesNotWrite'):
+        if token not in tests: FAILURES.append('Receipt regression missing '+token)
+    REPORT.append('Phase4 portion33/stable5,6,7,15,17,21,23,24:current receipt/history actors,independent purpose/module gates,transactional stored reprint audit,history stale cleanup/timer;95sourcecases/2400suiteUNRUN;NOT C#/session/CAS/printer/prepared-output revocation proof')
+
+def check_quarantine_current_access():
+    """Bounded lexical source guard, not runtime authorization/stock/GUI evidence."""
+    source=(DOTNET/'Area11.Core/Services/QuarantineService.cs').read_text()
+    for signature,payload in (('Pending(User? user)','var rows = _db.Query'),('History(User? user)','var rows = _db.Query'),('PendingCount(User? user)','var count =')):
+        body=source.split(signature,1)[-1].split('\n    public ',1)[0]
+        gate='RequireReader(connection, user);'
+        if signature not in source or gate not in body or body.find(gate)>body.find(payload): FAILURES.append('Quarantine current reader missing '+signature)
+    for token in ('public ServiceResult<int> PendingCount(User? user)', 'ServiceResult<int>.Fail("The quarantine count could not be read.")',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Returns);',
+                  'public ServiceResult CheckDecisionAccess(User? user)', 'if (!reader.CanManage)',
+                  'var reader = RequireReader(connection, user);'):
+        if token not in source: FAILURES.append('Quarantine current contract missing '+token)
+    dispose=source.split('public ServiceResult Dispose(User? user,',1)[-1].split('public ServiceResult CheckDecisionAccess(',1)[0]
+    tokens=['_db.Tx(connection =>','var reader = RequireDecider(connection, user);','var row = _db.QuerySingle<PendingRow>',
+            'UPDATE sale_returns','AddBack(connection, row, clean, stamp, reader);','_audit.Record(connection, reader,']
+    positions=[dispose.find(t) for t in tokens]
+    if -1 in positions or positions!=sorted(positions): FAILURES.append('Quarantine current transaction/actor order missing')
+    for token in ('userId = reader.Id','That item already has a decision;', 'if (clean == Expired && cleanNote.Length < 3)',
+                  'if (clean is Restocked or Sold)'):
+        if token not in dispose: FAILURES.append('Quarantine decision guard/actor missing '+token)
+    vm=(DOTNET/'Area11.Desktop/ViewModels/ReturnsViewModel.cs').read_text()
+    for token in ('_services.Quarantine.Pending(_user)', '_services.Quarantine.History(_user)',
+                  'access.Ok && _services.Quarantine.CheckDecisionAccess(_user).Ok',
+                  'public bool CanDecideQuarantine => _postingAllowed && _decisionAllowed && _lastQuarantineLoadSucceeded;'):
+        if token not in vm: FAILURES.append('Quarantine UI authority missing '+token)
+    decide=vm.split('private void Decide(QuarantineRow row, string outcome)',1)[-1].split('private void SetStatus(',1)[0]
+    for token in ('if (!RefreshPostingAccess()) return;', 'if (_busy) return;', 'if (!CanDecideQuarantine || !Pending.Contains(row))',
+                  '_busy = true;', 'finally { _busy = false; }','var saved = false;', 'saved = true;', 'row.NoteText = string.Empty;',
+                  'Pending.Remove(row);', 'Do not decide these goods again.', 'The decision outcome could not be confirmed.',
+                  'catch (Exception exception)', '_lastQuarantineLoadSucceeded = false;', 'Pending.Clear();', 'History.Clear();'):
+        if token not in decide: FAILURES.append('Quarantine decision UI integrity missing '+token)
+    committed=decide.split('saved = true;',1)[-1]
+    if not (committed.find('row.NoteText = string.Empty;')<committed.find('Pending.Remove(row);')<committed.find('LoadQuarantine();')):
+        FAILURES.append('Committed quarantine row must be consumed before reload')
+    xaml=(DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text()
+    if xaml.count('IsEnabled="{Binding DataContext.CanDecideQuarantine, RelativeSource={RelativeSource AncestorType=UserControl}}"')!=2:
+        FAILURES.append('Quarantine note and decisions require current decision capability')
+    tests=(DOTNET/'Area11.Tests/QuarantineCurrentAccessTests.cs').read_text()
+    if tests.count('[InlineData(')!=74 or tests.count('[Fact]')!=5: FAILURES.append('Quarantine needs79 registered source regressions')
+    for token in ('Assert.Equal(before, f.Snapshot());','Assert.Equal(money, f.MoneySnapshot());','CurrentChangeDeniesWithoutMutationThenSameServiceRegrants',
+                  'StatementFaultRollsBackThenOneRetryReconciles','DecisionsUseStoredNameAndIdForAuditAndStock',
+                  'ACommittedDecisionCannotBeReplacedByAnotherOutcome','FailedCountIsNotCertifiedZeroAndUnreadableRowsHaveNoPayload',
+                  'LegitimateReturnsReaderCanReadButCannotDecide','ValidOwnerBypassStillRequiresStoredActiveSameRoleAccount'):
+        if token not in tests: FAILURES.append('Quarantine regression missing '+token)
+    REPORT.append('Phase4 portion34/stable5,6,7,17,20,23,24,25:current quarantine readers/explicitcountverdict/Txstoreddecider,Returnsreadonlyvsmanage,detachedrowguard/commitcleanup/SAVED;79sourcecases/2479suiteUNRUN;not session/CAS/actualCOMMIT/WPF/stockcertification')
+
+def check_draft_held_current_access():
+    d=(DOTNET/'Area11.Core/Services/DraftService.cs').read_text()
+    for token in ('type = DraftType.Clean(type);', 'if (!DraftType.IsKnown(type))',
+                  'if (includePayload && type == DraftType.Purchase)', 'return _purchases.RequireEntryReader(connection, user);',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, DraftType.ModuleFor(type!))',
+                  'public ServiceResult CheckReadAccess(User? user, string draftType, bool includePayload = false)',
+                  'byId = reader.Id,','by = reader.Name.Trim(),',
+                  '_audit.Record(connection, reader, DraftType.ModuleFor(type), "draft_saved"',
+                  '_audit.Record(connection, reader, DraftType.ModuleFor(type), "draft_updated"',
+                  'Finalize(connection, _purchases.RequireEntryReader(connection, user), draftId, DraftType.Purchase, id)'):
+        if token not in d: FAILURES.append('Draft current contract missing '+token)
+    save=d.split('private ServiceResult<DocumentDraft> Save<TInput>(',1)[-1].split('// ------------------------------------------------------------------ list & open',1)[0]
+    if save.count('var reader = RequireReader(connection, user, type, includePayload: true);')!=2: FAILURES.append('Both draft save Tx need current payload writer')
+    for block in save.split('_db.Tx(connection =>')[1:]:
+        gate = block.find('var reader = RequireReader(connection, user, type, includePayload: true);')
+        payload = min((x for x in (block.find('ReadRow(connection, draftId)'), block.find('INSERT INTO document_drafts')) if x >= 0), default=-1)
+        if gate < 0 or payload < 0 or gate > payload: FAILURES.append('Draft save must authorize inside Tx before payload/mutation')
+    discard=d.split('public ServiceResult Discard(',1)[-1].split('// ------------------------------------------------------------------ final post',1)[0]
+    tokens=['_db.Tx(connection =>','SELECT draft_type FROM document_drafts WHERE id = @id;',
+            'var reader = RequireReader(connection, user, type, includePayload: false);','var row = ReadRow(connection, draftId);',
+            '_audit.Record(connection, reader, DraftType.ModuleFor(row.DraftType), "draft_discarded"']
+    positions=[discard.find(t) for t in tokens]
+    if -1 in positions or positions!=sorted(positions) or 'probeConnection' in discard: FAILURES.append('Discard must classify type only,authorize,then read payload inside Tx')
+    h=(DOTNET/'Area11.Core/Services/HoldCartService.cs').read_text()
+    for signature,payload in (('List(User? user)','var rows ='),('Count(User? user)','var count =')):
+        body=h.split(signature,1)[-1].split('\n    public ',1)[0]
+        if 'RequireReader(connection, user);' not in body or body.find('RequireReader')>body.find(payload): FAILURES.append('Held current read missing '+signature)
+    for signature,tx,first in (('Hold(SaleInput input, User? user, int sourceDraftId = 0)','var code = _db.Tx(connection =>','var number ='),
+                               ('Resume(User? user, int cartId)','var cart = _db.Tx(connection =>','var row ='),
+                               ('Discard(User? user, int cartId)','_db.Tx(connection =>','var code =')):
+        body=h.split(signature,1)[-1].split('\n    public ',1)[0]
+        tokens=[tx,'var reader = RequireReader(connection, user);',first]
+        positions=[body.find(t) for t in tokens]
+        if -1 in positions or positions!=sorted(positions) or '_audit.Record(connection, reader, "POS",' not in body: FAILURES.append('Held current Tx/audit missing '+signature)
+    for token in ('public ServiceResult<int> Count(User? user)', 'ServiceResult<int>.Fail("The held carts could not be counted.")',
+                  'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Pos);', 'userId = reader.Id,'):
+        if token not in h: FAILURES.append('Held contract missing '+token)
+    vm=(DOTNET/'Area11.Desktop/ViewModels/DraftsViewModel.cs').read_text()
+    for token in ('_services.Drafts.CheckReadAccess(_user, _type)', 'private void ClearDrafts()', '_listLoaded = false;',
+                  'public bool HasNoDraft => _listLoaded && Drafts.Count == 0;', 'if (!_listLoaded || !Drafts.Contains(draft))',
+                  'if (answer != MessageBoxResult.Yes || !CurrentSelection(draft, includePayload: true)) return;',
+                  'if (answer != MessageBoxResult.Yes || !CurrentSelection(draft, includePayload: false)) return;',
+                  'Do not post this draft again.', 'SAVED. Draft put away.', 'finally { _busy = false; }'):
+        if token not in vm: FAILURES.append('Draft stale/modal/SAVED UI missing '+token)
+    pos=(DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('public bool RefreshParkedAccess()', 'private bool _heldLoadSucceeded;', 'Parked carts are not loaded.',
+                  'if (!_heldLoadSucceeded || !HeldCarts.Contains(row))'):
+        if token not in pos: FAILURES.append('Parked stale UI missing '+token)
+    for signature in ('private void SaveSaleDraft()', 'public void OpenSaleDraft(int draftId)', 'private void HoldCart()',
+                      'private void LoadHeldCarts()', 'private void ResumeHeld(HeldCartRow row)', 'private void DiscardHeld(HeldCartRow row)'):
+        body=pos.split(signature,1)[-1].split('\n    private ',1)[0].split('\n    public ',1)[0]
+        if 'if (!RefreshParkedAccess()) return;' not in body: FAILURES.append('Parked/draft POS preflight missing '+signature)
+    for name,stop,refresh in (('Drafts','Closed += (_, _) => _accessTimer.Stop();','viewModel.RefreshReadAccess();'),
+                              ('Pos','Unloaded += (_, _) => _parkedAccessTimer.Stop();','model.RefreshParkedAccess();')):
+        view=(DOTNET/('Area11.Desktop/Views/'+name+'View.xaml.cs')).read_text()
+        for token in ('TimeSpan.FromSeconds(3)',stop,refresh):
+            if token not in view: FAILURES.append('Draft/held timer lifecycle missing '+name+':'+token)
+    tests=(DOTNET/'Area11.Tests/DraftHeldCurrentAccessTests.cs').read_text()
+    if tests.count('[InlineData(')!=129 or tests.count('[Fact]')!=7: FAILURES.append('Draft/held requires136 registered source cases')
+    for token in ('Assert.Equal(before, f.Snapshot());', 'Assert.Equal(money, f.MoneySnapshot());',
+                  'WritersUseStoredActorNameNotCallerText','PurchaseMetadataAndDiscardRemainAllowedWithoutCostButPayloadDoesNot',
+                  'CountReadFailureCannotClaimSuccessfulZero','WrongKindOrUnknownKindCannotReadPayloadOrOverwriteDraft',
+                  'DraftsStaySharedAcrossAllowedPeopleAndCreatorRemainsHistorical'):
+        if token not in tests: FAILURES.append('Draft/held regression missing '+token)
+    REPORT.append('Phase4 portion35/stable5,6,7,15,16,23,25:currentdraft/heldreaders+writeraudit,metadata-vs-purchasepayloadpolicy,typeonlydiscardprobe,explicitheldcount,staledrawers/timers/modalrecheck;136sourcecases/2615suiteUNRUN;NOT session/CAS/whole-draftatomicity/heldreconstruction/COMMIT/WPFproof')
+
+def check_draft_recovery_fault_boundaries():
+    core=DOTNET/'Area11.Core'
+    sources={name:(core/path).read_text() for name,path in {
+        'db':'Data/Database.cs','outcome':'Data/TransactionOutcome.cs','draft':'Services/DraftService.cs',
+        'hold':'Services/HoldCartService.cs','sale':'Services/SaleService.cs','purchase':'Services/PurchaseService.cs'}.items()}
+    required={
+        'outcome':['public bool CommitAttempted', '!WorkStarted || (!CommitAttempted && RollbackConfirmed)'],
+        'db':['TransactionOutcome? outcome = null','outcome.WorkStarted = true;', 'outcome.CommitAttempted = true;', 'outcome.RollbackConfirmed = true;'],
+        'draft':['if (!created.NoCommitConfirmed)', 'var restored = RestoreAfterFailure(draftId, type);',
+                 'if (!marked.Ok) throw new ValidationException', 'created.Warnings.Concat(new[] { warning })',
+                 'sale.Warnings.Add(warning);','purchase.Warnings.Add(warning);',
+                 "WHERE id = @id AND draft_type = @type AND status = 'posted' AND posted_document_id = @marker;",
+                 'return changed == 1 && row is { Status: DraftStatus.Draft, PostedDocumentId: null }',
+                 'if (changed != 1) throw new ValidationException', 'Draft restoration was not confirmed'],
+        'hold':['int sourceDraftId = 0','if (sourceDraftId > 0)','An open draft cannot be parked as another copy.',
+                'var recoveryInput = new SaleInput','JsonSerializer.Serialize(recoveryInput, Json.WriterOptions)',
+                'payload.Length > DraftService.MaxPayloadChars','INSERT INTO document_drafts(',
+                'var recoveryId = (int)_db.NextId(connection);', 'Notes = row.Note,', 'recovery_draft_id = @draft',
+                "WHERE id = @id AND status = 'held';",'if (consumed != 1)', 'RecoveryDraftId = recoveryId,',
+                '"draft_saved", "document_drafts", recoveryId.ToString()', 'LineDiscountPercent = line.LineDiscountPercent'],
+        'sale':['}, outcome);','NoCommitConfirmed = outcome.NoCommitConfirmed','NoCommitConfirmed = true'],
+        'purchase':['}, outcome);','NoCommitConfirmed = outcome.NoCommitConfirmed','NoCommitConfirmed = true']}
+    for name,tokens in required.items():
+        for token in tokens:
+            if token not in sources[name]: FAILURES.append('P36 '+name+' missing '+token)
+    db=sources['db'].split('public T Tx<T>(',1)[-1];order=['outcome.WorkStarted = true;','var result = work(connection);','outcome.CommitAttempted = true;','transaction.Commit();']
+    if [db.find(t) for t in order]!=sorted(db.find(t) for t in order): FAILURES.append('P36 transaction outcome ordering')
+    d=sources['draft'];unknown=d.split('created = create(input);',1)[-1].split('if (!created.Ok',1)[0]
+    if 'RestoreAfterFailure(' in unknown: FAILURES.append('P36 throwing creator must retain marker')
+    failure=d.split('if (!created.Ok || created.Value is null)',1)[-1].split('var marked =',1)[0]
+    if failure.find('if (!created.NoCommitConfirmed)')>failure.find('RestoreAfterFailure('): FAILURES.append('P36 unknown must stop before restore')
+    h=sources['hold'].split('Resume(User? user, int cartId)',1)[-1].split('public ServiceResult Discard',1)[0]
+    order=['var reader = RequireReader','var row =','var recoveryInput =','INSERT INTO document_drafts','var recoveryId =',"UPDATE held_carts SET status = 'resumed'",'"draft_saved"','"cart_resume"','return new HeldCart']
+    positions=[h.find(t) for t in order]
+    if -1 in positions or positions!=sorted(positions): FAILURES.append('P36 atomic linked recovery ordering')
+    pos=(DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('private bool _draftReconstructionFailed;', 'Notes = _savedDraftNotes,', '_savedDraftNotes = cart.Notes;', '_services.Holds.Hold(BuildInput(), _user, _openDraftId)',
+                  'if (_draftReconstructionFailed)', '_draftReconstructionFailed = skipped > 0;',
+                  'Unsaved edits will be lost.', 'recover the saved work from Drafts.', 'Do not post this partial cart.'):
+        if token not in pos: FAILURES.append('P36 Counter missing '+token)
+    for start,link in [('private void ResumeHeld(', '_openDraftId = cart.RecoveryDraftId;'),('public void OpenSaleDraft(', '_openDraftId = draftId;')]:
+        block=pos.split(start,1)[-1].split('\n    private ',1)[0]
+        first=next((block.find(t) for t in ('SelectedCustomer =','Cart.Add(') if block.find(t)>=0),-1)
+        if link not in block or block.find(link)>first or '_draftReconstructionFailed = true;' not in block or 'catch (Exception exception)' not in block: FAILURES.append('P36 link and guard before Counter callbacks '+start)
+    vm=(DOTNET/'Area11.Desktop/ViewModels/DraftsViewModel.cs').read_text()
+    if 'posted.Warning' not in vm or vm.count('string.Join(" ", result.Value.Warnings)')!=2: FAILURES.append('P36 draft drawer must surface saved warnings')
+    migration=(core/'Data/Migrations/037_held_recovery.sql').read_text()
+    for token in ('REFERENCES document_drafts(id)', 'CREATE UNIQUE INDEX idx_held_recovery_draft'):
+        if token not in migration: FAILURES.append('P36 recovery migration missing '+token)
+    tests=(DOTNET/'Area11.Tests/DraftRecoveryFaultTests.cs').read_text()
+    if tests.count('[InlineData(')!=24 or tests.count('[Fact]')!=5: FAILURES.append('P36 requires29 registered fault/recovery source cases')
+    for token in ('CreatorOutcomeControlsRestoreNotErrorWording','FinalizeAuditFaultReturnsSavedWarningAndNeverRecreatesDocument',
+                  'ResumeFaultRollsBackDraftConsumeAndAuditThenOneRetryRecovers','TransactionObservationRequiresPreCommitRollbackAndIsNotACommitReceipt',
+                  'Assert.Equal(before, f.Snapshot());','Assert.Equal(money, f.Money());'):
+        if token not in tests: FAILURES.append('P36 regression missing '+token)
+    REPORT.append('Phase4 portion36/stable15,23,24,25:atomiclinkedheldrecoverydraft+Counterguard;explicitpreCOMMITrollbackclassification,unknownmarker,restore/finalizewarnings;29C#sourcecases/2644suiteUNRUN;NOTdurableglobalidentity/providerCOMMIT/powercut/parallel/WPFcertification')
+
+def check_automatic_shared_draft_posting():
+    d=(DOTNET/'Area11.Core/Services/DraftService.cs').read_text()
+    save=d.split('private ServiceResult<DocumentDraft> Save<TInput>',1)[-1].split('// ------------------------------------------------------------------ list & open',1)[0]
+    for token in ('var outcome = new TransactionOutcome();','IsUniqueViolation(exception) && outcome.NoCommitConfirmed && attempt < 4',
+                  'NoCommitConfirmed = outcome.NoCommitConfirmed','NoCommitDraftFailure(', 'new() { Error = error, NoCommitConfirmed = true };'):
+        if token not in save: FAILURES.append('P37 draft save outcome missing '+token)
+    if save.count('}, outcome);')!=2: FAILURES.append('P37 draft insert AND update need outcome observation')
+    h=(DOTNET/'Area11.Core/Services/HoldCartService.cs').read_text().split('public ServiceResult<string> Hold(',1)[-1].split('/// <summary>Parked carts',1)[0]
+    for token in ('if (sourceDraftId > 0)', 'An open draft cannot be parked as another copy.', '}, outcome);','NoCommitConfirmed = outcome.NoCommitConfirmed'):
+        if token not in h: FAILURES.append('P37 Hold missing '+token)
+    order=['var reader = RequireReader','if (sourceDraftId > 0)','var number =','INSERT INTO held_carts']
+    ix=[h.find(t) for t in order]
+    if -1 in ix or ix!=sorted(ix): FAILURES.append('P37 Hold must reject draft intent before numbering/rows')
+    for page,kind,method,next_method in [('Pos','Sale','private void CompleteSaleOnce()','private bool RefuseCommittedCart()'),
+                                        ('Purchases','Purchase','private void Save()','private void SendLastOnWhatsApp()')]:
+        vm=(DOTNET/f'Area11.Desktop/ViewModels/{page}ViewModel.cs').read_text()
+        body=vm.split(method,1)[-1].split(next_method,1)[0]
+        expected=f'if (_openDraftId <= 0 && !Store{kind}Draft(input)) return;'
+        post=f'_services.Drafts.Post{kind}(_user, _openDraftId, input, _openDraftVersion)'
+        if expected not in body or post not in body or body.find(expected)>body.find(post): FAILURES.append('P37 auto save-link-post order '+kind)
+        if f'_services.{"Sales" if page=="Pos" else "Purchases"}.Create(' in vm: FAILURES.append('P37 direct UI creator bypass '+kind)
+        helper=vm.split(f'private bool Store{kind}Draft(',1)[-1].split('private void OpenDrafts()',1)[0]
+        for token in ('_draftSaveNeedsVerification = true;', '_draftSaveNeedsVerification = !saved.NoCommitConfirmed;',
+                      '_openDraftId = saved.Value.Id;', '_draftSaveNeedsVerification = false;', 'OnPropertyChanged(nameof(HasOpenDraft));', 'catch (Exception exception)'):
+            if token not in helper: FAILURES.append('P37 store helper missing '+kind+':'+token)
+        if helper.find('_draftSaveNeedsVerification = true;')>helper.find(f'_services.Drafts.Save{kind}Draft') or helper.find('_openDraftId = saved.Value.Id;')>helper.find('OnPropertyChanged(nameof(HasOpenDraft));'): FAILURES.append('P37 latch/link must precede callbacks '+kind)
+        if 'private bool _draftSaveNeedsVerification;' not in vm: FAILURES.append('P37 uncertain save guard '+kind)
+    pos=(DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('if (_draftSaveNeedsVerification)','if (_parkedCartNeedsReset)','_parkedCartNeedsReset = !result.NoCommitConfirmed;',
+                  '_holdOutcomeUnknown = _parkedCartNeedsReset;', '_parkedCartNeedsReset = true;',
+                  'PARKED. The cart was stored, but the counter could not reset.',
+                  'if (_openDraftId > 0)', 'Verify shared Drafts and parked carts before starting another copy.'):
+        if token not in pos: FAILURES.append('P37 Counter copy guard missing '+token)
+    purchase=(DOTNET/'Area11.Desktop/ViewModels/PurchasesViewModel.cs').read_text()
+    for token in ('private bool RefuseUnsafeEntry()', 'if (RefuseUnsafeEntry()) return;',
+                  'if (_saveInProgress || RefuseUnsafeEntry()) return;', '_committedEntryNeedsReset = true;',
+                  '_committedEntryNeedsReset = false;', '_draftReconstructionFailed = skipped > 0;'):
+        if token not in purchase: FAILURES.append('P37 Purchase safety missing '+token)
+    opened=purchase.split('public void OpenPurchaseDraft(int draftId)',1)[-1].split('private void SetStatus',1)[0]
+    ix=[opened.find(t) for t in ('_openDraftId = draftId;','_draftReconstructionFailed = true;','SelectedSupplier =','Lines.Add(')]
+    if -1 in ix or ix!=sorted(ix) or 'catch (Exception exception)' not in opened: FAILURES.append('P37 Purchase reconstruction must link/block before callbacks')
+    hold_ui=pos.split('private void HoldCart()',1)[-1].split('public bool RefreshParkedAccess()',1)[0]
+    order=['_parkedCartNeedsReset = true;', '_holdOutcomeUnknown = true;', '_services.Holds.Hold(']
+    ix=[hold_ui.find(t) for t in order]
+    if -1 in ix or ix!=sorted(ix): FAILURES.append('P37 Hold must arm unknown before service/callbacks')
+    maker=(ROOT/'tools/make_checklist.py').read_text()
+    if 'HALF = "⏳"' not in maker or 'state = HALF if cells[2] in ("✅", "🟡") else TODO' not in maker:
+        FAILURES.append('P37 report must not certify legacy source ticks as100%')
+    tests=(DOTNET/'Area11.Tests/AutomaticDraftPostingTests.cs').read_text()
+    if tests.count('[InlineData(')!=40 or tests.count('[Fact]')!=1: FAILURES.append('P37 requires41 source cases')
+    for token in ('DraftSaveStatementFaultIsKnownNoCommitAndRetryUsesOneDraft','HoldStatementFaultRollsBackNumberRowsAndAuditThenOneRetryParks',
+                  'AnySuppliedDraftIntentCannotBecomeAnotherParkedCopy','OrdinarySaveSequenceIsSharedRecoverableAndPostsTheSameDraftOnlyOnce',
+                  'Assert.True(failed.NoCommitConfirmed);','Assert.Equal(before, f.Snapshot());'):
+        if token not in tests: FAILURES.append('P37 regression missing '+token)
+    REPORT.append('Phase4 portion37/stable15,16,23,24,25:auto shared draft before UI post,sameID/unknownsaveguard,all draft Hold refused,Holdoutcome/reset and Purchasecleanup/reconstructionguards;41C#sourcecases/2685suiteUNRUN;NOTWPF/providerCOMMIT/parallel/globalidentityproof')
+
+def check_expense_stock_fault_boundaries():
+    """Lexical contract only, never service execution or provider/WPF proof."""
+    for name,start,end,count in [
+        ('Expense','public ServiceResult<ExpenseResult> AddExpense','private ServiceResult<DrawingResult> SaveGoods',3),
+        ('Stock','public ServiceResult<WriteOffResult> WriteOff','/// <summary>The write-off history',1),
+        ('StockTake','public ServiceResult<StockTakeResult> Apply','private ServiceResult<StockTakeResult> ApplyInside',1)]:
+        body=(DOTNET/f'Area11.Core/Services/{name}Service.cs').read_text().split(start,1)[-1].split(end,1)[0]
+        if body.count('var outcome = new TransactionOutcome();')!=count or body.count('}, outcome);')!=count:
+            FAILURES.append('P38 observed Tx wrappers missing '+name)
+        if body.count('NoCommitConfirmed = outcome.NoCommitConfirmed')!=2*count: FAILURES.append('P38 failure evidence missing '+name)
+        if 'could not be confirmed. Check' not in body or 'Nothing was written.' in body or 'Nothing was changed.' in body:
+            FAILURES.append('P38 no blanket no-write claim '+name)
+    guard=(DOTNET/'Area11.Core/Utils/PostingAttemptGuard.cs').read_text()
+    for token in ('if (!Ready) return false;', 'WasAcknowledged = false;', 'if (failure.Ok) throw',
+                  'failure.NoCommitConfirmed ? PostingAttemptState.Ready : PostingAttemptState.NeedsVerification',
+                  'WasAcknowledged = true;', 'State = PostingAttemptState.CommittedNeedsReset;',
+                  'Require(PostingAttemptState.CommittedNeedsReset);', 'if (InFlight) State = PostingAttemptState.NeedsVerification;'):
+        if token not in guard: FAILURES.append('P38 local outcome guard missing '+token)
+    for page,methods in [('Expenses',['SaveExpense','SaveCashDrawing','SaveGoodsDrawing']),('WriteOff',['Save']),('StockTake',['Apply'])]:
+        vm=(DOTNET/f'Area11.Desktop/ViewModels/{page}ViewModel.cs').read_text()
+        for token in ('private readonly PostingAttemptGuard _posting = new();','if (_postingInProgress) return;',
+                      'if (!_posting.TryBegin())','_postingInProgress = true;', 'try { action(); }', '_posting.ObserveException();',
+                      '_posting.WasAcknowledged', 'finally','if (_posting.InFlight) _posting.CancelBeforeWrite();','_postingInProgress = false;'):
+            if token not in vm: FAILURES.append('P38 UI guard missing '+page+':'+token)
+        for method in methods:
+            if f'private void {method}() => RunPosting({method}Once);' not in vm: FAILURES.append('P38 unguarded UI '+page+method)
+            body=vm.split(f'private void {method}Once()',1)[-1].split('\n    private ',1)[0]
+            for token in ('_posting.ObserveFailure(result);','_posting.AcknowledgeCommit();','_posting.CompleteReset();','SAVED. '):
+                if token not in body: FAILURES.append('P38 post cleanup missing '+page+method+':'+token)
+            order=['_posting.AcknowledgeCommit();','if (result.Value is null)', '_posting.CompleteReset();']
+            ix=[body.find(t) for t in order]
+            if -1 in ix or ix!=sorted(ix): FAILURES.append('P38 acknowledged success precedes callbacks '+page+method)
+        if page=='Expenses' and 'if (!DocEditor.LoadedSuccessfully) throw' not in vm: FAILURES.append('P38 editor reset result must be checked')
+        if page=='StockTake':
+            body=vm.split('private void ApplyOnce()',1)[-1].split('private void Cancel()',1)[0]
+            order=['_posting.AcknowledgeCommit();','result.StockTakeApply','_appliedReceipt = saved;','AdoptSessionEdit(saved.Sheet);','SetStatus(message','_posting.CompleteReset();']
+            ix=[body.find(t) for t in order]
+            if -1 in ix or ix!=sorted(ix) or '_session = null;' not in vm: FAILURES.append('P38 exact applied receipt must replace open session before reset')
+            if vm.count('if (_postingInProgress || !_posting.Ready)')<5: FAILURES.append('P38 pending Apply blocks count/open/cancel/found')
+    tests=(DOTNET/'Area11.Tests/ExpenseStockPostingFaultTests.cs').read_text()
+    for token in ('StatementFaultRestoresWholeSnapshotThenOneRetryReconciles','Assert.True(failure.NoCommitConfirmed);',
+                  'Assert.Equal(before, f.Snapshot());','SecondStockTakeLineFaultRollsBackFirstThenApplyRemainsTerminal',
+                  'ApplyStillUsesFrozenCostAndLeavesUncountedStockAlone','ExplicitFailureOutcomeNotWordingControlsLocalRetry',
+                  'ExceptionDoesNotForgetAcknowledgedCommit','ResetCannotReleaseUnknownOrUnacknowledgedWork'):
+        if token not in tests: FAILURES.append('P38 regression source missing '+token)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=59: FAILURES.append('P38 expected 59 regression cases')
+    REPORT.append('P38 expense/stock observed failures + local acknowledgement/reset guard lexical contracts; C#/provider/WPF UNRUN')
+
+
+def check_provisional_posting_fault_boundaries():
+    """Lexical regression contract, not actual service/provider/WPF execution."""
+    core=(DOTNET/'Area11.Core/Services/ProvisionalReturnService.cs').read_text()
+    for start,end,tx in [('public ServiceResult<ProvisionalResult> Create(', '/// <summary>The blinking list', 'return Save(connection, input, user);'),
+                         ('public ServiceResult Link(', 'public ServiceResult Cancel(', '}, outcome);'),
+                         ('public ServiceResult Cancel(', 'public ServiceResult<List<BillSearchRow>> SearchBills(', '}, outcome);')]:
+        body=core.split(start,1)[-1].split(end,1)[0]
+        for token in ('var outcome = new TransactionOutcome();',tx,'outcome.NoCommitConfirmed ? exception.Message',
+                      'NoCommitConfirmed = true','no commit was made.','could not be confirmed. Verify'):
+            if token not in body: FAILURES.append('P39 PR outcome wrapper missing '+start+':'+token)
+        if body.count('NoCommitConfirmed = outcome.NoCommitConfirmed')!=2: FAILURES.append('P39 PR both catches need observed failure '+start)
+        caught=body.split('catch (ValidationException exception)',1)[-1]
+        if 'Nothing was changed.' in caught or 'Technical detail:' in caught: FAILURES.append('P39 unknown must not promise rollback or expose raw technical detail')
+    vm=(DOTNET/'Area11.Desktop/ViewModels/ProvisionalViewModel.cs').read_text()
+    for name in ('Save','LinkBill','CancelEntry'):
+        if f'private void {name}() => RunPosting({name}Once);' not in vm: FAILURES.append('P39 unguarded PR action '+name)
+        body=vm.split(f'private void {name}Once()',1)[-1].split('\n    private ',1)[0]
+        for token in ('_posting.ObserveFailure(result);','_posting.AcknowledgeCommit();','_posting.CompleteReset();','SAVED. ',
+                      'BillCode = string.Empty;','CancelReason = string.Empty;','LookupText = string.Empty;','Lookup.Clear();'):
+            if token not in body: FAILURES.append('P39 PR cleanup missing '+name+':'+token)
+        order=['_posting.AcknowledgeCommit();','ForgetPostingTarget();','Load();','_posting.CompleteReset();']
+        ix=[body.find(t) for t in order]
+        if -1 in ix or ix!=sorted(ix) or body.count('ForgetPostingTarget();')!=2 or body.rfind('ForgetPostingTarget();')<body.find('Load();'):
+            FAILURES.append('P39 PR consume selection before callbacks AND after Load '+name)
+        if name=='Save':
+            if body.find('_posting.AcknowledgeCommit();')>body.find('if (result.Value is null)') or body.find('Lines.Clear();')>body.find('Print(code)'):
+                FAILURES.append('P39 Save acknowledgement/cleanup before result/print')
+        else:
+            if 'var entryId = SelectedEntry.Id;' not in body or 'var caption = SelectedEntry.Code;' not in body or body.find('var caption =')>body.find('_services.Provisional.'):
+                FAILURES.append('P39 pin PR identity/caption before service '+name)
+    for token in ('private readonly PostingAttemptGuard _posting = new();','if (RefusePendingPosting()) return;',
+                  'if (!_posting.TryBegin()) return;', '_postingInProgress = true;', 'try { action(); }',
+                  '_posting.ObserveException();','_posting.WasAcknowledged','finally',
+                  'if (_posting.InFlight) _posting.CancelBeforeWrite();','_postingInProgress = false;'):
+        if token not in vm: FAILURES.append('P39 PR shared guard missing '+token)
+    for name in ('AddLine','RemoveLine'):
+        body=vm.split(f'private void {name}()',1)[-1].split('\n    private ',1)[0]
+        if 'if (RefusePendingPosting()) return;' not in body: FAILURES.append('P39 PR pending tray edit '+name)
+    forget=vm.split('private void ForgetPostingTarget()',1)[-1].split('private bool RefusePendingPosting()',1)[0]
+    order=['_selectedEntry = null;', '_selectedLookup = null;','OnPropertyChanged(nameof(SelectedEntry));']
+    ix=[forget.find(t) for t in order]
+    if -1 in ix or ix!=sorted(ix): FAILURES.append('P39 target backing fields before callbacks')
+    tests=(DOTNET/'Area11.Tests/ProvisionalPostingFaultTests.cs').read_text()
+    for token in ('StatementFaultRestoresSnapshotThenOneRetryReconciles','Assert.True(failed.NoCommitConfirmed);','Assert.Equal(before, f.Snapshot());',
+                  'LegacyUnallocatedLinkKeepsItsSameBillAndNoNewMoney','ZeroRefundStillAddsGoodsButNoCashPaymentOrDrawerOutflow',
+                  'KnownRefusalsPermitCorrectionWithoutMutation','Assert.Equal(financial, f.Snapshot(', 'Assert.Equal(stock, f.Snapshot('):
+        if token not in tests: FAILURES.append('P39 PR regression source missing '+token)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=45: FAILURES.append('P39 expected45 PR source cases')
+    REPORT.append('P39 PR Create/Link/Cancel observed failure + acknowledged cleanup/target/reentry lexical contracts;45 C# cases UNRUN')
+
+
+def check_provisional_current_access():
+    core=(DOTNET/'Area11.Core/Services/ProvisionalReturnService.cs').read_text()
+    for token in ('SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Returns);',
+                  'if (!current.CanManage) throw', 'user = RequireReader(connection, user);',
+                  'public ServiceResult<List<ProvisionalRow>> Page(User? user)',
+                  'Pending(User? user = null)', 'History(User? user = null)',
+                  'Get(string? code, User? user = null)', 'Lines(int provisionalId, User? user = null)',
+                  'SearchBills(string? term, int limit = 40, User? user = null)',
+                  'lines.Count == 0 || lines.Count != row.ItemCount'):
+        if token not in core: FAILURES.append('P40 current PR boundary missing '+token)
+    if core.count('user = RequireDecider(connection, user);')!=2: FAILURES.append('P40 both PR decisions need stored Tx actor')
+    for start,end,gate in [('public ServiceResult<ProvisionalResult> Create(', '/// <summary>The blinking list','user = RequireReader(connection, user);'),
+                           ('public ServiceResult Link(','public ServiceResult Cancel(','user = RequireDecider(connection, user);'),
+                           ('public ServiceResult Cancel(','public ServiceResult<List<BillSearchRow>> SearchBills(','user = RequireDecider(connection, user);')]:
+        body=core.split(start,1)[-1].split(end,1)[0]
+        if '}, outcome);' not in body or gate not in body: FAILURES.append('P40 observed current PR writer '+start)
+        after=body.split(gate,1)[-1]
+        if start.startswith('public ServiceResult<'):
+            if 'return Save(connection, input, user);' not in after: FAILURES.append('P40 current actor must reach Save')
+        elif 'var row = LoadOne(' not in after: FAILURES.append('P40 check before PR target')
+    for start,end in [('public ServiceResult<List<ProvisionalRow>> Page(','// Legacy list-shaped'),
+                      ('public ProvisionalRow? Get(','public List<string> Lines('),
+                      ('public ServiceResult<ProvisionalReceiptData> ReadReceipt(','private List<string> ReadLines('),
+                      ('public ServiceResult<List<BillSearchRow>> SearchBills(','// ------------------------------------------------------------------ saving')]:
+        body=core.split(start,1)[-1].split(end,1)[0]
+        if 'RequireReader(connection, user);' not in body or '_db.Read(connection =>' not in body: FAILURES.append('P40 PR authorized read '+start)
+    receipt=(DOTNET/'Area11.Core/Services/ProvisionalReceiptService.cs').read_text().split('private ReceiptDocument Compose(',1)[0]
+    for token in ('Build(string? code, User? user = null)','_provisional.ReadReceipt(clean, user)','if (!read.Ok || read.Value is null)','Compose(read.Value.Row, read.Value.Lines)'):
+        if token not in receipt: FAILURES.append('P40 complete authorized PR receipt '+token)
+    vm=(DOTNET/'Area11.Desktop/ViewModels/ProvisionalViewModel.cs').read_text()
+    for token in ('public bool RefreshAccess()', 'if (_checkingAccess || _postingInProgress) return _accessAllowed;',
+                  '_services.Provisional.CheckAccess(_user)', '_services.Provisional.CheckAccess(_user, decision: true)',
+                  '_services.Provisional.Page(_user)', '_listLoaded = false;', 'ClearReadState();','ClearDecisionState();',
+                  'if (wasDecider && !_decisionAllowed)', '_selectedEntry = null; _selectedLookup = null; _selectedProduct = null; _selectedLine = null;',
+                  'Results.Clear(); Lines.Clear();','CustomerName = string.Empty; Phone = string.Empty; Notes = string.Empty;',
+                  'public bool CanDecide => _accessAllowed && _decisionAllowed && _listLoaded;',
+                  'Pending.Concat(History).Contains(SelectedEntry)', '_services.Provisional.SearchBills(LookupText, user: _user)',
+                  '_services.ProvisionalReceipts.Build(code, _user)', 'Lookup.Contains(row)', '_lookupLoaded',
+                  'if (!_listLoaded) throw new InvalidOperationException("Saved PR could not refresh its list.");'):
+        if token not in vm: FAILURES.append('P40 PR UI boundary missing '+token)
+    for name in ('Search','AddLine','RemoveLine','SaveOnce','Reprint','PickBill'):
+        body=vm.split(f'private void {name}()',1)[-1].split('\n    private ',1)[0]
+        if 'if (!RefreshAccess()) return;' not in body: FAILURES.append('P40 PR action freshness '+name)
+    for name in ('LinkBillOnce','CancelEntryOnce'):
+        body=vm.split(f'private void {name}()',1)[-1].split('\n    private ',1)[0]
+        if '!CanDecide' not in body or 'Pending.Concat(History).Contains(SelectedEntry)' not in body: FAILURES.append('P40 PR detached/current decision '+name)
+    code=(DOTNET/'Area11.Desktop/Views/ProvisionalView.xaml.cs').read_text()
+    for token in ('TimeSpan.FromSeconds(3)','Loaded +=','Unloaded +=','_accessTimer.Stop()','model.RefreshAccess()'):
+        if token not in code: FAILURES.append('P40 PR timer lifecycle '+token)
+    if 'IsEnabled="{Binding CanWork}"' not in (DOTNET/'Area11.Desktop/Views/ProvisionalView.xaml').read_text(): FAILURES.append('P40 PR page editing gate')
+    tests=(DOTNET/'Area11.Tests/ProvisionalCurrentAccessTests.cs').read_text()
+    for token in ('DeniedReaderCannotReuseOldIdsOrCodes','DeniedWriterCannotMutateOrClaimUnknownCommit',
+                  'CurrentReturnsReadersKeepTheirExistingReadAccess','WriterAuditUsesStoredActorNotForgedDisplayName',
+                  'ReceiptLineReadFailureCannotProduceAHeaderOnlySuccessfulSlip','FailedPageIsNotSuccessfulEmptyAndRegrantRequiresFreshRead',
+                  'ActorlessCompatibilityCallsAndMissingTargetsFailClosed', 'Assert.Equal(before, f.Snapshot());'):
+        if token not in tests: FAILURES.append('P40 current PR regression source '+token)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=99: FAILURES.append('P40 expected99 current PR cases')
+    REPORT.append('P40 PR current stored actor/Returns/complete receipt/explicit page verdict/stale UI contracts;99 C# cases UNRUN;not session/CAS/WPF proof')
+
+
+
+def check_staff_edit_boundaries():
+    """Loaded staff account source contracts only,not provider/auth/WPF certification."""
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(label + ': missing ' + token)
+    def order(source, first, second, label):
+        if not 0 <= source.find(first) < source.find(second): FAILURES.append(label + ': wrong/missing order')
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text()
+    roster = auth.split('public ServiceResult<List<User>> ListUsers(', 1)[1].split('public ServiceResult<List<User>> ListHandoverPeople', 1)[0]
+    need(roster, ['return _db.Snapshot(connection =>', 'RequireStaffReader(connection, actor);',
+                  'person.StaffForm = new StaffEditForm(person, EditConcurrency.Capture(_db, connection, "staff", person.Id));'], 'Staff coherent roster')
+    need(auth, ['SetSecretCore(actor, userId, newSecret, isPassword, null, checkedEdit: false)',
+                'SetSecretCore(actor, userId, newSecret, isPassword, expected, checkedEdit: true)',
+                'SetActiveCore(actor, userId, active, null, checkedEdit: false)',
+                'SetActiveCore(actor, userId, active, expected, checkedEdit: true)',
+                'if (expected is null) throw new ValidationException(',
+                'EditConcurrency.Require(_db, connection, "staff", userId, expected);',
+                'saved.StaffForm = new StaffEditForm(saved, EditConcurrency.Capture(_db, connection, "staff", userId));',
+                'NoCommitConfirmed = outcome.NoCommitConfirmed', 'outcome.NoCommitConfirmed ? noCommitError'], 'Staff API separation/outcome')
+    for name, end, update in [('SetSecretCore', 'public ServiceResult<User> RecoverOwner', 'var column = isPassword'),
+                              ('SetActiveCore', 'private void RequireStaffEdit', '_db.Execute(connection, "UPDATE users SET active')]:
+        body = auth.split('private ServiceResult ' + name, 1)[1].split(end, 1)[0]
+        need(body, ['var outcome = new TransactionOutcome();', 'return _db.Tx(connection =>',
+                    'OwnerAccess.Require(_db, connection, actor);', 'RequireStaffEdit(connection, userId, expected);',
+                    'var saved = CaptureStaffEdit(connection, userId);', 'EditVersion = saved.StaffForm!.EditVersion, StaffEdit = saved',
+                    '}, outcome);', 'StaffFailure(outcome, exception.Message)'], 'Staff ' + name)
+        order(body, 'OwnerAccess.Require', 'RequireStaffEdit(connection', name + ' owner before compare')
+        order(body, 'RequireStaffEdit(connection', update, name + ' compare before write')
+        order(body, '_audit.Record(', 'var saved = CaptureStaffEdit', name + ' handoff after audit')
+    need(auth, ['if (isPassword != target.IsOwner)', 'if (target.IsOwner && !active)'], 'Stored target rules')
+    edit = (DOTNET / 'Area11.Core/Services/EditConcurrency.cs').read_text()
+    need(edit, ['"staff" => null,', 'if (scope == "staff")',
+                'SELECT id,name,role,active,password_hash,pin_hash FROM users WHERE id=@id;'], 'Complete credential baseline')
+    form = (DOTNET / 'Area11.Core/Models/StaffEditForm.cs').read_text()
+    need(form, ['public int UserId { get; }', 'public UserRole Role { get; }', 'public bool Active { get; }',
+                'internal StaffEditForm(User person, EditVersion version)', '[System.Text.Json.Serialization.JsonIgnore]'], 'Immutable staff form')
+    if 'hash' in form.lower().split('public sealed class', 1)[1]: FAILURES.append('Staff form must not expose hash fields')
+    user = (DOTNET / 'Area11.Core/Models/User.cs').read_text()
+    need(user, ['[System.Text.Json.Serialization.JsonIgnore]\n    public StaffEditForm? StaffForm { get; internal set; }'], 'Staff baseline JSON boundary')
+    result = (DOTNET / 'Area11.Core/Utils/ServiceResult.cs').read_text()
+    need(result, ['[System.Text.Json.Serialization.JsonIgnore]\n    public Area11.Core.Models.User? StaffEdit { get; init; }'], 'Staff result JSON boundary')
+    ui = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    need(ui, ['private bool _savingStaff;', 'if (_savingPermission || _savingStaff) return;',
+              'private void ToggleActive() => SaveStaffChange(secret: false);', 'private void ResetSecret() => SaveStaffChange(secret: true);',
+              'if (!ReferenceEquals(_selectedUser, value)) ResetStaffSecret = string.Empty;'], 'Staff editor binding boundary')
+    save = ui.split('private void SaveStaffChange(bool secret)', 1)[1].split('private void SaveRecoveryWord()', 1)[0]
+    need(save, ['if (_savingStaff || _savingPermission) return;', '_savingStaff = true;', 'if (!UpdateStaffAccess()) return;',
+                'var form = person.StaffForm;', 'person.Id != form.UserId || !Users.Contains(person)',
+                '_services.Auth.SetSecret(_user, form.UserId, ResetStaffSecret, form.Role == UserRole.Owner, form.EditVersion)',
+                '_services.Auth.SetActive(_user, form.UserId, !form.Active, form.EditVersion)',
+                'if (!result.NoCommitConfirmed) ClearStaffData();', 'acknowledged = true;', '_resetStaffSecret = string.Empty;',
+                'var saved = result.StaffEdit;', '_selectedUser = saved;', '_permissionEdit = null;', '_pricingVersion = null;',
+                'Users[index] = saved;', 'ClearPermissionRows();', 'SAVED. The account was changed but the page could not refresh.',
+                'finally { _savingStaff = false; _services.NotifyHistoryAccessChanged(); }'], 'Staff checked handoff/UI outcome')
+    for forbidden in ('LoadUsers(', 'LoadPermissions(', 'LoadPricing(', 'person.IsOwner', '!person.Active'):
+        if forbidden in save: FAILURES.append('Staff save must not rebase or derive intent from mutable picker: ' + forbidden)
+    order(save, '_savingStaff = true;', 'UpdateStaffAccess()', 'Staff guard before callbacks')
+    order(save, 'acknowledged = true;', 'Users[index] = saved;', 'Staff ack before bindings')
+    order(save, '_resetStaffSecret = string.Empty;', 'Users[index] = saved;', 'Staff consume before bindings')
+    order(save, '_pricingVersion = null;', 'Users[index] = saved;', 'Staff invalidate related forms before callbacks')
+    clear = ui.split('private void ClearStaffData()', 1)[1].split('private void LoadPermissions()', 1)[0]
+    order(clear, '_selectedUser = null;', 'Users.Clear();', 'Staff invalidation before collection events')
+    tests = (DOTNET / 'Area11.Tests/StaffEditConcurrencyTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 26: FAILURES.append('Staff editor requires 26 additive written cases')
+    REPORT.append('P5.1 staff roster coherent immutable baseline,checked toggle/credential CAS and exact observed handoff;26 additive C# cases UNRUN,legacy APIs separate,recovery/Windows/provider/WPF OPEN')
+
+
+
+def check_recovery_edit_boundaries():
+    """Recovery editor lexical contracts;not Core/provider/session/WPF execution."""
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(label + ': missing ' + token)
+    def order(source, first, second, label):
+        if not 0 <= source.find(first) < source.find(second): FAILURES.append(label + ': wrong/missing order')
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text()
+    need(auth, ['public ServiceResult<RecoveryEditForm> LoadRecoveryEditForm(User? actor) => _settings.LoadRecoveryEditForm(actor);',
+                'SetRecoveryWordCore(actor, word, null, checkedEdit: false)',
+                'SetRecoveryWordCore(actor, word, expected, checkedEdit: true)',
+                'return checkedEdit ? _settings.SaveRecoveryHash(actor, stored, expected)',
+                ': _settings.SaveRecoveryHash(actor, stored);', 'var clean = NormalizeWord(word);',
+                'clean.Length < 4 || clean.Length > 40', 'PasswordHasher.Hash(clean)'], 'Recovery public compatibility/normalization')
+    settings = (DOTNET / 'Area11.Core/Services/SettingsService.cs').read_text()
+    need(settings, ['SaveRecoveryHashCore(actor, hash, null, checkedEdit: false)',
+                    'SaveRecoveryHashCore(actor, hash, expected, checkedEdit: true)'], 'Recovery checked/imperative split')
+    write = settings.split('private ServiceResult SaveRecoveryHashCore(', 1)[1].split('private static ServiceResult RecoverySaved(', 1)[0]
+    need(write, ['var outcome = new TransactionOutcome();', 'RecoveryEditForm? committedForm = null;',
+                 'var next = _db.Tx(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+                 'if (checkedEdit)', 'if (expected is null) throw new ValidationException(',
+                 'EditConcurrency.Require(_db, connection, "recovery_word", 0, expected);',
+                 '_audit.Record(connection, owner, "Auth", "recovery_word_changed",',
+                 'details: hash.Length == 0 ? "back to the factory word" : "changed"',
+                 'return CaptureRecoveryEdit(connection);', '}, outcome);', 'committedForm = next;',
+                 '_cache[AuthService.RecoveryWordKey] = json;', 'if (committedForm is not null)',
+                 'return RecoverySaved(committedForm, "SAVED.', 'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                 'Recovery word saving is unconfirmed. Refresh and verify before retrying.'], 'Recovery observed write')
+    order(write, 'OwnerAccess.Require', 'EditConcurrency.Require', 'Recovery current Owner before compare')
+    order(write, 'EditConcurrency.Require', '_db.Execute(connection', 'Recovery compare before UPSERT')
+    order(write, '_audit.Record(', 'return CaptureRecoveryEdit(connection);', 'Recovery handoff after audit')
+    order(write, '}, outcome);', 'committedForm = next;', 'Recovery acknowledgement after Tx')
+    order(write, 'committedForm = next;', '_cache[AuthService.RecoveryWordKey]', 'Recovery ack before cache callback')
+    load = settings.split('internal ServiceResult<RecoveryEditForm> LoadRecoveryEditForm(', 1)[1].split('private bool IsCurrentOwner', 1)[0]
+    need(load, ['return _db.Snapshot(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+                'Success(CaptureRecoveryEdit(connection))', 'JsonSerializer.Deserialize<string>(raw)',
+                'new RecoveryEditForm(hash.Trim().Length == 0, EditConcurrency.Capture(_db, connection, "recovery_word", 0))'], 'Recovery explicit uncached read')
+    need(settings, ['new() { Ok = true, RecoveryEdit = next, EditVersion = next.EditVersion, Warnings = warnings }',
+                    'key == AuthService.RecoveryWordKey', 'values.ContainsKey(AuthService.RecoveryWordKey)'], 'Recovery result/generic writer boundary')
+    edit = (DOTNET / 'Area11.Core/Services/EditConcurrency.cs').read_text()
+    need(edit, ['"recovery_word" => null,', 'if (scope == "recovery_word")',
+                "SELECT key,value FROM settings WHERE key='security.recoveryWordHash';"], 'Recovery exact presence/value baseline')
+    form = (DOTNET / 'Area11.Core/Models/RecoveryEditForm.cs').read_text()
+    need(form, ['public bool UsesFactoryWord { get; }', 'public EditVersion EditVersion { get; }',
+                '[System.Text.Json.Serialization.JsonIgnore]', 'internal RecoveryEditForm('], 'Recovery immutable form')
+    if 'hash' in form.lower().split('public sealed class', 1)[1]: FAILURES.append('Recovery form must not expose hash fields')
+    result = (DOTNET / 'Area11.Core/Utils/ServiceResult.cs').read_text()
+    need(result, ['[System.Text.Json.Serialization.JsonIgnore]\n    public Area11.Core.Models.RecoveryEditForm? RecoveryEdit { get; init; }'], 'Recovery JSON result boundary')
+    ui = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    need(ui, ['private RecoveryEditForm? _recoveryEdit;', 'LoadRecoveryWordEdit();',
+              'var loaded = _services.Auth.LoadRecoveryEditForm(_user);', '_recoveryEdit = loaded.Value;'], 'Recovery explicit UI loader')
+    save = ui.split('private void SaveRecoveryWord()', 1)[1].split('private void ResetLabels()', 1)[0]
+    need(save, ['if (_savingStaff || _savingPermission) return;', '_savingStaff = true;',
+                'if (!UpdateStaffAccess()) return;', 'var form = _recoveryEdit;', 'if (form is null)',
+                '_services.Auth.SetRecoveryWord(_user, NewRecoveryWord, form.EditVersion)',
+                'if (!result.NoCommitConfirmed)', '_recoveryEdit = null; _newRecoveryWord = string.Empty;',
+                'acknowledged = true;', '_recoveryEdit = result.RecoveryEdit;', '_newRecoveryWord = string.Empty;',
+                'OnPropertyChanged(nameof(NewRecoveryWord));', '_recoveryEdit.UsesFactoryWord',
+                'SAVED. The recovery word was stored but the page could not refresh.',
+                'finally { _savingStaff = false; }'], 'Recovery UI outcome/handoff')
+    order(save, '_savingStaff = true;', 'UpdateStaffAccess()', 'Recovery guard before callback')
+    success = save.split('acknowledged = true;', 1)[-1]
+    order(success, '_recoveryEdit = result.RecoveryEdit;', 'OnPropertyChanged(nameof(NewRecoveryWord));', 'Recovery exact handoff before bindings')
+    order(success, '_newRecoveryWord = string.Empty;', 'OnPropertyChanged(nameof(NewRecoveryWord));', 'Recovery consume before bindings')
+    for forbidden in ('LoadUsers(', 'LoadRecoveryWordEdit(', 'LoadRecoveryEditForm('):
+        if forbidden in save: FAILURES.append('Recovery save must not silently fresh-read/rebase: ' + forbidden)
+    clear = ui.split('private void ClearStaffData()', 1)[1].split('private void LoadPermissions()', 1)[0]
+    order(clear, '_recoveryEdit = null;', 'Users.Clear();', 'Recovery invalidate before observable clear')
+    reload = ui.split('public void LoadUsers()', 1)[1].split('private void LoadRecoveryWordEdit()', 1)[0]
+    order(reload, '_recoveryEdit = null;', 'OnPropertyChanged(nameof(NewRecoveryWord));', 'Recovery reload invalidates before binding')
+    need(reload, ['_newRecoveryWord = string.Empty;'], 'Recovery reload clears consumed input')
+    tests = (DOTNET / 'Area11.Tests/RecoveryEditConcurrencyTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 26: FAILURES.append('Recovery editor requires 26 additive written C# cases')
+    REPORT.append('P5.1 recovery word authorized immutable form,checked presence/value CAS,observed write/cache outcome and exact UI handoff;26 additive C# cases UNRUN,imperative APIs separate,remaining Settings/Windows/provider/WPF OPEN')
+
+
+
+def check_staff_create_outcomes():
+    """Staff creation lexical/outcome contracts,not .NET/provider/WPF/durable retry proof."""
+    def need(source, tokens, label):
+        for token in tokens:
+            if token not in source: FAILURES.append(label + ': missing ' + token)
+    def order(source, *tokens):
+        last = -1
+        for token in tokens:
+            at = source.find(token, last + 1)
+            if at < 0: FAILURES.append('Staff create ordering: missing/out-of-order ' + token); return
+            last = at
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text()
+    core = auth.split('public ServiceResult<int> CreateStaff(', 1)[1].split('/// <summary>Owner resets', 1)[0]
+    need(core, ['var outcome = new TransactionOutcome();', 'if (!actor.IsOwner)',
+                'NoCommitConfirmed = true', 'var cleanName = (name ?? string.Empty).Trim();',
+                'var cleanPin = (pin ?? string.Empty).Trim();',
+                'SELECT value FROM settings WHERE key=\'security.pinLength\';',
+                'System.Globalization.CultureInfo.InvariantCulture, out var length) ? length : 4;',
+                'cleanPin.Length != pinLength || !cleanPin.All(char.IsDigit)',
+                'SELECT COUNT(1) FROM users WHERE lower(name) = lower(@name);',
+                'role = UserRoles.ToDb(role)', 'pin = PasswordHasher.Hash(cleanPin)',
+                'CreateStaffFailure(outcome, exception.Message)', 'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                'Staff account creation is unconfirmed. Verify the staff list before retrying.'], 'Staff create Core')
+    order(core, 'var saved = _db.Tx(connection =>', 'OwnerAccess.Require(_db, connection, actor);',
+          'var rawLength =', 'if (cleanPin.Length != pinLength', 'var duplicate =', 'if (duplicate > 0)',
+          'INSERT INTO users(name, role, pin_hash, active, created_at)', 'var newId = (int)_db.NextId(connection);',
+          '_audit.Record(connection, owner, "Users", "create", "users", newId.ToString(),',
+          'return CaptureStaffEdit(connection, newId);', '}, outcome);',
+          'return new ServiceResult<int> { Ok = true, Value = saved.Id, StaffEdit = saved, EditVersion = saved.StaffForm!.EditVersion };')
+    if '_settings.GetInt(' in core: FAILURES.append('Staff creation cannot validate a mutable PIN policy from the app cache')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    need(vm, ['private readonly PostingAttemptGuard _staffCreate = new();', 'private int _createdStaffId;'], 'Staff local guard identity')
+    ui = vm.split('private void AddStaff()', 1)[1].split('private void ToggleActive()', 1)[0]
+    need(ui, ['if (_savingStaff || _savingPermission) return;', 'if (!_staffCreate.TryBegin())',
+              '_staffCreate.WasAcknowledged', '_savingStaff = true;', 'var writeStarted = false;',
+              'if (!UpdateStaffAccess()) return;', 'var name = NewStaffName;', 'var role = UserRoles.Parse(SelectedRole);',
+              'var pin = NewStaffPin;', 'writeStarted = true;', '_services.Auth.CreateStaff(_user, name, role, pin)',
+              '_staffCreate.ObserveFailure(result);', '_staffCreate.AcknowledgeCommit();', '_createdStaffId = result.Value;',
+              '_newStaffName = _newStaffPin = string.Empty;', 'var saved = result.StaffEdit;',
+              'saved?.StaffForm is null', 'saved.Id != _createdStaffId', 'saved.StaffForm.UserId != _createdStaffId',
+              'Users.Any(person => person.Id == _createdStaffId)', 'Users.Add(saved);', 'if (_newStaffName.Length != 0 || _newStaffPin.Length != 0 || !Users.Contains(saved) || saved.Id != _createdStaffId)', '_staffCreate.CompleteReset();',
+              '_staffCreate.ObserveException();', 'SAVED. Staff #',
+              'if (!writeStarted && _staffCreate.InFlight) _staffCreate.CancelBeforeWrite();', '_savingStaff = false;'], 'Staff create Desktop')
+    order(ui, 'if (!_staffCreate.TryBegin())', '_savingStaff = true;', 'UpdateStaffAccess()', 'writeStarted = true;',
+          '_services.Auth.CreateStaff(', 'if (!result.Ok)', '_staffCreate.AcknowledgeCommit();',
+          '_newStaffName = _newStaffPin = string.Empty;', 'OnPropertyChanged(nameof(NewStaffName));',
+          'OnPropertyChanged(nameof(NewStaffPin));', 'Users.Add(saved);', 'SetStatus("SAVED. Staff #"', 'if (_newStaffName.Length != 0', '_staffCreate.CompleteReset();')
+    for forbidden in ('LoadUsers(', 'LoadPermissions(', 'LoadRecoveryWordEdit(', 'LoadPricing('):
+        if forbidden in ui: FAILURES.append('Staff creation must use exact returned row without fresh rebase: ' + forbidden)
+    if vm.count('_staffCreate =') != 1 or vm.count('_staffCreate.CompleteReset();') != 1 or vm.count('_staffCreate.CancelBeforeWrite();') != 1:
+        FAILURES.append('Staff create guard must survive Refresh/regrant/input cleanup;only the bounded AddStaff flow may release it')
+    xaml = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    need(xaml, ['Text="PIN (configured length)"'], 'Staff current PIN hint')
+    tests = (DOTNET / 'Area11.Tests/StaffCreateOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 26: FAILURES.append('Staff create needs 26 additive written C# cases')
+    REPORT.append('P5.1 CreateStaff observed Tx/current PIN rule/exact created row;Desktop persistent local guard and ack-before-cleanup;26 new C# cases UNRUN,NOT durable identity/provider/WPF/whole Settings completion')
+
+
+
+def check_native_field_outcomes():
+    """Native field observed/loaded-state lexical contracts;not C#/WPF/provider evidence."""
+    contracts = {'Area11.Core/Services/NativeFieldPolicyService.cs': ['public ServiceResult<FormFieldDefinition> PrepareRequiredEdit(',
+                                                      'if (expected is null) throw new ValidationException(',
+                                                      'EditConcurrency.Require(_db, connection, EditConcurrency.NativeField, fieldId, '
+                                                      'expected);',
+                                                      'ServiceResult<FormFieldDefinition>.Success(CaptureEdit(connection, fieldId))',
+                                                      'public ServiceResult SetRequiredChecked(',
+                                                      'if (expected is null) return new ServiceResult',
+                                                      'return SetRequired(user, fieldId, required, confirmedRisk, expected);',
+                                                      'var outcome = new TransactionOutcome();',
+                                                      'var owner = OwnerAccess.Require(_db, connection, user);',
+                                                      'if (field.Required == required)', 'return SavedEdit(connection, fieldId);',
+                                                      'if (overriding && !confirmedRisk)', 'by = overriding ? owner.Name.Trim() : null',
+                                                      '_audit.Record(connection, owner, Modules.Settings, "native_field_required_changed",',
+                                                      '}, outcome);', 'Error = !outcome.NoCommitConfirmed',
+                                                      'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                                                      'field.EditVersion = EditConcurrency.Capture(_db, connection, '
+                                                      'EditConcurrency.NativeField, fieldId);',
+                                                      'Ok = true, NativeFieldEdit = field, EditVersion = field.EditVersion'],
+ 'Area11.Desktop/ViewModels/NativeFieldsViewModel.cs': ['private bool _saving;',
+                                                        'private bool _needsReload;\n    private string? _reviewStatus;',
+                                                        'if (_saving || (value is not null && !Fields.Contains(value))) return;',
+                                                        'if (_needsReload) return false;', 'if (_saving) return;', '_selected = null;',
+                                                        '_lastLoadSucceeded = false;', 'Fields.Clear();',
+                                                        '_services.NativeFields.PrepareRequiredEdit(_user, selected.Id, '
+                                                        'selected.EditVersion)',
+                                                        'if (!prepared.Ok || prepared.Value is not { } field)',
+                                                        'if (!required && field.Required && field.Critical && field.SafeRequired)',
+                                                        'MessageBoxResult.No', 'if (answer != MessageBoxResult.Yes) return;',
+                                                        '_services.NativeFields.SetRequiredChecked(_user, field.Id, required, confirmed, '
+                                                        'field.EditVersion)',
+                                                        'if (!result.NoCommitConfirmed) RequireReview(result.Error ??',
+                                                        'acknowledged = true;', 'saved?.EditVersion is null', 'saved.Id != field.Id',
+                                                        '_selected = saved;', 'Fields[index] = saved;',
+                                                        'if (!ReferenceEquals(_selected, saved) || !Fields.Contains(saved) || '
+                                                        'saved.Required != required)',
+                                                        'RequireReview(acknowledged ?', 'finally { _saving = false; }'],
+ 'Area11.Core/Utils/ServiceResult.cs': ['[System.Text.Json.Serialization.JsonIgnore]\n'
+                                        '    public Area11.Core.Models.FormFieldDefinition? NativeFieldEdit { get; init; }'],
+ 'Area11.Desktop/Views/NativeFieldsView.xaml': ['Content="Refresh Fields" Command="{Binding RefreshCommand}"'],
+ 'Area11.Desktop/Views/NativeFieldsView.xaml.cs': ['Loaded += (_, _) => { (DataContext as NativeFieldsViewModel)?.RefreshAccess(); '
+                                                   'accessTimer.Start(); };']}
+    for name, tokens in contracts.items():
+        text = (DOTNET / name).read_text()
+        for token in tokens:
+            if token not in text: FAILURES.append('Native field: ' + name + ' missing ' + token)
+    core = (DOTNET / 'Area11.Core/Services/NativeFieldPolicyService.cs').read_text()
+    write = core.split('public ServiceResult SetRequired(',1)[1].split('private FormFieldDefinition CaptureEdit(',1)[0]
+    positions = [write.find(t) for t in ('OwnerAccess.Require(', 'EditConcurrency.Require(', 'if (field.Required == required)', 'if (overriding && !confirmedRisk)', 'UPDATE form_field_definitions', '_audit.Record(', '}, outcome);')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Native owner/CAS/no-op/risk/write/audit/outcome order')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/NativeFieldsViewModel.cs').read_text()
+    change = vm.split('private void Change(bool required)',1)[1]
+    positions = [change.find(t) for t in ('_saving = true;', 'PrepareRequiredEdit(', 'MessageBox.Show(', 'SetRequiredChecked(', 'acknowledged = true;', 'Fields[index] = saved;', 'if (!ReferenceEquals(_selected, saved)')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Native prepare/modal/write/ack/callback/verdict order')
+    for token in ('Refresh();', '.List(', 'Fields.Clear()'):
+        if token in change: FAILURES.append('Native change must not fresh-rebase all loaded rows: ' + token)
+    clear = vm.split('private void ClearFields()',1)[1].split('public void Refresh()',1)[0]
+    if not 0 <= clear.find('_selected = null;') < clear.find('Fields.Clear();'): FAILURES.append('Native backing selection must invalidate before callback')
+    review = vm.split('private void RequireReview(string message)',1)[1].split('private void Change(',1)[0]
+    for token in ('_needsReload = true;', '_lastLoadSucceeded = false;', '_selected = null;', '_reviewStatus = _statusText = message;', 'catch (Exception exception)'):
+        if token not in review: FAILURES.append('Native persistent review boundary missing ' + token)
+    if not 0 <= review.find('_reviewStatus = _statusText = message;') < review.find('OnPropertyChanged('): FAILURES.append('Native review status must be consumed before callbacks')
+    if 'StatusText = _reviewStatus ??' not in change: FAILURES.append('Native blocked click must preserve the last observed outcome')
+    tests = (DOTNET / 'Area11.Tests/NativeFieldOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 21: FAILURES.append('Native field needs 21 additive C# cases')
+    REPORT.append('P5.1 native preference:checked loaded-baseline prepare before risk modal/recheck at write,observed exact row and UI invalidation;21 C# cases UNRUN;not WPF/provider/whole Settings proof')
+
+
+def check_windows_v1361_regressions() -> None:
+    """Owner's two real failures: legal risk fixture and global-clock test isolation;not execution."""
+    tests = DOTNET / 'Area11.Tests'
+    collection = (tests / 'TimeCollection.cs').read_text()
+    if '[CollectionDefinition("Time", DisableParallelization = true)]' not in collection:
+        FAILURES.append('Clock-mutating Time collection must not overlap any other collection')
+    for path in tests.glob('*.cs'):
+        text = path.read_text()
+        if re.search(r'TimeSource\.(?:Probe\s*=|Reset\(|TrySync\(|StartBackgroundSync\()', text):
+            if '[Collection("Time")]' not in text:
+                FAILURES.append('Global-clock mutator lacks isolated Time collection: ' + path.name)
+    for name in ('TimeSourceTests', 'TimeCorrectionTests'):
+        text = (tests / (name + '.cs')).read_text()
+        if 'public void Dispose() => TimeSource.Reset();' not in text:
+            FAILURES.append('Clock tests must restore shared time: ' + name)
+    native = (tests / 'NativeFieldOutcomeTests.cs').read_text()
+    body = native.split('public void AnyPersistedMetadataChangeConflictsBeforePromptAndAtWrite(',1)[1].split('    [Fact]',1)[0]
+    for token in ('if (column == "required")', 'p.SetRequired(TestData.Owner, f.Id, false, true, f.EditVersion)',
+                  'Assert.True(changed.Ok, changed.Error);', 'Assert.False(Field(p).Required);',
+                  'Assert.Equal(TestData.SeedOwnerName, Field(p).OverrideAcknowledgedBy);',
+                  'Assert.NotNull(Field(p).OverrideAcknowledgedAt);',
+                  'Assert.False(p.PrepareRequiredEdit(TestData.Owner, f.Id, f.EditVersion).Ok);',
+                  'NoCommit(p.SetRequiredChecked(TestData.Owner, f.Id, false, true, f.EditVersion)); Assert.Equal(before, Audits(t));'):
+        if token not in body: FAILURES.append('Native stale-baseline setup/assertion missing: ' + token)
+    if not 0 <= body.find('p.SetRequired(') < body.find('var before = Audits(t);') < body.find('p.PrepareRequiredEdit('):
+        FAILURES.append('Native fixture audit baseline must follow the legitimate acknowledged writer')
+    stock = (tests / 'StockPostingIntegrityTests.cs').read_text()
+    for token in ('long outCash = 4000', 'Assert.Equal(outCash, drawer.SupplierCashOutPaisa);',
+                  'Assert.Equal(500000 - outCash + inCash, drawer.ExpectedPaisa);',
+                  'f.Reconcile(36000, 40);'):
+        if token not in stock: FAILURES.append('Do not relax stock/drawer reconciliation: ' + token)
+    REPORT.append('Owner v0.136.1:legal acknowledged required-field fixture;Time collection isolated from other collections;4000 drawer assertion retained. Source only;3397-case Windows rerun pending')
+
+
+def check_product_update_tx_build_contract() -> None:
+    """Narrow source regression for actual owner CS0411,not a generic type checker."""
+    source = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
+    body = source.split('    public ServiceResult Update(User actor,',1)[1].split('    /// <summary>Soft delete only',1)[0]
+    for token in ('_db.Tx<object?>(connection =>',
+                  'if (sets.Count == 0 && patch.CategoryTagIds is null)\n                {\n                    return null;\n                }',
+                  '                return null;\n            }, outcome);'):
+        if token not in body: FAILURES.append('Product.Update CS0411 regression: missing ' + token)
+    if 'return;' in body: FAILURES.append('Observed generic Product.Update callback cannot use a void return')
+    REPORT.append('Owner v0.134.0 CS0411:Product.Update uses explicit object? Tx and valued no-op/final returns;owner v0.136.0 Core Debug compiled;runtime tests still pending')
+
+
+
+def check_custom_definition_update_outcomes():
+    """Bounded existing definition update source,not .NET/provider/session/WPF proof."""
+    contracts = {'Area11.Core/Services/CustomFieldService.cs': ['return _db.Tx<ServiceResult>(connection =>', 'var outcome = new TransactionOutcome();',
+                                                'Error = outcome.NoCommitConfirmed ? error',
+                                                'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                                                'EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);',
+                                                'var owner = OwnerAccess.Require(_db, connection, user);',
+                                                'throw new ValidationException(entityProblem);',
+                                                'var saved = CaptureDefinitionEdit(connection, field.Entity, fieldId);',
+                                                'Ok = true, CustomDefinitionEdit = saved, EditVersion = saved.EditVersion',
+                                                'Warnings = typeChanged && anyValues', '}, outcome);',
+                                                'public ServiceResult UpdateChecked(', 'if (expected is null) return new ServiceResult',
+                                                'return Update(user, fieldId, label, type, optionsText, required, helpText, expected);',
+                                                'FROM custom_fields WHERE entity = @entity ORDER BY sort, id;',
+                                                'EditConcurrency.AttachDefinitions(_db, connection, entity, fields);'],
+ 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs': ['private readonly PostingAttemptGuard _definitionUpdate = new();',
+                                                        'RefreshCommand = new RelayCommand(Refresh);',
+                                                        'if (_savingDefinitionUpdate || !_definitionUpdate.Ready) return;',
+                                                        'if (_savingDefinitionUpdate || !_definitionUpdate.Ready) return false;',
+                                                        'if (_editingId > 0) { SaveExisting(); return; }',
+                                                        "The form's fields or order changed. Refresh and review before saving this edit.",
+                                                        'if (!_definitionUpdate.TryBegin()) return;',
+                                                        '_services.CustomFields.UpdateChecked(_user, _editingId, LabelText,',
+                                                        'SelectedType.Key, OptionsText, Required, HelpText, selected.Field.EditVersion)',
+                                                        '_definitionUpdate.ObserveFailure(result);',
+                                                        '_definitionUpdate.AcknowledgeCommit();',
+                                                        '_labelText = _optionsText = _helpText = string.Empty;', 'saved.FieldId != fieldId',
+                                                        'saved.Entity != SelectedTab.Entity', 'ReplaceRows(rows, 0);',
+                                                        'NotifyConsumedEditor();',
+                                                        '!CustomFieldDefinitionState.Matches(row.Field, rows[index])',
+                                                        '!ReferenceEquals(row.Field.EditVersion, rows[index].EditVersion)',
+                                                        '_definitionUpdate.CompleteReset();', '_definitionUpdate.ObserveException();',
+                                                        'InvalidateUpdate(_definitionUpdate.WasAcknowledged',
+                                                        'finally { _savingDefinitionUpdate = false; }',
+                                                        '_canManage = _lastLoadSucceeded = false;', '_statusText = message;'],
+ 'Area11.Desktop/Views/CustomFieldsView.xaml': ['Content="Refresh fields" Command="{Binding RefreshCommand}"'],
+ 'Area11.Core/Models/CustomDefinitionEditForm.cs': ['private readonly List<CustomField> _fields;',
+                                                    '_fields = fields.Select(Copy).ToList();',
+                                                    'public IReadOnlyList<CustomField> Fields => '
+                                                    '_fields.Select(Copy).ToList().AsReadOnly();',
+                                                    'CreatedAt = field.CreatedAt, EditVersion = field.EditVersion'],
+ 'Area11.Core/Utils/ServiceResult.cs': ['[System.Text.Json.Serialization.JsonIgnore]\n'
+                                        '    public Area11.Core.Models.CustomDefinitionEditForm? CustomDefinitionEdit { get; init; }']}
+    for name, tokens in contracts.items():
+        text = (DOTNET / name).read_text()
+        for token in tokens:
+            if token not in text: FAILURES.append('Custom definition Update: missing ' + token)
+    source = (DOTNET / 'Area11.Core/Services/CustomFieldService.cs').read_text()
+    core = source.split('    public ServiceResult Update(',1)[1].split('    /// <summary>Desktop checked door',1)[0]
+    positions = [core.find(t) for t in ('return _db.Tx<ServiceResult>(', 'OwnerAccess.Require(', 'EditConcurrency.Require(', 'var field = ReadField(', 'UPDATE custom_fields', '_audit.Record(', 'CaptureDefinitionEdit(', '}, outcome);')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Custom definition transactional owner/CAS/write/audit/exact handoff ordering')
+    if 'return Refuse(' in core.split('return _db.Tx<ServiceResult>(',1)[-1].split('}, outcome);',1)[0]: FAILURES.append('Definition in-Tx refusals must throw for confirmed rollback')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs').read_text()
+    ui = vm.split('private void SaveExisting()',1)[1].split('private void NotifyConsumedEditor()',1)[0]
+    positions = [ui.find(t) for t in ('_definitionUpdate.TryBegin()', '_savingDefinitionUpdate = true;', 'UpdateChecked(', '_definitionUpdate.AcknowledgeCommit();', '_editingId = 0;', '_labelText = _optionsText = _helpText = string.Empty;', 'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();', 'SetStatus("SAVED.', 'if (_editingId != 0', '_definitionUpdate.CompleteReset();')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Custom definition Update acknowledgement/consume/callback/verdict/reset ordering')
+    for token in ('RefreshAccess();', 'Load();', '.List(', 'FinishWrite('):
+        if token in ui: FAILURES.append('Existing definition save must not fresh-rebase: ' + token)
+    if vm.count('_definitionUpdate =') != 1 or vm.count('_definitionUpdate.CompleteReset();') != 4: FAILURES.append('Definition guard must survive Refresh/new/tab/regrant after unknown or ack callback failure')
+    refresh = vm.split('public bool RefreshAccess()',1)[1].split('private void ClearManager(',1)[0]
+    for token in ('if (_editingId > 0)', 'return false; // Never renew an opened editor'):
+        if token not in refresh: FAILURES.append('Definition neighbor-change pre-read must not silently renew baseline')
+    invalid = vm.split('private void InvalidateUpdate(',1)[1].split('private void MoveUp()',1)[0]
+    if not 0 <= invalid.find('_statusText = message;') < invalid.find('Fields.Clear();'): FAILURES.append('Definition blocked status and backing identity must invalidate before callbacks')
+    tests = (DOTNET / 'Area11.Tests/CustomDefinitionUpdateOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 26: FAILURES.append('Definition Update needs26 additive C# cases')
+    REPORT.append('P5.1 existing custom definition Update:observed checked Tx/exact detached entity receipt;no pre-save/timer rebase,persistent local ack/input/callback guard;26 C# cases UNRUN,not Add/Move/Toggle/whole Settings or runtime proof')
+
+
+
+def check_custom_definition_active_outcomes():
+    """Existing On/Off checked outcome and shared UI latch;lexical,not runtime certification."""
+    contracts = {'Area11.Core/Services/CustomFieldService.cs': ['var outcome = new TransactionOutcome();', 'Error = outcome.NoCommitConfirmed ? error',
+                                                'NoCommitConfirmed = outcome.NoCommitConfirmed',
+                                                'return _db.Tx<ServiceResult>(connection =>',
+                                                'var owner = OwnerAccess.Require(_db, connection, user);',
+                                                'EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);',
+                                                'if (field.Active == active)', 'return SavedActiveEdit(connection, field.Entity, fieldId);',
+                                                'UPDATE custom_fields SET active = @active WHERE id = @id;',
+                                                'active ? "custom_field_on" : "custom_field_off"', '}, outcome);',
+                                                'public ServiceResult SetActiveChecked(', 'if (expected is null) return new ServiceResult',
+                                                'return SetActive(user, fieldId, active, expected);',
+                                                'var saved = CaptureDefinitionEdit(connection, entity, fieldId);',
+                                                'return new ServiceResult { Ok = true, CustomDefinitionEdit = saved, EditVersion = '
+                                                'saved.EditVersion };'],
+ 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs': ['if (_savingDefinitionUpdate || !_definitionUpdate.Ready) return;',
+                                                        'selected.Field.Id != _editingId', 'selected.Field.Entity != SelectedTab.Entity',
+                                                        'var active = !selected.Field.Active;',
+                                                        'if (!_definitionUpdate.TryBegin()) return;',
+                                                        '_services.CustomFields.SetActiveChecked(_user, fieldId, active, '
+                                                        'selected.Field.EditVersion)',
+                                                        '_definitionUpdate.ObserveFailure(result);',
+                                                        '_definitionUpdate.AcknowledgeCommit();',
+                                                        '_labelText = _optionsText = _helpText = string.Empty;', 'saved.FieldId != fieldId',
+                                                        'saved.Entity != entity', 'SelectedTab.Entity != entity', 'target.Active != active',
+                                                        'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();',
+                                                        '!CustomFieldDefinitionState.Matches(row.Field, rows[index])',
+                                                        '!ReferenceEquals(row.Field.EditVersion, rows[index].EditVersion)',
+                                                        '_definitionUpdate.CompleteReset();', '_definitionUpdate.ObserveException();',
+                                                        'InvalidateUpdate(_definitionUpdate.WasAcknowledged',
+                                                        'finally { _savingDefinitionUpdate = false; }']}
+    full = (DOTNET / 'Area11.Core/Services/CustomFieldService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs').read_text()
+    core = full.split('    public ServiceResult SetActive(',1)[-1].split('    /// <summary>Moves a field',1)[0]
+    ui = vm.split('    private void ToggleActive()',1)[-1].split('    private void UseSuggestion(',1)[0]
+    for name, tokens in contracts.items():
+        body = core if 'Services/CustomFieldService' in name else ui
+        for token in tokens:
+            if token not in body: FAILURES.append('Custom definition On/Off missing ' + token)
+    positions = [core.find(t) for t in ('return _db.Tx<ServiceResult>(', 'OwnerAccess.Require(', 'EditConcurrency.Require(', 'if (field.Active == active)', 'UPDATE custom_fields', '_audit.Record(', '}, outcome);')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('On/Off owner/CAS/no-op/write/audit/outcome ordering')
+    if core.count('return SavedActiveEdit(connection, field.Entity, fieldId);') != 2: FAILURES.append('On/Off no-op and changed return both need exact saved entity receipt')
+    positions = [ui.find(t) for t in ('var active = !selected.Field.Active;', '_definitionUpdate.TryBegin()', '_savingDefinitionUpdate = true;', 'SetActiveChecked(', '_definitionUpdate.AcknowledgeCommit();', '_editingId = 0;', '_labelText = _optionsText = _helpText = string.Empty;', 'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();', 'SetStatus(active ?', 'if (_editingId != 0', '_definitionUpdate.CompleteReset();')]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('On/Off pinned intent/write/ack/input consumption/callback/verdict/reset order')
+    # Exclude comments from calls:the old FinishWrite path is only explained,not executed.
+    calls = re.sub(r'//[^\n]*', '', ui)
+    for token in ('RefreshAccess(', 'FinishWrite(', 'Load(', '.List('):
+        if token in calls: FAILURES.append('On/Off cannot refresh/rebase/reload after write: ' + token)
+    if vm.count('_definitionUpdate =') != 1 or vm.count('_definitionUpdate.CompleteReset();') != 4: FAILURES.append('Update and On/Off must share retained guard,release only after their own verdicts')
+    for signature in ('private void Load()', 'public bool RefreshAccess()'):
+        body = vm.split(signature,1)[-1].split('\n    }',1)[0]
+        if 'if (_savingDefinitionUpdate || !_definitionUpdate.Ready)' not in body: FAILURES.append('Refresh must not release uncertain shared definition guard')
+    tests = (DOTNET / 'Area11.Tests/CustomDefinitionActiveOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 24: FAILURES.append('On/Off requires24 additive written C# cases')
+    REPORT.append('P5.1 CustomField On/Off:observed checked assignment/current owner+entityCAS before no-op,exact defensive entity receipt,shared persistent Update/OnOff guard;24 C# cases UNRUN,not Add/Move/whole Settings/provider/WPF proof')
+
+
+def check_custom_definition_add_outcomes():
+    """Bounded Add outcome/receipt/UI source contracts; not C#/provider/WPF execution."""
+    core = (DOTNET / 'Area11.Core/Services/CustomFieldService.cs').read_text().split('    public ServiceResult<CustomField> Add(', 1)[1].split('    /// <summary>\n    /// Changes the wording', 1)[0]
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs').read_text()
+    ui = vm.split('    private void SaveNew()', 1)[1].split('    private void SaveExisting()', 1)[0]
+    core_tokens = [
+        'var outcome = new TransactionOutcome();', 'Error = outcome.NoCommitConfirmed ? error',
+        'NoCommitConfirmed = outcome.NoCommitConfirmed', 'FieldGovernance.DefinitionError(',
+        'return _db.Tx<ServiceResult<CustomField>>(connection =>', 'var owner = OwnerAccess.Require(_db, connection, user);',
+        'throw new ValidationException(', 'LabelExists(connection, key, cleanLabel, exceptId: 0)',
+        'SELECT IFNULL(MAX(sort), 0) + 1', 'INSERT INTO custom_fields(', 'at = Clock.Now()',
+        'FieldGovernance.KeyFor(key, id)', 'UPDATE custom_fields SET field_key = @fieldKey WHERE id = @id;',
+        '_audit.Record(connection, owner, Modules.Settings, "custom_field_add"',
+        'var saved = CaptureDefinitionEdit(connection, key, id);',
+        'Ok = true, Value = saved.Fields.Single(field => field.Id == id)',
+        'CustomDefinitionEdit = saved, EditVersion = saved.EditVersion', '}, outcome);']
+    ui_tokens = [
+        'if (_savingDefinitionUpdate || !_definitionUpdate.Ready) return;',
+        'if (!_lastLoadSucceeded || !CanManage || _editingId != 0 || _selectedField is not null || IsEditing)',
+        'var entity = SelectedTab.Entity;', 'if (!_definitionUpdate.TryBegin()) return;',
+        '_savingDefinitionUpdate = true;', '_services.CustomFields.Add(_user, entity, LabelText,',
+        '_definitionUpdate.ObserveFailure(result);', '_definitionUpdate.AcknowledgeCommit();',
+        '_labelText = _optionsText = _helpText = string.Empty;', 'saved.FieldId != created.Id',
+        'saved.Entity != entity', 'SelectedTab.Entity != entity', '!CustomFieldDefinitionState.Matches(created, target)',
+        '!ReferenceEquals(created.EditVersion, target.EditVersion)', 'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();',
+        '!CustomFieldDefinitionState.Matches(row.Field, rows[index])',
+        '!ReferenceEquals(row.Field.EditVersion, rows[index].EditVersion)',
+        '_definitionUpdate.CompleteReset();', '_definitionUpdate.ObserveException();',
+        'InvalidateUpdate(_definitionUpdate.WasAcknowledged', 'finally { _savingDefinitionUpdate = false; }']
+    for body, tokens, label in ((core, core_tokens, 'Core'), (ui, ui_tokens, 'UI')):
+        for token in tokens:
+            if token not in body: FAILURES.append('Custom definition Add ' + label + ' missing ' + token)
+    order = [core.find(t) for t in ('return _db.Tx<ServiceResult<CustomField>>(', 'OwnerAccess.Require(', 'LabelExists(', 'SELECT IFNULL(MAX(sort)', 'INSERT INTO custom_fields(', 'FieldGovernance.KeyFor(', 'UPDATE custom_fields', '_audit.Record(', 'CaptureDefinitionEdit(', '}, outcome);')]
+    if min(order) < 0 or order != sorted(order): FAILURES.append('Add Owner/duplicate/append/key/audit/exact receipt/outcome order')
+    work = core.split('return _db.Tx<ServiceResult<CustomField>>(',1)[-1].split('}, outcome);',1)[0]
+    if 'return Refuse(' in work or 'new CustomField' in work: FAILURES.append('Add must throw in-Tx refusal and read exact stored row, not fabricate receipt')
+    if core.count('Clock.Now()') != 1: FAILURES.append('Add must return stored timestamp, not read clock twice')
+    order = [ui.find(t) for t in ('var entity = SelectedTab.Entity;', '_definitionUpdate.TryBegin()', '_savingDefinitionUpdate = true;', '_services.CustomFields.Add(', '_definitionUpdate.AcknowledgeCommit();', '_editingId = 0;', '_labelText = _optionsText = _helpText = string.Empty;', 'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();', 'SetStatus("SAVED.', 'if (_editingId != 0', '_definitionUpdate.CompleteReset();')]
+    if min(order) < 0 or order != sorted(order): FAILURES.append('Add pinned entity/write/ack/input consumption/callback/verdict/reset order')
+    calls = re.sub(r'//[^\n]*', '', ui)
+    for forbidden in ('RefreshAccess(', 'Load(', 'FinishWrite(', '.List(', 'ServiceResult.Success(', 'ServiceResult.Fail('):
+        if forbidden in calls: FAILURES.append('Add cannot reload/rebase/discard typed service outcome: ' + forbidden)
+    if vm.count('_definitionUpdate =') != 1 or vm.count('_definitionUpdate.CompleteReset();') != 4:
+        FAILURES.append('Add/Update/OnOff must share persistent guard and release only after their own complete verdict')
+    tests = (DOTNET / 'Area11.Tests/CustomDefinitionAddOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 35: FAILURES.append('Add needs35 additive C# cases')
+    REPORT.append('P5.1 CustomField Add:observed Tx/current owner+duplicate validation/exact stored row+entity receipt;shared UI guard/ack before consume and callbacks;35 additive C# cases UNRUN,not Move/durable identity/provider/WPF proof')
+
+
+def check_custom_definition_move_outcomes():
+    """Bounded whole-entity Move outcome/UI source checks, not .NET/provider/WPF proof."""
+    full = (DOTNET / 'Area11.Core/Services/CustomFieldService.cs').read_text()
+    core = full.split('    public ServiceResult Move(', 1)[1].split('    public ServiceResult<ExtraFieldsSnapshot> EditorSnapshot(', 1)[0]
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/CustomFieldsViewModel.cs').read_text()
+    ui = vm.split('    private void Move(int direction)', 1)[1].split('    private void ToggleActive()', 1)[0]
+    core_tokens = [
+        'var outcome = new TransactionOutcome();', 'Error = outcome.NoCommitConfirmed ? error',
+        'NoCommitConfirmed = outcome.NoCommitConfirmed', 'direction is not (-1 or 1)',
+        'return _db.Tx<ServiceResult>(connection =>', 'var owner = OwnerAccess.Require(_db, connection, user);',
+        'EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);',
+        'throw new ValidationException("That field is not in the list any more.");',
+        'ORDER BY sort, id;', 'var target = index + direction;', 'throw new ValidationException(direction < 0',
+        '(ordered[index], ordered[target]) = (ordered[target], ordered[index]);',
+        'for (var position = 0; position < ordered.Count; position++)',
+        'UPDATE custom_fields SET sort = @sort WHERE id = @id;',
+        'sort = position + 1, id = ordered[position].Id',
+        '_audit.Record(connection, owner, Modules.Settings, "custom_field_order"',
+        'var saved = CaptureDefinitionEdit(connection, field.Entity, fieldId);',
+        'return new ServiceResult { Ok = true, CustomDefinitionEdit = saved, EditVersion = saved.EditVersion };',
+        '}, outcome);', 'public ServiceResult MoveChecked(', 'if (expected is null) return new ServiceResult',
+        'return Move(user, fieldId, direction, expected);']
+    ui_tokens = [
+        'if (_savingDefinitionUpdate || !_definitionUpdate.Ready) return;',
+        'selected.Field.Id != _editingId', 'selected.Field.Entity != SelectedTab.Entity',
+        'var fieldId = selected.Field.Id;', 'var entity = selected.Field.Entity;',
+        'var expectedSort = Fields.IndexOf(selected) + direction + 1;',
+        'if (!_definitionUpdate.TryBegin()) return;', '_savingDefinitionUpdate = true;',
+        '_services.CustomFields.MoveChecked(_user, fieldId, direction, selected.Field.EditVersion)',
+        '_definitionUpdate.ObserveFailure(result);', '_definitionUpdate.AcknowledgeCommit();',
+        '_labelText = _optionsText = _helpText = string.Empty;', 'saved.FieldId != fieldId', 'saved.Entity != entity',
+        'SelectedTab.Entity != entity', 'target.Sort != expectedSort', 'field.Entity != entity || field.EditVersion is null',
+        'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();', '!CustomFieldDefinitionState.Matches(row.Field, rows[index])',
+        '!ReferenceEquals(row.Field.EditVersion, rows[index].EditVersion)', '_definitionUpdate.CompleteReset();',
+        '_definitionUpdate.ObserveException();', 'InvalidateUpdate(_definitionUpdate.WasAcknowledged',
+        'finally { _savingDefinitionUpdate = false; }']
+    for body, tokens, label in ((core, core_tokens, 'Core'), (ui, ui_tokens, 'UI')):
+        for token in tokens:
+            if token not in body: FAILURES.append('Custom definition Move ' + label + ' missing ' + token)
+    order = [core.find(t) for t in ('return _db.Tx<ServiceResult>(', 'OwnerAccess.Require(', 'EditConcurrency.Require(', 'var field = ReadField(', 'var ordered =', 'var target =', 'if (index < 0', '(ordered[index], ordered[target])', 'for (var position', 'UPDATE custom_fields', '_audit.Record(', 'CaptureDefinitionEdit(', '}, outcome);')]
+    if min(order) < 0 or order != sorted(order): FAILURES.append('Move owner/CAS/boundary/full renumber/audit/receipt/outcome order')
+    work = core.split('return _db.Tx<ServiceResult>(', 1)[-1].split('}, outcome);', 1)[0]
+    if 'return Refuse(' in work or '.Fail(' in work: FAILURES.append('Move in-Tx refusal must roll back before known retry')
+    order = [ui.find(t) for t in ('var fieldId =', 'var entity =', 'var expectedSort =', '_definitionUpdate.TryBegin()', '_savingDefinitionUpdate = true;', 'MoveChecked(', '_definitionUpdate.AcknowledgeCommit();', '_editingId = 0;', '_labelText = _optionsText = _helpText = string.Empty;', 'ReplaceRows(rows, 0);', 'NotifyConsumedEditor();', 'SetStatus("SAVED.', 'if (_editingId != 0', '_definitionUpdate.CompleteReset();')]
+    if min(order) < 0 or order != sorted(order): FAILURES.append('Move pinned intent/ack/consume/callback/verdict/reset order')
+    calls = re.sub(r'//[^\n]*', '', ui)
+    for forbidden in ('RefreshAccess(', 'Load(', '.List(', 'FinishWrite(', '.CustomFields.Move('):
+        if forbidden in calls: FAILURES.append('Move cannot rebase/reload or bypass checked door: ' + forbidden)
+    if vm.count('_definitionUpdate =') != 1 or vm.count('_definitionUpdate.CompleteReset();') != 4:
+        FAILURES.append('All four definition writes must share the retained guard with four complete verdicts')
+    if 'FinishWrite(' in vm: FAILURES.append('Obsolete definition post-write reload must not remain')
+    tests = (DOTNET / 'Area11.Tests/CustomDefinitionMoveOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 39: FAILURES.append('Move needs39 additive source cases')
+    REPORT.append('P5.1 CustomField Move:observed checked whole-entity CAS before bounds/full renumber,exact defensive receipt;shared guard/pinned destination/ack before input and callbacks;39 additive cases UNRUN,not remaining Settings/provider/WPF/durable identity proof')
+
+
+def check_counter_autoprint_edit():
+    """Loaded print-choice lexical boundary only; not WPF/provider/Windows proof."""
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    body = vm.split('    public bool AutoPrint\n', 1)[1].split('    public string TenderedText', 1)[0]
+    tokens = [
+        'set => SaveAutoPrintChoice(value);',
+        'public bool CanEditAutoPrint => _autoPrintEdit is not null && !_autoPrintNeedsReview;',
+        'public bool CanReadAutoPrint => _autoPrintAttempt.Ready || (_autoPrintEdit is not null && !_autoPrintNeedsReview);',
+        'if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;',
+        '_savingAutoPrint = true;', 'var access = CheckAutoPrintAccess();',
+        '_services.Settings.LoadEditForm(_user, new[] { "printer.autoPrint" })',
+        '_autoPrintEdit = loaded.Ok ? loaded.Value : null;',
+        '_autoPrint = _autoPrintEdit?.GetBool("printer.autoPrint", true) ?? false;',
+        'if (!CanEditAutoPrint || _autoPrintEdit is not { } form)',
+        'if (wanted == _autoPrint) return;', 'if (!_autoPrintAttempt.TryBegin()) return;',
+        'var saved = access.Ok ? _services.Settings.SaveEditForm(',
+        'new Dictionary<string, object?> { ["printer.autoPrint"] = wanted }, _user, form)',
+        'new ServiceResult { Error = access.Error, NoCommitConfirmed = true }',
+        '_autoPrintAttempt.ObserveFailure(saved);', 'if (!_autoPrintAttempt.Ready)',
+        '_autoPrintNeedsReview = true;', '_autoPrintAttempt.AcknowledgeCommit();',
+        'var receipt = saved.SettingsEdit;',
+        'receipt is null || receipt.GetRaw("printer.autoPrint") != (wanted ? "true" : "false")',
+        '_autoPrintEdit = receipt;', '_autoPrint = wanted;', '_autoPrintNeedsReview = false;',
+        '_autoPrintHint = string.Empty;', 'NotifyAutoPrintChoice();',
+        '!ReferenceEquals(_autoPrintEdit, receipt) || _autoPrint != wanted || _autoPrintNeedsReview || _autoPrintHint.Length != 0',
+        '_autoPrintAttempt.CompleteReset();', '_autoPrintAttempt.ObserveException();',
+        'InvalidateAutoPrintChoice(_autoPrintAttempt.WasAcknowledged',
+        'finally { _savingAutoPrint = false; }',
+        'private ServiceResult CheckAutoPrintAccess() => _services.CheckInteractiveSession()',
+        '? _services.Sales.CheckPostingAccess(_user)',
+        'OnPropertyChanged(nameof(AutoPrint));', 'RefreshAutoPrintCommand.RaiseCanExecuteChanged();',
+        '_autoPrint = false;', '_autoPrintEdit = null;', '_autoPrintHint = message;'
+    ]
+    for token in tokens:
+        if token not in body: FAILURES.append('Counter print-choice missing: ' + token)
+    if body.count('if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;') != 2:
+        FAILURES.append('Counter print read and save both need reentrancy/retained-outcome guards')
+    if body.count('var access = CheckAutoPrintAccess();') != 2:
+        FAILURES.append('Counter print read and save each need current session/POS access')
+    for forbidden in ('LoadLookups(', 'RefreshCounter(', 'EnsureCounterAccess(', 'Recalculate(', 'Cart.Clear('):
+        if forbidden in body: FAILURES.append('Preference-only lifecycle must not change cart/access restoration: ' + forbidden)
+    save = body.split('    private void SaveAutoPrintChoice(', 1)[1].split('    private ServiceResult CheckAutoPrintAccess()', 1)[0]
+    order = [save.find(t) for t in (
+        'if (_savingAutoPrint', 'if (!CanEditAutoPrint', 'if (!_autoPrintAttempt.TryBegin()',
+        '_savingAutoPrint = true;', 'CheckAutoPrintAccess()', 'SaveEditForm(', 'if (!saved.Ok)',
+        '_autoPrintAttempt.AcknowledgeCommit();', 'var receipt = saved.SettingsEdit;',
+        '_autoPrintEdit = receipt;', '_autoPrint = wanted;', 'SetStatus(wanted',
+        '!ReferenceEquals(_autoPrintEdit, receipt)', '_autoPrintAttempt.CompleteReset();')]
+    if min(order) < 0 or order != sorted(order): FAILURES.append('Counter print-choice loaded/guard/access/write/ack/receipt/handoff/reset order')
+    for token in ('Settings.Set(', 'SetProperty(', 'LoadAutoPrintChoice(', 'LoadLookups(', 'RefreshCounter(', 'EnsureCounterAccess(', 'Recalculate(', 'Cart.Clear(', 'Print('):
+        if token in save.replace('// Use the originally displayed baseline. Do not SetProperty or reload before the write.', ''):
+            FAILURES.append('Counter print save may not rebase or touch cart/printing: ' + token)
+    if vm.count('_autoPrintAttempt =') != 1 or vm.count('_autoPrintAttempt.CompleteReset();') != 1:
+        FAILURES.append('Counter print guard must be retained until the one complete handoff')
+    if vm.count('LoadAutoPrintChoice(') != 3: FAILURES.append('Only constructor and explicit print reader may load print baseline')
+    if '_services.Settings.GetBool("printer.autoPrint"' in vm: FAILURES.append('Counter choice must not read stale cache')
+    xaml = (DOTNET / 'Area11.Desktop/Views/PosView.xaml').read_text()
+    for token in ('IsChecked="{Binding AutoPrint, Mode=TwoWay}"', 'IsEnabled="{Binding CanEditAutoPrint}"',
+                  'Command="{Binding RefreshAutoPrintCommand}"', 'Text="{Binding AutoPrintHint}"', 'ToolTipService.ShowOnDisabled="True"'):
+        if token not in xaml: FAILURES.append('Counter print-choice UI missing: ' + token)
+    tests = (DOTNET / 'Area11.Tests/CounterAutoPrintEditTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 24: FAILURES.append('Counter print requires24 additive written C# cases')
+    REPORT.append('P5.1 Counter autoPrint:DB-loaded single-key CAS/current POS+session,exact receipt before local display,known refusal retains choice;unknown fail-closed retained guard,preference-only read;24 C# cases UNRUN,not WPF/provider/registry/whole5.1 proof')
+
+
+def check_startup_registry_outcomes():
+    """Exact-value snapshots/conditional compensation lexical contracts, not Windows/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Startup registry ' + label + ': missing ' + token)
+    def ordered(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Startup registry order: ' + label)
+    service = (DOTNET / 'Area11.Core/Services/StartupService.cs').read_text()
+    checked = service.split('    public ServiceResult SetModeChecked(', 1)[1].split('    private static bool HasCommand(', 1)[0]
+    need(checked, ['if (expected is null)', '_settings.CheckStartupEdit(actor, expected)',
+         '_machine is not ICheckedAutoStartStore machine || _userStore is not ICheckedAutoStartStore user',
+         'desired = clean == Manual ? AutoStartEntry.Missing : AutoStartEntry.Command(exePath);',
+         'machineBefore = machine.Capture();', 'userBefore = user.Capture();',
+         'var machineAttempted = false;', 'var userAttempted = false;',
+         'var settingsStarted = false;', 'var settingsSaved = false;',
+         'machineAttempted = true;', 'machine.Replace(machineBefore, machineTarget);',
+         'clean != Manual && IsAccessRefusal(exception)',
+         'if (machineBefore.IsPresent || !machine.Capture().Matches(machineBefore)) throw;',
+         'machineTarget = machineBefore;', 'userTarget = desired;', 'userAttempted = true;',
+         'user.Replace(userBefore, userTarget);',
+         '!machine.Capture().Matches(machineTarget) || !user.Capture().Matches(userTarget)',
+         'settingsStarted = true;',
+         '_settings.SaveEditForm(new Dictionary<string, object?> { [ModeKey] = clean }, actor, expected)',
+         'if (!saved.NoCommitConfirmed)', 'Windows entries were not rolled back.',
+         'var restored = RestoreChecked(machine, machineBefore, machineTarget, machineAttempted)',
+         '& RestoreChecked(user, userBefore, userTarget, userAttempted);',
+         'NoCommitConfirmed = restored', 'settingsSaved = true;',
+         'saved.SettingsEdit is null || saved.SettingsEdit.GetString(ModeKey) != clean',
+         'Ok = true, SettingsEdit = saved.SettingsEdit', 'if (settingsStarted)',
+         'settingsSaved ? "SAVED. Startup mode was stored; "'], 'checked service')
+    ordered(checked, ['if (expected is null)', 'CheckStartupEdit(', 'machineBefore = machine.Capture();',
+        'userBefore = user.Capture();', 'machineAttempted = true;', 'machine.Replace(',
+        'userAttempted = true;', 'user.Replace(', 'settingsStarted = true;', 'SaveEditForm(',
+        'if (!saved.NoCommitConfirmed)', 'var restored = RestoreChecked(', 'settingsSaved = true;',
+        'saved.SettingsEdit is null', 'Ok = true, SettingsEdit'], 'preflight/capture/apply/observedDB/receipt')
+    unknown = checked.split('if (!saved.NoCommitConfirmed)', 1)[-1].split('var restored = RestoreChecked', 1)[0]
+    if '.Replace(' in unknown or 'RestoreChecked(' in unknown: FAILURES.append('Unknown DB outcome must not compensate Windows')
+    for forbidden in ('RestoreQuietly(', 'DisableQuietly(', 'EnabledOf(', '.Enable(', '.Disable(', '_settings.Set('):
+        if forbidden in checked: FAILURES.append('Checked startup may not use boolean/blind legacy route: ' + forbidden)
+    restore = service.split('    private bool RestoreChecked(', 1)[1].split('    /// <summary>', 1)[0]
+    need(restore, ['var current = store.Capture();', 'if (current.Matches(before)) return true;',
+         'if (!attempted || !current.Matches(intended)) return false;', 'store.Replace(intended, before);',
+         'return store.Capture().Matches(before);', 'return false;'], 'conditional raw restore')
+    entry = (DOTNET / 'Area11.Core/Services/CheckedAutoStartStore.cs').read_text()
+    need(entry, ['public interface ICheckedAutoStartStore : IAutoStartStore', 'public object? Value => Copy(_value);',
+         '_value = Copy(value);', 'if (!valid) throw', 'Kind == other.Kind', 'IsPresent == other.IsPresent',
+         'bytes.SequenceEqual(next)', 'words.SequenceEqual(next, StringComparer.Ordinal)',
+         'byte[] bytes => bytes.ToArray()', 'string[] words => words.ToArray()'], 'immutable typed snapshot')
+    registry = (DOTNET / 'Area11.Desktop/RegistryRunEntry.cs').read_text()
+    need(registry, ['lock (Gate)', 'GetValueNames().Contains(ValueName, StringComparer.OrdinalIgnoreCase)',
+         'GetValueKind(ValueName)', 'RegistryValueOptions.DoNotExpandEnvironmentNames',
+         'AutoStartEntry.Present((AutoStartValueKind)(int)kind, value)',
+         'if (!Capture(root).Matches(expected))', 'if (expected.Matches(replacement)) return;',
+         'key.SetValue(ValueName, replacement.Value!, (RegistryValueKind)(int)replacement.Kind)',
+         'key.DeleteValue(ValueName, throwOnMissingValue: false)',
+         'if (!Capture(root).Matches(replacement))'], 'Windows adapter')
+    if 'catch' in registry or 'CreateSubKey(' in registry: FAILURES.append('Checked registry must propagate read/write faults and not create keys')
+    for cls, root in (('HklmRunStore', 'LocalMachine'), ('HkcuRunStore', 'CurrentUser')):
+        adapter = (DOTNET / ('Area11.Desktop/' + cls + '.cs')).read_text()
+        need(adapter, [': ICheckedAutoStartStore', 'RegistryRunEntry.Capture(Registry.'+root+')',
+                      'RegistryRunEntry.Replace(Registry.'+root+', expected, replacement)'], cls)
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    save = vm.split('    private void Save()\n', 1)[1].split('    private void SaveCore()', 1)[0]
+    need(save, ['if (_savingSettings) return;', 'if (!_startupAttempt.Ready)', '_savingSettings = true;',
+                'try { SaveCore(); }', 'finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }'], 'Save reentry/outcome guard')
+    ui = vm.split('    private bool TrySaveStartupChoice(', 1)[1].split('    private void SetStartupSaveHint(', 1)[0]
+    need(ui, ['if (!_startupAttempt.TryBegin()) return false;', '_services.CheckInteractiveSession()',
+         '_services.Startup.SetModeChecked(_user, wanted, Environment.ProcessPath ?? string.Empty, form)',
+         '_startupAttempt.ObserveFailure(saved);', 'serviceFailure = saved.Error;', '_editForm = null;',
+         'SetStartupSaveHint("Settings SAVED; " + saved.Error)', '_startupAttempt.AcknowledgeCommit();',
+         'var receipt = saved.SettingsEdit;', 'receipt is null || receipt.GetString(StartupService.ModeKey) != wanted',
+         '_editForm = receipt;', 'SelectedStartupMode = StartupModeOptions.First(option => option.Key == wanted);',
+         '!ReferenceEquals(_editForm, receipt) || SelectedStartupMode?.Key != wanted',
+         'savedForm = receipt;', '_startupAttempt.CompleteReset();', '_startupAttempt.ObserveException();',
+         '_startupAttempt.WasAcknowledged'], 'exact UI handoff')
+    ordered(ui, ['TryBegin()', 'SetModeChecked(', 'if (!saved.Ok)', '_startupAttempt.AcknowledgeCommit();',
+         'var receipt =', '_editForm = receipt;', 'SelectedStartupMode =', 'SetStatus("Settings SAVED."',
+         '!ReferenceEquals(_editForm, receipt)', '_startupAttempt.CompleteReset();'], 'ack/receipt/notification/verdict/reset')
+    need(vm, ['var startupChoice = SelectedStartupMode;', 'TrySaveStartupChoice(form, startupChoice.Key,',
+              'public string StartupSaveHint => _startupSaveHint;'], 'pinned intent/sticky hint')
+    if vm.count('_startupAttempt =') != 1 or vm.count('_startupAttempt.CompleteReset();') != 1:
+        FAILURES.append('Startup guard must survive Load/Refresh/regrant with one full handoff reset')
+    if '_services.Startup.SetMode(' in vm: FAILURES.append('Settings must use the checked startup route')
+    view = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    need(view, ['Text="{Binding StartupSaveHint}"'], 'persistent UI notice')
+    tests = (DOTNET / 'Area11.Tests/StartupRegistryOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 41: FAILURES.append('Startup registry needs41 additive C# cases')
+    REPORT.append('P5.1 Settings startup:raw immutable Run snapshots/compare-before-write/readback;conditional known-rollback compensation,unknown never compensates;checked UI pinned intent/ack/retained guard;41 C# cases UNRUN,not registry atomicity/Windows/WPF/installer/legacy-route closure')
+
+
+def check_label_reset_outcomes():
+    """Checked original-words reset lexical contracts, NOT C#/provider/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Label reset ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Label reset ordering: ' + label)
+    core = (DOTNET / 'Area11.Core/Services/AppLabelService.cs').read_text()
+    checked = core.split('    public ServiceResult ResetChecked(', 1)[1].split('    /// <summary>SettingsService', 1)[0]
+    need(checked, ['expected is null', 'NoCommitConfirmed = true', '_settings.SaveEditForm(Catalog.ToDictionary(',
+        'definition => definition.SettingKey', 'definition => (object?)definition.DefaultText',
+        'StringComparer.Ordinal), actor, expected)'], 'checked Core')
+    for token in ('SetMany(', '.Reset(', '_permissions.Can('):
+        if token in checked: FAILURES.append('Checked reset must use current observed Settings door, not ' + token)
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    ui = vm.split('    private void ResetLabels()\n', 1)[1].split('    private void SetLabelResetHint(', 1)[0]
+    need(ui, ['if (_resettingLabels || _savingSettings || _changingIcon) return;',
+        'if (!_labelResetAttempt.Ready)', '_resettingLabels = true;', 'var writerStarted = false;',
+        '_services.CheckInteractiveSession()', '_services.Settings.CheckAccess(_user)',
+        'var form = _editForm;', 'if (form is null)',
+        'if (!_confirmLabelReset || !ReferenceEquals(_labelResetForm, form))',
+        '_labelResetForm = form;', '_confirmLabelReset = true;',
+        'Unsaved word edits will be replaced; other settings are not saved by this button.',
+        'if (!_labelResetAttempt.TryBegin()) return;', 'writerStarted = true;',
+        '_services.AppLabels.ResetChecked(_user, form)', '_labelResetAttempt.ObserveFailure(result);',
+        'serviceFailure = result.Error;', 'result.NoCommitConfirmed', '_editForm = null;',
+        '_labelResetAttempt.AcknowledgeCommit();', 'var receipt = result.SettingsEdit;',
+        'receipt is null || AppLabelService.Definitions.Any(definition =>',
+        'receipt.GetString(definition.SettingKey) != definition.DefaultText', '_editForm = receipt;',
+        '_confirmLabelReset = false; _labelResetForm = null;', 'LoadLabels();', '_onSaved?.Invoke();',
+        'SetStatus("SAVED. Original application words restored.',
+        '!ReferenceEquals(_editForm, receipt) || _confirmLabelReset || _labelResetForm is not null',
+        'LabelRows.Count != AppLabelService.Definitions.Count',
+        'AppLabelService.Definitions.Any(definition => LabelRows.Count(row => row.Key == definition.Key',
+        'row.Text == definition.DefaultText && row.DefaultText == definition.DefaultText) != 1',
+        '_labelResetAttempt.CompleteReset();', '_labelResetAttempt.ObserveException();',
+        'if (writerStarted) _editForm = null;', '_labelResetAttempt.WasAcknowledged',
+        'finally { _resettingLabels = false; }'], 'Desktop')
+    order(ui, ['if (_resettingLabels', '_resettingLabels = true;', 'CheckInteractiveSession()',
+        'var form = _editForm;', 'if (form is null)', 'if (!_confirmLabelReset', '_labelResetForm = form;',
+        '_confirmLabelReset = true;', '_labelResetAttempt.TryBegin()', 'writerStarted = true;',
+        'ResetChecked(', 'if (!result.Ok)', '_labelResetAttempt.AcknowledgeCommit();', 'var receipt =',
+        '_editForm = receipt;', 'LoadLabels();', '_onSaved?.Invoke();', 'SetStatus("SAVED.',
+        '!ReferenceEquals(_editForm, receipt)', '_labelResetAttempt.CompleteReset();'], 'preflight/confirm/pin/ack/receipt/callback/verdict/reset')
+    for token in ('LoadEditForm(', '_services.AppLabels.Reset(', '_services.AppLabels.List(', 'Load();', '.Settings.Set(', 'Save();'):
+        if token in ui: FAILURES.append('Reset may not rebase/save unrelated fields: ' + token)
+    for method in ('private void Save()', 'private void Load()', 'private void ChangeAppIcon(bool reset)'):
+        body = vm.split(method, 1)[1].split('\n    }', 1)[0]
+        need(body, ['if (_resettingLabels) return;'], 'cross-action reentry ' + method)
+    save = vm.split('    private void Save()\n', 1)[1].split('    private void SaveCore()', 1)[0]
+    need(save, ['if (!_labelResetAttempt.Ready) { SetStatus(_labelResetHint, true); return; }'], 'main Save no bypass')
+    load_labels = vm.split('    private void LoadLabels()\n', 1)[1].split('    private void Load()', 1)[0]
+    need(load_labels, ['_labelResetForm = null;', '_confirmLabelReset = false;'], 'refresh cancels confirmation only')
+    if vm.count('_labelResetAttempt =') != 1 or vm.count('_labelResetAttempt.CompleteReset();') != 1:
+        FAILURES.append('Label reset needs one retained guard and only the complete handoff reset')
+    need(vm, ['public string LabelResetHint => _labelResetHint;', 'OnPropertyChanged(nameof(HasLabelResetHint));'], 'sticky notice')
+    view = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    need(view, ['Text="{Binding LabelResetHint}"', 'Visibility="{Binding HasLabelResetHint, Converter={StaticResource BoolToVis}}"'], 'view')
+    tests = (DOTNET / 'Area11.Tests/AppLabelResetOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 30: FAILURES.append('Label reset requires30 additive C# cases')
+    REPORT.append('P5.1 original words reset:nonnull checked all-label CAS/current writer/observed Settings receipt;two-click pinned form/reentry/ack before consume+callback/retained guard and sticky notice;30 C# cases UNRUN,not main Settings/registry/provider/WPF/durable identity completion')
+
+
+def check_main_settings_outcomes():
+    """Primary Settings/aggregate button lexical contracts, not WPF/provider runtime proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Main Settings ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Main Settings ordering: ' + label)
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    outer = vm.split('    private void Save()\n', 1)[1].split('    private void SaveCore()', 1)[0]
+    need(outer, ['if (_savingSettings) return;', 'if (!_mainSettingsAttempt.Ready) { SetStatus(_mainSettingsHint, true); return; }',
+                 '_savingSettings = true;', 'finally { _savingSettings = false; _services.NotifyHistoryAccessChanged(); }'], 'entry')
+    core = vm.split('    private void SaveCore()\n', 1)[1].split('    public string MainSettingsHint', 1)[0]
+    need(core, ['_services.CheckInteractiveSession()', 'var startupChoice = SelectedStartupMode;',
+        'var focusChoice = FocusGuardEnabled;', 'var canChangeStartup = CanChangeStartup;',
+        'if (!_mainSettingsAttempt.TryBegin()) return;', 'var loadedForm = form;',
+        'string? primaryFailure = null;', 'string? laterFailure = null;',
+        '_services.Settings.SaveEditForm(values, _user, form)', 'primaryFailure = result.Error;',
+        '_mainSettingsAttempt.ObserveFailure(result);', 'if (!result.NoCommitConfirmed) _editForm = null;',
+        '_mainSettingsAttempt.AcknowledgeCommit();', 'savedStages = "Main settings SAVED.";',
+        'form = result.SettingsEdit;', '_editForm = form;', 'form is null || ReferenceEquals(form, loadedForm)',
+        'values.Keys.Any(key => key != SyncService.KeyKey && primaryReceipt.GetRaw(key) == "null")',
+        'var primaryReceipt = form;', '_syncKey = string.Empty;', '_syncKeyCleared = false;',
+        '_confirmLabelReset = false; _labelResetForm = null;', 'OnPropertyChanged(nameof(SyncKey));',
+        'ExpirySummary = form.ExpiryBands.Summary;', 'LoadLabels();', '_onSaved?.Invoke();',
+        'RequireMainSettingsHandoff(primaryReceipt);', '!values.ContainsKey(SyncService.EnabledKey)',
+        'primaryReceipt.GetBool(SyncService.EnabledKey)',
+        'if (canChangeStartup && startupChoice is not null', 'laterFailure = _startupSaveHint;',
+        'savedStages += " Startup SAVED.";', 'if (canChangeStartup && focusChoice != form.GetBool(FocusGuardService.GuardKey))',
+        '[FocusGuardService.GuardKey] = focusChoice', 'laterFailure = "Screen-lock result: " + focus.Error;',
+        'savedStages += " Screen lock SAVED.";',
+        'focus.SettingsEdit is not { } focusReceipt || focusReceipt.GetBool(FocusGuardService.GuardKey) != focusChoice',
+        '_focusGuardEnabled = focusChoice;', 'primaryReceipt.GetInt("printer.width")',
+        'primaryReceipt.GetBool("printer.autoPrint", true)', 'LockdownChromeChanged?.Invoke();',
+        'RequireMainSettingsHandoff(form);', 'FocusGuardEnabled != focusChoice',
+        '_mainSettingsAttempt.CompleteReset();', '_mainSettingsAttempt.ObserveException();',
+        'if (!_mainSettingsAttempt.Ready) _editForm = null;', '_mainSettingsAttempt.WasAcknowledged',
+        'primaryFailure is not null', 'laterFailure is not null',
+        'Exception type: " + exception.GetType().Name)', 'Exception type: " + notification.GetType().Name)'], 'save/handoff')
+    order(core, ['var startupChoice', 'var focusChoice', 'var values =', '_mainSettingsAttempt.TryBegin()',
+        'SaveEditForm(values,', 'if (!result.Ok)', '_mainSettingsAttempt.AcknowledgeCommit();',
+        'savedStages = "Main settings SAVED.";', 'form = result.SettingsEdit;', 'var primaryReceipt',
+        '_syncKey = string.Empty;', '_syncKeyCleared = false;', '_confirmLabelReset = false;',
+        'OnPropertyChanged(nameof(SyncKey));', 'ExpirySummary =', 'LoadLabels();', '_onSaved?.Invoke();',
+        'RequireMainSettingsHandoff(primaryReceipt);', 'TrySaveStartupChoice(', 'var focus =',
+        'LockdownChromeChanged?.Invoke();', 'FocusGuardEnabled != focusChoice', '_mainSettingsAttempt.CompleteReset();'], 'primary ack/consume/callback/stages/final reset')
+    for forbidden in ('LoadEditForm(', 'Load();', 'form = focus.SettingsEdit ?? form', 'screen lock was not saved',
+                      'SyncKey = string.Empty;', 'FocusGuardEnabled ? "on."', '_services.Cloud.IsConfigured'):
+        if forbidden in core: FAILURES.append('Main Save cannot rebase/use optimistic outcome/live status: ' + forbidden)
+    if vm.count('_mainSettingsAttempt =') != 1 or vm.count('_mainSettingsAttempt.CompleteReset();') != 1:
+        FAILURES.append('Main Save guard must survive Refresh/regrant with one complete handoff reset')
+    handoff = vm.split('    private void RequireMainSettingsHandoff(', 1)[1].split('    public string StartupSaveHint', 1)[0]
+    need(handoff, ['!ReferenceEquals(_editForm, receipt) || _syncKey.Length != 0 || _syncKeyCleared',
+        '_confirmLabelReset || _labelResetForm is not null', 'LabelRows.Count != AppLabelService.Definitions.Count',
+        'LabelRows.Count(row => row.Key == definition.Key',
+        'row.Text == receipt.GetString(definition.SettingKey) && row.DefaultText == definition.DefaultText) != 1'], 'retained receipt/input/row verdict')
+    reset = vm.split('    private void ResetLabels()\n', 1)[1].split('    private void SetLabelResetHint(', 1)[0]
+    need(reset, ['if (!_mainSettingsAttempt.Ready) { SetStatus(_mainSettingsHint, true); return; }'], 'no Reset bypass')
+    icon = vm.split('    private void ChangeAppIcon(', 1)[1].split('    /// <summary>Takes', 1)[0]
+    need(icon, ['if (_savingSettings) return;'], 'no icon reentry')
+    view = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    need(view, ['Text="{Binding MainSettingsHint}"', 'Visibility="{Binding HasMainSettingsHint, Converter={StaticResource BoolToVis}}"'], 'sticky notice')
+    tests = (DOTNET / 'Area11.Tests/MainSettingsSaveOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 25: FAILURES.append('Main Settings requires25 additive public-service/guard C# cases')
+    REPORT.append('P5.1 main Settings Save:persistent observed-outcome guard,ack/receipt/secret consume before callbacks,pinned later-stage intent and aggregate partial-SAVED handling;exact retained handoff,Refresh/Reset no replay;25 C# cases UNRUN,not WPF/provider/focus-system/durable identity/whole5.1 proof')
+
+
+def check_focus_guard_read_outcomes():
+    """D-118/A source contracts only; never Windows security, timing, native chrome or C# proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Focus Guard ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Focus Guard ordering: ' + label)
+    settings = (DOTNET / 'Area11.Core/Services/SettingsService.cs').read_text()
+    read = settings.split('    public ServiceResult<bool> ReadCurrentFocusGuard()', 1)[1].split('    public string GetRaw(', 1)[0]
+    need(read, ['return _db.Read(connection =>', '"SELECT value FROM settings WHERE key=@key;"',
+        'new { key = FocusGuardService.GuardKey }', 'return raw?.Trim() switch',
+        '"true" or "1" => ServiceResult<bool>.Success(true)', '"false" or "0" => ServiceResult<bool>.Success(false)',
+        '_ => ServiceResult<bool>.Fail(', 'catch (Exception)',
+        'return ServiceResult<bool>.Fail("The screen-lock setting could not be read.");'], 'current read')
+    for token in ('_cache', 'Reload(', 'Set(', 'SetUiOnly(', 'UPDATE ', 'INSERT ', '_log.', 'exception.Message'):
+        if token in read: FAILURES.append('Focus Guard read must not bless cache/repair/write/leak: ' + token)
+    guard = (DOTNET / 'Area11.Core/Services/FocusGuardService.cs').read_text()
+    runtime = guard.split('    private readonly object _stateGate', 1)[1].split('    /// <summary>\n    /// One away', 1)[0]
+    need(runtime, ['private bool? _lastVerifiedEnabled;', 'private bool _readWarning;',
+        'public bool Enabled => ReadStatus().Enabled;', 'public FocusGuardStatus ReadStatus()',
+        'var current = _settings.ReadCurrentFocusGuard();', 'lock (_stateGate)', 'if (current.Ok)',
+        '_lastVerifiedEnabled = current.Value;', '_readWarning = false;',
+        'return new FocusGuardStatus(current.Value, true, string.Empty);', 'if (!_readWarning)',
+        '_readWarning = true;', 'var enabled = _lastVerifiedEnabled ?? true;',
+        'Keeping the last verified setting ', 'No verified setting yet; using ON temporarily.',
+        'return new FocusGuardStatus(enabled, false,', 'This is not a Windows security lock.'], 'owner A fallback')
+    order(runtime, ['var current = _settings.ReadCurrentFocusGuard();', 'lock (_stateGate)', 'if (current.Ok)',
+        '_lastVerifiedEnabled = current.Value;', 'return new FocusGuardStatus(current.Value, true, string.Empty);',
+        'if (!_readWarning)', 'var enabled = _lastVerifiedEnabled ?? true;', 'return new FocusGuardStatus(enabled, false,'], 'verification/fallback')
+    if runtime.count('_lastVerifiedEnabled =') != 1: FAILURES.append('Focus Guard only a successful current read may update last verified evidence')
+    if '_settings.GetBool(' in runtime or '_settings.Set' in runtime: FAILURES.append('Focus Guard no cached/silent switch override')
+    need(guard, ['public sealed record FocusGuardStatus(bool Enabled, bool Verified, string Notice);'], 'coherent immutable status')
+    shell = (DOTNET / 'Area11.Desktop/Views/ShellWindow.xaml.cs').read_text()
+    login = (DOTNET / 'Area11.Desktop/Views/LoginWindow.xaml.cs').read_text()
+    for text, label in ((shell, 'shell'), (login, 'login')):
+        need(text, ['Interval = TimeSpan.FromSeconds(5)', '_focusGuardTimer.Tick += RefreshFocusGuard;',
+            '_focusGuardTimer.Start();', '_focusGuardTimer.Stop();', '_focusGuardTimer.Tick -= RefreshFocusGuard;',
+            'FocusGuardNotice.Text = status.Notice;',
+            'FocusGuardNotice.Visibility = status.Verified ? Visibility.Collapsed : Visibility.Visible;',
+            'return status.Enabled;', 'if (!App.IsSystemShutdown && !AllowClose)',
+            'if (App.IsSystemShutdown || AllowClose)', 'Dispatcher.BeginInvoke(new Action(Close));'], label + ' freshness/notice/lifecycle')
+        if 'Services.Focus.Enabled' in text or '.Focus.ReadStatus().Enabled' in text:
+            FAILURES.append('Focus Guard ' + label + ' must show same-read warning,not naked cached/optimistic bool')
+    need(shell, ['var status = shell.Services.Focus.ReadStatus();',
+        '(!ReadStartupStatus(shell).IsProtected && !ReadFocusGuard(shell))',
+        'DataContext is not ShellViewModel shell || !ReadFocusGuard(shell)',
+        'App.IsSystemShutdown || AllowClose || !ReadFocusGuard(shell)',
+        'if (ReadFocusGuard(shell))',
+        'if (!App.IsSystemShutdown && !AllowClose && WindowState == WindowState.Minimized',
+        '&& DataContext is ShellViewModel shell && ReadFocusGuard(shell)',
+        'if (!App.IsSystemShutdown && !AllowClose) ApplyLockdownChrome();',
+        'shell.LockdownChromeChanged += ApplyLockdownChrome;', 'shell.LockdownChromeChanged -= ApplyLockdownChrome;',
+        'Area11 will try to record the away episode when you return.'], 'all shell consumers')
+    need(login, ['var status = _viewModel.Services.Focus.ReadStatus();',
+        'if (!ReadStartupStatus().IsProtected && !ReadFocusGuard())',
+        'if (!App.IsSystemShutdown && !AllowClose) ReadFocusGuard();', 'Loaded += RefreshFocusGuard;'], 'login current close/initial read')
+    for name in ('ShellWindow', 'LoginWindow'):
+        view = (DOTNET / ('Area11.Desktop/Views/' + name + '.xaml')).read_text()
+        need(view, ['x:Name="FocusGuardNotice"', 'AutomationProperties.Name="Screen-lock verification warning"'], name + ' sticky visible warning')
+    view = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    need(view, ['reset startup protection only; screen lock is unchanged.',
+        'best-effort black-box records, not guaranteed evidence.', 'keeps the last verified choice;', 'before the first verification it uses ON.'], 'honest UI limits')
+    app = (DOTNET / 'Area11.Desktop/App.xaml.cs').read_text()
+    need(app, ['A reset to manual startup was requested', 'Screen lock, if enabled, is unchanged.',
+        'a failed reset must not be treated as completed.'], 'recovery wording')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    core = vm.split('    private void SaveCore()\n', 1)[1].split('    public string MainSettingsHint', 1)[0]
+    focus = core.split('            var focusNote = string.Empty;', 1)[1]
+    order(focus, ['var focus =', 'if (!focus.Ok)', 'savedStages += " Screen lock SAVED.";',
+        'focus.SettingsEdit is not { } focusReceipt', '_editForm = form;', '_focusGuardEnabled = focusChoice;',
+        'LockdownChromeChanged?.Invoke();', 'OnPropertyChanged(nameof(FocusGuardEnabled));',
+        'SetMainSettingsHint(string.Empty);', 'SetStatus($"SAVED. Paper', '_mainSettingsAttempt.CompleteReset();'], 'commit/receipt/chrome BEFORE notifications/status/reset')
+    tests = (DOTNET / 'Area11.Tests/FocusGuardReadOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 31: FAILURES.append('Focus Guard requires31 additive current-read/policy C# cases')
+    REPORT.append('P5.1 Focus Guard D-118/A:current strict DB read,no cache/default-off evidence;last verified choice on unknown,initial ON,same-read warning;login/shell5s+event checks and disposal,chrome before Save callbacks;31 C# cases UNRUN,not Windows/native-security/timing/telemetry/full5.1 proof')
+
+
+def check_startup_recovery_outcomes():
+    """Shift recovery source contracts; not C#/Windows/provider/WPF/durable identity proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Startup recovery ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Startup recovery ordering: ' + label)
+    settings = (DOTNET / 'Area11.Core/Services/SettingsService.cs').read_text()
+    save = settings.split('    internal ServiceResult ResetStartupForRecovery()', 1)[1].split('    /// <summary>Verification only, never a rebase:', 1)[0]
+    need(save, ['var outcome = new TransactionOutcome();', 'var committed = false;',
+        'JsonSerializer.Serialize(StartupService.Manual)', 'var receipt = _db.Tx(connection =>',
+        'var old = _db.Scalar(connection,', 'INSERT INTO settings(key,value,updated_at)',
+        '_audit.Record(connection, null, "Auth", "protection_reset", "settings", StartupService.ModeKey,',
+        'old, json, "Startup mode reset to manual by Shift-at-startup recovery;',
+        'return new SettingsEditForm(_db,', 'SettingFingerprint(connection, StartupService.ModeKey)',
+        '}, outcome);', 'committed = true;', 'lock (_gate) _cache[StartupService.ModeKey] = json;',
+        'return new ServiceResult { Ok = true, SettingsEdit = receipt };',
+        'NoCommitConfirmed = !committed && outcome.NoCommitConfirmed',
+        'Error = committed ? "SAVED.', ': outcome.NoCommitConfirmed ?',
+        'Startup recovery saving is unconfirmed.', 'Exception type: " + exception.GetType().Name'], 'atomic fixed manual/audit')
+    order(save, ['var receipt = _db.Tx(', 'var old =', 'INSERT INTO settings(', '_audit.Record(',
+        'return new SettingsEditForm(', '}, outcome);', 'committed = true;', 'lock (_gate)', 'Ok = true'], 'atomic audit/receipt/commit/cache/success')
+    for forbidden in ('RecordStandalone(', 'FocusGuardService.GuardKey', 'SaveSystemStartupMode(', 'exception.Message'):
+        if forbidden in save: FAILURES.append('Startup recovery cannot use old separate audit/other key/leak: ' + forbidden)
+    verify = settings.split('    internal bool MatchesStartupRecovery(', 1)[1].split('    /// <summary>Current local Settings reader;', 1)[0]
+    need(verify, ['return _db.Tx(connection =>', 'RequireEdit(connection, receipt, new[] { StartupService.ModeKey });',
+        'receipt.GetRaw(StartupService.ModeKey) == JsonSerializer.Serialize(StartupService.Manual)',
+        'catch (Exception) { return false; }'], 'receipt verification not current-form rebase')
+    service = (DOTNET / 'Area11.Core/Services/StartupService.cs').read_text()
+    recovery = service.split('    public ServiceResult ResetToManual()', 1)[1].split('    private static AutoStartEntry? CaptureRecoveryEntry', 1)[0]
+    need(service, ['private readonly PostingAttemptGuard _recoveryAttempt = new();', 'private string _recoveryHint = string.Empty;'], 'retained guard')
+    need(recovery, ['if (!_recoveryAttempt.TryBegin()) return ServiceResult.Fail(_recoveryHint);',
+        '_recoveryHint = "Startup recovery is already running. Wait for its result; do not repeat it.";',
+        'var machineBefore = CaptureRecoveryEntry(_machine);', 'var userBefore = CaptureRecoveryEntry(_userStore);',
+        'var saved = _settings.ResetStartupForRecovery();', 'if (!saved.Ok)', '_recoveryAttempt.ObserveFailure(saved);',
+        'NoCommitConfirmed = saved.NoCommitConfirmed', '_recoveryAttempt.AcknowledgeCommit();',
+        'receipt is null || receipt.GetRaw(ModeKey) != "\\\"manual\\\""',
+        'CleanupRecoveryEntry(_machine, machineBefore, receipt, "machine-wide", warnings);',
+        'CleanupRecoveryEntry(_userStore, userBefore, receipt, "this-account", warnings);',
+        'var machineAbsent = VerifyRecoveryEntry(_machine);', 'var userAbsent = VerifyRecoveryEntry(_userStore);',
+        'if (!machineAbsent || !userAbsent)', 'if (!_settings.MatchesStartupRecovery(receipt))',
+        'if (warnings.Count == 0) _recoveryAttempt.CompleteReset();', 'else _recoveryHint = "SAVED.',
+        'Ok = true, SettingsEdit = receipt, Warnings = warnings.ToArray()',
+        '_recoveryAttempt.ObserveException();', '_recoveryAttempt.WasAcknowledged',
+        '? "SAVED. Manual startup and its audit were stored;', 'Exception type: " + exception.GetType().Name'], 'observed recovery/handoff')
+    order(recovery, ['_recoveryAttempt.TryBegin()', 'var machineBefore', 'var userBefore', 'var saved =',
+        'if (!saved.Ok)', '_recoveryAttempt.ObserveFailure(saved);', '_recoveryAttempt.AcknowledgeCommit();',
+        'var receipt = saved.SettingsEdit;', 'receipt is null', 'CleanupRecoveryEntry(_machine,', 'CleanupRecoveryEntry(_userStore,',
+        'var machineAbsent', 'var userAbsent', 'if (!_settings.MatchesStartupRecovery(receipt))',
+        'if (warnings.Count == 0) _recoveryAttempt.CompleteReset();', 'Ok = true'], 'DB first/ack/receipt/independent cleanup/verify/reset')
+    helper = service.split('    private static AutoStartEntry? CaptureRecoveryEntry', 1)[1]
+    need(helper, ['checkedStore.Capture() : null;', 'if (!_settings.MatchesStartupRecovery(receipt))',
+        'if (store is ICheckedAutoStartStore checkedStore)', 'if (before is null)',
+        'checkedStore.Replace(before, AutoStartEntry.Missing);',
+        'if (!checkedStore.Capture().Matches(AutoStartEntry.Missing))', 'store.Disable();',
+        'attempted through a legacy host and cannot be fully verified.', 'No restoration was attempted.',
+        'return store is ICheckedAutoStartStore checkedStore && checkedStore.Capture().Matches(AutoStartEntry.Missing);'], 'checked/no-compensation cleanup')
+    for forbidden in ('DisableQuietly(', 'RestoreQuietly(', 'EnabledOf(', '.Enable(', 'RecordStandalone(',
+                      'SaveSystemStartupMode(', 'Nothing was changed', '.Focus.', 'exception.Message'):
+        if forbidden in recovery + helper: FAILURES.append('Startup recovery must not restore/enable/bless bool or claim no mutation: ' + forbidden)
+    app = (DOTNET / 'Area11.Desktop/App.xaml.cs').read_text()
+    need(app, ['var recovery = _services.Startup.ResetToManual();', 'var recoveryNote = recovery.Ok',
+        'string.Join(" ", recovery.Warnings)', ': recovery.Error ??', 'recoveryNote + " " +',
+        'recovery.Ok && recovery.Warnings.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning',
+        'Screen lock, if enabled, is unchanged.'], 'Desktop shows actual result/warnings without automatic replay')
+    tests = (DOTNET / 'Area11.Tests/StartupRecoveryOutcomeTests.cs').read_text()
+    if tests.count('[Fact]') + tests.count('[InlineData(') != 27: FAILURES.append('Startup recovery requires27 additive public C# cases')
+    REPORT.append('P5.1 Shift recovery:manual+protection_reset atomic observed Tx/exact partial receipt;DB first,ack before separate checked cleanup,warnings for stuck/unknown/legacy/changed stores;no restore,retained guard,actual Desktop outcome;27 C# cases UNRUN,not Windows/provider/native/legacy SetMode/installer/full5.1 proof')
+
+
+def check_startup_runtime_compatibility():
+    """D-119/C + compatibility source contracts; NOT .NET/provider/native/WPF proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Startup runtime/compat ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        points = [text.find(token) for token in tokens]
+        if min(points) < 0 or points != sorted(points): FAILURES.append('Startup runtime/compat ordering: ' + label)
+    settings = (DOTNET / 'Area11.Core/Services/SettingsService.cs').read_text()
+    read = settings.split('    public ServiceResult<string> ReadCurrentStartupMode()', 1)[1].split('    public string GetRaw(', 1)[0]
+    need(read, ['return _db.Read(connection =>', 'new { key = StartupService.ModeKey }',
+        'JsonSerializer.Deserialize<string>(raw ?? "null")', 'mode is StartupService.Manual or StartupService.Auto or StartupService.Protected',
+        '? ServiceResult<string>.Success(mode)', ': ServiceResult<string>.Fail(', 'catch (Exception)',
+        'return ServiceResult<string>.Fail("The startup mode could not be read.");'], 'fresh strict read')
+    for forbidden in ('_cache', 'Reload(', 'INSERT ', 'UPDATE ', 'GetString(', 'exception.Message'):
+        if forbidden in read: FAILURES.append('Startup current read cannot cache/bless/repair/leak: ' + forbidden)
+    service = (DOTNET / 'Area11.Core/Services/StartupService.cs').read_text()
+    runtime = service.split('    private readonly object _modeGate', 1)[1].split('    /// <summary>Where the entry actually lives', 1)[0]
+    need(runtime, ['var current = _settings.ReadCurrentStartupMode();', 'lock (_modeGate)', 'if (current.Ok)',
+        'return new StartupModeStatus(current.Value!, true, string.Empty);', 'if (!_modeWarning)',
+        '_modeWarning = false;', '_modeWarning = true;', 'return new StartupModeStatus(Manual, false,',
+        'protected close is OFF.', 'saved mode was not changed;', 'Separate screen lock still applies.',
+        'public string Mode => ReadStatus().Mode;', 'public bool IsProtected => ReadStatus().IsProtected;',
+        'public bool WantsAutoStart => ReadStatus().WantsAutoStart;'], 'owner C policy')
+    for forbidden in ('_settings.GetString(', '_lastVerified', '_settings.Set'):
+        if forbidden in runtime: FAILURES.append('Startup C is current-or-manual,not retain/protect/repair: ' + forbidden)
+    need(service, ['public sealed record StartupModeStatus(string Mode, bool Verified, string Notice)',
+        'public bool IsProtected => Mode == StartupService.Protected;',
+        'public bool WantsAutoStart => Mode is StartupService.Auto or StartupService.Protected;',
+        'if (!status.Verified) return "Startup mode is unverified; using manual temporarily.'], 'coherent status/label')
+    wrapper = service.split('    public ServiceResult SetMode(', 1)[1].split('    private ServiceResult SetLegacyMode(', 1)[0]
+    need(wrapper, ['if (!_compatibilityAttempt.Ready) return ServiceResult.Fail(_compatibilityHint);',
+        'actor is null || !actor.IsOwner', 'var access = _settings.CheckAccess(actor);', 'AutoStartEntry.Command(exePath)',
+        'var form = expected;', 'if (form is null)', '_settings.LoadEditForm(actor, new[] { ModeKey })',
+        '_settings.CheckStartupEdit(actor, form)', 'if (!_compatibilityAttempt.TryBegin())',
+        '_machine is ICheckedAutoStartStore && _userStore is ICheckedAutoStartStore',
+        '? SetModeChecked(actor, clean, exePath, form)', ': SetLegacyMode(actor, clean, exePath, form)',
+        '_compatibilityAttempt.ObserveFailure(saved);', '_compatibilityAttempt.AcknowledgeCommit();',
+        'saved.SettingsEdit is not { } receipt || ReferenceEquals(receipt, form) || receipt.GetString(ModeKey) != clean',
+        '_compatibilityAttempt.CompleteReset();', '_compatibilityAttempt.ObserveException();',
+        '_compatibilityAttempt.WasAcknowledged', '? "SAVED. Startup mode was stored, but handoff'], 'checked dispatch/persistent outcome')
+    order(wrapper, ['var form = expected;', 'if (form is null)', '_settings.CheckStartupEdit(actor, form)',
+        '_compatibilityAttempt.TryBegin()', '? SetModeChecked(', ': SetLegacyMode(', 'if (!saved.Ok)',
+        '_compatibilityAttempt.ObserveFailure(saved);', '_compatibilityAttempt.AcknowledgeCommit();',
+        'saved.SettingsEdit is not', '_compatibilityAttempt.CompleteReset();'], 'baseline/begin/dispatch/ack/exact receipt/reset')
+    legacy = service.split('    private ServiceResult SetLegacyMode(', 1)[1].split('    /// <summary>Settings-only checked path.', 1)[0]
+    need(legacy, ['var attempted = false;', 'var settingsStarted = false;', 'var settingsSaved = false;',
+        'var machineBefore = _machine.IsEnabled();', '_ = _userStore.IsEnabled();', 'attempted = true;',
+        '_machine.Disable();', '_userStore.Disable();', '_machine.Enable(exePath);',
+        'if (machineBefore || _machine.IsEnabled()) throw;', '_userStore.Enable(exePath);',
+        'if (!userScope) _userStore.Disable();', 'bool PresenceMatches()', 'if (!PresenceMatches()) throw',
+        'settingsStarted = true;', '_settings.SaveEditForm(new Dictionary<string, object?> { [ModeKey] = clean }, actor, form)',
+        'Windows entries were not restored: this legacy host cannot restore exact old values.',
+        'settingsSaved = true;', 'Ok = true, SettingsEdit = saved.SettingsEdit',
+        'NoCommitConfirmed = !attempted', 'settingsSaved ? "SAVED. Startup mode was stored;',
+        'Nothing was changed in startup settings. Windows entries may have changed;',
+        'Legacy host verifies presence only, not the exact command or kind.'], 'legacy precise bounded evidence')
+    if legacy.count('if (!PresenceMatches()) throw') != 2: FAILURES.append('Legacy compatibility needs presence checks before AND after DB save')
+    for forbidden in ('DisableQuietly(', 'RestoreQuietly(', 'EnabledOf(', 'exception.Message', 'NoCommitConfirmed = saved.NoCommitConfirmed', 'Nothing was changed.")'):
+        if forbidden in legacy + wrapper: FAILURES.append('Compatibility must not guess rollback or conceal partial Windows changes: ' + forbidden)
+    login = (DOTNET / 'Area11.Desktop/Views/LoginWindow.xaml.cs').read_text()
+    shell = (DOTNET / 'Area11.Desktop/Views/ShellWindow.xaml.cs').read_text()
+    for text, label in ((login, 'login'), (shell, 'shell')):
+        need(text, ['.Startup.ReadStatus();', 'StartupModeNotice.Text = status.Notice;',
+            'StartupModeNotice.Visibility = status.Verified ? Visibility.Collapsed : Visibility.Visible;', 'return status;'], label + ' same-read notice')
+        if '.Startup.IsProtected' in text or '.Startup.WantsAutoStart' in text:
+            FAILURES.append('Startup ' + label + ' must consume coherent current status + warning')
+    need(login, ['if (!App.IsSystemShutdown && !AllowClose) ApplyKioskIfAutoMode();',
+        'var status = ReadStartupStatus();', 'if (!status.WantsAutoStart)', 'if (_startupKioskHidden)',
+        '_startupKioskHidden = false;', 'TaskbarHider.Show();', 'Topmost = false;',
+        'WindowStyle = WindowStyle.SingleBorderWindow;', 'WindowState = WindowState.Normal;',
+        'if (!_startupKioskHidden)', '_startupKioskHidden = true;', 'if (!ReadStartupStatus().IsProtected && !ReadFocusGuard())'], 'C reverses owned login kiosk,not Focus policy')
+    need(shell, ['(!ReadStartupStatus(shell).IsProtected && !ReadFocusGuard(shell))', 'ReadStartupStatus(shell); // Same window timer/load/activation'], 'current close/refresh')
+    app = (DOTNET / 'Area11.Desktop/App.xaml.cs').read_text()
+    need(app, ['var startupStatus = _services.Startup.ReadStatus();', '&& startupStatus.Verified && startupStatus.IsProtected)'], 'Shift cannot write fallback manual as recovery')
+    for name in ('LoginWindow', 'ShellWindow'):
+        view = (DOTNET / ('Area11.Desktop/Views/' + name + '.xaml')).read_text()
+        need(view, ['x:Name="StartupModeNotice"', 'AutomationProperties.Name="Startup-mode verification warning"'], name + ' visible warning')
+    for name, count in (('StartupModeReadOutcomeTests', 23), ('StartupCompatibilityOutcomeTests', 24)):
+        tests = (DOTNET / ('Area11.Tests/' + name + '.cs')).read_text()
+        if tests.count('[Fact]') + tests.count('[InlineData(') != count: FAILURES.append('Startup requires ' + str(count) + ' additive C# cases in ' + name)
+    REPORT.append('P5.1 D-119/C:current startup mode or temporary manual+warning,no cache/repair/Focus-policy change;window5s/current-close+owned kiosk reversal;compat checked dispatch/exact receipt/local outcome guard,legacy presence-only/no guessed restoration/scoped DB-only no-change wording;47 C# cases UNRUN,not Windows/provider/installer/whole5.1 proof')
+
+
+
+
+def check_stocktake_readsheet_arity(source=None):
+    """CS7036 owner's Windows blocker;bounded ReadSheet call contract,NOT a C# compiler."""
+    if source is None:
+        source=(DOTNET/'Area11.Core/Services/StockTakeService.cs').read_text()
+    signature='private List<StockTakeLine> ReadSheet(SqliteConnection connection, int sessionId, bool differencesOnly)'
+    if signature not in source:
+        FAILURES.append('StockTake ReadSheet must retain explicit required bool signature')
+    calls=[_split_arguments(x) for x in re.findall(r'\bReadSheet\(([^()]*)\)',source)
+           if not x.lstrip().startswith('SqliteConnection ')]
+    if len(calls)!=4 or any(len(args)!=3 for args in calls):
+        FAILURES.append('StockTake ReadSheet requires3 arguments at all4 current callsites (CS7036)')
+    if 'loaded ?? ReadSheet(connection, context.SessionId, false).Single(row => row.Id == lineId)' not in source:
+        FAILURES.append('StockTake CaptureCountEdit must read full unfiltered sheet with explicit false')
+    REPORT.append('StockTake ReadSheet:4 explicit three-argument calls,Count editor unfiltered false;targeted source regression,NOT compile/4033-suite proof')
+
+
+def check_stocktake_print_read():
+    """PT104 source/ordering only;NOT C#/WPF/spooler execution."""
+    def need(text,tokens,label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake print/read '+label+' missing '+token)
+    service=(DOTNET/'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm=(DOTNET/'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    doc=service.split('public ServiceResult<ReceiptDocument> BuildSheetDocument(',1)[1].split('/// <summary>Searches medicines',1)[0]
+    print_body=vm.split('private void PrintSheet()',1)[1].split('private void RaiseSession()',1)[0]
+    load=vm.split('public void Load()',1)[1].split('private void ReloadSheet()',1)[0]
+    need(doc,['return _db.Snapshot(connection =>',
+        'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake)',
+        'CostPolicy.CanSee(_permissions, _settings, reader)', 'LoadSession(connection, sessionId)',
+        'ReadSheet(connection, sessionId, differencesOnly)', 'ProjectLines(lines, canSeeCost);',
+        'valueTotal += line.ValuePaisa.Value;', 'canSeeCost ? Money.Format(valueTotal) : "hidden"',
+        'return ServiceResult<ReceiptDocument>.Success(document);',
+        'catch (ValidationException exception)', 'The stock-take sheet could not be prepared. Refresh and try again.'], 'document')
+    if any(token in doc for token in ('_db.Open(', '_db.Tx(', '.Printer.', 'CaptureStockGuard(', 'RequireFrozenStock(')):
+        FAILURES.append('StockTake document must be detached read snapshot,no raw connection/posting/stock baseline/printer')
+    need(vm,['EmptyPage.When(_emptyReviewVerified && History.Count == 0, "Stock-take")',
+        'private bool _emptyReviewVerified;', 'Stock-take review not verified. Refresh to check.',
+        'OnPropertyChanged(nameof(EmptyHint));'], 'verified empty')
+    need(load,['_emptyReviewVerified = false;',
+        '_emptyReviewVerified = true; // Only a complete successful empty review may claim empty.',
+        'if (!loaded.Ok || loaded.Value is null)', 'if (review.Current is null)', 'InvalidateSessionView();'], 'full review')
+    order=['_emptyReviewVerified = false;', 'StockTake.LoadReview(', 'if (!loaded.Ok || loaded.Value is null)',
+        'History.Clear();', 'if (review.Current is null)', 'InvalidateSessionView();',
+        'SetStatus("No stock-take sessions yet.', '_emptyReviewVerified = true;', 'RaiseSession();']
+    pos=[load.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake empty hint only after complete successful empty status;failure retains old lists')
+    if vm.count('_emptyReviewVerified = true;')!=1 or '_emptyReviewVerified = false;' not in load.partition('catch (Exception exception)')[2]:
+        FAILURES.append('StockTake empty proof only successful empty full review;callback failure must invalidate')
+    for start,end in [('private void InvalidateSessionView()', 'private void AdoptSessionEdit('),
+                      ('private void AdoptSessionEdit(', 'private bool RequireReviewedSession()')]:
+        if '_emptyReviewVerified = false;' not in vm.split(start,1)[1].split(end,1)[0]:
+            FAILURES.append('StockTake nonempty/invalidated state must clear empty proof')
+    posting=vm.split('private void RunPosting(Action action)',1)[1].split('private void SetStatus(',1)[0]
+    if '_emptyReviewVerified = false;' not in posting:
+        FAILURES.append('StockTake posting attempt must invalidate previous empty proof before unknown/SAVED outcomes')
+    need(print_body,['if (CountPageBlocked()) return;', 'if (!RequireReviewedSession()) return;',
+        'var session = _session;', '_postingInProgress = true;', 'var sessionId = session.Id;',
+        'var code = session.Code;', 'var differencesOnly = DifferencesOnly;',
+        'BuildSheetDocument(sessionId, _user, differencesOnly)', 'if (!document.Ok || document.Value is null)',
+        '_services.Printer.Print(document.Value)', 'Prepared stock-take snapshot sent to the printer (',
+        'catch (Exception exception)', 'finally { _postingInProgress = false; }'], 'local print')
+    if any(x in print_body for x in ('_posting.', 'RunPosting(', '_qtyText =', '_lineNote =', '_openNote =',
+                                    '_cancelReason =', '_countIntent =', 'AdoptSessionEdit(', '_sessionEdit =', 'Found.Clear(')):
+        FAILURES.append('StockTake Print cannot consume typing/review or reset/ack posting guard')
+    order=['CountPageBlocked()', 'RequireReviewedSession()', 'var session = _session;', '_postingInProgress = true;',
+        'try', 'BuildSheetDocument(', 'if (!document.Ok', '_services.Printer.Print(', 'SetStatus(printed.Ok',
+        'catch (Exception exception)', 'finally { _postingInProgress = false; }']
+    pos=[print_body.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake local print guard encloses preparation/printer/status,detached snapshot finishes first')
+    tests=(DOTNET/'Area11.Tests/StockTakePrintReadTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=26:
+        FAILURES.append('StockTake print/read expected26 additive public C# cases UNRUN')
+    for name in ('ReadSchemaFaultReturnsFailureNeverAnEmptySuccessfulDocument',
+                 'CurrentFinancialSwitchOverridesWarmUiCacheWithoutExposingValue',
+                 'NestedPreparationBorrowsCallerTransactionRatherThanReadingCommittedOldRows',
+                 'NestedPreparationChecksAccountOnSameCallerConnection',
+                 'FailedPreparationDoesNotLeakQueryOnlyAndBlockNextValidCount'):
+        if name not in tests: FAILURES.append('StockTake print/read public regression missing '+name)
+    REPORT.append('StockTake print/read:snapshot auth/cost/sheet,verified empty-only hint,pinned read guard not posting reset;26 C# cases UNRUN,not WPF/printer/spool-time revocation proof')
+
+
+def check_stocktake_scope_apply():
+    """D-122/A source/order tripwires; not C#/provider/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake scope Apply ' + label + ' missing ' + token)
+    service=(DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    body=service.split('private ServiceResult<StockTakeResult> ApplyInside(',1)[1].split('public ServiceResult Cancel(',1)[0]
+    helper=service.split('private void RequireCurrentScope(',1)[1].split('private sealed class StockGuardRow',1)[0]
+    need(body, ['WHERE i.stock_take_id = @sessionId AND i.counted_qty_base IS NOT NULL',
+        'foreach (var line in lines)\n            RequireCurrentScope(connection, sessionId, line);'], 'whole counted set')
+    need(helper, ['_db.RequireWriteTransaction(connection);', '_db.QuerySingle<long>(connection, @"',
+        'SELECT COUNT(*) FROM products p', 'JOIN stock_takes t ON t.id=@sessionId',
+        'WHERE p.id=@productId AND p.active=1',
+        "AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)",
+        'AND (t.category_id IS NULL OR p.category_id=t.category_id);',
+        'new { sessionId, productId = line.ProductId }) != 1)',
+        'throw new ValidationException(line.ProductName',
+        "this counted medicine is inactive or outside this session's room/category scope. Nothing was applied.",
+        'cancel it, open a NEW session and physically recount.'], 'current stored membership')
+    order=['if (!session.IsOpen)', 'WHERE i.stock_take_id', 'RequireFrozenStock(connection, line);',
+        'RequireUnbatchedFound(connection, line);', 'RequireCurrentScope(connection, sessionId, line);',
+        'var stamp = Clock.Now();', 'if (counted <= 0)', 'INSERT INTO batches', 'UPDATE batches SET qty_base',
+        'INSERT INTO stock_movements', 'UPDATE stock_takes', '_audit.Record(connection']
+    pos=[body.find(x) for x in order]
+    if min(pos)<0 or pos!=sorted(pos): FAILURES.append('StockTake scope whole-set preflight must precede ALL posting writes and zero skip after D120/D121')
+    if service.count('RequireCurrentScope(connection, sessionId, line);')!=1:
+        FAILURES.append('StockTake scope preflight only once in shared counted-set path')
+    if any(x in helper for x in ('BatchId.HasValue', 'CountedQtyBase', 'ReadFoundProducts', 'UPDATE ', 'INSERT ', 'CaptureStockGuard')):
+        FAILURES.append('StockTake scope assertion cannot skip ordinary/zero, reuse own-row Add predicate, or write/rebaseline')
+    need(service, ['return Apply(user, sessionId, note, expected);',
+        'var result = ApplyInside(connection, user, sessionId, note);'], 'shared public paths')
+    tests=(DOTNET / 'Area11.Tests/StockTakeScopeApplyTests.cs').read_text()
+    for name in ('EveryCountedRowIncludingZeroRefusesFreshCheckedAndLegacyWithoutWrites',
+                 'OldReviewCannotBypassCurrentMembershipAndActiveKeepsOriginalCasPriority',
+                 'UncountedInvalidRowRemainsSkippedNotCountedZero',
+                 'NullStoredDimensionIsWildcardNotAnInventedGlobalScope',
+                 'RestoredMembershipAndFreshReviewMayApplyWithoutRebasingStock',
+                 'AuthenticatedOwnerFreshReviewStillRequiresMembership',
+                 'LaterBadRowIsRejectedBeforeAnyOrdinaryStockWrite',
+                 'D120StillRefusesChangedStockEvenAfterMembershipRestored',
+                 'ValidMembershipDeferredCommitFaultKeepsUnknownClassification',
+                 'AppliedHistoryRemainsReadableAfterProductLeavesScope'):
+        if name not in tests: FAILURES.append('StockTake scope public regression missing '+name)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=36:
+        FAILURES.append('StockTake scope expected 36 additive public C# cases UNRUN')
+    REPORT.append('D-122/A:entire counted set requires current active/stored scope including zero,ordinary+Found;after D120/D121,before writes;36 C# cases UNRUN,not lifecycle-history/Windows/full StockTake proof')
+
+
+def check_stocktake_found_apply_preflight():
+    """D-121/A saved-row lexical/order tripwires only; NOT service/provider/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Found Apply preflight ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    body = service.split('private ServiceResult<StockTakeResult> ApplyInside(',1)[1].split('public ServiceResult Cancel(',1)[0]
+    helper = service.split('private void RequireUnbatchedFound(',1)[1].split('private sealed class StockGuardRow',1)[0]
+    need(body, ['if (!session.IsOpen)',
+        'WHERE i.stock_take_id = @sessionId AND i.counted_qty_base IS NOT NULL',
+        'foreach (var line in lines)\n            RequireFrozenStock(connection, line);',
+        'foreach (var line in lines)\n            RequireUnbatchedFound(connection, line);'], 'whole counted set')
+    need(helper, ['_db.RequireWriteTransaction(connection);', 'if (line.BatchId.HasValue) return;',
+        '_db.QuerySingle<long>(connection,',
+        'SELECT EXISTS(SELECT 1 FROM batches WHERE product_id=@productId);',
+        'new { productId = line.ProductId }) != 0)',
+        'throw new ValidationException(line.ProductName',
+        'this counted Found row already has a batch record (including inactive or zero). Nothing was applied.',
+        'cancel it, open a NEW session and physically recount.'], 'no-batch assertion')
+    order = ['if (!session.IsOpen)', 'WHERE i.stock_take_id', 'RequireFrozenStock(connection, line);',
+        'RequireUnbatchedFound(connection, line);', 'var stamp = Clock.Now();',
+        'if (counted <= 0)', 'INSERT INTO batches', 'UPDATE batches SET qty_base',
+        'INSERT INTO stock_movements', 'UPDATE stock_takes', '_audit.Record(connection']
+    positions = [body.find(token) for token in order]
+    if min(positions)<0 or positions!=sorted(positions): FAILURES.append('Found Apply all preflight must precede ALL posting writes and zero skip')
+    if service.count('RequireUnbatchedFound(connection, line);') != 1:
+        FAILURES.append('Found Apply guard only in shared counted-set preflight, not per write/reset/review')
+    need(service, ['var result = ApplyInside(connection, user, sessionId, note);',
+        'return Apply(user, sessionId, note, expected);'], 'shared public routes')
+    tests=(DOTNET / 'Area11.Tests/StockTakeFoundApplyPreflightTests.cs').read_text()
+    for name in ('EveryExistingBatchRefusesBothCheckedAndUnversionedApplyWithoutAnyWrites',
+                 'CountedZeroIsValidatedBeforeThePositiveGintiBranch',
+                 'AuthenticatedOwnerWithFreshReviewCannotBlessOldIneligibleFound',
+                 'LaterInvalidFoundPreflightRunsBeforeFirstOrdinaryBatchWrite',
+                 'UncountedIneligibleFoundIsSkippedWithoutInventingGlobalLockOrZero',
+                 'NewPublicAddCountApplyPathIsNotRejectedForBeingOnItsOwnSheet',
+                 'AppliedFoundHistoryWithItsOwnGintiIsNotRevalidatedOrBackfilled',
+                 'ValidFoundDeferredCommitFailureRemainsUnknownNotSafeReplay'):
+        if name not in tests: FAILURES.append('Found Apply public regression missing ' + name)
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=28:
+        FAILURES.append('Found Apply expected 28 additive public C# cases UNRUN')
+    REPORT.append('D-121/A saved Found Apply:whole counted-set no-batch preflight after D120,before ALL writes/zero skip,shared checked+legacy;28 C# cases UNRUN,not scope/active lifecycle/full StockTake/runtime proof')
+
+
+def check_stocktake_found_eligibility():
+    """D-121/A lexical contracts only; not execution or C# compilation."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Found eligibility ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    need(service, ['public ServiceResult<IReadOnlyList<Product>> LoadFound(',
+        'var result = LoadFound(user, sessionId, term);',
+        'return result.Ok && result.Value is not null ? result.Value.ToList() : new List<Product>();',
+        'if (!session.IsOpen) throw new ValidationException(',
+        'var products = ReadFoundProducts(connection, sessionId, null, text);',
+        'ServiceResult<IReadOnlyList<Product>>.Success(products.AsReadOnly())',
+        'catch (ValidationException exception) { return ServiceResult<IReadOnlyList<Product>>.Fail(exception.Message); }',
+        'ServiceResult<IReadOnlyList<Product>>.Fail("The Found search failed.',
+        'if (ReadFoundProducts(connection, sessionId, productId, string.Empty).Count != 1)',
+        "JOIN stock_takes t ON t.id=@sessionId AND t.status='open'",
+        'WHERE p.active = 1', 'AND (@productId IS NULL OR p.id=@productId)',
+        "AND (t.room IS NULL OR IFNULL(p.room, '')=t.room)",
+        'AND (t.category_id IS NULL OR p.category_id=t.category_id)',
+        'AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.product_id=p.id)',
+        'AND NOT EXISTS (SELECT 1 FROM stock_take_items i WHERE i.stock_take_id = @sessionId AND i.product_id = p.id)',
+        "AND (@term = '' OR p.name LIKE @like)", 'LIMIT 40;',
+        'p.cost_paisa,r.revision,p.room,p.category_id',
+        'if (_db.Sessions.Enabled)',
+        'if (ReadFoundProducts(connection, sessionId, product.Id, string.Empty).Count == 1)'], 'Core')
+    add = service.split('public ServiceResult AddFound(',1)[1].split('public ServiceResult Count(',1)[0]
+    order = ['SnapshotReadAccess.Require', 'RequireFoundEdit(connection', 'ReadFoundProducts(connection', 'INSERT INTO stock_take_items', 'CaptureStockGuard(connection']
+    indexes = [add.find(x) for x in order]
+    if min(indexes)<0 or indexes!=sorted(indexes): FAILURES.append('Found eligibility must precede write/baseline in current authorized Tx')
+    if service.count('ReadFoundProducts(connection,') != 3: FAILURES.append('Found picker and Add must share one predicate')
+    search = vm.split('private void SearchFound()',1)[1].split('private void AddFound()',1)[0]
+    need(vm, ['private bool _foundSearchReady;',
+        'if (!_foundSearchReady || _session is not { IsOpen: true } || !sessionId.HasValue',
+        '|| selected is null || !Found.Contains(selected) || selected.EditVersion is null)'], 'candidate guard')
+    need(search, ['if (CountPageBlocked()) return;', 'if (!RequireReviewedSession()) return;',
+        '_postingInProgress = true;', '_foundSearchReady = false;', '_foundProduct = null;',
+        'if (_session is null || !_session.IsOpen)', 'StockTake.LoadFound(_user, sessionId, text)',
+        'if (!result.Ok || result.Value is null)', 'SetStatus(result.Error ??',
+        '_foundSearchReady = true;', 'catch (Exception exception)', 'finally { _postingInProgress = false; }'], 'Desktop read')
+    if 'StockTake.NotOnSheet(' in vm: FAILURES.append('Desktop must not use fail-empty legacy picker')
+    if search.find('_foundSearchReady = false;')>search.find('Found.Clear();'): FAILURES.append('Invalidate before candidate callbacks')
+    if search.find('_foundSearchReady = true;')<search.find('SetStatus(Found.Count == 0'): FAILURES.append('Candidate ready only after final status callback')
+    tests = (DOTNET / 'Area11.Tests/StockTakeFoundEligibilityTests.cs').read_text()
+    for name in ('AnyBatchIncludingInactiveZeroAndHistoricalNegativeIsIneligible',
+                 'DeliveryBeforeFreshSearchCannotBecomeNewZeroBookGinti',
+                 'StoredRoomAndCategoryScopeIsSharedByPickerAndLegacyWriter',
+                 'ScopedProductMoveAfterSearchRejectsBothCheckedAndLegacyAdd',
+                 'MissingOrClosedSessionIsFailureNotVerifiedEmpty',
+                 'ReadSchemaFailureIsNotEmptySuccessOrRawSqlError',
+                 'AuthenticatedHostRequiresProofAndStillRejectsUnversionedAdd',
+                 'StockGuardAfterAddStillRefusesEntireApplyWithoutRebase'):
+        if name not in tests: FAILURES.append('Found public regression missing ' + name)
+    REPORT.append('D-121/A Found:shared no-batch including inactive/zero,stored scope/any-sheet exclusion,current Tx recheck,checked empty-vs-failure and guarded Desktop candidates;38 C# cases UNRUN,not runtime/legacy/full StockTake certification')
+
+
+def check_stocktake_apply_intent():
+    """Lexical/order tripwires only; NOT C#/provider/authorization/WPF execution."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake Apply ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeApplyReceipt.cs').read_text()
+    form = (DOTNET / 'Area11.Core/Models/StockTakeSessionEditForm.cs').read_text()
+    need(service, ['public ServiceResult<StockTakeResult> ApplyChecked(',
+        'public ServiceResult<StockTakeReviewForm> LoadReview(',
+        'if (expected is null) return new ServiceResult<StockTakeResult> { Error = ApplyEditChanged, NoCommitConfirmed = true };',
+        'expected.Scope != "stock_take_apply"', 'expected.Id != sessionId',
+        'expected.Fingerprint != ApplyEditFingerprint(connection, sessionId)',
+        '!ReferenceEquals(expected.Database, _db)',
+        'SELECT COUNT(*) FROM stock_take_items i\nLEFT JOIN products p ON p.id=i.product_id',
+        'WHERE i.stock_take_id=@id AND (p.id IS NULL OR r.product_id IS NULL);',
+        'SELECT COUNT(*) FROM stock_take_unit_revision WHERE id=1;',
+        'return SessionEditFingerprint(connection, sessionId) + "|"',
+        'SELECT i.id,p.id,p.name,p.base_unit,p.box_strips,p.strip_tablets,p.active,r.revision',
+        'SELECT id,revision FROM stock_take_unit_revision WHERE id=1;',
+        'SELECT id,name,active,whole_only FROM units ORDER BY id;',
+        'new EditVersion(_db, "stock_take_apply", sessionId, ApplyEditFingerprint(connection, sessionId))',
+        'var current = id.HasValue ? CaptureSessionEdit(connection, id.Value, reader) : null;',
+        'var history = ReadHistory(connection);',
+        'ServiceResult<StockTakeReviewForm>.Success(new StockTakeReviewForm(current, history))',
+        'SELECT id FROM stock_takes ORDER BY CASE WHEN status=\'open\' THEN 0 ELSE 1 END,id DESC LIMIT 1;'], 'checked CAS/coherent review')
+    apply = service.split('public ServiceResult<StockTakeResult> Apply(',1)[-1].split('private ServiceResult<StockTakeResult> ApplyInside(',1)[0]
+    order = ['var outcome = new TransactionOutcome();', '_db.Tx(', 'SnapshotReadAccess.Require',
+             'RequireApplyEdit(connection, sessionId, expected);', 'var countedLineIds =', 'ApplyInside(connection, user, sessionId, note)',
+             'var sheet = CaptureSessionEdit(connection, sessionId, reader);', 'if (!stored.IsApplied)',
+             'new StockTakeApplyReceipt(sheet, countedLineIds, value.NewBatches, value.Warnings)',
+             'StockTakeApply = receipt', 'ShortPaisa = stored.ShortPaisa', '}, outcome);']
+    ix = [apply.find(t) for t in order]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply Tx/auth/CAS/write/stored receipt order')
+    fp = service.split('private string ApplyEditFingerprint(',1)[-1].split('/// <summary>Open has',1)[0]
+    for forbidden in ('cost_paisa', 'retail_paisa', 'CaptureStockGuard', 'UPDATE ', 'INSERT ', 'StockGuard(connection'):
+        if forbidden in fp: FAILURES.append('StockTake Apply intent must not reprice/rebase/write '+forbidden)
+    review = service.split('public ServiceResult<StockTakeReviewForm> LoadReview(',1)[-1].split('private const string ApplyEditChanged',1)[0]
+    need(review, ['return _db.Snapshot(connection =>', 'SnapshotReadAccess.Require', 'CaptureSessionEdit', 'ReadHistory(connection)',
+        'foreach (var row in history) ProjectSession(row, canSeeCost);', 'catch (ValidationException exception)',
+        'ServiceResult<StockTakeReviewForm>.Fail(exception.Message)'], 'read failure distinct from empty')
+    need(model, ['public sealed class StockTakeApplyReceipt', 'public StockTakeSessionEditForm Sheet { get; }',
+        'public StockTakeSession Session => Sheet.Session;', 'public IReadOnlyList<int> CountedLineIds { get; }',
+        'CountedLineIds = Array.AsReadOnly(countedLineIds.ToArray());', 'Warnings = Array.AsReadOnly(warnings.ToArray());',
+        'public sealed class StockTakeReviewForm',
+        'History => _history.Select(StockTakeSessionEditForm.CopySession).ToList().AsReadOnly();'], 'defensive receipt/review')
+    need(form, ['public EditVersion? ApplyVersion { get; }', 'ApplyVersion = applyVersion;'], 'separate apply version')
+    need(vm, ['private StockTakeApplyReceipt? _appliedReceipt;', 'private bool _reviewReady;',
+        'private int? _reviewSessionId;', 'private int? _openNoteSessionId;',
+        'public string AppliedReceiptCaption => _appliedReceipt is { } receipt',
+        'StockTake.LoadReview(_user, id)', 'private bool RequireReviewedSession()', 'if (_reviewReady) return true;',
+        'if (form?.ApplyVersion is null || _session?.Id != form.SessionId)',
+        '_openNoteSessionId != form.SessionId',
+        'StockTake.ApplyChecked(_user, form.SessionId, note, form.ApplyVersion)',
+        'saved.SessionId != form.SessionId || !saved.Session.IsApplied',
+        '_appliedReceipt = saved;', 'AdoptSessionEdit(saved.Sheet);',
+        '_sessionEdit = null; // Row receipt is not a fresh full-sheet Apply/Cancel review.',
+        'StockTake.LoadSessionEdit(_user, sessionId.Value)', 'AdoptSessionEdit(full.Value, id.Value);'], 'pinned Desktop')
+    part = vm.split('private void ApplyOnce()',1)[-1].split('private void Cancel()',1)[0]
+    order = ['PinnedCountBlocksSession()', 'RequireReviewedSession()', 'var form = _sessionEdit;',
+        'var note = OpenNote;', 'StockTake.ApplyChecked', '_posting.ObserveFailure(result);',
+        '_posting.AcknowledgeCommit();', 'result.StockTakeApply', '_appliedReceipt = saved;',
+        '_openNote = string.Empty;', 'AdoptSessionEdit(saved.Sheet);', 'SetStatus(message', '_posting.CompleteReset();']
+    ix=[part.find(t) for t in order]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply ack/retain/consume/callback/LAST reset order')
+    if 'Load();' in part or 'ReloadSheet();' in part: FAILURES.append('StockTake Apply must use exact receipt, not blind reload')
+    for start,end in [('public void Load()', 'private void ReloadSheet()'), ('private void ReloadSheet()', 'private void InvalidateSessionView()')]:
+        part=vm.split(start,1)[-1].split(end,1)[0]
+        ix=[part.find(t) for t in ['_reviewReady = false;', '_sessionEdit = null;', 'StockTake.Load']]
+        if min(ix)<0 or ix!=sorted(ix) or '_reviewReady = false;' not in part.split('catch (Exception exception)',1)[-1]:
+            FAILURES.append('StockTake Apply partial review must invalidate posting before read/callback '+start)
+    part=vm.split('private void AdoptSessionEdit(',1)[-1].split('private bool RequireReviewedSession()',1)[0]
+    ix=[part.find(t) for t in ['_reviewReady = false;', 'Photos.CoversFor', 'Lines.Clear();', 'RaiseSession();', '_reviewReady = true;']]
+    if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake Apply full review ready only after all callbacks')
+    for start,end in [('private void EditCount(bool clear)', 'private void ReviewCount()'),
+                      ('private void AddFoundOnce()', 'private void RunPosting('),
+                      ('private void CancelOnce()', 'private void SearchFound()'),
+                      ('private void SearchFound()', 'private void AddFound()'),
+                      ('private void PrintSheet()', 'private void RaiseSession()')]:
+        part=vm.split(start,1)[-1].split(end,1)[0]
+        need(part, ['if (!RequireReviewedSession()) return;'], 'full-review isolation '+start)
+    tests=(DOTNET/'Area11.Tests/StockTakeApplyIntentTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=47: FAILURES.append('StockTake Apply expected 47 additive public C# cases UNRUN')
+    REPORT.append('StockTake checked Apply:displayed sheet/unit CAS separate from D120 stock,exact stored masked receipt,coherent review/failure isolation and retained Desktop guard;47 C# cases UNRUN,not WPF/provider/legacy/full StockTake proof')
+
+
+def check_stocktake_session_mutations():
+    """Lexical boundaries, NOT C#/provider/session-auth/WPF execution or durable identity."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake session ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeSessionEditForm.cs').read_text()
+    need(service, ['public ServiceResult<StockTakeSession> OpenChecked(', 'public ServiceResult AddFoundChecked(',
+        'public ServiceResult CancelChecked(', 'public ServiceResult<StockTakeSessionEditForm> LoadSessionEdit(',
+        'public ServiceResult<StockTakeSessionEditForm> LoadCancelEdit(',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, result.Value!.Id, reader)',
+        'var writer = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);',
+        'RequireFoundEdit(connection, sessionId, productId, expected);',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, writer, foundLineId)',
+        'var manager = RequireSessionManager(connection, user);', 'RequireSessionEdit(connection, sessionId, expected);',
+        'StockTakeSessionEdit = CaptureSessionEdit(connection, sessionId, manager, managementOnly: true)',
+        '_db.Sessions.Require(actor);', 'current is not { Active: true, CanManage: true } || current.Kind != actor.Kind',
+        '_db.Sessions.Carry(actor, current);', 'return _db.Snapshot(connection =>',
+        'SELECT * FROM stock_takes WHERE id=@id;', 'SELECT * FROM stock_take_items WHERE stock_take_id=@id ORDER BY id;',
+        'product.EditVersion = new EditVersion(_db, "stock_take_found", product.Id, FoundEditFingerprint(connection, sessionId, product.Id));',
+        'expected.Scope != "stock_take_session"', 'expected.Id != sessionId',
+        'expected.Fingerprint != SessionEditFingerprint(connection, sessionId)',
+        'expected.Scope != "stock_take_found"', 'expected.Id != productId',
+        'expected.Fingerprint != FoundEditFingerprint(connection, sessionId, productId)',
+        'sessionId.ToString(CultureInfo.InvariantCulture) + "|" + SessionEditFingerprint(connection, sessionId)',
+        'SELECT p.id,p.name,p.active,p.base_unit,p.box_strips,p.strip_tablets,p.cost_paisa,r.revision',
+        '+ "|" + StockGuard(connection, productId, null);',
+        'if (!canRead && !managementOnly) throw',
+        'var canSeeCost = canRead && CostPolicy.CanSee',
+        'return new StockTakeSessionEditForm(session, lines, version, savedLineId, applyVersion);'], 'auth/CAS/receipt')
+    for start,end,order in [
+        ('public ServiceResult<StockTakeSession> Open(', 'private ServiceResult<StockTakeSession> OpenInside(',
+         ['_db.Tx<ServiceResult<StockTakeSession>>', 'SnapshotReadAccess.Require', 'OpenInside(connection', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);']),
+        ('public ServiceResult AddFound(', 'public ServiceResult Count(',
+         ['_db.Tx<ServiceResult>', 'SnapshotReadAccess.Require', 'RequireFoundEdit(connection', 'INSERT INTO stock_take_items', 'CaptureStockGuard(connection', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);']),
+        ('public ServiceResult Cancel(', 'public StockTakeSession? Current(',
+         ['_db.Tx<ServiceResult>', 'RequireSessionManager(connection', 'RequireSessionEdit(connection', "SET status = 'cancelled'", '_audit.Record(connection, manager', 'StockTakeSessionEdit = CaptureSessionEdit', '}, outcome);'])]:
+        part = service.split(start,1)[1].split(end,1)[0]
+        need(part, ['var outcome = new TransactionOutcome();'], start)
+        ix=[part.find(t) for t in order]
+        if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake session order '+start)
+    need(model, ['public sealed class StockTakeSessionEditForm', 'private readonly StockTakeSession _session;',
+        'public StockTakeSession Session => CopySession(_session);',
+        'public IReadOnlyList<StockTakeLine> Lines => _lines.Select(CopyLine).ToList().AsReadOnly();',
+        'public EditVersion EditVersion { get; }', 'public int? SavedLineId { get; }'], 'defensive local receipt')
+    need(vm, ['private StockTakeSessionEditForm? _sessionEdit;',
+        'private void OpenSession() => RunPosting(OpenSessionOnce);',
+        'private void AddFound() => RunPosting(AddFoundOnce);', 'private void Cancel() => RunPosting(CancelOnce);',
+        'StockTake.OpenChecked(_user, room, null, note)',
+        'StockTake.AddFoundChecked(_user, sessionId.Value, productId, expected)',
+        'StockTake.CancelChecked(_user, form.SessionId, reason, form.EditVersion)',
+        'private void AdoptSessionEdit(', 'saved.SavedLineId', 'selected.EditVersion',
+        'StockTake.LoadReview(_user, id)', 'StockTake.LoadSessionEdit(_user, _session.Id)',
+        'private void InvalidateSessionView()', '_sessionEdit = null;',
+        'saved.SessionId != sessionId.Value', 'saved.SessionId != form.SessionId',
+        'saved.SessionId != result.Value.Id',
+        'private int? _cancelIntentSessionId;', 'var id = _cancelIntentSessionId ?? _openNoteSessionId ?? _session?.Id ?? _reviewSessionId;',
+        '(_cancelIntentSessionId.HasValue && _cancelIntentSessionId != form.SessionId)'], 'pinned UI')
+    for start,end,consume in [('private void OpenSessionOnce()', 'private bool PinnedCountBlocksSession()', '_room = string.Empty;'),
+                              ('private void AddFoundOnce()', 'private void RunPosting(', '_foundProduct = null;'),
+                              ('private void CancelOnce()', 'private void SearchFound()', '_cancelReason = string.Empty;')]:
+        part=vm.split(start,1)[1].split(end,1)[0]
+        order=['_posting.ObserveFailure(result);','_posting.AcknowledgeCommit();','result.StockTakeSessionEdit','_sessionEdit = saved;',consume,'AdoptSessionEdit(saved', '_posting.CompleteReset();']
+        ix=[part.find(t) for t in order]
+        if min(ix)<0 or ix!=sorted(ix): FAILURES.append('StockTake session ack/receipt/consume/callback '+start)
+        if 'Load();' in part or 'ReloadSheet();' in part: FAILURES.append('StockTake session receipt must not use blind reload '+start)
+    REPORT.append('StockTake Open/AddFound/Cancel:observed current authorization,session/found local CAS,defensive exact receipt/shared UI guard;40 new public C# cases UNRUN;legacy disabled-host routes/Windows still open')
+
+
+def check_stocktake_count_edit():
+    """Lexical tripwires only, not compiler/provider/WPF or whole StockTake certification."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('StockTake count-edit ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    migration = (DOTNET / 'Area11.Core/Data/Migrations/039_stock_take_count_edit.sql').read_text()
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/StockTakeViewModel.cs').read_text()
+    model = (DOTNET / 'Area11.Core/Models/StockTakeCountEditForm.cs').read_text()
+    need(migration, ['ADD COLUMN count_revision INTEGER NOT NULL DEFAULT 0;',
+        'CREATE TRIGGER stock_take_count_revision AFTER UPDATE OF',
+        'counted_qty_base,unit_entered,qty_entered,diff_qty_base,value_paisa,counted_by,counted_at,note',
+        'SET count_revision=count_revision+1 WHERE id=NEW.id;',
+        'CREATE TABLE stock_take_pack_revisions', 'SELECT id,0 FROM products;',
+        'CREATE TRIGGER stock_take_pack_insert', 'CREATE TRIGGER stock_take_pack_update', 'CREATE TRIGGER stock_take_pack_delete',
+        'NEW.box_strips IS NOT OLD.box_strips', 'NEW.strip_tablets IS NOT OLD.strip_tablets',
+        'NEW.base_unit IS NOT OLD.base_unit', 'NEW.active IS NOT OLD.active',
+        'CREATE TABLE stock_take_unit_revision', 'CREATE TRIGGER stock_take_unit_insert',
+        'CREATE TRIGGER stock_take_unit_update', 'CREATE TRIGGER stock_take_unit_delete',
+        'NEW.whole_only IS NOT OLD.whole_only', 'NEW.name IS NOT OLD.name'], 'monotonic evidence')
+    need(service, ['public ServiceResult CountChecked(', 'public ServiceResult ClearCountChecked(',
+        'if (expected is null) return new ServiceResult { Error = CountEditChanged, NoCommitConfirmed = true };',
+        'public ServiceResult<StockTakeCountEditForm> LoadCountEdit(',
+        'return _db.Snapshot(connection =>' , 'line.CountEdit = CaptureCountEdit(connection, line.Id, reader, line, editSession);',
+        'var outcome = new TransactionOutcome();', 'RequireCountEdit(connection, lineId, expected);',
+        'StockTakeCountEdit = CaptureCountEdit(connection, lineId, writer)',
+        '_db.RequireWriteTransaction(connection);', 'expected is null && !_db.Sessions.Enabled',
+        '!ReferenceEquals(expected.Database, _db)', 'expected.Scope != "stock_take_count"',
+        'expected.Id != lineId', 'expected.Fingerprint != CountEditFingerprint(connection, lineId)',
+        'if (evidence != 1) throw new ValidationException(CountEditChanged);',
+        'SELECT i.*,t.id,t.status,t.code,t.room,t.category_id,',
+        'p.name,p.box_strips,p.strip_tablets,p.base_unit,p.active,r.revision,u.revision',
+        'SELECT id,name,active,whole_only FROM units ORDER BY id;',
+        'ProjectLines(new List<StockTakeLine> { line }, canSeeCost);',
+        'context.BaseUnit, UnitPolicy.RequiresWhole(_db, connection, context.BaseUnit), version, session);',
+        'Error = outcome.NoCommitConfirmed ? error', 'NoCommitConfirmed = outcome.NoCommitConfirmed'], 'checked read/write/receipt')
+    for start, end in [('public ServiceResult Count(', 'public ServiceResult ClearCount('),
+                       ('public ServiceResult ClearCount(', 'public ServiceResult<StockTakeResult> Apply(')]:
+        part = service.split(start, 1)[1].split(end, 1)[0]
+        tokens = ['_db.Tx<ServiceResult>', 'SnapshotReadAccess.Require', 'RequireCountEdit(connection',
+                  'UPDATE stock_take_items', 'RefreshTotals(connection', 'StockTakeCountEdit = CaptureCountEdit', '}, outcome);']
+        ix = [part.find(t) for t in tokens]
+        if min(ix) < 0 or ix != sorted(ix): FAILURES.append('StockTake count-edit Tx/auth/CAS/write/receipt order ' + start)
+    need(model, ['public sealed class StockTakeCountEditForm', 'public int LineId { get; }',
+        'public int SessionId { get; }', 'public EditVersion EditVersion { get; }',
+        'public string PackLabel => Packs.Label', 'internal StockTakeCountEditForm('], 'immutable public context')
+    need(vm, ['private StockTakeCountEditForm? _countIntent;',
+        'private void Count() => RunPosting(() => EditCount(false));',
+        'private void ClearCount() => RunPosting(() => EditCount(true));',
+        'var form = _countIntent ?? selected?.CountEdit;', 'selected.Id != form.LineId', '_session?.Id != form.SessionId',
+        'var typedQty = QtyText;', 'var typedUnit = Unit;', 'var typedNote = LineNote;',
+        'StockTake.ClearCountChecked(_user, form.LineId, form.EditVersion)',
+        'StockTake.CountChecked(_user, form.LineId, qty, typedUnit, typedNote, form.EditVersion)',
+        'if (CountPageBlocked()) return;', 'private void ReviewCount()', 'private void DiscardCount()',
+        'StockTake.LoadCountEdit(_user, id.Value)', 'saved.LineId != form.LineId || saved.SessionId != form.SessionId',
+        'row.CountEdit = saved;', '_countIntent = loaded.Value;', 'Your typed count has not moved to another row.',
+        'SAVED. The earlier change could not finish.', 'The earlier change is unconfirmed.'], 'pinned shared guard/review')
+    edit = vm.split('private void EditCount(bool clear)', 1)[1].split('private void ReviewCount()', 1)[0]
+    order = ['_posting.ObserveFailure(result);', '_posting.AcknowledgeCommit();', 'result.StockTakeCountEdit',
+             '_qtyText = string.Empty;', '_countIntent = null;', 'AdoptCountEdit(saved);', '_posting.CompleteReset();']
+    ix = [edit.find(t) for t in order]
+    if min(ix) < 0 or ix != sorted(ix): FAILURES.append('StockTake count-edit ack/receipt/consume/callback/reset ordering')
+    if 'ReloadSheet();' in edit or 'Load();' in edit: FAILURES.append('Count-edit success must use exact receipt, not failure-as-empty refresh')
+    if 'StockTake.Count(_user' in vm or 'StockTake.ClearCount(_user' in vm: FAILURES.append('Desktop must use checked Count/Clear')
+    REPORT.append('StockTake Count/Clear:coherent local revision/pack/policy baseline,current writer Tx CAS,observed exact receipt,pinned shared guard/review;40 additive C# cases UNRUN;legacy disabled-host API/other StockTake/Windows still open')
+
+
+def check_stocktake_stock_guard():
+    """D-120/A lexical boundaries only; NOT C#/provider/trigger runtime or whole StockTake proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Stock-take A ' + label + ' missing ' + token)
+    service = (DOTNET / 'Area11.Core/Services/StockTakeService.cs').read_text()
+    migration = (DOTNET / 'Area11.Core/Data/Migrations/038_stock_take_stock_guard.sql').read_text()
+    need(migration, ['CREATE TABLE stock_take_stock_revisions', 'CREATE TABLE stock_take_product_revisions',
+        'SELECT id, 0 FROM batches;', 'SELECT id, 0 FROM products;',
+        'CREATE TRIGGER stock_take_product_revision_insert AFTER INSERT ON products',
+        'CREATE TRIGGER stock_take_revision_insert AFTER INSERT ON batches',
+        'CREATE TRIGGER stock_take_revision_update AFTER UPDATE OF qty_base, product_id, active ON batches',
+        'NEW.qty_base IS NOT OLD.qty_base', 'NEW.product_id IS NOT OLD.product_id', 'NEW.active IS NOT OLD.active',
+        'CREATE TRIGGER stock_take_revision_delete AFTER DELETE ON batches',
+        'ON CONFLICT(batch_id) DO UPDATE SET revision = revision + 1;',
+        'ON CONFLICT(product_id) DO UPDATE SET revision = revision + 1;',
+        'VALUES(OLD.product_id, 1)', 'SELECT NEW.product_id, 1 WHERE NEW.product_id IS NOT OLD.product_id',
+        'ALTER TABLE stock_take_items ADD COLUMN stock_guard TEXT;'], 'persistent stock evidence (not request identity)')
+    if migration.count('ON CONFLICT(product_id) DO UPDATE SET revision = revision + 1;') != 5:
+        FAILURES.append('Stock-take A product revisions must cover product insert/batch insert/update old+new/delete')
+    if migration.count('ON CONFLICT(batch_id) DO UPDATE SET revision = revision + 1;') != 3:
+        FAILURES.append('Stock-take A batch revisions must cover insert/update/delete')
+    for forbidden in ('UPDATE stock_take_items', 'DEFAULT', 'DELETE FROM', 'UPDATE batches SET', 'UPDATE products SET'):
+        if forbidden in migration: FAILURES.append('Stock-take A migration cannot invent baselines/change business stock: ' + forbidden)
+    need(service, ['foreach (var row in frozen) CaptureStockGuard(connection, row.Id, row.ProductId, row.BatchId);',
+        'var foundLineId = (int)_db.NextId(connection);', 'CaptureStockGuard(connection, foundLineId, productId, null);',
+        'i.stock_guard AS stockGuard', 'public string? StockGuard { get; set; }',
+        'foreach (var line in lines)\n            RequireFrozenStock(connection, line);',
+        'SELECT COUNT(1) FROM batches b LEFT JOIN stock_take_stock_revisions r ON r.batch_id=b.id',
+        'AND r.batch_id IS NULL;', 'if (missing != 0) throw new ValidationException(StockChangedMessage);',
+        'SELECT COUNT(1) FROM stock_take_product_revisions WHERE product_id=@productId;',
+        'SELECT product_id,revision FROM stock_take_product_revisions WHERE product_id=@id;',
+        'SELECT b.id,b.product_id,b.qty_base,b.active,r.revision',
+        'WHERE b.id=@id ORDER BY b.id;', 'WHERE b.product_id=@id ORDER BY b.id;',
+        'if (string.IsNullOrWhiteSpace(line.StockGuard)',
+        '!string.Equals(line.StockGuard, StockGuard(connection, line.ProductId, line.BatchId), StringComparison.Ordinal)',
+        'throw new ValidationException(StockChangedMessage);', 'Nothing was applied.', 'open a NEW session and count again.',
+        'Refresh or editing counts cannot repair the old stock baseline.',
+        'var diff = counted - line.SystemQtyBase;', 'Calc.Round(diff * line.CostPaisa)'], 'frozen/preflight/no-rebase contract')
+    apply = service.split('    private ServiceResult<StockTakeResult> ApplyInside(', 1)[1].split('    public ServiceResult Cancel(', 1)[0]
+    positions = [apply.find(t) for t in ['if (!session.IsOpen)', 'if (lines.Count == 0)',
+        'RequireFrozenStock(connection, line);', 'var stamp = Clock.Now();', 'INSERT INTO batches', 'UPDATE batches SET qty_base']]
+    if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Stock-take A must preflight entire set before ANY stock write')
+    if service.count('CaptureStockGuard(connection,') != 2: FAILURES.append('Stock-take A capture allowed only at Open/AddFound;not Count/Refresh/Apply')
+    need(service, ['}, outcome);', 'NoCommitConfirmed = outcome.NoCommitConfirmed'], 'existing Apply outcome')
+    guard = service.split('    private string StockGuard(', 1)[1].split('    private sealed class StockGuardRow', 1)[0]
+    for forbidden in ('cost_paisa', 'retail_paisa', 'Clock.Now(', 'GetString(', 'UPDATE ', 'INSERT ', 'Math.Abs('):
+        if forbidden in guard: FAILURES.append('Stock-take A comparison cannot rebase/retime/tolerate/value-couple: ' + forbidden)
+    REPORT.append('D-120/A stock-take:append-only migration38 stock revisions+nullable old-sheet baseline;atomic capture Open/AddFound,whole-counted-set preflight before Apply writes,no count/refresh rebase;30 additive C# cases UNRUN,not whole StockTake/Windows/provider/durable request identity proof')
+
+
+def check_session_telemetry_outcomes():
+    """Lexical tripwires only; not C#/provider COMMIT, WPF, PC identity, or delivery proof."""
+    def need(text, tokens, label):
+        for token in tokens:
+            if token not in text: FAILURES.append('Session telemetry ' + label + ' missing ' + token)
+    def order(text, tokens, label):
+        positions = [text.find(t) for t in tokens]
+        if min(positions) < 0 or positions != sorted(positions): FAILURES.append('Session telemetry ordering ' + label)
+    service = (DOTNET / 'Area11.Core/Services/FocusGuardService.cs').read_text()
+    telemetry = service.split('    private readonly object _telemetryGate', 1)[1].split('    /// <summary>"3 sec"', 1)[0]
+    need(telemetry, ['lock (_telemetryGate)', 'public string TelemetryNotice',
+        'public ServiceResult<string?> CheckPreviousRunChecked()', 'public ServiceResult<string?> HeartbeatChecked(',
+        'public ServiceResult<string?> MarkCleanExitChecked()', 'public ServiceResult<string?> RecordAwayChecked(',
+        'var lastStart = ReadString(db, connection, LastStartKey);', 'var lastUser = ReadString(db, connection, LastUserKey);',
+        'var lastSeen = ReadString(db, connection, LastSeenKey);', 'var rawClean = ReadRaw(db, connection, CleanExitKey);',
+        'JsonSerializer.Deserialize<bool>(rawClean)', 'JsonSerializer.Deserialize<string>(ReadRaw(db, connection, key))',
+        'SELECT value FROM settings WHERE key=@key;', 'Unverified shared marker:', 'another counter may still be active.',
+        'This is not proof of a forced close or of which PC/user ended a run;',
+        'RecordTelemetryAudit(db, connection, null, "session_killed", details);',
+        'RecordTelemetryAudit(db, connection, user, "screen_left", details);',
+        '_audit.Record(connection, actor, Modules.Pos, action, details: details);',
+        'if (Convert.ToInt64(db.Scalar(connection, "SELECT changes();") ?? 0L) != 1L)',
+        'if (changed != 1) throw', 'if (ReadRaw(db, connection, pair.Key) != pair.Value)',
+        'Put(values, LastStartKey, now);', 'Put(values, LastSeenKey, now);',
+        'Put(values, LastUserKey, string.Empty);', 'Put(values, CleanExitKey, false);',
+        'Put(values, LastSeenKey, Clock.Now());', 'Put(values, CleanExitKey, true);',
+        'Put(values, LastUserKey, userName?.Trim() ?? string.Empty);',
+        'if (result.Ok) _sessionStarted = true;', '_sessionStarted = false;', 'requireStarted: true',
+        'if (_telemetryUncertain || (requireStarted && !_sessionStarted))', 'NoCommitConfirmed = true',
+        'var outcome = new TransactionOutcome();', 'details = db.Tx(connection =>', 'foreach (var pair in values)',
+        'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;',
+        '}, outcome);', 'committed = true;', '_settings.PublishSessionTelemetry(values);',
+        'return ServiceResult<string?>.Success(details);',
+        'if (!committed && !outcome.NoCommitConfirmed) _telemetryUncertain = true;',
+        'if (stamps && !committed) _sessionStarted = false;',
+        'SAVED.', 'save is unverified. Do not retry the same event;',
+        '? ServiceResult<string?>.Success(details, message)', 'NoCommitConfirmed = outcome.NoCommitConfirmed',
+        'if (_telemetryNotice == notice) return;', 'Screen lock and startup settings are unchanged.'], 'atomic/current/observed contract')
+    order(telemetry, ['details = db.Tx(connection =>', 'var line = work(db, connection, values);',
+        'foreach (var pair in values)', '}, outcome);', 'committed = true;', '_settings.PublishSessionTelemetry(values);',
+        'return ServiceResult<string?>.Success(details);'], 'commit before cache/receipt')
+    for forbidden in ('RecordStandalone(', '_settings.SetUiOnly(', '_settings.GetString(', '_settings.GetBool(',
+                      'exception.Message', 'Thread.Sleep(', 'Guid.NewGuid('):
+        if forbidden in telemetry: FAILURES.append('Session telemetry forbidden cached/swallowed/retry/identity path ' + forbidden)
+    if telemetry.count('requireStarted: true') != 2: FAILURES.append('Session telemetry heartbeat and clean exit must both require confirmed startup')
+    settings = (DOTNET / 'Area11.Core/Services/SettingsService.cs').read_text()
+    need(settings, ['internal Database SessionTelemetryDatabase => _db;', 'internal void PublishSessionTelemetry(',
+        'if (pair.Key is not ("session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"))'], 'narrow cache bridge')
+    app = (DOTNET / 'Area11.Desktop/App.xaml.cs').read_text()
+    need(app, ['_services.Focus.CheckPreviousRunChecked()', 'if (!previousRun.Ok)',
+        '_services?.Focus.MarkCleanExitChecked()', 'if (exit is { Ok: false })'], 'startup/exit outcomes')
+    shell = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text()
+    tick = shell.split('_sessionTimer.Tick +=', 1)[1].split('_services.AuthenticationLost +=', 1)[0]
+    need(tick, ['_services.Focus.HeartbeatChecked(_user.Name)', 'if (!heartbeat.Ok)'], 'heartbeat outcome')
+    if tick.count('if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;') != 2:
+        FAILURES.append('Session telemetry needs post-session and post-sync late-tick checks')
+    for name, expr in [('LoginWindow', '_viewModel.Services.Focus'), ('ShellWindow', 'shell.Services.Focus')]:
+        view = (DOTNET / ('Area11.Desktop/Views/' + name + '.xaml.cs')).read_text()
+        need(view, ['TelemetryNotice.Text = ' + expr + '.TelemetryNotice;',
+            'TelemetryNotice.Visibility = string.IsNullOrWhiteSpace(TelemetryNotice.Text) ? Visibility.Collapsed : Visibility.Visible;'], name + ' warning')
+        need((DOTNET / ('Area11.Desktop/Views/' + name + '.xaml')).read_text(), ['x:Name="TelemetryNotice"'], name + ' warning XAML')
+    view = (DOTNET / 'Area11.Desktop/Views/ShellWindow.xaml.cs').read_text()
+    episode = view.split('        var leftAt = _leftAt;', 1)[1]
+    order(episode, ['_leftAt = null;', '.RecordAwayChecked(shell.CurrentUser, leftAt, Clock.Now());',
+        'if (!episode.Ok)'], 'away consume before attempt, observe no replay')
+    REPORT.append('P5.1 session telemetry:current strict shared markers,atomic audit+startup/heartbeat/exit,observed commit before cache,unknown pause/checked Desktop/sticky warnings;31 additive C# cases UNRUN,not PC/run identity,kill proof,exactly-once,provider/WPF/full5.1 proof')
+
+
+def check_guide_approved_part1():
+    """Bounded approved presentation contract, not Desktop compilation or render proof."""
+    from check_guide_toolbar_source_negative import contract
+    try:
+        contract((ROOT / 'dotnet/Area11.Desktop/Views/GuideView.xaml.cs').read_text(),
+                 (ROOT / 'dotnet/Area11.Desktop/Views/GuideView.xaml').read_text(),
+                 (ROOT / 'dotnet/Area11.Core/Utils/GuideHomeCards.cs').read_text())
+    except (AssertionError, KeyError, ValueError) as error:
+        FAILURES.append('Guide approved part1: ' + str(error))
+    tests = (ROOT / 'dotnet/Area11.Tests/GuideHomeCardsTests.cs').read_text()
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])', tests)) != 20:
+        FAILURES.append('Guide part1 expected20 additive public cases UNRUN')
+    REPORT.append('Guide approved part1:physical LTR toolbar,Home/parentBack/directClose,six bilingual vector cards,measured width and pin cap;20 public cases UNRUN,NOT WPF/DPI proof')
+
+
+def check_guide_approved_part2():
+    """Bounded read-only guide presentation and local preference storage, not WPF proof."""
+    from check_guide_part2_source_negative import contract, sources
+    try:
+        contract(*(path.read_text() for path in sources()))
+    except (AssertionError, KeyError, ValueError) as error:
+        FAILURES.append('Guide approved part2: ' + str(error))
+    count = sum(len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])', (ROOT / ('dotnet/Area11.Tests/' + name)).read_text()))
+                for name in ('GuideTrailTests.cs', 'GuidePreferenceTests.cs'))
+    if count != 32: FAILURES.append('Guide part2 expected32 additive public cases UNRUN')
+    REPORT.append('Guide approved part2:left overlay/pin,measured clickable trail,titles in reading scroll,PC-local per-login cosmetic preferences;32 public cases UNRUN,NOT WPF/DPI/durable identity proof')
+
+
+def check_selected_cart_removal():
+    """UI source contract only; Windows compilation and interaction are separate evidence."""
+    from check_cart_selection_source_negative import main as check_selected_cart_contract
+    try:
+        check_selected_cart_contract()
+    except (AssertionError, IndexError, StopIteration, ET.ParseError) as exception:
+        FAILURES.append('Selected cart removal contract: ' + str(exception))
+    REPORT.append('Selected cart removal: typed selected-row parameter, null/stale refusal, current access/busy guards and original requote; source only, NOT WPF interaction proof')
+
+
+def check_pdf_export_safety():
+    """Source/negative evidence only; public C# tests cover actual isolated file operations."""
+    from check_pdf_export_source_negative import main as check_pdf_contract
+    try:
+        check_pdf_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('PDF export safety contract: ' + str(error))
+    REPORT.append('PDF export: UTC+random suffix, exclusive .partial, flush/close before no-replace publish, bounded name-collision retry, owned cleanup and clear failures; runtime evidence separate')
+
+
+def check_external_document_boundaries():
+    """External data/output boundary; Windows UI and actual C# evidence remain separate."""
+    from check_external_documents_source_negative import main as check_external_contract
+    try:
+        check_external_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('External document boundary: ' + str(error))
+    REPORT.append('External documents: separate allowlisted data, required day/seven/custom dates, before scalar/selected details/after scalar, current auth and mandatory per-action warning; UI acceptance separate')
+
+
+def check_product_history_live_boundaries():
+    from check_product_history_live_source_negative import main as check_live_contract
+    try:
+        check_live_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Product history live masking: ' + str(error))
+    REPORT.append('Product history live screen: disposable scrubbed cache, fresh session/module/independent gates, local notifications, one-second remote poll and explicit closed-default column; WPF/manual acceptance separate')
+
+
+def check_windows_page_print_boundaries():
+    from check_windows_page_print_source_negative import main as check_page_contract
+    try:
+        check_page_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Windows page printing: ' + str(error))
+    REPORT.append('Windows page print: accepted driver dialog before fresh session/module data, no cached/raw fallback, printable-area pagination, explicit text-preview action; physical driver/UI acceptance remains open; direct-page wiring reviewed separately')
+
+
+def check_direct_windows_print_boundaries():
+    from check_direct_windows_print_source_negative import main as check_direct_contract
+    try:
+        check_direct_contract()
+    except (AssertionError, IndexError, ValueError) as error:
+        FAILURES.append('Direct Windows print actions: ' + str(error))
+    REPORT.append('Direct Windows print: twelve explicit actions, pinned IDs/filters/quantities, fresh current readers and external period projections, guarded StockTake and current order pack/supplier verification; physical/UI acceptance separate')
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -5824,6 +11388,15 @@ def main() -> int:
     check_phase_two_fields()
     check_phase_three_packaging()
     check_master_foundation()
+    check_deworkshop()
+    check_save_warning()
+    check_template_conflict()
+    check_counter_availability()
+    check_counter_checkout()
+    check_counter_search_trial()
+    check_counter_keyboard_phase_one()
+    check_counter_pricing_phase_two()
+    check_counter_extra_discount_phase_three()
     check_checklist()
     check_audit_recovery()
     check_report_chart()
@@ -5832,6 +11405,96 @@ def main() -> int:
     check_cloud_sync_closure()
     check_native_workbook()
     check_backup_restore_gate()
+    check_owner_boundary_review()
+    check_phase_four_access_projections()
+    check_ledger_read_boundaries()
+    check_product_read_boundaries()
+    check_snapshot_read_boundaries()
+    check_definition_time_boundaries()
+    check_financial_visibility_grants()
+    check_windows_failure_regressions()
+    check_permission_inspector_ui()
+    check_purchase_read_visibility()
+    check_batch_read_visibility()
+    check_stock_valuation_visibility()
+    check_expense_visibility()
+    check_purchase_preparation()
+    check_bulk_audit_access()
+    check_encrypted_backup_contract()
+    check_stock_minus_visibility()
+    check_supplier_accounting_exception()
+    check_customer_current_boundaries()
+    check_recovery_monthly_boundaries()
+    check_parent_roster_boundaries()
+    check_shift_current_boundaries()
+    check_transaction_permission_boundaries()
+    check_settings_current_boundaries()
+    check_photo_current_boundaries()
+    check_custom_value_current_boundaries()
+    check_custom_manager_current_boundaries()
+    check_record_write_current_boundaries()
+    check_catalog_current_boundaries()
+    check_ledger_posting_integrity()
+    check_stock_posting_integrity()
+    check_counter_posting_integrity()
+    check_counter_current_access()
+    check_receipt_current_access()
+    check_quarantine_current_access()
+    check_draft_held_current_access()
+    check_draft_recovery_fault_boundaries()
+    check_automatic_shared_draft_posting()
+    check_expense_stock_fault_boundaries()
+    check_provisional_posting_fault_boundaries()
+    check_provisional_current_access()
+    check_photo_file_fault_boundaries()
+    check_ledger_outcome_fault_boundaries()
+    check_document_field_expense_reader()
+    check_windows_v1201_regressions()
+    check_parent_record_save_outcomes()
+    check_authenticated_session_boundaries()
+    check_edit_concurrency_boundaries()
+    check_shared_draft_edit_boundaries()
+    check_settings_edit_boundaries()
+    check_schedule_pricing_edit_boundaries()
+    check_hardware_edit_boundaries()
+    check_icon_edit_boundaries()
+    check_workbook_settings_edit_boundaries()
+    check_permission_edit_boundaries()
+    check_staff_edit_boundaries()
+    check_recovery_edit_boundaries()
+    check_staff_create_outcomes()
+    check_native_field_outcomes()
+    check_product_update_tx_build_contract()
+    check_windows_v1361_regressions()
+    check_custom_definition_update_outcomes()
+    check_custom_definition_active_outcomes()
+    check_custom_definition_add_outcomes()
+    check_custom_definition_move_outcomes()
+    check_counter_autoprint_edit()
+    check_startup_registry_outcomes()
+    check_label_reset_outcomes()
+    check_main_settings_outcomes()
+    check_focus_guard_read_outcomes()
+    check_startup_recovery_outcomes()
+    check_startup_runtime_compatibility()
+    check_session_telemetry_outcomes()
+    check_stocktake_stock_guard()
+    check_stocktake_count_edit()
+    check_stocktake_readsheet_arity()
+    check_stocktake_print_read()
+    check_stocktake_scope_apply()
+    check_stocktake_found_apply_preflight()
+    check_stocktake_found_eligibility()
+    check_stocktake_apply_intent()
+    check_stocktake_session_mutations()
+    check_guide_approved_part1()
+    check_guide_approved_part2()
+    check_selected_cart_removal()
+    check_pdf_export_safety()
+    check_external_document_boundaries()
+    check_product_history_live_boundaries()
+    check_windows_page_print_boundaries()
+    check_direct_windows_print_boundaries()
     check_csharp_grammar()
 
     if not quiet:

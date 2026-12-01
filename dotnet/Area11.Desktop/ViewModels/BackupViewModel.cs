@@ -1,3 +1,5 @@
+using System.Windows;
+using Area11.Desktop.Views;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -30,13 +32,16 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
     private readonly Action? _onRestored;
 
+    private SettingsEditForm? _scheduleForm;
+    private bool _savingSchedule;
+    private static readonly string[] ScheduleKeys = { "backup.autoEnabled", "backup.everyHours", "backup.keep" };
     private BackupFile? _selected;
     private bool _includePhotos = true;
     private bool _confirming;
     private bool _autoEnabled;
     private string _everyHoursText = "24";
     private string _keepText = "7";
-    private string _statusText = "Press \"Back up now\" and copy the zip to a USB stick or your e-mail.";
+    private string _statusText = "Press \"Back up now\" and copy the encrypted package to a USB stick or your e-mail.";
     private bool _isStatusError;
     private string _lastAutomatic = "No automatic backup yet.";
 
@@ -46,6 +51,8 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         _user = user;
         _onRestored = onRestored;
 
+        ConfigurePasswordCommand = new RelayCommand(ConfigurePassword);
+        RestoreFileCommand = new RelayCommand(RestoreFile);
         CreateCommand = new RelayCommand(CreateBackup);
         CreateAsCommand = new RelayCommand(CreateBackupAs);
         RefreshCommand = new RelayCommand(Load);
@@ -59,6 +66,14 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
     }
 
     public ObservableCollection<BackupFile> Files { get; } = new();
+
+    public RelayCommand ConfigurePasswordCommand { get; }
+
+    public RelayCommand RestoreFileCommand { get; }
+
+    public string PasswordStatus => _services.Backup.PasswordConfigured
+        ? "Protected local backup password configured. Older files may require an older password."
+        : "BACKUPS BLOCKED: Owner must set a backup password for this Windows account. No plaintext fallback.";
 
     public RelayCommand CreateCommand { get; }
 
@@ -115,7 +130,7 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         }
     }
 
-    /// <summary>Ticked = the zip carries the photos as well. Unticked = smaller, but photos are lost.</summary>
+    /// <summary>Include supported photos in the package; unticked does not delete existing live photos.</summary>
     public bool IncludePhotos
     {
         get => _includePhotos;
@@ -132,12 +147,12 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
     /// <summary>What is about to be replaced, spelled out in the panel.</summary>
     public string ConfirmText => Selected is null
         ? string.Empty
-        : $"Everything in the shop will be replaced by {Selected.FileName}. " +
-          $"Made: {(string.IsNullOrWhiteSpace(Selected.MadeAt) ? Selected.Stamp : Selected.MadeAt)} " +
+        : $"The shop database will be replaced by {Selected.FileName}; included photos will be merged. Stop all shop work first. " +
+          $"Filename date (UNVERIFIED hint): {(string.IsNullOrWhiteSpace(Selected.MadeAt) ? Selected.Stamp : Selected.MadeAt)} " +
           $"({_services.Backup.BackupAge(Selected)}). " +
           $"Backup version: {(string.IsNullOrWhiteSpace(Selected.BackupVersion) ? "not recorded" : Selected.BackupVersion)}. " +
-          "A full database-and-photos recovery zip of the live shop is kept first. " +
-          "If this was the wrong file, restore that recovery zip to return." +
+          "A full database-and-photos encrypted recovery package of the live shop is kept first. " +
+          "If this was the wrong file, restore that encrypted recovery package to return." +
           _services.Backup.RestoreWarning(Selected);
 
     public bool AutoEnabled
@@ -180,10 +195,10 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         // nothing is being billed yet, and the owner is standing at the computer anyway.
         backup.RunAutomaticIfDue();
 
-        AutoEnabled = backup.AutomaticEnabled;
-        EveryHoursText = backup.EveryHours.ToString(CultureInfo.InvariantCulture);
-        KeepText = backup.KeepCount.ToString(CultureInfo.InvariantCulture);
+        LoadSchedule();
         LastAutomatic = backup.LastBackupText;
+        OnPropertyChanged(nameof(PasswordStatus));
+        if (!string.IsNullOrWhiteSpace(backup.LastFailure)) SetStatus(backup.LastFailure, true);
 
         Files.Clear();
 
@@ -201,6 +216,29 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         Selected = Files.FirstOrDefault(file => file.FileName == keep) ?? Files.FirstOrDefault();
     }
 
+    // A schedule is a loaded edit,not a read from BackupService's shared Settings cache.
+    private void LoadSchedule()
+    {
+        _scheduleForm = null;
+        var loaded = _services.Settings.LoadEditForm(_user, ScheduleKeys);
+        if (!loaded.Ok || loaded.Value is null)
+        {
+            AutoEnabled = false;
+            EveryHoursText = KeepText = string.Empty;
+            SetStatus(loaded.Error ?? "The schedule could not be loaded. Refresh before editing.", true);
+            return;
+        }
+        _scheduleForm = loaded.Value;
+        ShowSchedule(_scheduleForm);
+    }
+
+    private void ShowSchedule(SettingsEditForm form)
+    {
+        AutoEnabled = form.GetBool("backup.autoEnabled");
+        EveryHoursText = Math.Clamp(form.GetInt("backup.everyHours", 24), 1, 24 * 30).ToString(CultureInfo.InvariantCulture);
+        KeepText = Math.Clamp(form.GetInt("backup.keep", 7), 1, 500).ToString(CultureInfo.InvariantCulture);
+    }
+
     // ------------------------------ Actions ------------------------------
 
     private void CreateBackup() => CreateBackup(null);
@@ -210,9 +248,9 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         var dialog = new SaveFileDialog
         {
             Title = "Choose where to save this Area11 backup",
-            Filter = "Area11 backup (*.zip)|*.zip",
-            FileName = $"area11-backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
-            DefaultExt = ".zip",
+            Filter = "Encrypted Area11 backup (*.a11bak)|*.a11bak",
+            FileName = $"area11-backup-{DateTime.Now:yyyyMMdd-HHmmss}.a11bak",
+            DefaultExt = ".a11bak",
             AddExtension = true,
             // The service deliberately adds a suffix rather than overwriting an earlier backup.
             OverwritePrompt = false
@@ -280,22 +318,77 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         var chosen = Selected;
         ConfirmRestore = false;
 
-        var result = _services.Backup.Restore(chosen.FullPath, _user);
+        RestorePath(chosen.FullPath);
+    }
 
+    private void ConfigurePassword()
+    {
+        if (!_user.IsOwner) { SetStatus("Only the current owner can set or change the backup password.", true); return; }
+        var credentials = BackupPasswordDialog.Prompt(setup: true);
+        if (credentials is null) return;
+        var result = _services.Backup.ConfigurePassword(_user, credentials.Value.Password, credentials.Value.Confirmation);
+        OnPropertyChanged(nameof(PasswordStatus));
+        SetStatus(result.Ok ? "Backup password stored for this Windows account. Older backups still need their original password. Make and verify a new encrypted backup now."
+            : result.Error ?? "Password setup failed.", !result.Ok);
+    }
+
+    private void RestoreFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose backup — restore REPLACES the current shop",
+            Filter = "Encrypted Area11 backup (*.a11bak)|*.a11bak|Legacy UNVERIFIED ZIP / DB (*.zip;*.db)|*.zip;*.db",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() != true) return;
+        if (MessageBox.Show("This replaces the current shop database and restores any included photos. An encrypted full safety copy is required first. Continue?",
+            "Restore confirmation", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        RestorePath(dialog.FileName);
+    }
+
+    private void RestorePath(string path)
+    {
+        Area11.Core.Utils.ServiceResult<RestoreResult> result;
+        if (System.IO.Path.GetExtension(path).Equals(BackupPackage.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            var credentials = BackupPasswordDialog.Prompt(setup: false);
+            if (credentials is null) return;
+            result = _services.Backup.Restore(path, _user, credentials.Value.Password);
+        }
+        else
+        {
+            if (MessageBox.Show("OWNER-ONLY LEGACY RECOVERY: this file is NOT authenticated or confidential. Its origin and changes cannot be verified. Use only a trusted legacy ZIP/DB. Accept this risk?",
+                "UNVERIFIED legacy recovery", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            result = _services.Backup.RestoreLegacy(path, _user, acknowledgeUnverified: true);
+        }
         if (!result.Ok || result.Value is null)
         {
             SetStatus(result.Error ?? "The backup could not be restored.", true);
             return;
         }
-
-        // The database on disk is now the old one: every page on the screen holds numbers read from
-        // a file that no longer exists. The window is rebuilt from scratch a moment from now.
         SetStatus(result.Value.SummaryText, false);
         _onRestored?.Invoke();
     }
 
     private void SaveSchedule()
     {
+        if (_savingSchedule) return;
+        _savingSchedule = true;
+        var saved = false;
+        try { SaveScheduleOnce(ref saved); }
+        catch (Exception exception)
+        {
+            _scheduleForm = null;
+            _services.Log.Error("Backup schedule save/refresh did not finish.", exception);
+            SetStatus(saved ? "SAVED. The schedule was stored but the page could not refresh. Reopen Backup."
+                : "Schedule saving is unconfirmed. Refresh and verify the current schedule before retrying.", true);
+        }
+        finally { _savingSchedule = false; }
+    }
+
+    private void SaveScheduleOnce(ref bool saved)
+    {
+        if (_scheduleForm is null) { SetStatus("Refresh Backup and review the schedule before saving.", true); return; }
         if (!int.TryParse(EveryHoursText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours))
         {
             SetStatus("The interval must be a whole number of hours, for example 24.", true);
@@ -315,15 +408,22 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
             ["backup.keep"] = keep
         };
 
-        var result = _services.Settings.SetMany(values, _user);
+        var result = _services.Settings.SaveEditForm(values, _user, _scheduleForm);
 
         if (!result.Ok)
         {
+            if (!result.NoCommitConfirmed) _scheduleForm = null;
             SetStatus(result.Error ?? "The schedule could not be saved.", true);
             return;
         }
 
-        Load();
+        saved = true; // Acknowledge before binding/file callbacks;never turn a committed save into retry advice.
+        _scheduleForm = result.SettingsEdit;
+        if (_scheduleForm is null) { SetStatus("SAVED. Refresh Backup before changing the schedule again.", true); return; }
+        ShowSchedule(_scheduleForm);
+        // Preserve the previous post-save automatic-backup attempt without re-reading/rebasing the form.
+        _services.Backup.RunAutomaticIfDue();
+        LastAutomatic = _services.Backup.LastBackupText;
         SetStatus(
             AutoEnabled
                 ? $"Saved. A backup is made every {hours} hour(s); the last {keep} automatic ones are kept."

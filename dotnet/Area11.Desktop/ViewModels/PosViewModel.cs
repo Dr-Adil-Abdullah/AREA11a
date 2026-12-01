@@ -19,13 +19,16 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// has rows**, so nothing in this page has to keep a second flag in step with its list.
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(
-        Products.Count == 0,
+        _catalog.Count == 0 || (SearchText.Trim().Length > 0 && Products.Count == 0),
         "Counter (POS)",
         searched: SearchText.Trim().Length > 0);
 
+    private readonly PostingAttemptGuard _newCustomerSave = new();
     private readonly AppServices _services;
     private readonly User _user;
     private readonly List<Product> _catalog = new();
+    // One availability popup per live bill, never on the customer receipt.
+    private bool _availabilityWarningShown;
 
     // Every live barcode of every medicine, grouped by product, so one keystroke filters without a
     // database call (the scanner types a whole code in a few milliseconds).
@@ -34,6 +37,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _searchText = string.Empty;
     private string _searchHint = string.Empty;
     private bool _isSearchGuessing;
+    private bool _isSearchResultsOpen;
+    private bool _showCheckoutDetails;
+    private bool _showParkedCarts;
     private Product? _selectedProduct;
     private string _unit = "strip";
     private string _quantity = "1";
@@ -42,7 +48,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _redeemPointsText = string.Empty;
     private string _pointsUsedText = string.Empty;
     private bool _hasPointsUsed;
+    private long _appliedExtraDiscount;
+    private string _extraDiscountEntry = "0";
+    private string _preExtraTotalText = "Rs 0";
+    private string _extraDiscountText = "Rs 0";
     private string _discountPercent = "0";
+    private string _billDiscountBasis = "profit";
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
     private string _secondMethod = "online";
@@ -62,10 +73,27 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _lastBill = string.Empty;
     private int _lastSaleId;
     private int _openDraftId;
+    private EditVersion? _openDraftVersion;
+    private string? _savedDraftNotes;
     private bool _autoPrint;
-    private bool _showSaleSuccess;
-    private string _successChangeText = string.Empty;
-    private bool _hasSuccessChange;
+    private SettingsEditForm? _autoPrintEdit;
+    private readonly PostingAttemptGuard _autoPrintAttempt = new();
+    private bool _savingAutoPrint;
+    private bool _autoPrintNeedsReview;
+    private string _autoPrintHint = string.Empty;
+    private bool _isCompletingSale;
+    private bool _committedCartNeedsReset;
+    private bool _draftReconstructionFailed;
+    private bool _draftSaveNeedsVerification;
+    private bool _parkedCartNeedsReset;
+    private bool _holdOutcomeUnknown;
+    private bool _lastLookupsSucceeded;
+    private bool _lastBarcodeLoadSucceeded;
+    private bool _counterAccessAllowed = true;
+    private bool _checkingCounterAccess;
+    private bool _counterNeedsRequote;
+    private int _restoreCustomerId;
+    private int _restoreDoctorId;
     private bool _shiftClosed;
     private string _handoverNote = string.Empty;
     private string _blockedText = string.Empty;
@@ -78,14 +106,23 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Sale, saveWithParent: true);
         DocEditor.LoadNew();
 
+        ApplyExtraDiscountCommand = new RelayCommand(ApplyExtraDiscount);
+        RemoveExtraDiscountCommand = new RelayCommand(RemoveExtraDiscount);
         AddCommand = new RelayCommand(AddToCart);
         ScanCommand = new RelayCommand(ScanBarcode);
-        RemoveCommand = new RelayCommand(RemoveLast);
+        CloseSearchResultsCommand = new RelayCommand(() => IsSearchResultsOpen = false);
+        ToggleCheckoutDetailsCommand = new RelayCommand(() => ShowCheckoutDetails = !ShowCheckoutDetails);
+        ToggleParkedCartsCommand = new RelayCommand(() =>
+        {
+            ShowParkedCarts = !ShowParkedCarts;
+            if (ShowParkedCarts) LoadHeldCarts();
+        });
+        RemoveCommand = new RelayCommand<PosCartLine>(RemoveSelected);
         ClearCommand = new RelayCommand(ClearCart);
         CompleteCommand = new RelayCommand(CompleteSale);
-        DoneCommand = new RelayCommand(() => ShowSaleSuccess = false);
         PrintLastCommand = new RelayCommand(PrintLast, () => _lastSaleId > 0);
-        RefreshCommand = new RelayCommand(LoadLookups);
+        RefreshCommand = new RelayCommand(RefreshCounter);
+        RefreshAutoPrintCommand = new RelayCommand(() => LoadAutoPrintChoice(showStatus: true), () => CanReadAutoPrint);
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
         HoldCommand = new RelayCommand(HoldCart);
         SaveDraftCommand = new RelayCommand(SaveSaleDraft);
@@ -96,10 +133,11 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         SaveCustomerCommand = new RelayCommand(SaveNewCustomer);
         OpenShiftCommand = new RelayCommand(() => OpenShiftRequested?.Invoke());
 
-        _autoPrint = _services.Settings.GetBool("printer.autoPrint", true);
+        _billDiscountBasis = _services.Settings.GetString("discount.billBasis");
 
         LoadLookups();
         LoadHeldCarts();
+        LoadAutoPrintChoice();
     }
 
     public CustomFieldsEditorViewModel NewCustomerEditor { get; }
@@ -116,7 +154,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>The doctors a bill may name (F-44); the first row is "(no prescription)".</summary>
     public ObservableCollection<Customer> Doctors { get; } = new();
 
-    public ObservableCollection<string> Units { get; } = new() { "base", "strip", "box" };
+    public ObservableCollection<string> Units { get; } = new() { "unit", "strip", "box" };
 
     public ObservableCollection<string> PaymentMethods { get; } = new() { "cash", "credit", "split" };
 
@@ -130,18 +168,52 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>A scan (or Enter after typing a code): find the pack, add one of it (F-43).</summary>
     public RelayCommand ScanCommand { get; }
 
-    public RelayCommand RemoveCommand { get; }
+    public RelayCommand CloseSearchResultsCommand { get; }
+    public RelayCommand ToggleCheckoutDetailsCommand { get; }
+    public RelayCommand ToggleParkedCartsCommand { get; }
+
+    public bool IsSearchResultsOpen
+    {
+        get => _isSearchResultsOpen;
+        private set => SetProperty(ref _isSearchResultsOpen, value);
+    }
+
+    public bool ShowCheckoutDetails
+    {
+        get => _showCheckoutDetails;
+        set
+        {
+            if (SetProperty(ref _showCheckoutDetails, value) && value)
+            {
+                ShowParkedCarts = false;
+                IsSearchResultsOpen = false;
+            }
+        }
+    }
+
+    public bool ShowParkedCarts
+    {
+        get => _showParkedCarts;
+        set
+        {
+            if (SetProperty(ref _showParkedCarts, value) && value)
+            {
+                ShowCheckoutDetails = false;
+                IsSearchResultsOpen = false;
+            }
+        }
+    }
+
+    public RelayCommand<PosCartLine> RemoveCommand { get; }
 
     public RelayCommand ClearCommand { get; }
 
     public RelayCommand CompleteCommand { get; }
 
-    /// <summary>Dismisses only the confirmation card; it never changes the committed bill or new cart.</summary>
-    public RelayCommand DoneCommand { get; }
-
     public RelayCommand PrintLastCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
+    public RelayCommand RefreshAutoPrintCommand { get; }
 
     public RelayCommand<int> OpenProductPhotoCommand { get; }
 
@@ -185,7 +257,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// True while a bill is impossible: no drawer open, or a drawer that a forgotten session left
     /// uncounted (v0.35.0, D-92). One flag for the card, so the page has one thing to bind to.
     /// </summary>
-    public bool IsBlocked => ShiftClosed || _handoverNote.Length > 0;
+    public bool IsBlocked => !_counterAccessAllowed || ShiftClosed || _handoverNote.Length > 0;
+    public bool CounterAccessAllowed => _counterAccessAllowed;
+    public bool CounterAccessDenied => !_counterAccessAllowed;
 
     /// <summary>Open the small "new customer" card under the customer box (F-11).</summary>
     public RelayCommand BeginAddCustomerCommand { get; }
@@ -196,15 +270,110 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     public string CashierName => _user.Name;
 
-    public int MaxDiscountPercent => _user.Kind switch
+    private PricingAllowance CurrentAllowance
     {
-        UserRole.Owner => 100,
-        UserRole.Manager => _services.Settings.GetInt("discount.maxPercentManager", 20),
-        _ => _services.Settings.GetInt("discount.maxPercentCashier", 5)
-    };
+        get
+        {
+            if (!_counterAccessAllowed) return new PricingAllowance();
+            try { return _services.Pricing.ForUser(_user); }
+            catch (Exception) { return new PricingAllowance(); } // Unknown never becomes an Owner allowance.
+        }
+    }
+    public decimal MaxDiscountPercent
+    {
+        get
+        {
+            var allowance = CurrentAllowance;
+            return BillDiscountBasis == "profit"
+                ? allowance.ProfitDiscount ? allowance.ProfitPercent : 0
+                : allowance.RetailDiscount ? allowance.RetailPercent : 0;
+        }
+    }
+    public bool CanEditRates => CurrentAllowance.EditRate;
+    public IReadOnlyList<string> DiscountBases { get; } = new[] { "profit", "retail" };
+    public string BillDiscountBasis
+    {
+        get => _billDiscountBasis;
+        set
+        {
+            if (value is not ("profit" or "retail") || value == _billDiscountBasis) return;
+            if (!EnsureCounterAccess()) { RefreshBasisSelection(); return; }
+            var configured = _services.Settings.GetString("discount.billBasis");
+            if (value != configured && !CurrentAllowance.OverrideBasis)
+            {
+                SetStatus("You are not allowed to change this bill's discount basis.", true);
+                RefreshBasisSelection();
+                return;
+            }
+            if (MessageBox.Show($"Change THIS bill from {_billDiscountBasis} to {value}?\n\nprofit = percentage of gross profit; retail = percentage of selling total.\nThe next bill returns to the owner's Settings default.",
+                    "One-bill discount basis", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes)
+            { RefreshBasisSelection(); return; }
+            if (!EnsureCounterAccess()
+                || (value != _services.Settings.GetString("discount.billBasis") && !CurrentAllowance.OverrideBasis))
+            { RefreshBasisSelection(); return; }
+            RestoreBillBasis(value);
+        }
+    }
+    private void RefreshBasisSelection()
+    {
+        // WPF may still be completing SelectedItem's source update. Restore the rejected choice
+        // after that transfer, so Cancel/denial cannot leave a visually different basis selected.
+        Application.Current?.Dispatcher.BeginInvoke(new Action(() => OnPropertyChanged(nameof(BillDiscountBasis))));
+    }
+    private void RestoreBillBasis(string? basis)
+    {
+        _billDiscountBasis = basis ?? _services.Settings.GetString("discount.billBasis");
+        OnPropertyChanged(nameof(BillDiscountBasis));
+        OnPropertyChanged(nameof(MaxDiscountPercent));
+        Recalculate();
+    }
+    private void ResetBillBasis() => RestoreBillBasis(null);
+    public void RefreshPricingDefaults()
+    {
+        if (Cart.Count == 0) ResetBillBasis();
+        OnPropertyChanged(nameof(MaxDiscountPercent));
+        OnPropertyChanged(nameof(CanEditRates));
+    }
 
-    /// <summary>Arbitrary rates are owner/manager only; a cashier may still accept a configured special rate.</summary>
-    public bool CanEditRates => _user.CanManage;
+
+    public void EditCartLine(PosCartLine line)
+    {
+        if (IsBlocked || _isCompletingSale) return;
+        var index = Cart.IndexOf(line);
+        if (index < 0) return;
+        var editor = new LinePricingViewModel(_services.Settings.GetString("brand.appName"), line.Name + " · " + line.UnitLabel + " · Qty " + line.QuantityText,
+            "Reference rate per selected unit: " + Money.Format(line.GuideRatePaisa),
+            line.PricingMode, line.LineDiscountBasis, line.RateText, line.LineDiscountPercent,
+            (mode, rate, percent, basis) =>
+            {
+                var proposal = BuildInput();
+                var proposedLine = proposal.Lines[index];
+                proposedLine.PricingMode = mode;
+                proposedLine.UnitPricePaisa = rate;
+                proposedLine.LineDiscountPercent = percent;
+                proposedLine.DiscountBasis = basis;
+                var quote = _services.Sales.Quote(proposal, _user);
+                return quote.Ok && quote.Value is not null
+                    ? ServiceResult<SaleLinePricing>.Success(quote.Value.Lines[index])
+                    : ServiceResult<SaleLinePricing>.Fail(quote.Error ?? "Cannot quote this change.");
+            });
+        var window = new Area11.Desktop.Views.LinePricingWindow(editor)
+        {
+            Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
+                ?? Application.Current?.MainWindow,
+            MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 24),
+            MaxWidth = Math.Max(1, SystemParameters.WorkArea.Width - 24)
+        };
+        window.ShowDialog();
+        if (!editor.Accepted) return;
+        line.PricingMode = editor.Mode;
+        line.LineDiscountBasis = editor.Basis;
+        line.LineDiscountPercent = editor.DiscountPercent;
+        line.RateText = editor.Mode == "manual" ? Money.Edit(editor.RatePaisa) : Money.Edit(line.GuideRatePaisa);
+        line.NotifyPricing();
+        Recalculate();
+    }
 
     /// <summary>
     /// The sentence under the search box (F-50). Empty for an exact search; a "did you mean" line
@@ -328,6 +497,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             OnPropertyChanged(nameof(IsCash));
             OnPropertyChanged(nameof(IsSplit));
             OnPropertyChanged(nameof(IsCashOrSplit));
+            if (IsSplit) ShowCheckoutDetails = true;
             Recalculate();
         }
     }
@@ -372,18 +542,118 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public bool AutoPrint
     {
         get => _autoPrint;
-        set
+        set => SaveAutoPrintChoice(value);
+    }
+
+    // Enabled state describes the available choice, not a progress notification. The synchronous
+    // entry guards also block reentrant binding/property callbacks until all notifications finish.
+    public bool CanEditAutoPrint => _autoPrintEdit is not null && !_autoPrintNeedsReview;
+    public bool CanReadAutoPrint => _autoPrintAttempt.Ready || (_autoPrintEdit is not null && !_autoPrintNeedsReview);
+    public string AutoPrintHint => _autoPrintHint;
+    public bool HasAutoPrintHint => _autoPrintHint.Length > 0;
+
+    private void LoadAutoPrintChoice(bool showStatus = false)
+    {
+        if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;
+        _savingAutoPrint = true;
+        try
         {
-            if (!SetProperty(ref _autoPrint, value))
+            // This reads ONLY the print preference;never refresh/reselect/requote the cart.
+            var access = CheckAutoPrintAccess();
+            var loaded = access.Ok
+                ? _services.Settings.LoadEditForm(_user, new[] { "printer.autoPrint" })
+                : ServiceResult<SettingsEditForm>.Fail(access.Error ?? "Counter access is unavailable.");
+            _autoPrintEdit = loaded.Ok ? loaded.Value : null;
+            _autoPrintNeedsReview = _autoPrintEdit is null;
+            _autoPrint = _autoPrintEdit?.GetBool("printer.autoPrint", true) ?? false;
+            _autoPrintHint = _autoPrintEdit is null
+                ? "Print choice could not be read. Automatic printing is off here; check access and read the print choice again. " + loaded.Error
+                : string.Empty;
+            NotifyAutoPrintChoice();
+            if (_autoPrintEdit is null) SetStatus(_autoPrintHint, true);
+            else if (showStatus) SetStatus("Current print choice loaded. Review it before changing it.", false);
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Counter print choice read/notification failed.", exception);
+            InvalidateAutoPrintChoice("Print choice could not be read. Automatic printing is off here; read the print choice again.");
+        }
+        finally { _savingAutoPrint = false; }
+    }
+
+    private void SaveAutoPrintChoice(bool wanted)
+    {
+        if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;
+        if (!CanEditAutoPrint || _autoPrintEdit is not { } form)
+        { SetStatus("Read the current print choice before changing it.", true); return; }
+        if (wanted == _autoPrint) return;
+        if (!_autoPrintAttempt.TryBegin()) return;
+        _savingAutoPrint = true;
+        try
+        {
+            // Use the originally displayed baseline. Do not SetProperty or reload before the write.
+            var access = CheckAutoPrintAccess();
+            var saved = access.Ok ? _services.Settings.SaveEditForm(
+                new Dictionary<string, object?> { ["printer.autoPrint"] = wanted }, _user, form) : new ServiceResult { Error = access.Error, NoCommitConfirmed = true };
+            if (!saved.Ok)
             {
+                _autoPrintAttempt.ObserveFailure(saved);
+                if (!_autoPrintAttempt.Ready)
+                    InvalidateAutoPrintChoice("Print choice needs verification. Automatic printing is off here; do not repeat the change. " + saved.Error);
+                else
+                {
+                    _autoPrintNeedsReview = true; // Definite no-commit: keep the previous displayed/runtime choice.
+                    _autoPrintHint = "Print choice was not changed here. The previous choice remains in use; read the current print choice and review before retrying. " + saved.Error;
+                    NotifyAutoPrintChoice();
+                    SetStatus(_autoPrintHint, true);
+                }
                 return;
             }
-
-            var saved = _services.Settings.Set("printer.autoPrint", value, _user);
-            SetStatus(saved.Ok
-                ? (value ? "The receipt will print by itself after each sale." : "Printing is manual now.")
-                : (saved.Error ?? "The setting could not be saved."), !saved.Ok);
+            _autoPrintAttempt.AcknowledgeCommit();
+            var receipt = saved.SettingsEdit;
+            if (receipt is null || receipt.GetRaw("printer.autoPrint") != (wanted ? "true" : "false"))
+                throw new InvalidOperationException("The saved print choice receipt is missing or mismatched.");
+            _autoPrintEdit = receipt;
+            _autoPrint = wanted;
+            _autoPrintNeedsReview = false;
+            _autoPrintHint = string.Empty;
+            NotifyAutoPrintChoice();
+            SetStatus(wanted ? "SAVED. The receipt will print automatically after each sale." : "SAVED. Printing is manual now.", false);
+            if (!ReferenceEquals(_autoPrintEdit, receipt) || _autoPrint != wanted || _autoPrintNeedsReview || _autoPrintHint.Length != 0)
+                throw new InvalidOperationException("The saved print choice handoff was not retained.");
+            _autoPrintAttempt.CompleteReset();
         }
+        catch (Exception exception)
+        {
+            _autoPrintAttempt.ObserveException();
+            _services.Log.Error("Counter print choice save/handoff failed.", exception);
+            InvalidateAutoPrintChoice(_autoPrintAttempt.WasAcknowledged
+                ? "SAVED. Print choice stored, but this counter could not refresh it. Automatic printing is off here; verify before reopening and do not repeat the change."
+                : "Print choice is unconfirmed. Automatic printing is off here; verify before reopening or retrying.");
+        }
+        finally { _savingAutoPrint = false; }
+    }
+
+    private ServiceResult CheckAutoPrintAccess() => _services.CheckInteractiveSession()
+        ? _services.Sales.CheckPostingAccess(_user)
+        : ServiceResult.Fail("Sign in again before changing the print choice.");
+
+    private void NotifyAutoPrintChoice()
+    {
+        OnPropertyChanged(nameof(AutoPrint)); OnPropertyChanged(nameof(CanEditAutoPrint));
+        OnPropertyChanged(nameof(CanReadAutoPrint)); OnPropertyChanged(nameof(AutoPrintHint));
+        OnPropertyChanged(nameof(HasAutoPrintHint)); RefreshAutoPrintCommand.RaiseCanExecuteChanged();
+    }
+
+    private void InvalidateAutoPrintChoice(string message)
+    {
+        // Only this preference is invalidated. Cart/payment/draft/posting state and manual Reprint stay untouched.
+        _autoPrint = false;
+        _autoPrintEdit = null;
+        _autoPrintNeedsReview = true;
+        _autoPrintHint = message;
+        try { NotifyAutoPrintChoice(); SetStatus(message, true); }
+        catch (Exception exception) { _services.Log.Error("Counter print choice failure notification did not finish.", exception); }
     }
 
     public string TenderedText
@@ -436,7 +706,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _creditPartText, value);
     }
 
-    public string HeldCartsCaption => HeldCarts.Count == 0
+    private bool _heldLoadSucceeded;
+    public string HeldCartsCaption => !_heldLoadSucceeded
+        ? "Parked carts are not loaded. Refresh with current Counter access."
+        : HeldCarts.Count == 0
         ? "No parked carts. Parked carts survive a restart."
         : $"{HeldCarts.Count} parked cart(s) - press 'Bring back' to serve that customer again.";
 
@@ -456,24 +729,6 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         get => _lastBill;
         private set => SetProperty(ref _lastBill, value);
-    }
-
-    public bool ShowSaleSuccess
-    {
-        get => _showSaleSuccess;
-        private set => SetProperty(ref _showSaleSuccess, value);
-    }
-
-    public string SuccessChangeText
-    {
-        get => _successChangeText;
-        private set => SetProperty(ref _successChangeText, value);
-    }
-
-    public bool HasSuccessChange
-    {
-        get => _hasSuccessChange;
-        private set => SetProperty(ref _hasSuccessChange, value);
     }
 
     /// <summary>
@@ -560,9 +815,16 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
     }
 
+    private void RefreshCounter()
+    {
+        if (!EnsureCounterAccess()) return;
+        LoadLookups();
+    }
+
     private void LoadLookups()
     {
-        var products = _services.Products.Search();
+        _lastLookupsSucceeded = false;
+        var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Counter);
         _catalog.Clear();
         if (products.Ok && products.Value is not null)
         {
@@ -575,7 +837,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
         LoadBarcodeMap();
 
-        var customers = _services.Partners.GetCustomers();
+        var customers = _services.Partners.GetCustomers(actor: _user);
         Customers.Clear();
         Customers.Add(new Customer { Id = 0, Name = "Walk-in customer", Category = "normal" });
         if (customers.Ok && customers.Value is not null)
@@ -605,6 +867,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         FilterProducts();
         CheckDrawer();
         Recalculate();
+        _lastLookupsSucceeded = products.Ok && products.Value is not null
+            && customers.Ok && customers.Value is not null && _lastBarcodeLoadSucceeded;
     }
 
     /// <summary>
@@ -614,11 +878,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void CheckDrawer()
     {
-        var shift = _services.Shifts.Current();
-        ShiftClosed = shift is null;
+        var state = _services.Shifts.DrawerState(_user);
+        ShiftClosed = !state.Ok || !state.Value;
         _handoverNote = SessionHandover.Read(_services.Settings);
 
-        BlockedText = _handoverNote.Length > 0
+        BlockedText = !state.Ok ? (state.Error ?? "Drawer state is unknown. Refresh before making a bill.")
+            : _handoverNote.Length > 0
             ? _handoverNote
             : "The drawer (galla) is closed, so no bill can be made. Count the opening cash on the Shift " +
               "(galla) page and open the drawer - the counter works again the moment it is open.";
@@ -630,7 +895,18 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         var term = SearchText.Trim();
         Products.Clear();
+        // Trial A: blank search must not repopulate a standing catalog or select a hidden item.
+        if (term.Length == 0)
+        {
+            SelectedProduct = null;
+            SearchHint = string.Empty;
+            IsSearchGuessing = false;
+            IsSearchResultsOpen = false;
+            OnPropertyChanged(nameof(EmptyHint));
+            return;
+        }
 
+        IsSearchResultsOpen = true;
         var shown = new List<Product>();
 
         foreach (var product in _catalog)
@@ -675,6 +951,11 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             SelectedProduct = Products.FirstOrDefault();
         }
+        if (Products.Count == 0 && SearchHint.Length == 0)
+        {
+            SearchHint = "No matching medicine. Check the name or pack.";
+        }
+        OnPropertyChanged(nameof(EmptyHint));
     }
 
     /// <summary>
@@ -684,6 +965,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void ScanBarcode()
     {
+        if (!EnsureCounterAccess()) return;
         var code = SearchText.Trim();
 
         if (code.Length == 0)
@@ -712,16 +994,17 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         // filter from selecting somebody else at the last moment.
         SearchText = string.Empty;
         SelectedProduct = product;
-        Unit = match.Pack is BarcodePack.Box or BarcodePack.Strip ? match.Pack : "base";
+        Unit = match.Pack is BarcodePack.Box or BarcodePack.Strip ? match.Pack : "unit";
         Quantity = "1";
 
+        // AddToCart keeps its own success/refusal status; a failed add is never called added.
         AddToCart();
-        SetStatus(match.Caption + " added.", false);
     }
 
     /// <summary>All live codes once, so the filter and the scan never disagree.</summary>
     private void LoadBarcodeMap()
     {
+        _lastBarcodeLoadSucceeded = false;
         _codesByProduct.Clear();
 
         var all = _services.Barcodes.All(_user);
@@ -741,17 +1024,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
             codes.Add(match.Barcode);
         }
+        _lastBarcodeLoadSucceeded = true;
     }
 
-    private static string? ResolvePhotoPath(Product product)
-    {
-        if (string.IsNullOrWhiteSpace(product.PhotoFileName))
-        {
-            return null;
-        }
-        var path = Path.Combine(AppPaths.PhotosFolder, product.PhotoFileName);
-        return File.Exists(path) ? path : null;
-    }
+    private string? ResolvePhotoPath(Product product) =>
+        // Portion 17: the one formula lives on the service; this page only points at it.
+        _services.Photos.CoverPath(product.PhotoFileName);
 
     private void OpenProductPhoto(int productId)
     {
@@ -769,7 +1047,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// A cart always starts with the ordinary retail rate. An edited rate is passed to Core as the
     /// existing integer-paisa override; leaving it equal to retail keeps the VIP/Doctor choice open.
     /// </summary>
-    private PosCartLine NewCartLine(int productId, string name, string unit, double quantity, long savedRate)
+    private PosCartLine NewCartLine(int productId, string name, string unit, double quantity, long savedRate,
+        string mode = "normal", string basis = "profit", decimal percent = 0)
     {
         var product = _catalog.FirstOrDefault(item => item.Id == productId);
         var guideRate = product is null ? 0 : Calc.Round(product.RetailPaisa * product.QuantityPerSelectedUnit(unit));
@@ -781,6 +1060,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Unit = unit,
             Quantity = quantity,
             GuideRatePaisa = guideRate,
+            PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
+            LineDiscountBasis = basis,
+            LineDiscountPercent = percent,
             RateText = Money.Edit(rate),
             RateChanged = Recalculate
         };
@@ -793,8 +1075,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return 0;
         }
 
-        var rate = Money.ToPaisa(rupees);
-        return rate == line.GuideRatePaisa ? 0 : rate;
+        return line.PricingMode == "manual" ? Money.ToPaisa(rupees) : 0;
     }
 
     private bool RatesAreValid()
@@ -807,11 +1088,6 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return false;
             }
 
-            if (!_user.CanManage && RateOverride(line) != 0)
-            {
-                SetStatus($"{line.Name}: only the owner or a manager can enter a custom selling rate.", true);
-                return false;
-            }
         }
 
         return true;
@@ -819,6 +1095,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void AddToCart()
     {
+        if (!EnsureCounterAccess()) return;
         if (IsBlocked)
         {
             SetStatus("No bill can be made until the drawer is opened - see the card above.", true);
@@ -831,16 +1108,13 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        // Scanning/adding the next customer's first item is itself a quick continuation.
-        ShowSaleSuccess = false;
-
         if (!Qty.TryParse(Quantity, out var quantity) || quantity <= 0)
         {
             SetStatus("Quantity must be greater than zero.", true);
             return;
         }
 
-        var existing = Cart.FirstOrDefault(line => line.ProductId == SelectedProduct.Id && line.Unit == Unit);
+        var existing = Cart.FirstOrDefault(line => line.ProductId == SelectedProduct.Id && line.Unit == Unit && line.PricingMode == "normal");
         if (existing is not null)
         {
             existing.Quantity += quantity;
@@ -851,39 +1125,85 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Cart.Add(NewCartLine(SelectedProduct.Id, SelectedProduct.Name, Unit, quantity, 0));
         }
 
+        var addedName = SelectedProduct.Name;
         Quantity = "1";
-        SetStatus($"{SelectedProduct.Name} added.", false);
+        SearchText = string.Empty;
+        SelectedProduct = null;
+        IsSearchResultsOpen = false;
+        SetStatus($"{addedName} added.", false);
         Recalculate();
     }
 
-    private void RemoveLast()
+    /// <summary>
+    /// Removes only the row passed by the cart selection. Null/stale selections never fall back
+    /// to another line. This edits the unposted cart only; saved drafts and stock stay untouched.
+    /// </summary>
+    private void RemoveSelected(PosCartLine? line)
     {
-        if (Cart.Count == 0)
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked) return;
+        if (line is null || !Cart.Contains(line))
         {
+            SetStatus("Select a cart row to remove.", true);
             return;
         }
 
-        Cart.RemoveAt(Cart.Count - 1);
+        Cart.Remove(line);
         Recalculate();
     }
 
     private void ClearCart()
     {
+        if (_isCompletingSale) return;
+        if ((_openDraftId > 0 || _draftSaveNeedsVerification || _parkedCartNeedsReset) && MessageBox.Show(
+                "Leave saved work on disk and clear only the counter? Unsaved edits will be lost. Verify shared Drafts and parked carts before starting another copy.",
+                "Keep saved draft", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _availabilityWarningShown = false;
         Cart.Clear();
         TenderedText = string.Empty;
+        _appliedExtraDiscount = 0;
+        ExtraDiscountEntry = "0";
         DiscountPercent = "0";
+        ResetBillBasis();
         _openDraftId = 0;
+        _openDraftVersion = null;
+        _savedDraftNotes = null;
         OnPropertyChanged(nameof(HasOpenDraft));
         DocEditor.LoadNew();
         SetStatus("Cart cleared.", false);
         Recalculate();
+        _committedCartNeedsReset = false;
+        _draftReconstructionFailed = false;
+        _draftSaveNeedsVerification = false;
+        _parkedCartNeedsReset = false;
+        _holdOutcomeUnknown = false;
     }
 
     private void CompleteSale()
     {
+        // The guard covers special-rate dialogs, printing and the success modal as well as save.
+        if (_isCompletingSale) return;
+        _isCompletingSale = true;
+        try
+        {
+            CompleteSaleOnce();
+        }
+        finally
+        {
+            _isCompletingSale = false;
+        }
+    }
+
+    private void CompleteSaleOnce()
+    {
+        if (RefuseCommittedCart()) return;
+        var access = _services.Sales.CheckPostingAccess(_user);
+        if (!access.Ok)
+        {
+            SetStatus(access.Error ?? "Current Counter access is required.", true);
+            return;
+        }
         // Asked again here even though the page shows a card: the drawer can be closed from another
         // window while this cart is open, and the bill is the last place it may be discovered.
-        ShowSaleSuccess = false;
         CheckDrawer();
 
         if (IsBlocked)
@@ -908,6 +1228,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             SetStatus("Cash received must be a number.", true);
             return;
         }
+
+        if (!RequireAppliedExtraEntry()) return;
 
         var useSpecialRate = false;
         if (!TryGetDiscount(out var discount))
@@ -940,57 +1262,163 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             }
         }
 
+        if (!EnsureCounterAccess()) return; // A special-rate modal may have outlived the login.
         var input = BuildInput(useSpecialRate);
-        var wasDraft = _openDraftId > 0;
-        var result = wasDraft
-            ? _services.Drafts.PostSale(_user, _openDraftId, input)
-            : _services.Sales.Create(input, _user);
-        if (!result.Ok || result.Value is null)
+        if (BillDiscountBasis == "retail" && discount > 5)
         {
+            if (MessageBox.Show($"This bill gives {discount:0.##}% off the SELLING TOTAL, not profit.\nConfirm before saving this bill?",
+                    "Confirm total-based discount", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            input.RetailDiscountConfirmed = true;
+        }
+        if (!EnsureCounterAccess()) return; // Recheck after the retail-confirmation modal,too.
+        var wasDraft = _openDraftId > 0;
+        // Persist and link before calling a creator. An unacknowledged save never reaches Post.
+        if (_openDraftId <= 0 && !StoreSaleDraft(input)) return;
+        var result = _services.Drafts.PostSale(_user, _openDraftId, input, _openDraftVersion);
+        if (!result.Ok)
+        {
+            if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;
             SetStatus(result.Error ?? "The bill could not be saved.", true);
             return;
         }
 
         var sale = result.Value;
-        LastBill = $"{sale.Code} · total {Money.Format(sale.TotalPaisa)}" +
-                   (sale.ChangePaisa > 0 ? $" · change {Money.Format(sale.ChangePaisa)}" : string.Empty) +
-                   (sale.DuePaisa > 0 ? $" · due {Money.Format(sale.DuePaisa)}" : string.Empty);
-
-        HasSuccessChange = sale.ChangePaisa > 0;
-        SuccessChangeText = HasSuccessChange
-            ? "Give this cash back: " + Money.Format(sale.ChangePaisa)
-            : string.Empty;
-
-        var warnings = sale.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", sale.Warnings) : string.Empty;
-        SetStatus($"Bill saved.{(wasDraft ? " Its draft is posted." : string.Empty)}{warnings}", sale.Warnings.Count > 0);
-
-        // Owner rules D-05 / D-23: printing is instant, with no dialog. The bill is already saved,
-        // so a printer problem is a warning on this screen - never a lost sale (Z-07).
-        _lastSaleId = sale.SaleId;
-        PrintLastCommand.RaiseCanExecuteChanged();
-
-        if (AutoPrint)
-        {
-            Print(_lastSaleId);
-        }
-
-        // Post-commit only: this lightweight card cannot save, undo, print, or duplicate anything.
-        ShowSaleSuccess = _services.Settings.GetBool("sale.successPopup", true);
-
-        Cart.Clear();
-        TenderedText = string.Empty;
-        SecondAmountText = string.Empty;
-        DiscountPercent = "0";
+        // Block reuse even if a binding exception prevents clearing the committed collection.
+        _committedCartNeedsReset = true;
+        // Core acknowledged success: no posted draft/cart may survive into nested print/modal work.
         _openDraftId = 0;
-        OnPropertyChanged(nameof(HasOpenDraft));
-        DocEditor.LoadNew();
-        LoadLookups();
+        _openDraftVersion = null;
+        _savedDraftNotes = null;
+        _lastSaleId = 0;
+        try
+        {
+            _availabilityWarningShown = false;
+            Cart.Clear();
+            TenderedText = string.Empty;
+            SecondAmountText = string.Empty;
+            _appliedExtraDiscount = 0;
+            ExtraDiscountEntry = "0";
+            DiscountPercent = "0";
+            ResetBillBasis();
+            OnPropertyChanged(nameof(HasOpenDraft));
+            if (sale is null) throw new InvalidOperationException("Acknowledged sale has no result document.");
+            _lastSaleId = sale.SaleId;
+            LastBill = $"{sale.Code} · total {Money.Format(sale.TotalPaisa)}" +
+                       (sale.ChangePaisa > 0 ? $" · change {Money.Format(sale.ChangePaisa)}" : string.Empty) +
+                       (sale.DuePaisa > 0 ? $" · due {Money.Format(sale.DuePaisa)}" : string.Empty);
+            PrintLastCommand.RaiseCanExecuteChanged();
+            DocEditor.LoadNew();
+            LoadLookups();
+            if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)
+            {
+                SetStatus("SAVED. Bill was stored, but the counter could not refresh. Do not bill or collect this sale again; refresh and check bill history before reprinting.", true);
+                return;
+            }
+            _committedCartNeedsReset = false;
+            var printOk = !AutoPrint || Print(_lastSaleId);
+            var printStatus = !AutoPrint ? "Automatic printing is off. Use Print last bill again if needed."
+                : printOk ? "Receipt sent to the printer."
+                : "Receipt could not be printed. The bill is saved; use Print last bill again.";
+            var warnings = sale.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", sale.Warnings) : string.Empty;
+            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk || sale.Warnings.Count > 0);
+            var showSuccess = _services.Settings.GetBool("sale.successPopup", true);
+            if (showSuccess && !SaleSuccessDoor.Show(_services, sale, printStatus))
+                SetStatus("SAVED. Bill was stored, but the confirmation could not open. Do not bill or collect this sale again; check bill history. " + printStatus, true);
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Sale was committed but its counter, receipt or confirmation could not finish.", exception);
+            SetStatus("SAVED. Bill was stored, but the page or receipt could not finish. Do not bill or collect this sale again; refresh and check bill history before reprinting.", true);
+        }
+    }
+
+    private bool RefuseCommittedCart()
+    {
+        if (_draftSaveNeedsVerification)
+        {
+            SetStatus("Draft saving is unconfirmed. No posting was started. Check shared Drafts before saving or posting another copy; clear only the counter after verification.", true);
+            return true;
+        }
+        if (_parkedCartNeedsReset)
+        {
+            SetStatus(_holdOutcomeUnknown
+                ? "Parking is unconfirmed. Check parked carts before any new sale, draft or parked copy; clear only the counter after verification."
+                : "PARKED. The cart was stored but could not reset. Do not sell or park this copy again; check parked carts, then Clear cart.", true);
+            return true;
+        }
+        if (_draftReconstructionFailed)
+        {
+            SetStatus("Draft reconstruction failed. Do not save, park or post a partial cart. Clear only the counter, then recover the saved work from Drafts.", true);
+            return true;
+        }
+        if (!_committedCartNeedsReset) return false;
+        SetStatus("SAVED. The previous bill was stored, but its cart could not reset. Do not bill or collect this sale again; check bill history, then Clear cart before starting a new bill.", true);
+        return true;
     }
 
     private bool TryGetDiscount(out decimal percent)
     {
         return decimal.TryParse(DiscountPercent, NumberStyles.Number, CultureInfo.InvariantCulture, out percent) &&
                percent >= 0 && percent <= MaxDiscountPercent;
+    }
+
+    public RelayCommand ApplyExtraDiscountCommand { get; }
+    public RelayCommand RemoveExtraDiscountCommand { get; }
+    public string ExtraDiscountEntry { get => _extraDiscountEntry; set => SetProperty(ref _extraDiscountEntry, value); }
+    public string PreExtraTotalText { get => _preExtraTotalText; private set => SetProperty(ref _preExtraTotalText, value); }
+    public string ExtraDiscountText { get => _extraDiscountText; private set => SetProperty(ref _extraDiscountText, value); }
+
+    private bool RequireAppliedExtraEntry()
+    {
+        if (!Money.TryParse(ExtraDiscountEntry, out var extraEntry) || extraEntry < 0
+            || extraEntry > long.MaxValue / 100m || decimal.Round(extraEntry, 2) != extraEntry
+            || Money.ToPaisa(extraEntry) != _appliedExtraDiscount)
+        {
+            SetStatus("Extra Discount entry is not applied. Open More / split and Apply it, or Remove Extra Discount, before completing, parking or saving a draft.", true);
+            ShowCheckoutDetails = true;
+            return false;
+        }
+        return true;
+    }
+
+    private void ApplyExtraDiscount()
+    {
+        if (!EnsureCounterAccess()) return;
+        if (_isCompletingSale || Cart.Count == 0 || IsBlocked) return;
+        if (!Money.TryParse(ExtraDiscountEntry, out var rupees) || rupees < 0
+            || rupees > long.MaxValue / 100m || decimal.Round(rupees, 2) != rupees)
+        { SetStatus("Extra Discount must be zero or a positive rupee amount with up to two decimals.", true); return; }
+        var input = BuildInput();
+        input.ExtraDiscountPaisa = Money.ToPaisa(rupees); // replaces WHOLE allowance; never adds to it
+        var result = _services.Sales.Quote(input, _user);
+        if (!result.Ok || result.Value is null)
+        { SetStatus(result.Error ?? "Extra Discount is not allowed.", true); return; }
+        var quote = result.Value;
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive)
+            ?? Application.Current?.MainWindow;
+        if (owner is null) { SetStatus("The counter window is not ready. Try again.", true); return; }
+        if (MessageBox.Show(owner, $"Before Extra Discount: {Money.Format(quote.PreExtraTotalPaisa)}\n" +
+                $"Extra Discount for the whole bill: {Money.Format(quote.ExtraDiscountPaisa)}\n" +
+                $"Final payable: {Money.Format(quote.TotalPaisa)}\n\n" +
+                "Product prices and earlier discounts stay unchanged. Applying again replaces the amount, not adds to it. Apply?",
+                "Extra Discount", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!EnsureCounterAccess()) return;
+        var currentQuote = _services.Sales.Quote(input, _user);
+        if (!currentQuote.Ok) { SetStatus(currentQuote.Error ?? "Current Extra Discount access is required.", true); return; }
+        _appliedExtraDiscount = input.ExtraDiscountPaisa;
+        Recalculate();
+        SetStatus("Extra Discount applied to this bill only. Check final payable and cash received.", false);
+    }
+
+    private void RemoveExtraDiscount()
+    {
+        if (!EnsureCounterAccess()) return;
+        if (_isCompletingSale) return;
+        _appliedExtraDiscount = 0;
+        ExtraDiscountEntry = "0";
+        Recalculate();
+        SetStatus("Extra Discount removed; product prices and previous discounts unchanged.", false);
     }
 
     private SaleInput BuildInput(bool useSpecialRate = false)
@@ -1026,9 +1454,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
         return new SaleInput
         {
+            Notes = _savedDraftNotes,
             CustomerId = SelectedCustomer is { Id: > 0 } ? SelectedCustomer.Id : null,
             DoctorId = SelectedDoctor is { Id: > 0 } ? SelectedDoctor.Id : null,
             DiscountPercent = percent,
+            ExtraDiscountPaisa = _appliedExtraDiscount,
+            DiscountBasis = BillDiscountBasis,
             UseSpecialRate = useSpecialRate,
             PaymentMethod = PaymentMethod,
             Payments = payments,
@@ -1039,7 +1470,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 ProductId = line.ProductId,
                 Unit = line.Unit,
                 Quantity = line.Quantity,
-                UnitPricePaisa = RateOverride(line)
+                UnitPricePaisa = RateOverride(line),
+                PricingMode = line.PricingMode,
+                DiscountBasis = line.LineDiscountBasis,
+                LineDiscountPercent = line.LineDiscountPercent
             }).ToList(),
             CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value)
         };
@@ -1047,10 +1481,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void Recalculate()
     {
+        if (_checkingCounterAccess) return;
+        if (!EnsureCounterAccess()) { MaskCounterTotals(); return; }
         if (Cart.Count == 0)
         {
+            _availabilityWarningShown = false;
             SubtotalText = "Rs 0";
             DiscountText = "Rs 0";
+            PreExtraTotalText = "Rs 0";
+            ExtraDiscountText = "Rs 0";
             TotalText = "Rs 0";
             ChangeText = "Rs 0";
             CashPartText = "Rs 0";
@@ -1060,19 +1499,37 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var quote = _services.Sales.Quote(BuildInput(), _user);
+        var input = BuildInput();
+        var availability = _services.Sales.CounterWarnings(input, _user);
+        if (availability.Ok && availability.Value is { Count: > 0 } warnings
+            && !_availabilityWarningShown)
+        {
+            // Set before opening the modal: focus changes can cause another recalculation.
+            _availabilityWarningShown = true;
+            MessageBox.Show(string.Join("\n\n", warnings), "Counter availability",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        var quote = _services.Sales.Quote(input, _user);
         if (!quote.Ok || quote.Value is null)
         {
             SubtotalText = "—";
             DiscountText = "—";
+            PreExtraTotalText = "—";
+            ExtraDiscountText = Money.Format(_appliedExtraDiscount);
             TotalText = "—";
             ChangeText = "—";
+            CashPartText = CreditPartText = "—";
+            PointsUsedText = string.Empty;
+            HasPointsUsed = false;
             SetStatus(quote.Error ?? "The total could not be calculated.", true);
             return;
         }
 
         SubtotalText = Money.Format(quote.Value.SubtotalPaisa);
         DiscountText = Money.Format(quote.Value.DiscountPaisa);
+        PreExtraTotalText = Money.Format(quote.Value.PreExtraTotalPaisa);
+        ExtraDiscountText = Money.Format(quote.Value.ExtraDiscountPaisa);
         TotalText = Money.Format(quote.Value.TotalPaisa);
 
         HasPointsUsed = quote.Value.RedeemPoints > 0;
@@ -1095,23 +1552,30 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         Print(_lastSaleId);
     }
 
-    private void Print(int saleId)
+    private bool Print(int saleId)
     {
-        var document = _services.Receipts.Build(saleId);
+        var access = _services.Sales.CheckPostingAccess(_user);
+        if (!access.Ok)
+        {
+            SetStatus(access.Error ?? "Current Counter access is required before printing.", true);
+            return false;
+        }
+        var document = _services.Receipts.Build(saleId, _user);
         if (!document.Ok || document.Value is null)
         {
             SetStatus(document.Error ?? "The receipt could not be prepared.", true);
-            return;
+            return false;
         }
 
         var printed = _services.Printer.Print(document.Value);
         if (!printed.Ok)
         {
             SetStatus(printed.Error ?? "The receipt could not be printed.", true);
-            return;
+            return false;
         }
 
-        SetStatus($"Receipt printed ({document.Value.Width} characters wide).", false);
+        SetStatus($"Receipt sent to the printer ({document.Value.Width} characters wide).", false);
+        return true;
     }
 
     // ------------------------------ Held carts ------------------------------
@@ -1122,24 +1586,48 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// </summary>
     private void SaveSaleDraft()
     {
+        if (!EnsureCounterAccess()) return;
+        if (!RefreshParkedAccess()) return;
+        if (RefuseCommittedCart()) return;
+        if (_isCompletingSale) return;
         if (Cart.Count == 0)
         {
             SetStatus("The cart is empty - nothing to save.", true);
             return;
         }
 
-        var saved = _openDraftId > 0
-            ? _services.Drafts.SaveSaleDraft(_user, BuildInput(), _openDraftId)
-            : _services.Drafts.SaveSaleDraft(_user, BuildInput());
-        if (!saved.Ok || saved.Value is null)
-        {
-            SetStatus(saved.Error ?? "The draft could not be saved.", true);
-            return;
-        }
+        if (!RequireAppliedExtraEntry()) return;
+        if (StoreSaleDraft(BuildInput()))
+            SetStatus("Draft saved. The counter remains linked to the same shared draft.", false);
+    }
 
-        _openDraftId = saved.Value.Id;
-        OnPropertyChanged(nameof(HasOpenDraft));
-        SetStatus("Draft saved as " + saved.Value.DraftKey + ".", false);
+    /// <summary>Arm before the call: a thrown/unknown initial save cannot silently create a new copy.</summary>
+    private bool StoreSaleDraft(SaleInput input)
+    {
+        _draftSaveNeedsVerification = true;
+        try
+        {
+            var saved = _openDraftId > 0
+                ? _services.Drafts.SaveSaleDraft(_user, input, _openDraftId, _openDraftVersion)
+                : _services.Drafts.SaveSaleDraft(_user, input);
+            if (!saved.Ok || saved.Value is not { Id: > 0 })
+            {
+                _draftSaveNeedsVerification = !saved.NoCommitConfirmed;
+                SetStatus(saved.Error ?? "Draft saving could not be confirmed. Check shared Drafts before retrying.", true);
+                return false;
+            }
+            _openDraftId = saved.Value.Id;
+            _openDraftVersion = saved.Value.EditVersion;
+            _draftSaveNeedsVerification = false;
+            OnPropertyChanged(nameof(HasOpenDraft));
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Draft saving/linking failed; no sale posting was started by this call.", exception);
+            SetStatus("Draft saving/linking could not finish. No posting was started. Check shared Drafts before making another copy.", true);
+            return false;
+        }
     }
 
     private void OpenDrafts() =>
@@ -1151,7 +1639,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// </summary>
     public void OpenSaleDraft(int draftId)
     {
-        if (Cart.Count > 0)
+        if (!RefreshParkedAccess()) return;
+        if (Cart.Count > 0 || _openDraftId > 0 || _draftSaveNeedsVerification || _parkedCartNeedsReset)
         {
             SetStatus("Complete or clear the current cart before opening a draft.", true);
             return;
@@ -1165,55 +1654,82 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
 
         var input = opened.Value;
-        SelectedCustomer = input.CustomerId is > 0
-            ? Customers.FirstOrDefault(customer => customer.Id == input.CustomerId)
-            : null;
-        SelectedDoctor = input.DoctorId is > 0
-            ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
-            : null;
-        DiscountPercent = input.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
-        PaymentMethod = string.IsNullOrWhiteSpace(input.PaymentMethod) ? "cash" : input.PaymentMethod;
-        TenderedText = input.TenderedPaisa > 0 ? Money.Edit(input.TenderedPaisa) : string.Empty;
-        var split = input.Payments.FirstOrDefault();
-        if (split is not null)
-        {
-            SecondMethod = split.Method;
-            SecondAmountText = split.AmountPaisa > 0 ? Money.Edit(split.AmountPaisa) : string.Empty;
-        }
-        else
-        {
-            SecondAmountText = string.Empty;
-        }
-        RedeemPointsText = input.RedeemPoints > 0
-            ? input.RedeemPoints.ToString(CultureInfo.InvariantCulture)
-            : string.Empty;
-
-        var skipped = 0;
-        Cart.Clear();
-        foreach (var line in input.Lines)
-        {
-            var product = _catalog.FirstOrDefault(item => item.Id == line.ProductId);
-            if (product is null)
-            {
-                skipped++;
-                continue;
-            }
-            Cart.Add(NewCartLine(line.ProductId, product.Name, line.Unit, line.Quantity, line.UnitPricePaisa));
-        }
-
         _openDraftId = draftId;
-        OnPropertyChanged(nameof(HasOpenDraft));
-        DocEditor.SetAnswers(input.CustomAnswers);
-        Recalculate();
-        SetStatus(skipped == 0
-            ? "Draft opened. Review and complete the sale."
-            : "Draft opened, but " + skipped + " line(s) skipped - product no longer available.",
-            skipped > 0);
+        _openDraftVersion = opened.EditVersion;
+        _savedDraftNotes = input.Notes;
+        _draftReconstructionFailed = true;
+        try
+        {
+            SelectedCustomer = input.CustomerId is > 0
+                ? Customers.FirstOrDefault(customer => customer.Id == input.CustomerId)
+                : null;
+            SelectedDoctor = input.DoctorId is > 0
+                ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
+                : null;
+            _appliedExtraDiscount = input.ExtraDiscountPaisa;
+            ExtraDiscountEntry = Money.Edit(_appliedExtraDiscount);
+            RestoreBillBasis(input.DiscountBasis);
+            DiscountPercent = input.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            PaymentMethod = string.IsNullOrWhiteSpace(input.PaymentMethod) ? "cash" : input.PaymentMethod;
+            TenderedText = input.TenderedPaisa > 0 ? Money.Edit(input.TenderedPaisa) : string.Empty;
+            var split = input.Payments.FirstOrDefault();
+            if (split is not null)
+            {
+                SecondMethod = split.Method;
+                SecondAmountText = split.AmountPaisa > 0 ? Money.Edit(split.AmountPaisa) : string.Empty;
+            }
+            else
+            {
+                SecondAmountText = string.Empty;
+            }
+            RedeemPointsText = input.RedeemPoints > 0
+                ? input.RedeemPoints.ToString(CultureInfo.InvariantCulture)
+                : string.Empty;
+
+            var skipped = 0;
+            _availabilityWarningShown = false;
+            Cart.Clear();
+            foreach (var line in input.Lines)
+            {
+                var product = _catalog.FirstOrDefault(item => item.Id == line.ProductId);
+                if (product is null)
+                {
+                    skipped++;
+                    continue;
+                }
+                Cart.Add(NewCartLine(line.ProductId, product.Name, line.Unit, line.Quantity, line.UnitPricePaisa,
+                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent));
+            }
+
+            OnPropertyChanged(nameof(HasOpenDraft));
+            DocEditor.SetAnswers(input.CustomAnswers);
+            Recalculate();
+            SetStatus(skipped == 0
+                ? "Draft opened. Review and complete the sale."
+                : "Draft opened, but " + skipped + " line(s) skipped - product no longer available. Partial-cart save/post/park is blocked; the saved draft is unchanged.",
+                skipped > 0);
+            // Never replace the durable original with a silently shortened draft.
+            _draftReconstructionFailed = skipped > 0;
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Draft counter reconstruction failed; saved work remains linked.", exception);
+            SetStatus("Draft reconstruction failed. The saved draft remains in Drafts; clear only the counter and recover it there.", true);
+        }
     }
 
     /// <summary>Parks the cart so the next customer can be served (Spec 8.5.1). Nothing is sold.</summary>
     private void HoldCart()
     {
+        if (!EnsureCounterAccess()) return;
+        if (!RefreshParkedAccess()) return;
+        if (RefuseCommittedCart()) return;
+        if (_isCompletingSale) return;
+        if (_openDraftId > 0)
+        {
+            SetStatus("An open draft cannot be parked as another copy. Save or complete the same draft instead.", true);
+            return;
+        }
         if (Cart.Count == 0)
         {
             SetStatus("The cart is empty - there is nothing to park.", true);
@@ -1225,35 +1741,170 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Holds.Hold(BuildInput(), _user);
-        if (!result.Ok || string.IsNullOrEmpty(result.Value))
+        if (!RequireAppliedExtraEntry()) return;
+        _parkedCartNeedsReset = true;
+        _holdOutcomeUnknown = true;
+        try
         {
-            SetStatus(result.Error ?? "The cart could not be parked.", true);
-            return;
-        }
+            var result = _services.Holds.Hold(BuildInput(), _user, _openDraftId);
+            if (!result.Ok || string.IsNullOrEmpty(result.Value))
+            {
+                _parkedCartNeedsReset = !result.NoCommitConfirmed;
+                _holdOutcomeUnknown = _parkedCartNeedsReset;
+                SetStatus(result.Error ?? "The cart could not be parked.", true);
+                return;
+            }
 
-        var code = result.Value;
-        Cart.Clear();
-        TenderedText = string.Empty;
-        SecondAmountText = string.Empty;
-        DiscountPercent = "0";
-        // A parked cart keeps lines, rates, customer and discount - but not the bill's own answers:
-        // those ride with drafts, the durable vehicle. Clearing here stops them leaking into the
-        // next customer's bill.
-        DocEditor.LoadNew();
-        Recalculate();
-        LoadHeldCarts();
-        SetStatus($"{code} parked. The counter is free for the next customer.", false);
+            var code = result.Value;
+            _parkedCartNeedsReset = true;
+            _holdOutcomeUnknown = false;
+            _availabilityWarningShown = false;
+            Cart.Clear();
+            TenderedText = string.Empty;
+            SecondAmountText = string.Empty;
+            _appliedExtraDiscount = 0;
+            ExtraDiscountEntry = "0";
+            DiscountPercent = "0";
+            ResetBillBasis();
+            // A parked cart keeps lines, rates, customer and discount - but not the bill's own answers:
+            // those ride with drafts, the durable vehicle. Clearing here stops them leaking into the
+            // next customer's bill.
+            DocEditor.LoadNew();
+            Recalculate();
+            LoadHeldCarts();
+            SetStatus($"{code} parked. The counter is free for the next customer.", false);
+            _parkedCartNeedsReset = false;
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Parking or its counter cleanup failed; verify parked work before reuse.", exception);
+            SetStatus(_holdOutcomeUnknown
+                ? "Parking could not be confirmed. Check parked carts before selling or parking another copy; clear only the counter after verification."
+                : "PARKED. The cart was stored, but the counter could not reset. Do not sell or park this copy again; check parked carts, then Clear cart.", true);
+        }
+    }
+
+    /// <summary>Loaded-view timer and next actions. Allowed ticks never overwrite authored input.
+    /// Denied outputs/extra answers are discarded;cart lines and all posting/draft guards survive.</summary>
+    public void RefreshCurrentAccess()
+    {
+        _services.CheckInteractiveSession();
+        if (!EnsureCounterAccess()) return;
+        OnPropertyChanged(nameof(CanEditRates));
+        OnPropertyChanged(nameof(MaxDiscountPercent));
+        OnPropertyChanged(nameof(CanAddCustomer));
+        if (_counterNeedsRequote)
+        {
+            _counterNeedsRequote = false;
+            Recalculate();
+        }
+    }
+
+    public bool CheckCounterInputAccess() => EnsureCounterAccess();
+
+    private bool EnsureCounterAccess()
+    {
+        if (_checkingCounterAccess) return _counterAccessAllowed;
+        _checkingCounterAccess = true;
+        try
+        {
+            var access = _services.CheckInteractiveSession()
+                ? _services.Sales.CheckPostingAccess(_user)
+                : ServiceResult.Fail("Sign in again before using Counter.");
+            if (!access.Ok)
+            {
+                if (_counterAccessAllowed)
+                {
+                    _restoreCustomerId = SelectedCustomer?.Id ?? 0;
+                    _restoreDoctorId = SelectedDoctor?.Id ?? 0;
+                }
+                _counterAccessAllowed = false;
+                OnPropertyChanged(nameof(CounterAccessAllowed)); OnPropertyChanged(nameof(CounterAccessDenied)); OnPropertyChanged(nameof(IsBlocked));
+                HideCounterOutputs();
+                SetStatus(access.Error + " Counter outputs are hidden. Cart lines were retained; unsaved extra answers were discarded. Refresh after access returns and review before saving.", true);
+                return false;
+            }
+            if (!_counterAccessAllowed)
+            {
+                _counterAccessAllowed = true;
+                LoadLookups();
+                DocEditor.LoadNew();
+                // Customer editor permission is independent of a legitimate POS-only picker.
+                if (CanAddCustomer) NewCustomerEditor.LoadNew();
+                else NewCustomerEditor.Load(0);
+                SelectedCustomer = Customers.FirstOrDefault(row => row.Id == _restoreCustomerId);
+                SelectedDoctor = Doctors.FirstOrDefault(row => row.Id == _restoreDoctorId);
+                if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully
+                    || (CanAddCustomer && !NewCustomerEditor.LoadedSuccessfully))
+                {
+                    _counterAccessAllowed = false;
+                    HideCounterOutputs();
+                    SetStatus("Counter access returned, but fresh data could not load. Outputs remain hidden; refresh and review before saving.", true);
+                    return false;
+                }
+                _counterNeedsRequote = true;
+                SetStatus("Counter access returned. Lists were read afresh;review retained lines,customer and extra answers before saving.", false);
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _counterAccessAllowed = false;
+            HideCounterOutputs();
+            _services.Log.Error("Counter access refresh failed.", exception);
+            SetStatus("Counter data could not be verified. Outputs remain hidden;refresh before billing.", true);
+            return false;
+        }
+        finally
+        {
+            _checkingCounterAccess = false;
+            OnPropertyChanged(nameof(CounterAccessAllowed)); OnPropertyChanged(nameof(CounterAccessDenied)); OnPropertyChanged(nameof(IsBlocked));
+        }
+    }
+
+    private void HideCounterOutputs()
+    {
+        _catalog.Clear(); Products.Clear(); _codesByProduct.Clear(); Customers.Clear(); Doctors.Clear();
+        HeldCarts.Clear(); _heldLoadSucceeded = false; _lastLookupsSucceeded = false;
+        SelectedProduct = null; SelectedCustomer = null; SelectedDoctor = null;
+        SearchText = string.Empty; SearchHint = string.Empty; IsSearchResultsOpen = false;
+        IsAddingCustomer = false; NewCustomerName = NewCustomerPhone = string.Empty;
+        DocEditor.Load(0); NewCustomerEditor.Load(0);
+        LastBill = string.Empty; _lastSaleId = 0;
+        MaskCounterTotals();
+    }
+
+    private void MaskCounterTotals()
+    {
+        SubtotalText = DiscountText = TotalText = ChangeText = "—";
+        PreExtraTotalText = ExtraDiscountText = CashPartText = CreditPartText = "—";
+        PointsUsedText = string.Empty; HasPointsUsed = false;
+    }
+
+    /// <summary>Only parked-list authority; deliberately does not erase an authored unsaved cart.</summary>
+    public bool RefreshParkedAccess()
+    {
+        if (!EnsureCounterAccess()) return false;
+        var access = _services.Sales.CheckPostingAccess(_user);
+        if (access.Ok) return true;
+        _heldLoadSucceeded = false;
+        HeldCarts.Clear();
+        OnPropertyChanged(nameof(HeldCartsCaption));
+        SetStatus(access.Error ?? "Current Counter access is required.", true);
+        return false;
     }
 
     private void LoadHeldCarts()
     {
+        _heldLoadSucceeded = false;
+        if (!RefreshParkedAccess()) return;
         var result = _services.Holds.List(_user);
 
         HeldCarts.Clear();
 
         if (result.Ok && result.Value is not null)
         {
+            _heldLoadSucceeded = true;
             foreach (var summary in result.Value)
             {
                 HeldCarts.Add(new HeldCartRow(summary, ResumeHeld, DiscardHeld));
@@ -1269,9 +1920,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void ResumeHeld(HeldCartRow row)
     {
-        if (Cart.Count > 0)
+        if (!RefreshParkedAccess()) return;
+        if (!_heldLoadSucceeded || !HeldCarts.Contains(row))
         {
-            SetStatus("The current cart is not empty. Complete it or park it first.", true);
+            SetStatus("Refresh parked carts and choose a current row.", true);
+            return;
+        }
+        if (Cart.Count > 0 || _openDraftId > 0 || _draftSaveNeedsVerification || _parkedCartNeedsReset)
+        {
+            SetStatus("The current cart is not empty or has a linked draft. Complete it or clear only the counter first.", true);
             return;
         }
 
@@ -1284,32 +1941,57 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
 
         var cart = result.Value;
-
-        foreach (var line in cart.Lines)
+        _openDraftId = cart.RecoveryDraftId;
+        _openDraftVersion = cart.EditVersion;
+        _savedDraftNotes = cart.Notes;
+        _draftReconstructionFailed = true;
+        try
         {
-            // The parked cart already stores integer-paisa custom rates; do not silently replace
-            // them with retail when the customer returns to the counter.
-            Cart.Add(NewCartLine(line.ProductId, line.Name, line.Unit, line.Quantity, line.UnitPricePaisa));
+            if (_openDraftId <= 0) throw new InvalidOperationException("Resumed cart has no recovery draft.");
+            OnPropertyChanged(nameof(HasOpenDraft));
+            foreach (var line in cart.Lines)
+            {
+                // The parked cart already stores integer-paisa custom rates; do not silently replace
+                // them with retail when the customer returns to the counter.
+                Cart.Add(NewCartLine(line.ProductId, line.Name, line.Unit, line.Quantity, line.UnitPricePaisa,
+                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent));
+            }
+
+            _appliedExtraDiscount = cart.ExtraDiscountPaisa;
+            ExtraDiscountEntry = Money.Edit(_appliedExtraDiscount);
+            RestoreBillBasis(cart.DiscountBasis);
+            DiscountPercent = cart.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
+
+            // A parked customer may have been switched off since. Fall back to the walk-in line rather
+            // than binding the bill to somebody the shop no longer serves.
+            var walkIn = Customers.Count > 0 ? Customers[0] : null;
+            var parkedCustomer = cart.CustomerId is int customerId
+                ? Customers.FirstOrDefault(person => person.Id == customerId)
+                : null;
+
+            SelectedCustomer = parkedCustomer ?? walkIn;
+
+            Recalculate();
+            LoadHeldCarts();
+            ShowParkedCarts = false;
+            SetStatus($"{cart.Code} is back on the counter ({cart.Lines.Count} line(s)), linked to its recovery draft. Save or complete it; restart recovery is in Drafts.", false);
+            _draftReconstructionFailed = false;
         }
-
-        DiscountPercent = cart.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
-
-        // A parked customer may have been switched off since. Fall back to the walk-in line rather
-        // than binding the bill to somebody the shop no longer serves.
-        var walkIn = Customers.Count > 0 ? Customers[0] : null;
-        var parkedCustomer = cart.CustomerId is int customerId
-            ? Customers.FirstOrDefault(person => person.Id == customerId)
-            : null;
-
-        SelectedCustomer = parkedCustomer ?? walkIn;
-
-        Recalculate();
-        LoadHeldCarts();
-        SetStatus($"{cart.Code} is back on the counter ({cart.Lines.Count} line(s)).", false);
+        catch (Exception exception)
+        {
+            _services.Log.Error("Held cart counter reconstruction failed; its recovery draft remains on disk.", exception);
+            SetStatus("Resume was saved, but counter reconstruction failed. Do not post this partial cart. Clear only the counter, then open its recovery draft in Drafts.", true);
+        }
     }
 
     private void DiscardHeld(HeldCartRow row)
     {
+        if (!RefreshParkedAccess()) return;
+        if (!_heldLoadSucceeded || !HeldCarts.Contains(row))
+        {
+            SetStatus("Refresh parked carts and choose a current row.", true);
+            return;
+        }
         var result = _services.Holds.Discard(_user, row.Id);
         if (!result.Ok)
         {
@@ -1323,6 +2005,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void BeginAddCustomer()
     {
+        if (!EnsureCounterAccess()) return;
+        if (!_newCustomerSave.Ready)
+        {
+            SetStatus("Verify the previous customer creation before reopening Counter. Do not add it again.", true);
+            return;
+        }
         if (!CanAddCustomer)
         {
             SetStatus("You are not allowed to add customers.", true);
@@ -1332,6 +2020,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         NewCustomerEditor.LoadNew();
         NewCustomerName = string.Empty;
         NewCustomerPhone = string.Empty;
+        ShowCheckoutDetails = true;
         IsAddingCustomer = true;
 
         SetStatus("Type the customer's name (and phone, if they give it) and press Save customer.", false);
@@ -1340,33 +2029,61 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private void CancelAddCustomer()
     {
         IsAddingCustomer = false;
-        SetStatus("No customer was added - the cart was not touched.", false);
+        SetStatus(_newCustomerSave.Ready ? "No customer was added - the cart was not touched."
+            : "The previous customer save needs verification. Cancel did not undo it; the cart was not cleared.", !_newCustomerSave.Ready);
     }
 
     private void SaveNewCustomer()
     {
+        if (!EnsureCounterAccess()) return;
+        if (!CanAddCustomer || !IsAddingCustomer)
+        {
+            SetStatus("Open the new customer form with current Customer access first.", true);
+            return;
+        }
         if (!NewCustomerEditor.LoadedSuccessfully)
         {
             SetStatus("Extra fields could not be loaded. Reopen the new customer form.", true);
             return;
         }
-        var saved = _services.Partners.CreateCustomer(_user, NewCustomerName, NewCustomerPhone, "normal", NewCustomerEditor.AnswerValues(), NewCustomerEditor.StagedPhotoForSave());
-
-        if (!saved.Ok)
+        if (!_newCustomerSave.TryBegin())
         {
-            SetStatus(saved.Error ?? "The customer could not be saved.", true);
+            SetStatus("Verify the previous customer creation before reopening Counter. Do not add it again.", true);
             return;
         }
-
-        // The cart stays exactly as it is; only the name on the bill changes. Reloading the list is
-        // what puts the new person in the box - the same list the khata page reads.
-        var name = NewCustomerName.Trim();
-        IsAddingCustomer = false;
-        LoadLookups();
-
-        SelectedCustomer = Customers.FirstOrDefault(person => person.Id == saved.Value) ?? SelectedCustomer;
-
-        SetStatus("Added " + name + " - the khata starts at zero. Pick them on a credit bill.", false);
+        try
+        {
+            var name = NewCustomerName.Trim();
+            var saved = _services.Partners.CreateCustomer(_user, NewCustomerName, NewCustomerPhone, "normal", NewCustomerEditor.AnswerValues(), NewCustomerEditor.StagedPhotoForSave());
+            if (!saved.Ok)
+            {
+                _newCustomerSave.ObserveFailure(saved);
+                SetStatus(saved.Error ?? "The customer save outcome is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+            _newCustomerSave.AcknowledgeCommit();
+            IsAddingCustomer = false;
+            NewCustomerName = NewCustomerPhone = string.Empty;
+            NewCustomerEditor.LoadNew();
+            // Existing lookup refresh changes pickers,not the cart or its posting identity.
+            LoadLookups();
+            SelectedCustomer = Customers.FirstOrDefault(person => person.Id == saved.Value);
+            if (!_lastLookupsSucceeded || SelectedCustomer?.Id != saved.Value || !NewCustomerEditor.LoadedSuccessfully)
+            {
+                SetStatus("SAVED. Customer #" + saved.Value + " was created, but could not be selected. Verify the list and select the correct customer; do not add it again. The cart was not cleared.", true);
+                return;
+            }
+            SetStatus("Added " + name + " - the khata starts at zero. Pick them on a credit bill.", false);
+            _newCustomerSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _newCustomerSave.ObserveException();
+            _services.Log.Error("Counter customer creation did not finish its UI flow.", exception);
+            SetStatus(_newCustomerSave.WasAcknowledged
+                ? "SAVED. The customer was created, but Counter did not finish refreshing. Verify before reopening; do not add it again. The cart was not cleared."
+                : "Customer save outcome is unconfirmed. Verify records and gallery before reopening; do not add it again. The cart was not cleared.", true);
+        }
     }
 
     private void SetStatus(string message, bool isError)
@@ -1386,7 +2103,7 @@ public sealed class PosCartLine : ObservableObject
 
     public string Name { get; init; } = string.Empty;
 
-    public string Unit { get; init; } = "base";
+    public string Unit { get; init; } = "unit";
 
     /// <summary>Ordinary retail in paisa, used only to distinguish untouched and custom rates.</summary>
     public long GuideRatePaisa { get; init; }
@@ -1404,6 +2121,13 @@ public sealed class PosCartLine : ObservableObject
         }
     }
 
+    public string PricingMode { get; set; } = "normal";
+    public string LineDiscountBasis { get; set; } = "profit";
+    public decimal LineDiscountPercent { get; set; }
+    public string PricingLabel => PricingMode == "normal" ? "Bill discount" : PricingMode == "manual"
+        ? "Final rate · no bill discount" : $"{LineDiscountPercent:0.##}% {LineDiscountBasis} · no bill discount";
+    public void NotifyPricing() => OnPropertyChanged(nameof(PricingLabel));
+
     public Action? RateChanged { get; init; }
 
     public double Quantity
@@ -1420,7 +2144,7 @@ public sealed class PosCartLine : ObservableObject
 
     public string QuantityText => Qty.Format(Quantity);
 
-    public string UnitLabel => Unit;
+    public string UnitLabel => Packs.Display(Unit);
 }
 
 /// <summary>

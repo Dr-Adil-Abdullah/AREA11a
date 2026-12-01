@@ -1,5 +1,383 @@
 # Area11 — Real-life Physical Testing Log
 
+## ⏳ PT-78 — CustomField On/Off کا اصل ارادہ،no-op،outcome اورshared guard
+
+[مکملsteps/حدود](docs/CUSTOM-DEFINITION-ACTIVE-OUTCOME-URDU.md)؛verifiedencryptedbackupاورواقعیالگDB/photos/configپہلے؛اصلshopپرexperimentsنہیں۔ v0.136.0build/3397expectedtests/0fail/0skipاورDesktopRelease؛currentOwner/session/CASقبلno-op،دونوںسمتیں/oldanswers/keys،peer/target/desired-no-opconflicts،exactentitytokens/blankeditor،doubleclick/timer/callbackfault،unknown/SAVEDcleanupfailureپرUpdateاورOnOffایکدوسرےکوبھیreleaseنہکریں۔ Add/Move/registry/StockTakeاورactualWindows/provider/WPFابھیباقی؛6/installerنہیں۔
+
+## ⏳ PT-77 — موجودہCustomFieldUpdate:baseline/outcome/exactentity/guard
+
+[مکملsteps](docs/CUSTOM-DEFINITION-UPDATE-OUTCOME-URDU.md)؛verifiedencryptedbackupاورواقعیالگDB/photos/configپہلے۔ تازہv0.135.0buildمیںپراناCS0411fixجانچیں؛3373expectedtests/0fail/0skipاورDesktopRelease،currentOwner/session/neighbor/order/otherentity،oldanswers/typewarning،exactreceipt/normalblankeditor،doubleclick/binding/collection/statusfaults،unknown/ackfailureguardRefresh/tab/regrantسےنہکھلے۔ Add/OnOff/Moveابھیالگکھلے؛اصلshopپرexperimentsنہیں،Windows/provider/WPFPASSنہیں۔
+
+> **⏳ تازہ5.1 — v0.136.0 Comfrey:** CustomFieldOn/OffکاcheckedobservedTx،Owner/entityCASقبلno-op،exactdefensiveentityreceipt؛Update/OnOffکاوہیsharedpersistentguard،pinneddisplayedintent،ackقبلinputconsumption/callbacks،normalblankeditorشامل۔ [PT-78/حدود](docs/CUSTOM-DEFINITION-ACTIVE-OUTCOME-URDU.md)؛[پچھلاUpdate/PT-77](docs/CUSTOM-DEFINITION-UPDATE-OUTCOME-URDU.md)۔24نئےC#cases/3397suiteUNRUN؛128static/37نئیlexical/32PythonSQLplansمحدود،اصلWindows/provider/WPFنہیں۔ CustomAdd/Move،imperativeSettings/registry/StockTakeباقی؛v0.134.0اصلbuildFAIL/CS0411fixکاrerunاور3warningsابھیباقی؛1تا5بندہونےسےپہلے6/installerنہیں۔ نیچےپرانےcheckpointاعداد/pauseاپنےوقتکےتاریخیہیں۔
+
+> **⏳ تازہ اصل build blocker — v0.134.1 Borage source fix:** مالک کےv0.134.0WindowsrunمیںCorecompileFAIL،1CS0411/3warnings،36.79s؛tests/appنہیںچلے۔ Product.UpdateکےobservedTxمیںexplicitobject?اورno-op/finalreturnnullکی3محدوداصلاحات؛[اصلثبوت/وجہ/حدود](docs/WINDOWS-V1340-BUILD-FAILURE-URDU.md)۔126static/3نئیlexicalregressionsمحدود؛3347C#suiteاوراصلWindowsrerunابھیباقی۔ CustomFieldimplementationpaused؛پہلےیہblocker،پھر1تا5باقی؛6/installerنہیں۔ نیچےv0.134.0/docs-onlyاورپرانےنتائجتاریخیہیں۔
+
+> **⏳ D-117 — موجودہ مکمل حالت پہلے یہاں پڑھیں:** [ہوا/باقی کام،دیر اور عارضی اندازہ](docs/COMPLETE-STATUS-AND-DECISIONS-URDU.md)؛[تمام117 فیصلے + پانچ بنیادی اصول](docs/DECISION-REGISTER-INDEX-URDU.md)؛[اگلا CustomField Update جائزہ شروع](docs/CUSTOM-FIELD-NEXT-SCOPE-URDU.md)۔ Code v0.134.0/3347suiteUNRUN؛اس documentation turn میں production code نہیں بدلا۔ نیچے پرانے checkpoint کے نتائج اور “شروع نہیں” والے جملے اپنے وقت کے تاریخی ہیں،موجودہ منظوری/نتیجہ نہیں؛پہلے1تا5 بند،پھر6۔
+
+## ⏳ PT-76 — Built-in fields کا پرانا baseline،risk اور Save (v0.134.0)
+
+[⏳ مکملsteps/باقی5.1](docs/NATIVE-FIELD-OUTCOME-REVIEW-URDU.md)؛verifiedencryptedbackupاورواقعیالگDB/photos/configپہلے؛اصلshopپرexperiments/faultsنہیں۔3347/0fail/0skipاورDesktopRelease؛stale metadata/preprompt/postmodalCAS،criticalNo-default،currentOwner/session،no-op،exacttarget/no-other-rebase،doubleclick/timer/selection،UPDATE/audit/COMMITاورcallbackfaultsجانچیں۔ Unknown/SAVED-callbackfailureپرautomaticregrant/timerنہکھولے؛ExplicitRefreshFieldsصرفموجودہstate دکھائے،خودreplayنہیں۔ ⏳21نئےC#casesUNRUN؛125static/45lexical/30Pythonplansاصل.NET/provider/WPFproofنہیں۔ Remainingcustom/imperativewriters/registryباقی؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-75 — نیا Staff account،outcome اور دوبارہ Add (v0.133.0)
+
+[⏳ مکملsteps/باقی5.1](docs/STAFF-CREATE-OUTCOME-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرexperimentalaccounts/posts/faultsنہیں۔3326/0fail/0skipاورDesktopRelease؛roles/currentOwner/currentPIN/duplicate،INSERT/audit/COMMITfaults،exactID/row/nohash/proof،ackقبلinput/collection/status،unknown/SAVED-refreshfailureپرRefresh/regrant/inputchangeسےguardنہکھلے،normalcleanupکےبعدالگlegitimateAddجانچیں۔ صرفنیاrowآخرمیں،پرانےStaff/permission/recoveryformsfreshrebaseنہہوں۔ ⏳26نئےcasesUNRUN؛124static/29lexical/34Pythonplansاصل.NET/guard/provider/WPFproofنہیں۔ Remainingwriters/registryباقی؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-74 — Recovery word فارم/نتیجہ (v0.132.0)
+
+[⏳ مکملsteps/باقی5.1](docs/RECOVERY-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3300/0fail/0skipاورDesktopRelease؛دوloadedchange/factoryreset،presence/exactJSON/timestamp/uncached/context/scope/null،malformedread،currentOwner/session،normalization/factorysignin،audit/write/COMMIT/cachefaults،Refresh/reentry/ackقبلbindings/unknowninvalidateاورSAVEDجانچیں۔ Factory→factorycontentایکجیسارہےتوtokenوہیرہسکتاہے،durablededupنہیں۔ ⏳26نئےcasesUNRUN؛123static/34lexical/37Pythonplansاصل.NET/cache/auth/WPFcertificationنہیں۔ Remainingwriters/registryباقی؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-73 — Staff آن/آف اور password/PIN reset (v0.131.0)
+
+[⏳ مکملsteps/باقی5.1](docs/STAFF-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verified encrypted backup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3274/0fail/0skipاورDesktopRelease؛دوaccountformsکےچارtoggle/resetcombinations،name/role/active/password/PINchange،context/target/scope/null،readfailure،exacthandoff،currentOwner/next-actionfreshlogin،selection/queuedinput/secretcleanup،audit/COMMITfaultsاورpost-ackSAVEDجانچیں۔ ⏳26نئےcasesUNRUN؛122static/35lexical/33Pythonplansاصلprovider/auth/WPFcertificationنہیں۔ Recoveryword/remainingwriters/registryباقی؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-72 — Staff Permissions (v0.130.0)
+
+[⏳ مکملsteps/باقی5.1](docs/PERMISSION-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3248/0fail/0skipاورDesktopRelease؛دوpermissionlists/staleSet+Reset،othermodule/role/active/presence/context/scope،explicitreadfailure،exactSet/Resettoken،currentOwner/independentProfit+Cost،queuedpointer/keyboard/selection،audit/COMMITfaultsاورpost-ackSAVEDجانچیں۔ ImperativeAPIبغیربaselineپراناintentہے،loadedDesktopہمیشہchecked؛سبwritersprotectedنہیں۔ ⏳24نئےcasesUNRUN؛121static/29lexical/30Pythonplansruntime/auth/WPFcertificationنہیں۔6/installerشروعنہیں۔
+
+
+## ⏳ PT-71 — Workbook Settings (v0.129.0)
+
+[⏳ مکملsteps/باقی5.1](docs/WORKBOOK-SETTINGS-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3224/0fail/0skipاورDesktopRelease؛pairedSettings/editedrowکےstaleconflictsپرmixedbatchatomicrefusal،uncachedDBguard،coherentExport/Preview،Owner/Settings/bulkfinancialgates،audit/COMMITfaultsاورpostcommitSAVEDcallbacksجانچیں۔ UnknownguardClear/newfile/regrantسےنہکھلے؛data-only/CSV/Pricesکےمشترکہwrapperregressionsبھیباقی۔ ⏳13نئےcasesUNRUN؛120static/29lexical/18Pythonplansruntime/Excel/WPFcertificationنہیں۔6/installerشروعنہیں۔
+
+
+## ⏳ PT-70 — 5.1 App icon loaded Choose/Reset اورfile outcomes (v0.128.0)
+
+[⏳ مکملsteps/باقی5.1](docs/ICON-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3211/0fail/0skipاورDesktopRelease؛دوiconforms/staleReset、dialogکےدرمیانconcurrentchange/Ownerrevoke、exactpartialhandoff/untouchedstalefield、boundedread/codec/write/flush/dispose/collision/cleanupfaultsجانچیں۔ COMMIT/lostackپرownedcopyretain、knownrollbackپرصرفاپنیcopycleanup、oldiconsبرقرار؛ackکےبعدApply/bindingfailureپرSAVED۔ ⏳23نئےcasesUNRUN؛119static/36lexical/24Pythoncasesاصلprovider/WPF/codec/file+DBatomicityثبوتنہیں۔workbook/remainingStaff/startupregistryاور1تا5کےباقیgatesبرقرار؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-69 — 5.1 Hardware stale forms /atomic record (v0.127.0)
+
+[⏳ مکملsteps/باقی5.1](docs/HARDWARE-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config** پہلے؛اصلshopپرposts/faultsنہیں۔3188/0fail/0skipاورDesktopRelease؛دوHardwareforms،نوdependencies،پانچwrites+auditکےfaults/rollback،exacthandoff/printerpartialhandoff،permissionrevoke/readfailure/RefreshNoteاورackکےبعدSAVEDcallbacksجانچیں۔ Windowsdefault/driver/actualPrintServiceکےtarget،58/80paperاورUSBscannerکاphysicalثبوتالگباقی۔ ⏳20نئےcasesUNRUN؛118static/31lexical/38Pythonplansاصلprovider/WPF/hardwareثبوتنہیں۔icon/workbook/remainingStaff/startupregistryاور1تا5کےباقیgatesبرقرار؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-68 — 5.1 Backup schedule /Staff Pricing stale forms (v0.126.0)
+
+[⏳ مکملsteps/باقی5.1](docs/SCHEDULE-PRICING-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورواقعیالگDB/photos/config**پہلے؛اصلshopپرposts/faultsنہیں۔3168/0fail/0skipاورDesktopRelease؛دوscheduleforms/تینkeys/Backup-onlygrantee/revoke/telemetry/no-partial-audit،post-ackcallbackfailureSAVED؛دوPricingeditors،targetrole/activechange،ownerproofبغیرtargetlogin،exacttoken/no-selfconflict/auditfaultاوراصلpricingregressionsجانچیں۔ ⏳25نئےcasesUNRUN؛117static/32lexical/26PythonplansWindows/realbackup/providerثبوتنہیں۔Hardware/icon/workbook/remainingStaff/startupregistryاور1تا5کےباقیgatesبرقرار؛6/installerشروعنہیں۔
+
+
+## ⏳ PT-67 — 5.1 Settings مرکزی فارم (v0.125.0)
+
+[⏳ مکملsteps/باقی5.1](docs/SETTINGS-EDIT-CONCURRENCY-REVIEW-URDU.md)؛verifiedencryptedbackup **اورالگDB/photos/config**پہلے۔3143/0fail/0skipاورDesktopRelease،دوforms/CounterAutoPrintکیباہمترمیم،atomicnoauditconflict،heartbeat/counterchurn،missingrow،maskedkeyrotation،exactwritten-keyhandoff/untouchedkey،labelRestoreاورpartialmain-SAVED/startup/focusجانچیں۔ ⏳25نئےfactsUNRUN؛116static/29lexical/24PythonplansWindows/registry/providerثبوتنہیں۔ Backup/Pricing/Hardware/workbook/registryraceبھیابھی5.1میںباقی؛1تا5مکمل+تصدیقسےپہلے6نہیں؛installerنہیںبنا۔
+
+
+## ⏳ PT-66 — حصہ5/14 shared Draft کے دوکھلےفارم/confirmation (v0.124.0)
+
+[⏳ مکملsteps/حدود/باقیحصہ5](docs/DRAFT-EDIT-CONCURRENCY-REVIEW-URDU.md)۔ verifiedencryptedbackup **اورواقعیالگDB/photos/config**پہلے؛اصلshopپرtestpostsنہیں۔3118suite/0fail/0skipاورDesktopRelease؛دوauthorizededitorsکےSave/Post،drawerPost/DiscardYesکےدورانتبدیلی،same-timestampchange،freshsharedSave،Costبغیرpurchase-summarydiscard،knownfailureexactrestore/correction/laterwriter،heldresumehandoffاورunknown/SAVEDguardsجانچیں۔ ⏳36نئےC#casesUNRUN؛115static/41lexical/40PythonWAL+DELETEplansWindows/LAN/providerثبوتنہیں۔ **Settings/StockTake/remainingroutesکاسورسجائزہبھیباقی**؛حصہ5جاری،حصہ6/installerشروعنہیں۔ نیچےپرانےcheckpointsتاریخیہیں۔
+
+
+## ⏳ PT-65 — حصہ5/14 پہلا checkpoint،دوکھلےفارم/دوconnections (v0.123.0)
+
+[⏳ مکملsteps/حدوداورباقیحصہ5](docs/EDIT-CONCURRENCY-REVIEW-URDU.md)۔ پہلےverifiedencryptedbackup **اورالگDB/photos/config**؛اصلshopپرtestsنہیں۔3082suite/0fail/0skip+DesktopRelease،دوProduct/Customer/extra/definition/catalog/Unitedits،same-secondconflict،Nativepostmodalchange،Brandphase2conflict،balanceکےساتھphoneeditجائز،دوphonepreflight،currentDBmain اورledger/Quote snapshotجانچیں۔ ⏳25نئےC#facts/WindowsUNRUN؛114static/47lexical/18PythonSQLiteplansبدلنہیں۔ **حصہ5کےSettings/sharedDrafts/StockTake/remainingroutesکاسورسجائزہبھیباقی**؛حصہ6شروعنہیں؛installerنہیںبنا۔ نیچےپرانےcheckpointsتاریخیہیں۔
+
+
+## ⏳ PT-64 — حصہ4/14،اصلlogin/next-action reset/Counter outputs (v0.122.0)
+
+[⏳ مکملاردوstepsاورحدود](docs/AUTHENTICATED-SESSION-REVIEW-URDU.md)۔ پہلےverifiedencryptedbackup **اورواقعیالگDB/photos/config**؛اصلshopپرposts/faultsنہیں۔ 3057suite/0fail/0skip،DesktopRelease،password/PINresetپراگلاkeyboard/mouse/text/scanner/Save،کھلےmodal+Closing،freshloginمیںoldcallback،same-rolecopieduser/close-onlyproof،POSrevokeپرپورےoutputs/extraanswersصاف،retainedcart+draftguards،freshregrant/reloadfailure،ownertarget/pricing/handoverاورparentpickers،idle/12hجانچیں۔ ⏳22نئےC#testsاوراصلWindows/WPF/runtimeسبباقی؛113static/52lexicalnegativesانکابدلنہیں۔ حصہ2/3rerunsبھیباقی؛❌حصہ5شروعنہیں/installerنہیںبنا۔ نیچےپرانےحصوںکےشواہداسوقتکیحیثیتہیں۔
+
+
+## ⏳ PT-63 — حصہ3/14،parent/quick-create Save (v0.121.0)
+
+[⏳ اردوsteps/trace](docs/PARENT-RECORD-SAVE-OUTCOME-REVIEW-URDU.md)۔ ⏳72newC#cases/3035suiteUNRUN؛حصہ2کے22fixesبھیابھیWindows-rerunکےمنتظر۔ Require actual3035/0fail run،DesktopReleasebuild،parent/quickcatalog/customer/supplier/unit validation+retry،sameIDselection،post-ackreload/callbackfailureپرSAVEDاورblockedretry،unknown+Refresh/regrant،Productconfirmationreentry،brandname/linkpartialsuccess،Countercart/Purchaselinespreserved۔ ActualproviderCOMMIT/rollback/lost-ackاورWPFexecutionنہیںہوئی؛localguarddurablekeyنہیں۔ VerifiedbackupANDseparateDB/photos/configپہلے؛اصلshopپرtestpostsنہیں۔ ❌حصہ4شروعنہیں،installerنہیںبنی۔
+
+
+## ⏳ حصہ2/14 — v0.120.2 کا نیا اصل Windows run درکار
+
+✅ پچھلےv0.120.1runمیںCore/TestsDebugcompileہوا؛2941کامیاب/22ناکام/2963کل۔ ⏳صرفحصہ2کیfixtureاصلاحاتکےبعد `tools\RUN-TESTS.cmd` سے2963/0failکانیااصلنتیجہدرکار؛نہآنےتکgreenنہیں۔ [⏳ کیسوارحدود](docs/WINDOWS-V1201-TEST-REPORT-REVIEW.md)۔ اصلshopapp/postingنہیں؛الگtestdata،verifiedbackup/الگDB/photos/configاورپراناlogمحفوظ۔ حصہ3شروعنہیںہوا۔
+
+
+## ⏳ موجودہ حصہ1/14 — صرف build کی تصدیق
+
+⏳ v0.120.1 میں `dotnet build dotnet/Area11.Tests/Area11.Tests.csproj --configuration Release` کا اصل Windows نتیجہ درکار؛DocumentFieldTests کیmissing-reader call درست،runtimePASSنہیں۔ [⏳ منصوبہ](docs/REMAINING-14-PORTIONS-URDU.md)؛پوریsuiteحصہ2میںصرفاجازتسے۔ اصلshopappنہچلائیں،فرضیpostingنہیں۔
+
+
+## ⏳ PT-62 — Collect/Pay outcome and Recovery Receive retry (v0.120.0 Shale)
+
+[⏳ Urdu steps](docs/POS-PHASE4-PART42-URDU.md),[⏳ trace](docs/POS-PHASE4-LEDGER-OUTCOME-REVIEW.md). ⏳47newC#cases/2963suiteUNRUN:12 observed stage rollbacks/retry,14 definite refusals,6 distinct partial-payment/method cases,15 synthetic guard observations (not three actual WPF pages). Actual COMMIT-ack/rollback/dispose faults and Customers/Recovery/Suppliers callback/reload/receipt/regrant guards need runner proof. Unknown/SAVED-failed-cleanup blocks same-page reuse;reopen/global/cross-page identity not solved. ⏳Verified encrypted backup AND truly separate DB/photos/config first;never shop synthetic posts/faults. ❌Installer NOT BUILT;⏳FullPhase4 OPEN.
+
+
+## ⏳ PT-61 — photo file ownership,rollback vs unknown,and gallery retry (v0.119.0 Moraine)
+
+[⏳ Urdu steps](docs/POS-PHASE4-PART41-URDU.md),[⏳ trace](docs/POS-PHASE4-PHOTO-FILE-FAULT-REVIEW.md). ⏳28newC#cases/2916suiteUNRUN. Execute exclusive collision/partial source read/zero/growth/buffer/size boundaries,confirmed rollback vs synthetic unknown outcomes,4 audit faults and4 success routes. Actual provider lost-ack/rollback failure/disk-full/flush/locked/denied cleanup and WPF Add reentry/Refresh/regrant/SAVED failure need separate runner evidence. Parent-creator UI duplicates/restart/global identity/other gallery actions/recovery financial paths remain OPEN. ⏳Verified encrypted backup AND truly separate DB/photos/config first;never shop synthetic posts/faults. ❌Installer NOT BUILT;⏳FullPhase4 OPEN.
+
+
+## ⏳ PT-60 — current PR access,explicit reads,complete receipts (v0.118.0 Sedge)
+
+[⏳ Urdu steps](docs/POS-PHASE4-PART40-URDU.md),[⏳ trace](docs/POS-PHASE4-PROVISIONAL-CURRENT-REVIEW.md). ⏳99newC#cases/2888suiteUNRUN:oldactor/ID/code denies,valid Returns readers vs Owner/Manager decisions,stored audit name,Page read failure not empty,regrant fresh read,line failure not header-only receipt,manual/auto print current actor. ⏳WPFnextaction/nominal3stimer denials/stabletyping/regrant/detachedrows/P39SAVED guards require actual execution. ⏳Session/same-role-ID/CAS/provider/parallel/prepared-output recall not certified. ⏳Verifiedencryptedbackup AND trulyseparateDB/photos/config first;no shop syntheticposts/faults. ❌Installerbinary NOT BUILT;⏳FullPhase4OPEN.
+
+## ⏳ PT-59 — PR Save/Link/Cancel outcomes,selection,cleanup (v0.117.0 Bracken)
+
+[⏳ Urdu steps](docs/POS-PHASE4-PART39-URDU.md),[⏳ trace](docs/POS-PHASE4-PROVISIONAL-POSTING-REVIEW.md). ⏳45newC#cases/2789suiteUNRUN;real runner/build/TRX/fix/retest,36service statement faults,refund remainder/OPEN batch/later line-allocation rollback/terminal repeat/legacy same-bill/zero refund/drawer reconciliation,WPF callback/reentry/next-row auto-selection/print faults required. ⏳ProviderCOMMIT/rollbackfailure/restart/parallel/currentPRaccess remainOPEN;Python/lexical probes not equivalent. ⏳Verifiedencryptedbackup AND trulyseparateDB/photos/config first;no shop fault injection. ❌Installerbinary NOT BUILT;⏳FullPhase4OPEN.
+
+## ⏳ PT-58 — expense/drawing/write-off/Apply outcomes and cleanup (v0.116.0 Tarn)
+
+[⏳ Urdu steps](docs/POS-PHASE4-PART38-URDU.md),[⏳ trace](docs/POS-PHASE4-EXPENSE-STOCK-FAULT-REVIEW.md). ⏳59newC#cases/2744suite UNRUN;build/TRX/service faults/drawer-stock reconciliation,callback failures,reentry,unknown-vs-safe retry,once-only Apply/frozen cost/uncounted/found/multi-line rollback require real runner. ⏳ActualWPF/providerCOMMIT/rollbackfailure/parallel/powercut/restart not proved by34SQL faults or33lexicalmutations. ⏳Verifiedencryptedbackup AND trulyseparateDB/photos/config first;no shop fault injection. ❌Installerbinary NOT BUILT;⏳FullPhase4OPEN.
+
+## ⏳ PT-57 — ordinary Save through shared drafts;all draft-Hold refused (v0.115.0)
+
+[⏳ Urdu isolated steps](docs/POS-PHASE4-PART37-URDU.md),[⏳ trace/limits](docs/POS-PHASE4-AUTOMATIC-DRAFT-REVIEW.md). ⏳41newC#sourcecases/2685suite UNRUN. Test initial draft save faults/no creator,save-link-restart-sameID-post,validation retry,unknown posting marker,no draft-Hold copy,unknown Hold and acknowledgedcleanup guard,Purchase commit-reset/partialreconstruction. ❌Windows/WPF/providerCOMMIT/powercut/parallel/hardware not executed. ⏳Verifiedbackup AND trulyseparateDB/photos/config before isolated practice;no shop fault injection. ❌Installerbinary NOT BUILT;⏳FullPhase4OPEN.
+
+## PT-56 — stable15/23/24/25 recovery/draft faults (v0.114.0) — ALL Windows steps UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART36-URDU.md),[trace/limits](docs/POS-PHASE4-RECOVERY-FAULT-REVIEW.md).29newC#sourcecases/2644suiteUNRUN. Test atomic Resume insert/consume/two-audit rollback+single retry, recovery draft after restart, linked Counter/missing-product/partial reconstruction guard, Clear leaves saved draft, no repark duplicate. Validate premark failure/no creator, known no-commit restores, unknown/throw/commit-then-throw retains marker, restore ABORT/IGNORE uncertainty, finalization audit fault SAVED warnings/no duplicate. Real provider COMMIT/powercut/parallel/WPF still UNRUN;direct non-draft durable retries remain OPEN. Verified backup AND truly separateDB/photos/config;never inject shop faults. Installer NOT BUILT,FullPhase4 OPEN.
+
+## PT-55 — stable5/6/7/15/16/23/25 current drafts/held (v0.113.0) — all Windows steps UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART35-URDU.md),[trace/limits](docs/POS-PHASE4-DRAFT-HELD-CURRENT-REVIEW.md).136newC#cases/2615suiteUNRUN:15routes×4currentchanges+15×4invalidactors,9storedwriter,7facts. Preserve Purchase metadata-vs-Cost/main payload,shared drafts,terminal guards,no money/stock changes;explicitheldcountfailure. Draft/parkedlistsaction+3stimer,modalrecheck/detachedrow,SAVEDafterdraftpost/discardrefreshfault. FullPOScartnoterased;whole-draftTx/heldUIreconstruction/actualCOMMITfaultsremainOPEN. Verifiedbackup+trulyseparateDB/photos/config;no live synthetic posts. FullPhase4/installerOPEN.
+
+## PT-54 — stable5/6/7/17/20/23/24/25 current quarantine (v0.112.0) — all Windows steps UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART34-URDU.md),[trace/limits](docs/POS-PHASE4-QUARANTINE-CURRENT-REVIEW.md).79newC#cases/2479suiteUNRUN:currentread/count/3decisionroutes,24currentfault+24invalidactor+20statementfault+6storedname/repeat+5facts. ReturnsreadersvsOwner/Managerdeciders,currentTxstoredactor,failedcountnotzero,missingtargets/notes,outcome/financialindependence,detachedUIrowguard,SAVEDafterreloadfault. ExistingReturnloaded3stimer retained;testactualbindings/regrant/stabletypednote. Verifiedbackup+trulyseparateDB/photos/config;no live synthetic posts. FullPhase4/installerOPEN.
+
+## PT-53 — stable5/6/7/15/17/21/23/24 receipt/history (v0.111.0) — all Windows steps UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART33-URDU.md),[trace/limits](docs/POS-PHASE4-RECEIPT-CURRENT-REVIEW.md).95newC#cases/2400suiteUNRUN:11routes currentchanges/invalidactors,independentSales/POS/Returns,storedreprintaudit,triggerfailure,missingreturn,invalidpurpose,Ownercurrentcheck,bulkpartialrefusal. Test stale history/action/timer/regrant; actual spooler/auditfault after printing must report printed-but-unrecorded, never invite duplicate. Already-openpreview/exportedfile/paper not recalled. Verified backup+truly separateDB/photos/config;no live synthetic posts. FullPhase4/installerOPEN.
+
+## PT-52 — stable5/6/7/15/17/23 current Sale/Return account/module (v0.110.0) — UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART32-URDU.md),[trace/limits](docs/POS-PHASE4-COUNTER-CURRENT-ACCESS-REVIEW.md).74newC#cases/2305suiteUNRUN:currentchanges/invalidactors/regrant8routes,SaleDraftdenial,Ownerstoredchange,storedaudit/financialindependence. Requiredlookupactors/transactionreader;Returnstaleformtimer/regrantfreshread;POSnextaction/printchecks,NO fullPOStimerclaim. Python/lexicalnotC#/session/CAS/provider/WPFproof. Backup+trulyseparateDB/photos/config;no live synthetic posts. FullPhase4/installerOPEN.
+
+## PT-51 — stable15/17/19/23–25 Sale/customerReturn (v0.109.0) — UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART31-URDU.md),[trace/limits](docs/POS-PHASE4-COUNTER-POSTING-INTEGRITY-REVIEW.md).55newC#cases/2231suiteUNRUN:18Sale+26Returnfaults,5methods,2drawer,2seconditem,redeemrollback,ExtraReturnB560then540. Acknowledgedcommitform/IDcleanup/SAVED/localresetblock;Returnquarantineverdict/printerwarning. Saleunknown-drawerfailclosedandtransactionrecheck;financialSave-tailunchanged. PythonSQL/lexicalnotC#/provider/WPF/session/COMMITproof. Backup+truly separateDB/photos/config;no live synthetic posts. FullPhase4/installerOPEN.
+
+## PT-50 — stable16/18/23/24/25 Purchase/SupplierReturn (v0.108.0) — UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART30-URDU.md),[trace/limits](docs/POS-PHASE4-STOCK-POSTING-INTEGRITY-REVIEW.md).50newC#cases/2176suite UNRUN:18Purchase+26SR BEFORE/AFTER faults/snapshot/number/retry/stock/payment/audit/books/drawer,3methods,sample,2late-line faults. Local UI latches/consumed committed forms/SAVED/lookup-expiredlist verdict/callbackaccess source changes. Python SQL/lexical negatives not C#/WPF/provider proof. Draft marker separate Tx,actual COMMIT-I/O/requestidentity/Sale/customerReturn OPEN. Verified encrypted backup+separate DB/photos/config;no live synthetic posts. Installer NOT BUILT.
+
+## PT-49 — stable23/24/25 ledger-pair integrity / acknowledged-commit UI (v0.107.0) — UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART29-URDU.md),[trace/limits](docs/POS-PHASE4-LEDGER-POSTING-INTEGRITY-REVIEW.md),[1–36status](docs/NUMBERED-WORK-STATUS-URDU.md).32newcases/2126suite:Collect/Pay12statementfaults+retry,books/payment/receipt/drawer by method,4same/separate-Database competitions,full settlement vs legitimate partial repeats,read revocation. Customer/Supplier local reentry/SAVEDpostcommit reload/callback/receipt clarity and load failure cleanup. AllC#/Core/Tests/Desktop/WPF UNRUN;Python guards/Tx/threads not C# proof. Actual COMMIT-I/O/ambiguity/global request identity/other monetary routes OPEN. No live synthetic posts;verified encrypted backup+genuinely separate DB/photos/config. Installer NOT BUILT.
+
+## PT-48 — stable5/6/7 Catalog/Units current authority,24/25 fault/result clarity (v0.106.0) — UNRUN
+
+[Urdu isolated steps](docs/POS-PHASE4-PART28-URDU.md),[trace/limits](docs/POS-PHASE4-CATALOG-CURRENT-REVIEW.md),[1–36status](docs/NUMBERED-WORK-STATUS-URDU.md).16 current catalog writers/stored audit;valid read-only Products reader,no financial gates;stale name/order/parent/company/WholeOnly/rows cleanup,explicit Refresh/regrant,access-only timer/Closed,failed read not empty,SAVED and Brand partial name/link commits.49newcases/2094suite+Core/Tests/Desktop/WPF UNRUN. No fake shop posts;verified encrypted backup+genuinely separate DB/photos/config before tests. Python/static not C#/WPF/session proof;fullPhase4/installer OPEN.
+
+## PT-47 — stable5/6/7 customer/product writes and stale editors (v0.105.0) — UNRUN
+
+[Urdu isolated test steps](docs/POS-PHASE4-PART27-URDU.md),[trace/limits](docs/POS-PHASE4-RECORD-WRITE-CURRENT-REVIEW.md),[stable1–36tracker](docs/NUMBERED-WORK-STATUS-URDU.md). Test current/null-map Customer writes, preserved Cashier phone/manager limit rules, current Product writers/audit/no-op/target, fresh stored-cost main+Cost vs preserved authored new cost/non-cost patches; pinned customer selection, stale modal cleanup/regrant/reopen/timer/Closed, failed reads not empty, SAVED after committed refresh failures.36newfacts/2045C#cases plus Core/Tests/Desktop/WPF all UNRUN here. Actual actor/audit/file fault execution and Windows logs required. Python/static not runtime certification;no live synthetic posts. Verified backup plus genuinely separate DB/photos/config,not just exe folder. FullPhase4/installer OPEN.
+
+## PT-46 — stable item8 custom-definition manager (v0.104.0) — UNRUN
+
+[Isolated Urdu steps8.1–8.10](docs/POS-PHASE4-PART26-URDU.md),[trace](docs/POS-PHASE4-CUSTOM-MANAGER-CURRENT-REVIEW.md),[stable36items](docs/NUMBERED-WORK-STATUS-URDU.md). CurrentOwner/failedread clearsrows/selection/typedinputs,changedselectedmetadata abort+review,wrongtab/detachedtargetrefusal,unchangedtick preservesedit,HideRestore/Move/AddUpdateSAVEDreloadfailure,Loaded/Unloaded lifecycle,stablekey/history/documentPhoto rules.32newfacts/2009C#cases/Core/Tests/Desktop/WPFUNRUN;source/PythonNOT runtimePASS. NotatomicCAS/session/fullPhase4/installer. No fake shop posts;verifiedbackup+truly separateDB/photos/config,notexealone.
+
+## PT-45 — custom values / Native metadata current access (v0.103.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART25-URDU.md):staleactor/revoke/regrant,parentexists-vs-missing/inactive/history,internalcreatorrollback/noanswers/storedcustomaudit,POSquickcreatepolicyretained,editorrows/stagedfilecleanup/freshoutputs/picker/Save/SAVEDreloadfailure,Nativecurrentselection/riskconfirm/Loaded-Unloadedtimers.32newfacts/1977C#cases+DesktopWPF/hardwareUNRUN;source/PythonNOT runtimePASS. Customadmin/remainingrecords/session/globalPhase4/installerOPEN. [Trace](docs/POS-PHASE4-CUSTOM-VALUES-CURRENT-REVIEW.md). No fake shop posts;separateexealoneNOTisolation.
+
+## PT-44 — current photo/gallery/cover/avatar access and stale preview (v0.102.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART24-URDU.md):currentactor/module/revoke/regrant,productcover-vs-galleryexception,ownavatar-vsStaffgallery,existinginactive-vs-missingparent,stalepreview/rows/title/count/timer/Closed,freshPathOf/action,currentwriteraudit,Add/Hide/Restoreauditfault/stagedparentrollback,SAVEDrefreshfailure,actualcamera/codec/Windowsviewer.30newfacts/1945C#cases+DesktopWPF/hardware/WindowsUNRUN,not runtimePASS. Native/custom/session/record/files/restore/globalPhase4/installerOPEN. [Trace](docs/POS-PHASE4-PHOTO-CURRENT-REVIEW.md). No fake shop photos/posts;separateexealoneNOTisolation.
+
+## PT-43 — current Settings / precise delegated saves / quiet allowlist / secret-safe future audit (v0.101.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART23-URDU.md):currentidentity/revoke/regrant/settingsfailure,POSautoPrintonly,Backup3keysschedule,SyncvsSettings/combinedgrants,17runtimekeys/noconfigbypass,Ownersecurity/startup/caps,direct+workbookall-or-nothing,auditfault/cache,cloudkeystored+newauditredacted,staleUI/typedsecrets/timers/8tabs,systemstartup/recovery/failure,SAVEDpostcommitstatus;1915C#cases+Desktop/WPF/registry/DPAPI/hardware/screenshotUNRUN.36newfacts,not runtimePASS. Native/custom/photo/record/session/fullPhase4/installerOPEN. [Trace](docs/POS-PHASE4-SETTINGS-CURRENT-REVIEW.md). No fake live-shop posts;separateexealoneNOTisolation.
+
+## PT-42 — transaction-owned commands / current permission read (v0.100.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART22-URDU.md): explicit revoke vs role default,delegated Cash insideTx,pending grants/revokes and rollback,ordinary failed grant read deny,independent financial/Owner behavior,five foreign-connection wrappers,read ownership/disposal/nested rejection,same-instance two-thread wait and full1879 regression suite+Desktop/WPF.27newfacts UNRUN;source/synthetic evidence NOT C#/provider/concurrency certification. Settings/session/record/cross-instancefault/retry/files/cloud/new-PCrestore/globalPhase4/installer OPEN. No fake live-shop posts;separateexealoneNOTisolation. [Trace](docs/POS-PHASE4-TRANSACTION-PERMISSION-REVIEW.md).
+
+## PT-41 — current Cash / transactional drawer / unknown-state handling (v0.99.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART21-URDU.md): currentCashPage/ByPerson/senior/revoke/restore/identity,Pos-onlyboolean/currentunknownstate,OpenCloseTx/currentHandoveractors/storednames/recipientgrants,one-rupeereason/countedfloat/audit+discrepancy+postreadfaultrollback,staleUI/cache/printshare/SAVEDrefreshfailure,conservativeexpirycountnote,realparallelOpen/retry/boundary/timer/hardware.1852C#cases/WPF/Windows/DPAPI/installerUNRUN;88static/16syntheticSQLprobes/19source mutationsNOT runtime. SharedDatabase/permissioncrossconnectionhazardelsewhere,fullSettings/session/fault/concurrency/files/cloud/restore/globalPhase4stillOPEN. Blackbox/BookCheckunchanged. No fake shop posts;separateexealoneNOTisolation.
+
+## PT-40 — current parent tabs / Owner roster / Cash picker (v0.98.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART20-URDU.md): Customers-or-Suppliers grants/fallback/deniedemptyhint/detach/regrant/allowedformretention,storedreaderidentity,Owner-onlystafflistandtargetactions/ownfinancialcheckboxes/stalepermissions/pricing/typedsecretscleanup,Cash-onlyactiveotherpersonpicker/revocation/inactivefilter,delayedpointerstalerow/keyboard/header/timerunloadchecks.1817C#cases/WPF/Windows/DPAPI/installerUNRUN;87static/15syntheticSQLprobes/17source mutations NOTruntime. Fullgallafinancialreads/posting/fullSettings/sessionstillOPEN;Blackbox/BookCheckunchanged. No fake shop posts;separateexefolderaloneNOTisolation.
+
+## PT-39 — Recovery / stored monthly report current access (v0.97.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART19-URDU.md): own Customers/Reports current reader, financial/main independence,revocation/deactivation/role/restoration,failed report/copy setting+totals cleanup,filtered selection and last-slip cleanup,real-document-only print,postcommit refresh SAVED/no duplicate receipt,collector vs printer identity,carried opening/age/return/month/status/stored-tax/roundoff,58/80mm output/clipboard faults,timer lifecycle.1789C#cases/WPF/Windows/DPAPI/installer UNRUN;86static/14syntheticSQLprobes/15source mutations NOT runtime. Blackbox/BookCheck unchanged;PT-35 through38/D-115 still open. No fake live-shop posts;separate exe folder alone not isolation.
+
+## PT-38 — Current Customer collection / Doctor profit / rep access (v0.96.0) — UNRUN
+
+[Isolated Windows steps](docs/POS-PHASE4-PART18-URDU.md): own-module current reader,insideTxcollection/repactor,receiptboundtype/currentreadername,freshprofile,ordinaryCustomersaccountingwithoutfinancialgrant,DoctorsCustomers+Profit/main,repProducts,known/hiddenprofit,role/deactivation/revocation,faultrollback/selectionandreceiptcleanup/nominal3stimers,authoredformretention.1765C#cases/WPF/Windows/DPAPI/installer UNRUN;85static/13syntheticSQLprobesnotruntime. Blackbox/BookCheck unchanged;PT-35/36/37/D-115 stillopen. No fake live-shop posts.
+
+## D-115 — Black box menu (v0.95.1) — UNRUN
+
+[Focused isolated Windows steps](docs/BLACK-BOX-MENU-VISIBILITY.md): new sign-in requires Audit+Cost+Profit+mainON;missing grants/mainOFF/Ownerfinancialdenial hide Blackbox. ExistingAuditreader/BookCheck/layout unchanged. No instant menu rebuild added.1741C#cases/WPF/Windows/installerUNRUN;84static/2syntheticSQLprobesnotruntime.
+
+## PT-37 — Supplier accounting exception / quantity-only SR / current Pay-SR actor (v0.95.0) — UNRUN
+
+[Safe isolated checklist](docs/POS-PHASE4-PART17-URDU.md): Supplier-only accounting2000/500/1500 and statement/profile money retained even Cost/mainOFF;direct product/batch/traycost masked with knownflag,manual/expiredquantity-onlySR,currenttransactionalPay/SRactor,creditvscash/fallback/zero/overpayment/stockguard,revocation/deactivation/role/known0/auditname/auditfaultrollback,timerstalecleanup/freshoutput.1740C#cases/WPF/Windows/DPAPI/installer UNRUN;84static/12syntheticSQLprobes/13mutations NOT runtime. PT-35/36 still OPEN. No fake live-shop posts; separate exe folder NOT isolation.
+
+## PT-36 — Stock Minus valuation / Audit note / current review writer (v0.94.0) — UNRUN
+
+[Safe isolated checklist](docs/POS-PHASE4-PART16-URDU.md): Stock-only/Cost-only/Profit-only/both/main/Owner masks,raw row+aggregate and review notes,quantity/episode invariance,known0 vs hidden,fresh reader/role/deactivation/revocation,flags-only active-view timer/selected summary cleanup,legitimate delegated review without financial grant,insideTx writer/current name/audit failure.1716C#cases/Desktop/Windows UNRUN;83static/11syntheticSQLiteprobes are not runtime proof. PT-35 encrypted backup/DPAPI/new-PC also OPEN. No installer/live-shop fake posts.
+
+## PT-35 — Password backup / DPAPI / original-password recovery (v0.93.0) — UNRUN
+
+[Safe isolated checklist](docs/POS-PHASE4-PART15-URDU.md): missing/locked secret no fallback, Owner confirmation/current role, manual/auto/safety/rollback, Windows profile ACL/different account/path, original password on genuine new PC, rotation/local safety password independence, tamper/bounds/legacy, A/B/C/photos, disk-full/access-denied/locks/crash/concurrency, retention/Sync.1692C#cases/Desktop/Windows UNRUN.82static + independent Python model6roundtrips/24negative +10SQLiteprobes are NOT runtime proof. [Format/limits](docs/POS-PHASE4-ENCRYPTED-BACKUP-REVIEW.md). No installer/live-shop fake posts.
+
+## PT-34 — Explicit bulk files / Audit metadata (v0.92.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART14-URDU.md): current module/grants/main,manager default denied/explicit staff allowed,no editable masked0,actorful preview-before-decode,insideTx rechecks,Audit metadata/search-count boundary,fresh4CSV/snapshots,view timer cleanup,original DB immutability.1641cases/Desktop/Windows UNRUN;81static/10memorySQLprobes are not runtime. **Backup encryption NOT implemented**,passwordA next per [contract](docs/SECURE-BACKUP-PASSWORD-PLAN.md). No installer/live-shop fake posts.
+
+## PT-33 — Purchase preparation/drafts/stale unsaved form (v0.91.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART13-URDU.md): isolated synthetic data only;current actor/Purchases/Cost/main matrix,deny raw draft/Create/save/post without editable0,summary/discard module-only,retained UI line/cost/paid/status masking and restore-review,no autosave,new selection lookup failure,known0/sample,revocation/current payload bypass refusal,retry/doublepost/rollback.1609cases/Windows build UNRUN;80static/9isolatedSQLprobes not runtime proof. No installer/live-shop fake posts. [Trace](docs/POS-PHASE4-PURCHASE-PREPARATION-REVIEW.md).
+
+## PT-32 — Expense goods-cost outputs vs ordinary cash (v0.90.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART12-URDU.md): isolated fixtures only;current actor/Cash/cost/main,goods raw/list/today/result/voucher mask,ordinary cash unchanged,known0 vs hidden,no goods in drawer sum,type-confusion refusal,safe error/default,genuine posting despite hidden result,rollback,stock tag label-only.1579cases/Windows build UNRUN;79static/8isolatedSQLprobes not runtime proof. No installer/live-shop fake posts. [Trace](docs/POS-PHASE4-EXPENSE-VISIBILITY-REVIEW.md).
+
+## PT-31 — stock history/result and frozen stock-take outputs (v0.89.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART11-URDU.md): isolated fixtures only;current reader/page/cost/main,owner denial,hidden vs known0 vs uncounted,quantity filters,new document net and failure-not-empty,real stored cost despite hidden results,once-only frozen Apply,transaction fault/read-only data.1551C#cases/Windows build UNRUN;78static/7isolatedSQLiteprobes not runtime proof. No installer or shop fake posting. [Trace](docs/POS-PHASE4-STOCK-VALUATION-REVIEW.md).
+
+## PT-30 — batch projection / fresh cost previews / manual SR tray (v0.88.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART10-URDU.md): isolated synthetic fixtures only;current actor/workflow/module,independent cost/main/owner masks,metadata/known0,effective product fallback,stale/missing/cross-product batch refusal before tray mutation,fresh cost/stock/pack,no silent first-batch fallback,read-only DB. Whole Stock/Expenses/Suppliers pages are not yet cost-private:history/totals/results remain open.1521cases/Windows build UNRUN;77static and6isolated SQL probes are not runtime certification. No installer produced.
+
+## Test-installer request authorized — artifact NOT BUILT (2026-11-10)
+
+[Remaining plan / isolated Windows test steps](docs/REMAINING-WORK-AND-TEST-INSTALLER-URDU.md). Current source0.87.0 needs a real Windows full build/test and Inno pack; local Linux has neither. No active Actions workflow/runs. Do not install over shop data for a fake test: fixed ProgramData path and app startup migrations mean a separate executable folder is not isolation. Updated CI template remains unexecuted. No new Windows success or produced exe to record.
+
+## PT-29 — purchase invoice / supplier expired-stock financial reads (v0.87.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART9-URDU.md): isolated existing synthetic fixtures only; manager/profit-only/cost-only/module/owner/global switch, new invoice Paid+Due masks, next-read revocation, expired metadata/known0, stale/missing/bounded selection refusal before tray mutation, new print/PDF/text parity and unchanged read-only DB. No Pay/SR/live-shop fake posting or prepared-file recall claim.1493 C# cases UNRUN;76 static/source and isolated SQL checks PASS are not Windows/runtime certification. [Trace](docs/POS-PHASE4-PURCHASE-READ-REVIEW.md).
+
+## PT-28 — permission group / hover / double-click / live assignments (v0.86.0) — UNRUN
+
+[Safe checklist](docs/POS-PHASE4-PART8-URDU.md): real Windows tooltips, no accidental grant on double-click, native Space/Details/Esc, disabled owner boxes, old-selection pending click, drag-out/OS click timing, DPI, inactive/main OFF statuses, external DB revocation and owner-loss clearing, timer close/reopen. No synthetic live-shop financial entries.75 static/isolated inspector SELECT snapshot checks PASS are not WPF/xUnit proof;1469 written cases UNRUN. Prior real v0.80 run below remains4fail/1333pass; no newer all-green result supplied.
+
+## Complete v0.80.0 failure log received — all four now identified
+
+4failed/1333passed/0skipped/1337total,1m46s,net10.0. Actual failures: cashier quote False→True; BookCheck bill finding count3→4; MissingAndTooMuch expected500→0; CSV row count4→5. Core and Tests compiled in this run, not proof of Desktop compilation. All four map to existing v0.85.1 fixes; no unknown fourth remains and no further old log is needed. **Updated Windows/xUnit rerun still pending**; source remains unpushed. [Full assertion-to-fix table](docs/WINDOWS-V080-TEST-REPORT-REVIEW.md). Earlier partial-log uncertainty below is historical.
+
+## Follow-up owner report — still v0.80.0 Ibis,1m46s
+
+Again4failed/1333passed/0skipped/1337total. Now CSV Expected4/Actual5 confirmed and `BookCheckTests.MissingAndTooMuchAreCountedApart` line425 named (assertion omitted). Across both excerpts three distinct failing names observed; fourth still unknown. No v0.85.1 execution evidence, no new fix needed from this tail alone. Request complete current test.log, preserve before rerun; newer source still not pushed. [Updated evidence](docs/WINDOWS-V080-TEST-REPORT-REVIEW.md).
+
+## Latest actual owner report — v0.80.0 Ibis (received 2026-11-10)
+
+Windows/net10.0 xUnit: **4 failed,1333 passed,0 skipped,total1337,duration1m48s**. The total matches the banner. Visible failure: CounterAvailability cashier quote returned true (test used owner ID1); BookCheck CSV line368 stack also visible, assertion text omitted. Two other failing names/details missing: request original full test.log. Source response now v0.85.1 Stonechat/1449 written cases,74 static checks; **NOT rerun on Windows**, not an all-green claim. [Investigation/fixes/evidence](docs/WINDOWS-V080-TEST-REPORT-REVIEW.md). Full D-110 rollout and WPF/hardware remain unverified. Newer workspace changes have not been pushed; do not tell owner Pull alone retrieves them.
+
+## PT-26 — فیز4 حصہ6 Fields/time correction (v0.84.0) — Windows/physical PENDING
+
+[محفوظ قدم/مثال/حدود](docs/POS-PHASE4-PART6-URDU.md): verified backup + واقعی الگ data؛ active-owner definitions/admin list، public answers/current module، مجاز cashier answers، owner-only time preview/apply، repeated offset/no-op، created_at/money/audit preservation۔ اصل bills کی تاریخ test کے لیے نہ بدلیں، اصل DB corruption/triggers نہیں۔1421 written C# cases یہاں UNEXECUTED؛72 static checks اور الگ temporary SQLite lock/rollback proof runtime/Windows PASS نہیں۔ delegated parent/session/valuation/full audit OPEN؛ اصل output/screenshots درکار۔
+
+## PT-25 — فیز4 حصہ5 History/Reorder cost اور snapshots (v0.83.0) — Windows/physical PENDING
+
+[محفوظ قدم، مثال اور حدود](docs/POS-PHASE4-PART5-URDU.md): verified backup + واقعی الگ data؛ management-only purchase rate/total/summary، History screen/print/CSV، Reorder raw last cost، current reader/modules، Dashboard OR gate، Reports daily/global profit، revoke/disabled-account cases۔ اصل shop پر fake posting نہیں؛1401 written C# cases یہاں UNEXECUTED،71 static checks runtime PASS نہیں۔ Reports DeadStock valuation/دیگر finance/session/full audit OPEN؛ اصل Windows output/screenshots درکار۔
+
+## PT-24 — فیز4 حصہ4 Products / report cost (v0.82.0) — Windows/physical PENDING
+
+[مکمل محفوظ قدم اور حدود](docs/POS-PHASE4-PART4-URDU.md): verified backup + واقعی الگ data؛ Counter/PR search، Products management cost اور %retail margin/global switch، authorized receiving/SR/write-off/expense preparation، grant/revoke، Reports raw cost masking۔ اصل shop پر fake posting نہیں؛1377 written C# cases UNEXECUTED یہاں،70 static checks runtime PASS نہیں۔ باقی services/session/full audit OPEN؛ اصل Windows output/screenshots درکار۔
+
+## PT-23 — فیز4 حصہ3 ledger reads (v0.81.0) — Windows/physical PENDING
+
+[مکمل محفوظ قدم/واپسی](docs/POS-PHASE4-PART3-URDU.md): verified backup + واقعی الگ data؛ Customers/Suppliers list/account/full/month/bulk/print/PDF/WhatsApp preparation permission/grant/revoke، customer profit global OFF/ON، Books match unchanged۔ اصل دکان میں fake posting یا حقیقی شخص کو test WhatsApp نہیں۔1357 C# cases لکھے، یہاں نہیں چلائے؛69 static/source checks runtime PASS نہیں۔ محفوظ اصل screenshot/output مالک سے باقی۔ catalog/دوسرے cost/session paths اس test سے مکمل محفوظ قرار نہیں۔
+
+
+## PT-22 — Sale-level Extra Discount + explicit return policy B (Windows NOT passed)
+
+**v0.78.0 Avocet**, slate blue `#465D7A`. **1300 written cases (+30),66 static checks**; no .NET/WPF or physical execution. Independent SQLite script is NOT a SaleService test. [Urdu usage/safe tests/disable](docs/POS-PHASE3-TEST-URDU.md).
+
+1. Verified backup and genuinely isolated test data/VM, not a second exe folder. Old headers/items/all prior grant fields survive036 unchanged; pre-extra NULL/extra0 for history; current future default remains owner's chosen basis. Never post pretend sales against live shop data.
+2. Owner sets each person's Extra enabled/rupee cap using separate pricing-panel Save, including own allowance. No automatic50/no owner fallback. Same role different caps20/30; manager/forged owner/inactive account cannot grant/bypass. Revoke between quote/post, Draft/Park resume under another user/current cap.
+3. More / split Extra entry: typing alone does not apply; owned confirm1120/20/1100 Yes/No; repeated20 stays20, attempted30 with cap20 refuses, original applied amount remains. Pending/invalid entry blocks Complete/F4 until Apply or Remove. Remove restores original total without modifying product rates/qty/discounts/bill%. Closing panel retains applied amount.
+4. All-manual/all-item-discount lines still permit separate Extra when allowed. Points/rounding first, Extra afterward. Per-line original cost floor AND final bill actual FEFO allocated-cost total floor remain mandatory for owner too; refusal no silent clamp/no stock/payment/audit-sale side effects. Zero stock always blocks.
+5.1120−20=1100, cash1100→due/change0; cash1200→change100; no Extra cash1100 must not auto-forgive20. Split/credit/recovery/final customer balance, drawer/shift expected cash, points earning all final-based. Save/print/re-entry regressions PT-20/21 remain required.
+6. Original sale_item rates/qty/discount/line_total unchanged with vs without Extra. Header pre-extra1120/extra20/final1100, dedicated audit transactionally. Receipt58/80mm/reprint and Bills show separate fields even when ordinary discount line hidden. Old receipt amounts remain unchanged.
+7. B approved: A560+B560 paid1100 afterExtra20. Return A first560 then B540 (reverse order same consequence for whichever first), combined request1100. Quantity partial/repeat/last-paisa, zero remainder, duplicate refusals, restock/quarantine, credit-vs-actual-collected cash cap, linked PR differences; preview warning visible before posting and final totals match. No proportional rewriting of original sale lines.
+8. Overall/day reports profit final1100−cost800=300. Customer profit subtracts Extra once. Top/product history explicitly BEFORE bill Extra; category separate negative unallocated Extra20 reconciles category total1100. BooksCheck line sum−Extra/header/snapshots clean; tamper detection on isolated test copy only.
+9. Park/Draft/restart preserve absolute Extra, changed limits fail safely. Clear/Post/Park new live cartExtra0; resume same saved cartExtra20. UI short-screen1366×768/1024×768,125/150%DPI, scroll reachability, native arrows/Shift+arrows/scanner focus and owned popup do not regress.
+10. Desktop build + real **ALL GREEN —1300 of1300** log; actual Windows screenshots and printer evidence only. No installer, no whole-program security/15-point audit PASS.
+
+Result: pending Windows/owner physical proof. Phase4 is next, not already completed.
+
+
+## PT-21 — Phase2 per-person pricing, actual profit and immutable bills (Windows NOT passed)
+
+**v0.77.0 Sandpiper**, brown `#745238`. **1270 written cases (+30), 65 static checks**; no SDK, Core/xUnit, Desktop/WPF run or physical result in this sandbox. Static/grammar checks and Python SQLite execution are independent evidence, not a C# runtime pass. Owner-readable procedure: [فیز2 آزمائش اور واپسی](docs/POS-PHASE2-TEST-URDU.md). New permissions are DENY by default for non-owner: owner must save each person's pricing panel before expecting edits/discounts.
+
+1. Verified backup; isolated test PC/VM/data for posted examples. Never assume a second program folder isolates ProgramData; live shop preview only, clear afterward. Ordinary old bills/history/stock values must survive migration035 unchanged. New future default profit, retired discount.mode inert. Every upgrade subsequent run keeps the owner's chosen discount.billBasis.
+2. Owner Settings→Staff: choose person, rate-edit/manual reduction, profit/retail permissions and separate caps, one-bill override. Save THIS panel separately. Same role two users, one granted/one denied; manager cannot edit grants/default; owner can configure own caps. Revocation must affect next quote/post, including resumed draft/held lines.
+3. Selected Cart row Enter/double-click opens owned non-taskbar editor, no sale save. Existing grid stays read-only intentionally. Blank/header clicks do not open. Combo fields keyboard accessible, Apply vs Cancel/×; candidate errors do not modify cart. Reset clears manual/line discount, restores bill-discount eligibility. No duplicate Add/Edit on repeat.
+4. Cost200/sale300/bill10: profit290, retail270. For retail>5, quote works but save asks EACH time; No no save, Yes respects caps/cost. Fresh draft JSON cannot carry confirmation. Try same object in automated tests: confirmation consumed, second post requires it again.
+5. A100 manual95, B100 item retail20%=80, C100 normal bill retail10%=90: pre-round net265; existing default Rs10 rounding may make260 (not a second bill percentage). Manual A110 remains110. Add further ordinary lines; they get current bill%. Separate adjusted lines must not merge with later normal adds.
+6. Reference1200/manualcap20% → max240/min960. 800 rejected; 960 accepted if cost permits. Cost1000 makes960 reject. A missing catalog reference has no measurable reference reduction, but owner-granted rate edit and positive/actualcost checks remain; do not silently create/update catalog price. Special VIP/Doctor opt-in remains, item/bill percentage never stacks with special rate on that item.
+7. Per-item profit10 vs retail10 on same300/cost200:290 vs270. Reference product cost is not actual batch cost: consume two FEFO batches200/250 under sale300 each, profit10% →585 before existing rounding/points. Pack selected-unit manual cap, fractional quantities, rounding, loyalty and cost floor on every allocation; owner cannot disable floor through legacy false, UI-only setter or workbook.
+8. Cost/profit direct fields visible only under authorized manager/owner/profit visibility; masked quote cost when hidden. Mathematical caveat: someone allowed profit-based discount can infer margin from its net effect—do not claim absolute cost secrecy. Profit-discount permission is itself sensitive.
+9. Hold/Draft preserve mode/basis/percent/rate; resumed by another user must revalidate current caps/stock/reference. Settings default may change while cart open; Clear/Park/Post resets new bill to current Settings. Rejected/cancelled basis selection must visually revert; popup owner active and lockdown must not treat editor as leaving app.
+10. Save example, receipt/reprint/Bills/report/cash/change agree. Change defaults/prices afterward, historical bill unchanged. Partial then full return uses saved net (two290 units refund290 each), no recompute under today's retail basis. Invalid amount/cap/confirmation/cost creates no sale/payment/stock/number change.
+11. Windows Desktop build plus **ALL GREEN - 1270 of 1270** and PT-20 keyboard/short-screen/DPI/modal/print regressions. This release has no Extra Discount field or implementation; that's phase3. Whole-page 15-point audit is phase4, not already done.
+
+Result: pending Windows and owner physical proof. No installer authorized.
+
+
+## PT-20 — Approved phase 1: reserved B search, space and keyboard (Windows NOT passed)
+
+Build **v0.76.0 Osprey**, green `#35614A`; 1240 written cases unchanged, 64 static source checks. No Windows/.NET runtime here; the checklist below is pending, not a claim of observed input routing or measured height gain. Owner chose B; no more A/B choice is requested. [Consolidated plan](docs/POS-NEXT-REVIEW-PLAN-URDU.md), [Counter lesson](docs/USER-GUIDE-URDU.html#lesson-09).
+
+**Safety:** real shop: unposted carts only, clear afterward. F4/Complete sale saves a REAL bill: do not use for practice. Save/modal/print proof only on verified isolated test data/environment; a second application folder is not data isolation.
+
+1. Open Counter with drawer open: original shell user/navigation still visible; duplicate POS/subtitle/cashier content row absent. Refresh works from footer actions. Search focused on active initial load; blocked Counter does not bypass shift/handover. Changing cash/quantity/customer must not steal focus back to search.
+2. Blank search: reserved narrow pane with prompt, no standing catalog or hidden selection. Type exact name/strength/pack and typo; search textbox Enter remains exact-barcode-only, no fuzzy auto-add. Correct barcode pack adds once, unknown barcode/refusals retain honest status.
+3. Search Down focuses the result CELL, not its photo button. Up/Down selects rows, Enter adds that selected medicine once. Hold Enter: no duplicate add. Result double-click adds once. Header/empty/scrollbar double-click adds nothing; photo click/Enter opens gallery only, does not Add. Successful gesture clears query/results, returns focus to search.
+4. Tab / Shift+Tab remain normal field traversal. In Unit use Up/Down; Left/Right in textboxes still move caret. Shift+Down/Right moves section FORWARD; Shift+Up/Left BACK. Order: search entry (search/unit/quantity/Add) → nonempty visible matches → Cart → visible More/held-cart panel → customer/payment/discount → cash/Complete → actions. Hidden/empty sections skipped; boundaries stop, no wrap to shell.
+5. From an open Unit/Customer/Payment dropdown, Shift+arrow closes list and leaves its section without continuing to edit old choices; Esc first closes that list without hiding search behind it. From matches Esc hides results and restores search focus. No key should leave focus stranded on a collapsed grid.
+6. Cart current rate edit (where available) must commit before section/F4 departure; this release found inherited ReadOnly on Cart, so the existing rate editing template ALONE is not a usable editor. Dedicated cart Enter/double-click price/discount editor belongs to PHASE 2, NOT implemented in phase 1. Do not claim per-user caps or profit default work yet.
+7. Footer actions: softly tinted rounded 32-DIP-minimum controls; keyboard-focused action has clear dark/white cue. Arrows on buttons stay inside section; Enter runs action. Print automatically checkbox Enter/Space toggles only. Tab reaches optional panels and photo buttons. Open/close panels via keyboard and verify hidden sections skipped afterward.
+8. 5–10 cart lines, 1366×768 / 1024×768, 125%/150% DPI: bounded results/cart scroll, fixed customer/payment/discount/total/cash/change/actions remain readable. F4 guarded save/modal/AutoPrint/reprint regression on isolated test data, no duplicate sale/payment. Full Desktop build and `ALL GREEN - 1240 of 1240` remain pending.
+
+**Source finding recorded, not silently called fixed:** inherited DataGrid IsReadOnly=True prevents a rate editing template by itself enabling cart edits. Phase 2's item editor will address this with real permissions/validation; no finance change was slipped into phase 1.
+
+Result: awaiting owner Windows build, screenshots and keyboard/DPI/scanner walkthrough. All phase 2/3 finance and phase 4 comprehensive review still queued. No installer authorized.
+
+
+## PT-19 — POS trial B: reserved search pane vs A overlay (NOT physically passed)
+
+Owner requested “tryal b”, not a final preference. B = v0.75.0 Kestrel (purple), A = v0.74.0 Marlin (blue, cfbc68d). No new screenshot/runtime/test log received for this trial. Only results layout and version/docs/checker pins changed; the A search/scan ViewModel and all financial services/models/migrations remain identical.
+
+On test data or an UNPOSTED real cart cleared afterward (no fake sale):
+1. Blank search: narrow pane remains at the side, with a prompt, no catalog/selected hidden medicine. Cart uses the wider adjoining area, not an obscured background. Typing results does not resize/cover Cart. After Add/scan, matches clear but the reserved pane does not disappear.
+2. Search 2–3 matching names/strengths/packs. Cards show name, strength, pack, stock, retail, photo and salt/rack. Long names/pack text and medium/large photos wrap; scroll matches vertically, no wide nine-column table. Pick correct variant and Add. Test no matches, typo suggestions (explicit human Add), exact pack barcode, unknown barcode and Escape/Hide then edit query to reopen.
+3. Add 5–10 cart lines, resize at 1366×768/1024×768 and 125%/150% scaling. Check fixed compact actions and total/cash/change/Complete sale/F4; only bounded lists scroll. Header/search/footer must not be pushed out by more products.
+4. More/split, new customer and Parked carts open temporary side details over the cart region, not another permanent column; Close returns full Cart width. Split opens inputs; draft indicator remains in footer; required extras still apply. F4 edits, validation, exact barcode pack, reprint, auto-print on/off and modal snapshot retained.
+5. Compare an A screenshot (same size/cart) to B; do not run two live instances or assume another program folder isolates shop data. Ask owner A / B / specific adjustment before calling either final. Source snapshots identify builds; no default-branch switch is needed.
+6. Full Windows `ALL GREEN - 1240 of 1240` and Desktop build remain pending. Discount is STILL the former full-selling-total calculation: approved profit-default/retail warning is not implemented by either UI trial.
+
+Result: pending owner comparison and Windows proof. No visual/production acceptance claimed.
+
+
+## PT-18 — POS space comparison: trial A (Marlin), trial B queued, final choice pending
+
+Owner's new spoken feedback: persistent products list and stacked optional actions take too much Cart space. Wants search-only products and compact actions. Chose to try transient results first, standing small search panel second on next, then decide. No new screenshot or runtime PASS supplied for this trial.
+
+On v0.74.0, use test data or an UNPOSTED cart that is cleared afterward (do not create fake sales in the real shop):
+1. Blank search: catalog absent, Cart has the main space, no hidden selected medicine. A shop with products must not show an empty-shop hint just because search is blank.
+2. Type a genuine name/strength/pack: bounded results overlay, matching details/photos/stock/rate, correct variant selected. Add closes results, clears selected product/query and restores search focus. Add with blank search cannot silently repeat a hidden product. More matches scroll inside results. No match explains itself; fuzzy guesses are labelled and require Add, never name-Enter auto-sale.
+3. Exact barcode of unit/strip/box adds one correct pack and clears search. Unknown barcode and closed-galla add retain refusal (not a false “added”). Escape/Close results hides the overlay; changing the query reopens it.
+4. Add 5–10 lines. At short window/1024×768/1366×768 and 125%/150% DPI, check Cart, fixed total/cash/change/Complete sale/F4 and compact actions. Only the Cart/results/details themselves should scroll, not a long whole page hiding routine actions.
+5. Park / Save draft / Open drafts / Parked carts / Reprint all use existing paths; More / split opens doctor/loyalty/extra fields without changing their values; choosing split opens its inputs; New customer opens its form. Parked list and details are not stacked permanently. Reprint is a copy, not another sale.
+6. Regression: F4 and success modal, AutoPrint on/off, validation/stock guard and permissions unchanged. Discount still the former total-based calculation in THIS UI trial; profit-default/total-warning work is queued, not silently active.
+7. Full Windows `ALL GREEN - 1240 of 1240` and Desktop build pending. Static structural gate is not visual proof. Save a screenshot/feedback of trial A before next B; final preference remains owner's decision. Do not run two live instances to compare (single-instance guard/data location are shared).
+
+Owner result: pending. Next implementation: trial B only when owner says next, final selection later.
+
+
+## PT-17 — Heather short-screen checkout/F4 failure; Laurel candidate repair (NOT physically passed)
+
+Owner supplied sugession1.png (1366×728 image, v0.72.0 title) and sugession2.png (product editor), and reported the Complete sale button outside the screen plus F4 doing nothing. Screenshot shows Rs 300 subtotal, 10% / Rs 30 discount, Rs 270 total, Rs 500 tendered and Rs 230 change; this proves the on-screen quote, NOT a saved sale or printing. Source confirms Auto-height payment overflow and no F4 handler/binding anywhere in Desktop. Owner chose an owned modal completion popup. Packing explanation requested, not a change to real stock/product definitions.
+
+Candidate v0.73.0: fixed non-scrolling checkout footer, bounded cart/options; actual F4 preview handler with edit commit/repeat suppression; post-commit modal and committed cash snapshot. Static checking is not visual proof.
+
+On disposable test data, after rebuild/reinstall:
+1. At 1366×768 and 1024×768, plus 125%/150% scaling or a short window: cart rows, checkout button/total/cash/change/status stay reachable without scrolling to the bottom. Optional customer/doctor/points/split/custom fields/drafts/parked carts can scroll independently. Try many cart rows and many custom answers; no controls lost.
+2. Click Complete sale AND separately press F4 from search, cash textbox, customer/payment ComboBox and a rate edit. Grid edit must be committed; Alt+F4 remains protected-close policy, not a sale. Hold F4: no duplicate sale. Failed stock/cost/short-cash/required-answer validation: visible error, no success modal or automatic print.
+3. Rs 300 retail, cost at/below Rs 270, 10% discount, Rs 500 cash: exactly one saved INV, modal tick + bill Rs 270 + cash Rs 500 + LARGE give-back Rs 230. Done/Enter/× cannot save or print again. Cart is empty afterward; change snapshot is not overwritten by the cleared cart.
+4. Test zero change, blank tender (explicit assumed-exact label), card, online, credit and mixed payments. Noncash received is Rs 0, credit due is not mistaken for cash; split cash/change matches the cash portion.
+5. AutoPrint OFF: no printer call. ON: one automatic call after save. Printer unavailable: bill remains saved and confirmation says reprint, never enter the sale again. Popup OFF: no modal but fixed status/last invoice remain. Popup ON: owned, centered and Done reachable even with a short work area.
+6. Check app title/icon and FocusGuard do not treat the owned modal as leaving the app. Confirm settings-popup wording and updated guide. Run full Windows suite: `ALL GREEN - 1240 of 1240` (not run in agent sandbox).
+
+Owner result: pending. Never upgrade this record to PASS from static checks alone.
+
+
 ## PT-16 — Login/Counter XAML parse: owner screenshot, candidate repair pending Windows verification
 
 **مالک کی تازہ اطلاع:** “سکرین جو ہے لاگ ان پہ اوپن ہو گئی ہے اور ایرر ختم ہو گیا ہے”۔ اسے login-related error کے خاتمے کی owner-reported مثبت اطلاع کے طور پر درج کیا گیا ہے۔ یہ نہیں بتایا گیا کہ Counter اور Products دونوں، medium/large thumbnails یا پورا app مکمل چیک ہوئے؛ ان کی الگ تصدیق باقی ہے۔ 973/973 Core/Tests کی اطلاع برقرار ہے؛ اس output سے exact commit خود ثابت نہیں ہوتا۔

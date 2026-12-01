@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -177,7 +178,7 @@ public sealed class SaleHistoryTests
         var history = History(test);
 
         var again = history.BuildReceipt(TestData.Owner, sale.SaleId).Value!;
-        var original = new ReceiptService(test.Database, test.Settings, test.Log).Build(sale.SaleId).Value!;
+        var original = new ReceiptService(test.Database, test.Settings, test.Log, TestData.Permissions(test)).Build(sale.SaleId, TestData.Owner).Value!;
 
         // Same paper, because a reprint is not a new document - it is the stored bill, rendered again.
         Assert.Equal(original.PlainText, again.PlainText);
@@ -211,6 +212,27 @@ public sealed class SaleHistoryTests
     }
 
     [Fact]
+    public void TheReprintOfACorrectedBillNamesBothTimes()
+    {
+        using var test = new TestDatabase();
+        var sale = Bill(test);
+
+        using var connection = test.Database.Open();
+        var born = test.Database.QuerySingle<string>(connection,
+            "SELECT created_at FROM sales WHERE id = @id;", new { id = sale.SaleId }) ?? string.Empty;
+        var moved = DateTime.Parse(born, CultureInfo.InvariantCulture).AddDays(2)
+            .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        test.Database.Execute(connection,
+            "UPDATE sales SET date = @date WHERE id = @id;", new { date = moved, id = sale.SaleId });
+
+        Assert.True(History(test).RecordReprint(TestData.Owner, sale.SaleId).Ok);
+
+        var details = AuditDetails(test, "sale_reprint");
+        Assert.Contains(born, details);
+        Assert.Contains(moved, details);
+    }
+
+    [Fact]
     public void AReturnShowsOnItsBillAndItsReceiptCanBePrintedAgain()
     {
         using var test = new TestDatabase();
@@ -234,8 +256,8 @@ public sealed class SaleHistoryTests
 
     private static SaleHistoryService History(TestDatabase test) =>
         new(test.Database,
-            new ReceiptService(test.Database, test.Settings, test.Log),
-            new ReturnReceiptService(test.Database, test.Settings, test.Log),
+            new ReceiptService(test.Database, test.Settings, test.Log, TestData.Permissions(test)),
+            new ReturnReceiptService(test.Database, test.Settings, test.Log, TestData.Permissions(test)),
             test.Audit,
             new PermissionService(test.Database, test.Log, test.Audit),
             test.Log);

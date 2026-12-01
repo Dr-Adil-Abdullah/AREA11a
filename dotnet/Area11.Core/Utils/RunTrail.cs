@@ -74,9 +74,11 @@ public static class RunTrail
                 "Area11 - what this run did (newest line last)",
                 "Started : " + Stamp(),
                 "Build   : " + (appLine ?? string.Empty),
-                "Computer: " + Safe(() => Environment.MachineName),
-                "Windows : " + Safe(() => Environment.UserName),
-                "Folder  : " + Safe(() => AppContext.BaseDirectory),
+                // Portion 2: this file is sent for support - the machine's account names are the
+                // owner's, not the support person's diagnosis. The shape of the folder is kept.
+                "Computer: hidden",
+                "Windows : hidden",
+                "Folder  : " + Safe(() => LogRedactor.Redact(AppContext.BaseDirectory)),
                 "Process : " + Safe(() => Environment.ProcessId.ToString(CultureInfo.InvariantCulture)),
                 "------------------------------------------------------------"
             };
@@ -131,7 +133,10 @@ public static class RunTrail
                 // that read like two events.
                 // Windows line ends first, so "\r\n" becomes one separator instead of a space
                 // followed by a separator - the point is one entry per line, not one per break.
-                var text = (what ?? string.Empty)
+                // Portion 2: this file is sent for support - redact before the text ever lands
+                // on disk, so even an exception message with a shop path cannot carry the
+                // account name or a secret pair out of this PC.
+                var text = LogRedactor.Redact(what ?? string.Empty)
                     .Replace("\r\n", " | ", StringComparison.Ordinal)
                     .Replace("\n", " | ", StringComparison.Ordinal)
                     .Replace("\r", " ", StringComparison.Ordinal)

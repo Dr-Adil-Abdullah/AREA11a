@@ -72,6 +72,9 @@ public sealed class CustomFieldService
             return ServiceResult<List<CustomField>>.Fail("Only the owner can manage the extra fields.");
         }
 
+        if ((manage || includeInactive) && (user is not { Active: true } || user.Id <= 0))
+            return ServiceResult<List<CustomField>>.Fail("Only the active owner can manage the extra fields.");
+
         if (!_permissions.Can(user, module))
         {
             return ServiceResult<List<CustomField>>.Fail("You do not have permission to see these fields.");
@@ -79,7 +82,10 @@ public sealed class CustomFieldService
 
         try
         {
-            using var connection = _db.Open();
+            return _db.Snapshot(connection =>
+            {
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, module);
+            if (manage || includeInactive) OwnerAccess.Require(_db, connection, reader);
 
             var rows = _db.Query<CustomField>(connection, @"
 SELECT id AS id, entity AS entity, field_key AS fieldKey, label AS label, type AS type,
@@ -90,13 +96,19 @@ WHERE entity = @entity AND (@includeInactive = 1 OR active = 1)
 ORDER BY sort, id;",
                 new { entity = key, includeInactive = includeInactive ? 1 : 0 });
 
+            if (manage || includeInactive) EditConcurrency.AttachDefinitions(_db, connection, key, rows);
             return ServiceResult<List<CustomField>>.Success(rows);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<CustomField>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom fields of {key} could not be listed.", exception);
             return ServiceResult<List<CustomField>>.Fail(
-                "The extra fields could not be loaded. " + exception.Message);
+                "The extra fields could not be loaded. Refresh and try again.");
         }
     }
 
@@ -110,15 +122,21 @@ ORDER BY sort, id;",
         bool required,
         string? helpText = null)
     {
-        if (user is null || !user.IsOwner)
+        var outcome = new TransactionOutcome();
+        ServiceResult<CustomField> Refuse(string error) => new()
         {
-            return ServiceResult<CustomField>.Fail(
+            Error = outcome.NoCommitConfirmed ? error : "The new field is unconfirmed. Verify definitions before adding it again.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
+        if (user is null || !user.IsOwner || !user.Active || user.Id <= 0)
+        {
+            return Refuse(
                 "Only the owner can add a field.");
         }
 
         if (!CustomFieldEntity.IsKnown(entity))
         {
-            return ServiceResult<CustomField>.Fail("Choose the form this field belongs to.");
+            return Refuse("Choose the form this field belongs to.");
         }
 
         var key = CustomFieldEntity.Clean(entity);
@@ -130,7 +148,7 @@ ORDER BY sort, id;",
 
         if (problem is not null)
         {
-            return ServiceResult<CustomField>.Fail(problem);
+            return Refuse(problem);
         }
 
         var optionsJson = CustomFieldType.NeedsOptions(cleanType)
@@ -139,11 +157,12 @@ ORDER BY sort, id;",
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult<CustomField>>(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, user);
                 if (LabelExists(connection, key, cleanLabel, exceptId: 0))
                 {
-                    return ServiceResult<CustomField>.Fail(
+                    throw new ValidationException(
                         "There is already a field called \"" + cleanLabel + "\" on this form.");
                 }
 
@@ -171,30 +190,28 @@ VALUES(@entity, NULL, @label, @type, @optionsJson, @helpText, @required, 1, @sor
                 _db.Execute(connection, "UPDATE custom_fields SET field_key = @fieldKey WHERE id = @id;",
                     new { fieldKey, id });
 
-                _audit.Record(connection, user, Modules.Settings, "custom_field_add",
+                _audit.Record(connection, owner, Modules.Settings, "custom_field_add",
                     "custom_fields", id.ToString(), newValue: Describe(cleanLabel, cleanType, optionsJson, required, cleanHelp),
                     details: CustomFieldEntity.LabelFor(key));
 
-                return ServiceResult<CustomField>.Success(new CustomField
+                // Append semantics: current locked entity state, not a stale-row overwrite.
+                // Return the real stored timestamp/key and exact entity baseline from THIS transaction.
+                var saved = CaptureDefinitionEdit(connection, key, id);
+                return new ServiceResult<CustomField>
                 {
-                    Id = id,
-                    Entity = key,
-                    FieldKey = fieldKey,
-                    Label = cleanLabel,
-                    Type = cleanType,
-                    OptionsJson = optionsJson,
-                    HelpText = cleanHelp,
-                    Required = required,
-                    Active = true,
-                    Sort = sort,
-                    CreatedAt = Clock.Now()
-                });
-            });
+                    Ok = true, Value = saved.Fields.Single(field => field.Id == id),
+                    CustomDefinitionEdit = saved, EditVersion = saved.EditVersion
+                };
+            }, outcome);
+        }
+        catch (ValidationException exception)
+        {
+            return Refuse(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"A custom field ({cleanLabel}) could not be added.", exception);
-            return ServiceResult<CustomField>.Fail("The field could not be added. " + exception.Message);
+            return Refuse("The field could not be added. Refresh and try again.");
         }
     }
 
@@ -210,11 +227,17 @@ VALUES(@entity, NULL, @label, @type, @optionsJson, @helpText, @required, 1, @sor
         string? type,
         string? optionsText,
         bool required,
-        string? helpText = null)
+        string? helpText = null, EditVersion? expected = null)
     {
-        if (user is null || !user.IsOwner)
+        var outcome = new TransactionOutcome();
+        ServiceResult Refuse(string error) => new()
         {
-            return ServiceResult.Fail("Only the owner can change a field.");
+            Error = outcome.NoCommitConfirmed ? error : "The field change is unconfirmed. Verify definitions before retrying.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
+        if (user is null || !user.IsOwner || !user.Active || user.Id <= 0)
+        {
+            return Refuse("Only the owner can change a field.");
         }
 
         var cleanType = CustomFieldType.Clean(type);
@@ -224,7 +247,7 @@ VALUES(@entity, NULL, @label, @type, @optionsJson, @helpText, @required, 1, @sor
 
         if (problem is not null)
         {
-            return ServiceResult.Fail(problem);
+            return Refuse(problem);
         }
 
         var optionsJson = CustomFieldType.NeedsOptions(cleanType)
@@ -233,18 +256,20 @@ VALUES(@entity, NULL, @label, @type, @optionsJson, @helpText, @required, 1, @sor
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, user);
+                EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);
                 var field = ReadField(connection, fieldId);
 
                 if (field is null)
                 {
-                    return ServiceResult.Fail("That field is not in the list any more.");
+                    throw new ValidationException("That field is not in the list any more.");
                 }
 
                 if (LabelExists(connection, field.Entity, cleanLabel, fieldId))
                 {
-                    return ServiceResult.Fail(
+                    throw new ValidationException(
                         "There is already a field called \"" + cleanLabel + "\" on this form.");
                 }
 
@@ -253,7 +278,7 @@ VALUES(@entity, NULL, @label, @type, @optionsJson, @helpText, @required, 1, @sor
                     field.Entity, cleanLabel, cleanType, optionsText, effectiveHelp);
                 if (entityProblem is not null)
                 {
-                    return ServiceResult.Fail(entityProblem);
+                    throw new ValidationException(entityProblem);
                 }
 
                 var fieldKey = string.IsNullOrWhiteSpace(field.FieldKey)
@@ -280,7 +305,7 @@ WHERE id = @id;",
 
                 if (!string.Equals(before, after, StringComparison.Ordinal))
                 {
-                    _audit.Record(connection, user, Modules.Settings, "custom_field_update",
+                    _audit.Record(connection, owner, Modules.Settings, "custom_field_update",
                         "custom_fields", fieldId.ToString(),
                         oldValue: before, newValue: after, details: field.Entity);
                 }
@@ -290,84 +315,146 @@ WHERE id = @id;",
                     "SELECT COUNT(1) FROM custom_values WHERE field_id = @id;",
                     new { id = fieldId }) ?? 0) > 0;
 
-                return typeChanged && anyValues
-                    ? ServiceResult.Success(
-                        "The kind of field changed. The answers already saved keep their old text - open the records and check them.")
-                    : ServiceResult.Success();
-            });
+                var saved = CaptureDefinitionEdit(connection, field.Entity, fieldId);
+                return new ServiceResult
+                {
+                    Ok = true, CustomDefinitionEdit = saved, EditVersion = saved.EditVersion,
+                    Warnings = typeChanged && anyValues
+                        ? new[] { "The kind of field changed. The answers already saved keep their old text - open the records and check them." }
+                        : Array.Empty<string>()
+                };
+            }, outcome);
+        }
+        catch (ValidationException exception)
+        {
+            return Refuse(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom field {fieldId} could not be changed.", exception);
-            return ServiceResult.Fail("The field could not be changed. " + exception.Message);
+            return Refuse("The field could not be changed. Refresh and try again.");
         }
     }
 
-    /// <summary>Switches a field off or on. The answers are never touched (D-00b).</summary>
-    public ServiceResult SetActive(User? user, int fieldId, bool active)
+    /// <summary>Desktop checked door. Legacy Update retains its sessions-disabled null-token API.</summary>
+    public ServiceResult UpdateChecked(User? user, int fieldId, string? label, string? type,
+        string? optionsText, bool required, string? helpText, EditVersion? expected)
     {
-        if (user is null || !user.IsOwner)
+        if (expected is null) return new ServiceResult
+        { Error = "The definition editor was not loaded. Refresh and review before saving.", NoCommitConfirmed = true };
+        return Update(user, fieldId, label, type, optionsText, required, helpText, expected);
+    }
+
+    private CustomDefinitionEditForm CaptureDefinitionEdit(Microsoft.Data.Sqlite.SqliteConnection connection, string entity, int fieldId)
+    {
+        var fields = _db.Query<CustomField>(connection, @"
+SELECT id AS id, entity AS entity, field_key AS fieldKey, label AS label, type AS type,
+       options_json AS optionsJson, help_text AS helpText, required AS required, active AS active,
+       sort AS sort, created_at AS createdAt
+FROM custom_fields WHERE entity = @entity ORDER BY sort, id;", new { entity });
+        EditConcurrency.AttachDefinitions(_db, connection, entity, fields);
+        return new CustomDefinitionEditForm(entity, fieldId, fields);
+    }
+
+    /// <summary>Switches a field off or on. The answers are never touched (D-00b).</summary>
+    public ServiceResult SetActive(User? user, int fieldId, bool active, EditVersion? expected = null)
+    {
+        var outcome = new TransactionOutcome();
+        ServiceResult Refuse(string error) => new()
         {
-            return ServiceResult.Fail("Only the owner can switch a field on or off.");
+            Error = outcome.NoCommitConfirmed ? error : "The field visibility change is unconfirmed. Verify definitions before retrying.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
+        if (user is null || !user.IsOwner || !user.Active || user.Id <= 0)
+        {
+            return Refuse("Only the owner can switch a field on or off.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, user);
+                EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);
                 var field = ReadField(connection, fieldId);
 
                 if (field is null)
                 {
-                    return ServiceResult.Fail("That field is not in the list any more.");
+                    throw new ValidationException("That field is not in the list any more.");
                 }
 
                 if (field.Active == active)
                 {
-                    return ServiceResult.Success();
+                    return SavedActiveEdit(connection, field.Entity, fieldId);
                 }
 
                 _db.Execute(connection, "UPDATE custom_fields SET active = @active WHERE id = @id;",
                     new { active = active ? 1 : 0, id = fieldId });
 
-                _audit.Record(connection, user, Modules.Settings,
+                _audit.Record(connection, owner, Modules.Settings,
                     active ? "custom_field_on" : "custom_field_off", "custom_fields", fieldId.ToString(),
                     oldValue: field.Active ? "shown" : "put away",
                     newValue: active ? "shown" : "put away",
                     details: field.Label);
 
-                return ServiceResult.Success();
-            });
+                return SavedActiveEdit(connection, field.Entity, fieldId);
+            }, outcome);
+        }
+        catch (ValidationException exception)
+        {
+            return Refuse(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom field {fieldId} could not be switched.", exception);
-            return ServiceResult.Fail("The field could not be changed. " + exception.Message);
+            return Refuse("The field could not be changed. Refresh and try again.");
         }
     }
 
-    /// <summary>Moves a field one place up (-1) or down (+1) - the order the form asks its questions.</summary>
-    public ServiceResult Move(User? user, int fieldId, int direction)
+    /// <summary>Checked Desktop visibility assignment,not an unbound inverse toggle/retry identity.</summary>
+    public ServiceResult SetActiveChecked(User? user, int fieldId, bool active, EditVersion? expected)
     {
-        if (user is null || !user.IsOwner)
+        if (expected is null) return new ServiceResult
+        { Error = "The field visibility editor was not loaded. Refresh and review before saving.", NoCommitConfirmed = true };
+        return SetActive(user, fieldId, active, expected);
+    }
+
+    private ServiceResult SavedActiveEdit(Microsoft.Data.Sqlite.SqliteConnection connection, string entity, int fieldId)
+    {
+        var saved = CaptureDefinitionEdit(connection, entity, fieldId);
+        return new ServiceResult { Ok = true, CustomDefinitionEdit = saved, EditVersion = saved.EditVersion };
+    }
+
+    /// <summary>Moves a field one place up (-1) or down (+1) - the order the form asks its questions.</summary>
+    public ServiceResult Move(User? user, int fieldId, int direction, EditVersion? expected = null)
+    {
+        var outcome = new TransactionOutcome();
+        ServiceResult Refuse(string error) => new()
         {
-            return ServiceResult.Fail("Only the owner can reorder the fields.");
+            Error = outcome.NoCommitConfirmed ? error : "The field order is unconfirmed. Verify definitions before moving it again.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
+        if (user is null || !user.IsOwner || !user.Active || user.Id <= 0)
+        {
+            return Refuse("Only the owner can reorder the fields.");
         }
 
         if (direction is not (-1 or 1))
         {
-            return ServiceResult.Fail("The field can only move one place.");
+            return Refuse("The field can only move one place.");
         }
 
         try
         {
-            return _db.Tx(connection =>
+            return _db.Tx<ServiceResult>(connection =>
             {
+                var owner = OwnerAccess.Require(_db, connection, user);
+                EditConcurrency.Require(_db, connection, EditConcurrency.CustomField, fieldId, expected);
                 var field = ReadField(connection, fieldId);
 
                 if (field is null)
                 {
-                    return ServiceResult.Fail("That field is not in the list any more.");
+                    throw new ValidationException("That field is not in the list any more.");
                 }
 
                 var ordered = _db.Query<CustomField>(connection, @"
@@ -383,7 +470,7 @@ ORDER BY sort, id;", new { entity = field.Entity });
 
                 if (index < 0 || target < 0 || target >= ordered.Count)
                 {
-                    return ServiceResult.Fail(direction < 0
+                    throw new ValidationException(direction < 0
                         ? "This field is already first."
                         : "This field is already last.");
                 }
@@ -398,19 +485,55 @@ ORDER BY sort, id;", new { entity = field.Entity });
                         new { sort = position + 1, id = ordered[position].Id });
                 }
 
-                _audit.Record(connection, user, Modules.Settings, "custom_field_order",
+                _audit.Record(connection, owner, Modules.Settings, "custom_field_order",
                     "custom_fields", fieldId.ToString(),
                     oldValue: field.Sort.ToString(CultureInfo.InvariantCulture),
                     newValue: (target + 1).ToString(CultureInfo.InvariantCulture),
                     details: field.Label);
 
-                return ServiceResult.Success();
-            });
+                var saved = CaptureDefinitionEdit(connection, field.Entity, fieldId);
+                return new ServiceResult { Ok = true, CustomDefinitionEdit = saved, EditVersion = saved.EditVersion };
+            }, outcome);
+        }
+        catch (ValidationException exception)
+        {
+            return Refuse(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom field {fieldId} could not be moved.", exception);
-            return ServiceResult.Fail("The field could not be moved. " + exception.Message);
+            return Refuse("The field could not be moved. Refresh and try again.");
+        }
+    }
+
+    /// <summary>Desktop reorder door requires the originally displayed whole-entity baseline.</summary>
+    public ServiceResult MoveChecked(User? user, int fieldId, int direction, EditVersion? expected)
+    {
+        if (expected is null) return new ServiceResult
+        { Error = "The field order editor was not loaded. Refresh and review before moving it.", NoCommitConfirmed = true };
+        return Move(user, fieldId, direction, expected);
+    }
+
+    public ServiceResult<ExtraFieldsSnapshot> EditorSnapshot(User actor, string entity, int id)
+    {
+        if (!CustomFieldEntity.IsKnown(entity) || id <= 0)
+            return ServiceResult<ExtraFieldsSnapshot>.Fail("Choose a supported saved record.");
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var fields = List(actor, entity);
+                if (!fields.Ok || fields.Value is null) return ServiceResult<ExtraFieldsSnapshot>.Fail(fields.Error ?? "Fields could not be loaded.");
+                var answers = Values(actor, entity, id);
+                if (!answers.Ok || answers.Value is null) return ServiceResult<ExtraFieldsSnapshot>.Fail(answers.Error ?? "Answers could not be loaded.");
+                return ServiceResult<ExtraFieldsSnapshot>.Success(new ExtraFieldsSnapshot
+                { Fields = fields.Value, Answers = answers.Value, Version = EditConcurrency.Capture(_db, connection, "answers:" + CustomFieldEntity.Clean(entity), id) });
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Extra-field editor snapshot failed.", exception);
+            return ServiceResult<ExtraFieldsSnapshot>.Fail("Fields and answers could not be read together. Refresh before editing.");
         }
     }
 
@@ -432,7 +555,10 @@ ORDER BY sort, id;", new { entity = field.Entity });
 
         try
         {
-            using var connection = _db.Open();
+            return _db.Snapshot(connection =>
+            {
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));
+            RequireValueRecord(connection, key, entityId);
 
             var rows = _db.Query<CustomValue>(connection, @"
 SELECT id AS id, field_id AS fieldId, entity AS entity, entity_id AS entityId,
@@ -452,12 +578,17 @@ WHERE entity = @entity AND entity_id = @entityId;",
             }
 
             return ServiceResult<Dictionary<int, string>>.Success(answers);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<Dictionary<int, string>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom values of {key} {entityId} could not be read.", exception);
             return ServiceResult<Dictionary<int, string>>.Fail(
-                "The answers could not be loaded. " + exception.Message);
+                "The answers could not be loaded. Refresh and try again.");
         }
     }
 
@@ -484,6 +615,8 @@ WHERE entity = @entity AND entity_id = @entityId;",
         try
         {
             using var connection = _db.Open();
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));
+            RequireValueRecord(connection, key, entityId);
 
             var lines = _db.Query<CustomAnswerLine>(connection, @"
 SELECT v.field_id AS fieldId, IFNULL(f.label, '') AS label, IFNULL(v.value, '') AS value
@@ -495,6 +628,10 @@ ORDER BY IFNULL(f.sort, 0), v.field_id;",
                 new { entity = key, entityId });
 
             return ServiceResult<List<CustomAnswerLine>>.Success(lines);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<CustomAnswerLine>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
@@ -512,7 +649,7 @@ ORDER BY IFNULL(f.sort, 0), v.field_id;",
         User? user,
         string entity,
         int entityId,
-        IReadOnlyDictionary<int, string?> values)
+        IReadOnlyDictionary<int, string?> values, EditVersion? expected = null)
     {
         if (!CustomFieldEntity.IsKnown(entity))
         {
@@ -528,12 +665,21 @@ ORDER BY IFNULL(f.sort, 0), v.field_id;",
 
         try
         {
-            return _db.Tx(connection => SaveValuesInTransaction(connection, user, key, entityId, values));
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));
+                EditConcurrency.Require(_db, connection, "answers:" + key, entityId, expected);
+                return SaveValuesInTransaction(connection, reader, key, entityId, values);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult.Fail(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error($"The custom values of {key} {entityId} could not be saved.", exception);
-            return ServiceResult.Fail("The answers could not be saved. " + exception.Message);
+            return ServiceResult.Fail("The answers could not be saved. Refresh and try again.");
         }
     }
 
@@ -546,11 +692,16 @@ ORDER BY IFNULL(f.sort, 0), v.field_id;",
         return SaveValuesInTransaction(connection, actor, entity, id, values ?? new Dictionary<int, string?>());
     }
 
-    // Caller owns the transaction and permission check. A failed result must be converted to an
+    // Caller owns the transaction and workflow/module check. Current actor is re-read here.
+    // A failed result must be converted to an
     // exception by a caller that already wrote the parent row, so Database.Tx rolls it all back.
     internal ServiceResult SaveValuesInTransaction(Microsoft.Data.Sqlite.SqliteConnection connection,
         User? user, string key, int entityId, IReadOnlyDictionary<int, string?> values)
     {
+        if (!CustomFieldEntity.IsKnown(key) || entityId <= 0)
+            throw new ValidationException("Choose a supported record for extra answers.");
+        key = CustomFieldEntity.Clean(key);
+        var writer = RequireValueActor(connection, user);
         if (!RecordExists(connection, key, entityId))
         {
             return ServiceResult.Fail(
@@ -632,7 +783,7 @@ ON CONFLICT(field_id, entity_id) DO UPDATE SET value = excluded.value, updated_a
                     at = Clock.Now()
                 });
 
-            _audit.Record(connection, user, CustomFieldEntity.ModuleFor(key), "custom_value_set",
+            _audit.Record(connection, writer, CustomFieldEntity.ModuleFor(key), "custom_value_set",
                 "custom_values", entityId.ToString(CultureInfo.InvariantCulture),
                 oldValue: before ?? string.Empty,
                 newValue: stored ?? string.Empty,
@@ -640,6 +791,60 @@ ON CONFLICT(field_id, entity_id) DO UPDATE SET value = excluded.value, updated_a
         }
 
         return ServiceResult.Success();
+    }
+
+    /// <summary>Editor preflight; zero means a new form, not an existing record.</summary>
+    public ServiceResult CheckValueAccess(User? user, string entity, int entityId = 0)
+    {
+        try
+        {
+            if (!CustomFieldEntity.IsKnown(entity) || entityId < 0)
+                throw new ValidationException("Choose a supported form for extra answers.");
+            var key = CustomFieldEntity.Clean(entity);
+            _db.Read(connection =>
+            {
+                SnapshotReadAccess.Require(_db, connection, _permissions, user, CustomFieldEntity.ModuleFor(key));
+                if (entityId > 0) RequireValueRecord(connection, key, entityId);
+                return true;
+            });
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Extra answer access could not be checked.", exception);
+            return ServiceResult.Fail("Extra answer access could not be checked. Refresh and try again.");
+        }
+    }
+
+    // Deliberately not a new module gate: quick-create callers retain their existing workflow policy.
+    // Desktop-enabled proof is required first;legacy disabled hosts are not authenticated.
+    private User RequireValueActor(Microsoft.Data.Sqlite.SqliteConnection connection, User? actor)
+    {
+        _db.Sessions.Require(actor);
+        if (actor is not { Active: true } || actor.Id <= 0)
+            throw new ValidationException("Sign in with an active account to save extra answers.");
+        var current = _db.QuerySingle<User>(connection,
+            "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = actor.Id });
+        if (current is not { Active: true } || current.Kind != actor.Kind)
+            throw new ValidationException("The account has changed. Sign in again before saving extra answers.");
+        _db.Sessions.Carry(actor, current);
+        return current;
+    }
+
+    // Read history of inactive masters as before. Writes still use the active RecordExists rule.
+    private void RequireValueRecord(Microsoft.Data.Sqlite.SqliteConnection connection, string key, int entityId)
+    {
+        var table = key switch
+        {
+            CustomFieldEntity.Product => "products", CustomFieldEntity.Customer => "customers",
+            CustomFieldEntity.Supplier => "suppliers", CustomFieldEntity.Sale => "sales",
+            CustomFieldEntity.Purchase => "purchases", CustomFieldEntity.Expense => "expenses",
+            _ => throw new ValidationException("Choose a supported record for extra answers.")
+        };
+        if (entityId <= 0 || Convert.ToInt64(_db.Scalar(connection,
+            "SELECT COUNT(1) FROM " + table + " WHERE id=@id;", new { id = entityId })) == 0)
+            throw new ValidationException("That record no longer exists. Its extra answers cannot be loaded.");
     }
 
     /// <summary>

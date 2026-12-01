@@ -18,15 +18,19 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// has rows**, so nothing in this page has to keep a second flag in step with its list.
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(
-        Items.Count == 0,
+        _lastProductLoadSucceeded && Items.Count == 0,
         "Products",
         searched: SearchText.Trim().Length > 0 || HasFilter);
 
+    private readonly PostingAttemptGuard _recordSave = new();
+    private readonly PostingAttemptGuard _quickCatalogSave = new();
     private readonly AppServices _services;
     private readonly User _user;
 
     private Product? _selectedProduct;
     private int? _editingId;
+    private bool _editorAccessLost;
+    private bool _lastProductLoadSucceeded;
 
     private string _searchText = string.Empty;
     private string _searchNote = string.Empty;
@@ -44,6 +48,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private string _strengthFilter = string.Empty;
     private int? _categoryFilter;
     private int? _companyFilter;
+    private int? _supplierFilter;
     private bool _lowStockOnly;
     private string _boxStripsText = "0";
     private string _stripTabletsText = "0";
@@ -56,6 +61,22 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private Company? _selectedCompany;
     private string _newCategoryName = string.Empty;
     private string _newCompanyName = string.Empty;
+    private GenericFormula? _selectedFormula;
+    private BrandDefinition? _selectedBrand;
+    private string _newFormulaName = string.Empty;
+    private string _newBrandName = string.Empty;
+    private Supplier? _selectedPreferredSupplier;
+    private string _preferredSupplierHint = string.Empty;
+    private string _supplierHistoryText = string.Empty;
+    private int? _preferredSupplierId;
+    private bool _clearPreferredSupplier;
+    private string _formulaLinkHint = string.Empty;
+    private string _brandLinkHint = string.Empty;
+    private int? _formulaLinkId;
+    private int? _brandLinkId;
+    private bool _unlinkFormula;
+    private bool _unlinkBrand;
+    private bool _fillingLink;
     private string _statusMessage = "Select a product to edit, or start a new one.";
     private bool _isStatusError;
 
@@ -71,6 +92,11 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         RefreshCommand = new RelayCommand(Load);
         AddCategoryCommand = new RelayCommand(AddCategory);
         AddCompanyCommand = new RelayCommand(AddCompany);
+        AddFormulaCommand = new RelayCommand(AddFormula);
+        AddBrandCommand = new RelayCommand(AddBrand);
+        ClearPreferredSupplierCommand = new RelayCommand(ClearPreferredSupplier);
+        UnlinkFormulaCommand = new RelayCommand(UnlinkFormula);
+        UnlinkBrandCommand = new RelayCommand(UnlinkBrand);
         ManageCatalogCommand = new RelayCommand(ManageCatalog);
         ManageUnitsCommand = new RelayCommand(ManageUnits);
         ClearFilterCommand = new RelayCommand(ClearFilter);
@@ -79,11 +105,24 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
         PhotosCommand = new RelayCommand(OpenPhotos);
         BarcodesCommand = new RelayCommand(OpenBarcodes);
+        HistoryCommand = new RelayCommand(OpenHistory);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Product, saveWithParent: true);
 
         LoadLookups();
         Load();
+    }
+
+    /// <summary>The editor window title carries the shop's app name (v0.69.0, de-workshop).</summary>
+    public string WindowTitle => AppDisplayName + " — Product editor";
+
+    private string AppDisplayName
+    {
+        get
+        {
+            var name = _services.Settings.GetString("brand.appName").Trim();
+            return name.Length == 0 ? "Area11" : name;
+        }
     }
 
     public ObservableCollection<Product> Items { get; } = new();
@@ -92,10 +131,21 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<Company> Companies { get; } = new();
 
+    public ObservableCollection<GenericFormula> Formulas { get; } = new();
+
+    public ObservableCollection<BrandDefinition> Brands { get; } = new();
+
+    public ObservableCollection<Supplier> Suppliers { get; } = new();
+
+    public ObservableCollection<ProductSupplierOption> SupplierFilterOptions { get; } = new();
+
     /// <summary>Active managed units; the service validates the same names again on save.</summary>
     public ObservableCollection<string> BaseUnits { get; } = new();
 
     public ObservableCollection<CategoryTagOption> CategoryTagOptions { get; } = new();
+
+    public bool CanSaveEditor => !_editorAccessLost;
+    public bool AuthenticationValid => _services.Auth.CheckSession(_user).Ok;
 
     public RelayCommand SaveCommand { get; }
 
@@ -118,12 +168,25 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>The several printed codes of this medicine (F-43). Needs a saved product.</summary>
     public RelayCommand BarcodesCommand { get; }
 
+    /// <summary>Portion 13: every purchase and sale of the medicine on the form.</summary>
+    public RelayCommand HistoryCommand { get; }
+
     /// <summary>The owner's own questions for a medicine (F-42) - drawn only if he made any.</summary>
     public CustomFieldsEditorViewModel Editor { get; }
 
     public RelayCommand AddCompanyCommand { get; }
 
     /// <summary>E-04: rename, order, put away and restore catalog rows in one small window.</summary>
+    public RelayCommand AddFormulaCommand { get; }
+
+    public RelayCommand AddBrandCommand { get; }
+
+    public RelayCommand UnlinkFormulaCommand { get; }
+
+    public RelayCommand UnlinkBrandCommand { get; }
+
+    public RelayCommand ClearPreferredSupplierCommand { get; }
+
     public RelayCommand ManageCatalogCommand { get; }
 
     public RelayCommand ManageUnitsCommand { get; }
@@ -168,13 +231,51 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     public string Generic
     {
         get => _generic;
-        set => SetProperty(ref _generic, value);
+        set
+        {
+            if (!SetProperty(ref _generic, value))
+            {
+                return;
+            }
+
+            if (_fillingLink)
+            {
+                return;
+            }
+
+            // Retyping away from the picked spelling silently unlinks; Core drops the stale
+            // link on save as well, so the text can never disagree with its link.
+            if (_formulaLinkId is not null && !LinkTextMatches(SelectedFormula?.Name, value))
+            {
+                _formulaLinkId = null;
+                SelectedFormula = null;
+                UpdateFormulaHint();
+            }
+        }
     }
 
     public string Brand
     {
         get => _brand;
-        set => SetProperty(ref _brand, value);
+        set
+        {
+            if (!SetProperty(ref _brand, value))
+            {
+                return;
+            }
+
+            if (_fillingLink)
+            {
+                return;
+            }
+
+            if (_brandLinkId is not null && !LinkTextMatches(SelectedBrand?.Name, value))
+            {
+                _brandLinkId = null;
+                SelectedBrand = null;
+                UpdateBrandHint();
+            }
+        }
     }
 
     public string Barcode
@@ -246,6 +347,10 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             {
                 parts.Add("company: " + (Companies.FirstOrDefault(row => row.Id == companyId)?.Name ?? companyId.ToString()));
             }
+            if (_supplierFilter is int supplierId)
+            {
+                parts.Add("supplier: " + (SupplierFilterOptions.FirstOrDefault(row => row.SupplierId == supplierId)?.Name ?? supplierId.ToString()));
+            }
             if (_lowStockOnly)
             {
                 parts.Add("low stock");
@@ -258,7 +363,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         }
     }
 
-    public bool HasFilter => _categoryFilter.HasValue || _companyFilter.HasValue || _lowStockOnly || !string.IsNullOrWhiteSpace(_strengthFilter);
+    public bool HasFilter => _categoryFilter.HasValue || _companyFilter.HasValue || _supplierFilter.HasValue || _lowStockOnly || !string.IsNullOrWhiteSpace(_strengthFilter);
 
     public string BoxStripsText
     {
@@ -332,6 +437,113 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _newCompanyName, value);
     }
 
+    public GenericFormula? SelectedFormula
+    {
+        get => _selectedFormula;
+        set
+        {
+            if (!SetProperty(ref _selectedFormula, value))
+            {
+                return;
+            }
+
+            if (value is null)
+            {
+                _formulaLinkId = null;
+                return;
+            }
+
+            // An explicit pick links and fills the canonical spelling. Typing never links.
+            _formulaLinkId = value.Id;
+            _unlinkFormula = false;
+            _fillingLink = true;
+            Generic = value.Name;
+            _fillingLink = false;
+            UpdateFormulaHint();
+        }
+    }
+
+    public BrandDefinition? SelectedBrand
+    {
+        get => _selectedBrand;
+        set
+        {
+            if (!SetProperty(ref _selectedBrand, value))
+            {
+                return;
+            }
+
+            if (value is null)
+            {
+                _brandLinkId = null;
+                return;
+            }
+
+            _brandLinkId = value.Id;
+            _unlinkBrand = false;
+            _fillingLink = true;
+            Brand = value.Name;
+            _fillingLink = false;
+            UpdateBrandHint();
+        }
+    }
+
+    public string NewFormulaName
+    {
+        get => _newFormulaName;
+        set => SetProperty(ref _newFormulaName, value);
+    }
+
+    public string NewBrandName
+    {
+        get => _newBrandName;
+        set => SetProperty(ref _newBrandName, value);
+    }
+
+    public string FormulaLinkHint
+    {
+        get => _formulaLinkHint;
+        private set => SetProperty(ref _formulaLinkHint, value);
+    }
+
+    public string BrandLinkHint
+    {
+        get => _brandLinkHint;
+        private set => SetProperty(ref _brandLinkHint, value);
+    }
+
+    public Supplier? SelectedPreferredSupplier
+    {
+        get => _selectedPreferredSupplier;
+        set
+        {
+            if (!SetProperty(ref _selectedPreferredSupplier, value))
+            {
+                return;
+            }
+
+            _preferredSupplierId = value?.Id;
+            if (value is not null)
+            {
+                _clearPreferredSupplier = false;
+            }
+
+            UpdatePreferredHint();
+        }
+    }
+
+    public string PreferredSupplierHint
+    {
+        get => _preferredSupplierHint;
+        private set => SetProperty(ref _preferredSupplierHint, value);
+    }
+
+    public ProductSupplierOption? SelectedSupplierFilter
+    {
+        get => SupplierFilterOptions.FirstOrDefault(option => option.SupplierId == _supplierFilter);
+        set => ApplyFilter(supplierId: value?.SupplierId);
+    }
+
     public string StatusMessage
     {
         get => _statusMessage;
@@ -396,6 +608,76 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             }
         }
 
+        var formulaId = _formulaLinkId;
+        var formulas = _services.Products.GetFormulas();
+        Formulas.Clear();
+        if (formulas.Ok && formulas.Value is not null)
+        {
+            foreach (var formula in formulas.Value)
+            {
+                Formulas.Add(formula);
+            }
+        }
+
+        var brandId = _brandLinkId;
+        var brands = _services.Products.GetBrands();
+        Brands.Clear();
+        if (brands.Ok && brands.Value is not null)
+        {
+            foreach (var brand in brands.Value)
+            {
+                Brands.Add(brand);
+            }
+        }
+
+        // A row just put away can no longer be linked by this form; Core already unlinked it.
+        SelectedFormula = Formulas.FirstOrDefault(c => c.Id == formulaId);
+        SelectedBrand = Brands.FirstOrDefault(c => c.Id == brandId);
+        if (SelectedFormula is null)
+        {
+            _formulaLinkId = null;
+            _unlinkFormula = false;
+        }
+
+        if (SelectedBrand is null)
+        {
+            _brandLinkId = null;
+            _unlinkBrand = false;
+        }
+
+        UpdateFormulaHint();
+        UpdateBrandHint();
+
+        var preferredId = _preferredSupplierId;
+        var suppliers = _services.Partners.GetSuppliers(_user);
+        Suppliers.Clear();
+        if (suppliers.Ok && suppliers.Value is not null)
+        {
+            foreach (var supplier in suppliers.Value)
+            {
+                Suppliers.Add(supplier);
+            }
+        }
+
+        SelectedPreferredSupplier = Suppliers.FirstOrDefault(row => row.Id == preferredId);
+        if (SelectedPreferredSupplier is null)
+        {
+            _preferredSupplierId = null;
+        }
+
+        var options = _services.Products.GetProductSupplierOptions();
+        SupplierFilterOptions.Clear();
+        if (options.Ok && options.Value is not null)
+        {
+            foreach (var option in options.Value)
+            {
+                SupplierFilterOptions.Add(option);
+            }
+        }
+
+        OnPropertyChanged(nameof(SelectedSupplierFilter));
+        UpdatePreferredHint();
+
         var units = _services.Products.GetUnits();
         BaseUnits.Clear();
         if (units.Ok && units.Value is not null)
@@ -418,15 +700,21 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void Load()
     {
+        _lastProductLoadSucceeded = false;
         // F-50: exact first; when nothing matches, the closest medicines with a sentence saying so.
-        var result = _services.Products.SearchSmart(SearchText, _categoryFilter, _companyFilter, _lowStockOnly, _strengthFilter);
+        var result = _services.Products.SearchSmart(_user, SearchText, _categoryFilter, _companyFilter, _lowStockOnly, _strengthFilter, _supplierFilter);
 
         if (!result.Ok || result.Value is null)
         {
+            Items.Clear();
+            _selectedProduct = null;
+            OnPropertyChanged(nameof(SelectedProduct));
+            OnPropertyChanged(nameof(EmptyHint));
             SetStatus(result.Error ?? "The product list could not be loaded.", true);
             return;
         }
 
+        _lastProductLoadSucceeded = true;
         Items.Clear();
 
         foreach (var product in result.Value.Items)
@@ -446,12 +734,39 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void BeginNewProduct()
     {
+        if (!_recordSave.Ready || !_quickCatalogSave.Ready)
+        {
+            SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
+            return;
+        }
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can edit products.", true);
+            return;
+        }
+
+        var access = _services.Products.CheckEditorAccess(_user);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current product access is required."); return; }
+        LoadLookups();
         NewProduct();
         ProductEditorDoor.Show(this);
     }
 
+    private EditVersion? _editVersion;
+
     private void BeginEditProduct()
     {
+        if (!_recordSave.Ready || !_quickCatalogSave.Ready)
+        {
+            SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
+            return;
+        }
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can edit products.", true);
+            return;
+        }
+
         var product = SelectedProduct;
         if (product is null)
         {
@@ -459,26 +774,48 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        var access = _services.Products.CheckEditorAccess(_user, product.Id);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current product editor access is required."); return; }
+        _editorAccessLost = false;
+        OnPropertyChanged(nameof(CanSaveEditor));
+        LoadLookups();
+
         // Search rows carry display text but not CategoryTagIds. Fetch the complete record before
         // editing; otherwise an ordinary save would silently replace its existing tags with none.
-        var full = _services.Products.Get(product.Id);
-        if (!full.Ok || full.Value is null || !full.Value.Active)
+        var full = _services.Products.LoadEditForm(_user, product.Id);
+        if (!full.Ok || full.Value is null || !full.Value.Record.Active)
         {
-            SetStatus(full.Error ?? "That medicine is no longer active. Refresh and try again.", true);
+            InvalidateEditor(full.Error ?? "That medicine is no longer active. Refresh and try again.");
+            return;
+        }
+        if (!full.Value.Record.CostKnown)
+        {
+            InvalidateEditor("View Purchase Cost permission and the main financial visibility switch are required to edit stored cost. No values were changed.");
             return;
         }
 
-        LoadForm(full.Value);
-        Editor.Load(full.Value.Id);
+        LoadForm(full.Value.Record);
+        _editVersion = full.Value.Version;
+        Editor.LoadPrepared(full.Value.Record.Id, full.Value.Extra);
+        if (!Editor.LoadedSuccessfully)
+        {
+            InvalidateEditor("Extra fields could not be loaded. Reopen the product editor.");
+            return;
+        }
+        if (!RefreshEditorAccess()) return;
         ProductEditorDoor.Show(this);
     }
 
-    private void NewProduct()
+    private void NewProduct(bool loadFields = true)
     {
+        _editorAccessLost = !loadFields;
+        OnPropertyChanged(nameof(CanSaveEditor));
         _editingId = null;
+        _editVersion = null;
         _selectedProduct = null;
         OnPropertyChanged(nameof(SelectedProduct));
-        Editor.LoadNew();
+        if (loadFields) Editor.LoadNew();
+        else Editor.Load(0);
 
         Name = string.Empty;
         Generic = string.Empty;
@@ -503,6 +840,19 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         ReorderText = "0";
         SelectedCategory = Categories.FirstOrDefault();
         SelectedCompany = Companies.FirstOrDefault();
+        _formulaLinkId = null;
+        _brandLinkId = null;
+        _unlinkFormula = false;
+        _unlinkBrand = false;
+        SelectedFormula = null;
+        SelectedBrand = null;
+        UpdateFormulaHint();
+        UpdateBrandHint();
+        _preferredSupplierId = null;
+        _clearPreferredSupplier = false;
+        _supplierHistoryText = string.Empty;
+        SelectedPreferredSupplier = null;
+        UpdatePreferredHint();
 
         OnPropertyChanged(nameof(HeaderText));
         SetStatus("New product — fill the name and rates.", false);
@@ -512,6 +862,13 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     {
         _editingId = product.Id;
 
+        _formulaLinkId = null;
+        _brandLinkId = null;
+        _unlinkFormula = false;
+        _unlinkBrand = false;
+        _preferredSupplierId = null;
+        _clearPreferredSupplier = false;
+        _supplierHistoryText = string.Empty;
         Name = product.Name;
         Generic = product.Generic ?? string.Empty;
         Brand = product.Brand ?? string.Empty;
@@ -538,6 +895,20 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
         SelectedCategory = Categories.FirstOrDefault(c => c.Id == product.CategoryId);
         SelectedCompany = Companies.FirstOrDefault(c => c.Id == product.CompanyId);
+        SelectedFormula = Formulas.FirstOrDefault(c => c.Id == product.GenericFormulaId);
+        SelectedBrand = Brands.FirstOrDefault(c => c.Id == product.BrandId);
+        // The setters above skip unchanged selections, so re-sync the saved link by hand.
+        _formulaLinkId = SelectedFormula?.Id;
+        _brandLinkId = SelectedBrand?.Id;
+        _unlinkFormula = false;
+        _unlinkBrand = false;
+        UpdateFormulaHint();
+        UpdateBrandHint();
+        SelectedPreferredSupplier = Suppliers.FirstOrDefault(row => row.Id == product.PreferredSupplierId);
+        _preferredSupplierId = SelectedPreferredSupplier?.Id;
+        _clearPreferredSupplier = false;
+        LoadSupplierHistory(product.Id);
+        UpdatePreferredHint();
 
         OnPropertyChanged(nameof(HeaderText));
         SetStatus($"Editing {product.Name}.", false);
@@ -545,95 +916,207 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void Save()
     {
-        if (!Money.TryParse(CostText, out var cost) || !Money.TryParse(RetailText, out var retail)
-            || !Money.TryParse(VipText, out var vip) || !Money.TryParse(DoctorText, out var doctor))
+        if (!RefreshEditorAccess()) return;
+        if (!_quickCatalogSave.Ready)
         {
-            SetStatus("Rates must be numbers in rupees (for example 245.50).", true);
+            SetStatus("Verify the previous quick catalog creation before reopening this page. Do not repeat the save.", true);
             return;
         }
-
-        if (!int.TryParse(BoxStripsText, out var boxStrips) || !int.TryParse(StripTabletsText, out var stripTablets))
+        if (!_recordSave.TryBegin())
         {
-            SetStatus("The pack formula must be whole numbers.", true);
+            SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
             return;
         }
-
-        if (!double.TryParse(ReorderText, out var reorder))
+        var writeStarted = false;
+        try
         {
-            reorder = 0;
-        }
-
-        if (!Qty.TryParse(StrengthText, out var strength) || !double.IsFinite(strength) || strength < 0)
-        {
-            SetStatus("Strength must be a number of zero or more, for example 50 with unit ml.", true);
-            return;
-        }
-        if (strength > 0 && string.IsNullOrWhiteSpace(StrengthUnit))
-        {
-            SetStatus("Choose a managed unit for the strength.", true);
-            return;
-        }
-
-        var patch = new ProductPatch
-        {
-            Name = Name,
-            Generic = Generic,
-            Brand = Brand,
-            Barcode = Barcode,
-            CategoryId = SelectedCategory?.Id,
-            CategoryTagIds = CategoryTagOptions.Where(option => option.IsSelected && option.Id != SelectedCategory?.Id)
-                .Select(option => option.Id).Distinct().ToList(),
-            CompanyId = SelectedCompany?.Id,
-            RackNo = RackNo,
-            Room = Room,
-            PackSizeLabel = PackSizeLabel,
-            BaseUnit = BaseUnit,
-            StrengthValue = strength,
-            StrengthUnit = strength > 0 ? StrengthUnit : string.Empty,
-            BoxStrips = boxStrips,
-            StripTablets = stripTablets,
-            CostPaisa = Money.ToPaisa(cost),
-            RetailPaisa = Money.ToPaisa(retail),
-            VipPaisa = Money.ToPaisa(vip),
-            DoctorPaisa = Money.ToPaisa(doctor),
-            ReorderLevel = reorder
-        };
-
-        if (!Editor.LoadedSuccessfully)
-        {
-            SetStatus("Extra fields could not be loaded. Reopen the editor before saving.", true);
-            return;
-        }
-        var answers = Editor.AnswerValues();
-        var isNew = _editingId is null;
-        if (isNew)
-        {
-            var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave());
-            if (!created.Ok || created.Value <= 0)
+            if (!Money.TryParse(CostText, out var cost) || !Money.TryParse(RetailText, out var retail)
+                || !Money.TryParse(VipText, out var vip) || !Money.TryParse(DoctorText, out var doctor))
             {
-                SetStatus(created.Error ?? "The product could not be saved.", true);
+                SetStatus("Rates must be numbers in rupees (for example 245.50).", true);
                 return;
             }
-            _editingId = created.Value;
-            // A newly saved product can now have its own extra fields, photos and barcodes.
-            Editor.Load(created.Value);
-            OnPropertyChanged(nameof(HeaderText));
-        }
-        else
-        {
-            var updated = _services.Products.Update(_user, _editingId!.Value, patch, answers);
-            if (!updated.Ok)
+
+            if (!int.TryParse(BoxStripsText, out var boxStrips) || !int.TryParse(StripTabletsText, out var stripTablets))
             {
-                SetStatus(updated.Error ?? "The product could not be saved.", true);
+                SetStatus("The pack formula must be whole numbers.", true);
                 return;
             }
-            Editor.Load(_editingId.Value);
-        }
 
-        Load();
-        SetStatus(isNew
-            ? "Product and extra fields saved."
-            : "Product and extra fields saved.", false);
+            if (!double.TryParse(ReorderText, out var reorder))
+            {
+                reorder = 0;
+            }
+
+            if (!Qty.TryParse(StrengthText, out var strength) || !double.IsFinite(strength) || strength < 0)
+            {
+                SetStatus("Strength must be a number of zero or more, for example 50 with unit ml.", true);
+                return;
+            }
+            if (strength > 0 && string.IsNullOrWhiteSpace(StrengthUnit))
+            {
+                SetStatus("Choose a managed unit for the strength.", true);
+                return;
+            }
+
+            var patch = new ProductPatch
+            {
+                Name = Name,
+                Generic = Generic,
+                Brand = Brand,
+                Barcode = Barcode,
+                CategoryId = SelectedCategory?.Id,
+                CategoryTagIds = CategoryTagOptions.Where(option => option.IsSelected && option.Id != SelectedCategory?.Id)
+                    .Select(option => option.Id).Distinct().ToList(),
+                CompanyId = SelectedCompany?.Id,
+                GenericFormulaId = _formulaLinkId,
+                BrandId = _brandLinkId,
+                ClearGenericFormula = _unlinkFormula,
+                ClearBrand = _unlinkBrand,
+                PreferredSupplierId = _preferredSupplierId,
+                ClearPreferredSupplier = _clearPreferredSupplier,
+                RackNo = RackNo,
+                Room = Room,
+                PackSizeLabel = PackSizeLabel,
+                BaseUnit = BaseUnit,
+                StrengthValue = strength,
+                StrengthUnit = strength > 0 ? StrengthUnit : string.Empty,
+                BoxStrips = boxStrips,
+                StripTablets = stripTablets,
+                CostPaisa = Money.ToPaisa(cost),
+                RetailPaisa = Money.ToPaisa(retail),
+                VipPaisa = Money.ToPaisa(vip),
+                DoctorPaisa = Money.ToPaisa(doctor),
+                ReorderLevel = reorder
+            };
+
+            if (!Editor.LoadedSuccessfully)
+            {
+                SetStatus("Extra fields could not be loaded. Reopen the editor before saving.", true);
+                return;
+            }
+            // Warn-once (v0.70.0, owner's word): the necessary fields are named, and saving anyway
+            // stays one press. This asks on every Save press - never more than once per press.
+            var missing = _services.Products.MissingRequiredLabels(patch);
+            if (missing.Count > 0)
+            {
+                var answer = MessageBox.Show(
+                    "These are marked necessary in Settings, Fields: " + string.Join(", ", missing)
+                    + ".\n\nSave anyway?",
+                    AppDisplayName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    SetStatus("Not saved - fill the necessary fields, or press Save and choose Save anyway.", false);
+                    return;
+                }
+            }
+
+            if (!RefreshEditorAccess()) return;
+            var answers = Editor.AnswerValues();
+            var isNew = _editingId is null;
+            IReadOnlyList<string> saveWarnings = Array.Empty<string>();
+            if (isNew)
+            {
+                writeStarted = true;
+                var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave());
+                saveWarnings = created.Warnings;
+                if (!created.Ok || created.Value <= 0)
+                {
+                    if (!created.Ok) _recordSave.ObserveFailure(created);
+                    else _recordSave.ObserveException(); // Malformed success is not a safe retry.
+                    if (!RefreshEditorAccess()) return;
+                    SetStatus(created.Error ?? "The product could not be saved.", true);
+                    return;
+                }
+                _recordSave.AcknowledgeCommit();
+                _editingId = created.Value;
+                // The committed ID is pinned before attempting any UI refresh.
+            }
+            else
+            {
+                writeStarted = true;
+                var updated = _services.Products.Update(_user, _editingId!.Value, patch, answers, _editVersion);
+                if (!updated.Ok)
+                {
+                    _recordSave.ObserveFailure(updated);
+                    if (!RefreshEditorAccess()) return;
+                    SetStatus(updated.Error ?? "The product could not be saved.", true);
+                    return;
+                }
+                _recordSave.AcknowledgeCommit();
+            }
+
+            try
+            {
+                Editor.Load(_editingId!.Value);
+                OnPropertyChanged(nameof(HeaderText));
+                Load();
+                if (!RefreshEditorAccess())
+                {
+                    SetStatus("SAVED. Product changes were stored, but current editor access changed. Close, refresh and reopen; do not repeat the save.", true);
+                    return;
+                }
+                var warningText = saveWarnings.Count > 0 ? " ⚠ " + string.Join(" ", saveWarnings) : string.Empty;
+                if (!Editor.LoadedSuccessfully || !_lastProductLoadSucceeded)
+                {
+                    InvalidateEditor("SAVED. Product and extra fields were stored, but could not refresh. Do not repeat the save; close, refresh and reopen.");
+                    return;
+                }
+                SetStatus("Product and extra fields saved." + warningText, saveWarnings.Count > 0);
+                _recordSave.CompleteReset();
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Product was saved but its editor could not refresh.", exception);
+                InvalidateEditor("SAVED. Product changes were stored, but could not refresh. Do not repeat the save; close, refresh and reopen.");
+            }
+        }
+        catch (Exception exception)
+        {
+            _recordSave.ObserveException();
+            _services.Log.Error("Product save did not finish its UI flow.", exception);
+            SetStatus(_recordSave.WasAcknowledged
+                ? "SAVED. Product changes were stored, but the editor did not finish. Verify the record before reopening this page; do not repeat the save."
+                : "Product save outcome is unconfirmed. Verify records and gallery before reopening this page; do not repeat the save.", true);
+        }
+        finally
+        {
+            if (!writeStarted && _recordSave.InFlight) _recordSave.CancelBeforeWrite();
+        }
+    }
+
+    /// <summary>Modal access checks; after denial discard edits and require explicit reopen.</summary>
+    public bool RefreshEditorAccess()
+    {
+        if (_editorAccessLost) return false;
+        var access = _services.Products.CheckEditorAccess(_user, _editingId);
+        if (access.Ok) return true;
+        InvalidateEditor(access.Error ?? "Current product editor access is required. Close, refresh and reopen.");
+        return false;
+    }
+
+    private void InvalidateEditor(string error)
+    {
+        NewProduct(loadFields: false);
+        CostText = RetailText = VipText = DoctorText = string.Empty;
+        BaseUnit = StrengthUnit = string.Empty;
+        SelectedCategory = null;
+        SelectedCompany = null;
+        Categories.Clear();
+        Companies.Clear();
+        Formulas.Clear();
+        Brands.Clear();
+        Suppliers.Clear();
+        SupplierFilterOptions.Clear();
+        CategoryTagOptions.Clear();
+        BaseUnits.Clear();
+        NewCategoryName = NewCompanyName = NewFormulaName = NewBrandName = string.Empty;
+        SearchNote = string.Empty;
+        IsSearchGuessing = false;
+        Items.Clear();
+        _lastProductLoadSucceeded = false;
+        OnPropertyChanged(nameof(EmptyHint));
+        SetStatus(error + " Unsaved editor values were discarded; close, refresh and reopen before another action.", true);
     }
 
     /// <summary>One predictable doorway for category, company, dashboard and strength links.</summary>
@@ -641,14 +1124,17 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         int? categoryId = null,
         int? companyId = null,
         bool lowStockOnly = false,
-        string? strength = null)
+        string? strength = null,
+        int? supplierId = null)
     {
         _categoryFilter = categoryId is > 0 ? categoryId : null;
         _companyFilter = companyId is > 0 ? companyId : null;
+        _supplierFilter = supplierId is > 0 ? supplierId : null;
         _lowStockOnly = lowStockOnly;
         _strengthFilter = (strength ?? string.Empty).Trim();
         _searchText = string.Empty;
         OnPropertyChanged(nameof(CategoryFilterId));
+        OnPropertyChanged(nameof(SelectedSupplierFilter));
         OnPropertyChanged(nameof(SearchText));
         OnPropertyChanged(nameof(FilterText));
         OnPropertyChanged(nameof(HasFilter));
@@ -659,8 +1145,14 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void ManageUnits()
     {
+        var access = _services.Products.CheckCatalogAccess(_user);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current Products access is required."); return; }
         var selected = BaseUnit;
         UnitWindowDoor.Show(_services, _user);
+        if (_editorAccessLost) return;
+        access = _services.Products.CheckCatalogAccess(_user);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current Products access is required."); return; }
+        if (_editingId is not null && !RefreshEditorAccess()) return;
         LoadLookups();
         BaseUnit = BaseUnits.Contains(selected) ? selected : BaseUnits.FirstOrDefault() ?? selected;
         Load();
@@ -681,10 +1173,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void ManageCatalog()
     {
+        var access = _services.Products.CheckCatalogAccess(_user);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current Products access is required."); return; }
         var categoryId = SelectedCategory?.Id;
         var companyId = SelectedCompany?.Id;
 
         CatalogWindowDoor.Show(_services, _user);
+        if (_editorAccessLost) return;
+        access = _services.Products.CheckCatalogAccess(_user);
+        if (!access.Ok) { InvalidateEditor(access.Error ?? "Current Products access is required."); return; }
+        if (_editingId is not null && !RefreshEditorAccess()) return;
 
         // Keep every other unsaved form field exactly as the person left it. A renamed id is
         // selected again; a row just put away can no longer be linked by this form.
@@ -692,12 +1190,13 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         SelectedCategory = Categories.FirstOrDefault(row => row.Id == categoryId);
         SelectedCompany = Companies.FirstOrDefault(row => row.Id == companyId);
         Load();
-        SetStatus("Category and company lists refreshed; the product form was kept.", false);
+        SetStatus("Catalog lists refreshed; the product form was kept.", false);
     }
 
     /// <summary>The barcode list of the medicine on the form. A new, unsaved medicine has no id yet.</summary>
     private void OpenBarcodes()
     {
+        if (!RefreshEditorAccess()) return;
         if (_editingId is not int id || id <= 0)
         {
             SetStatus("Save the medicine first, then add its barcodes.", true);
@@ -707,9 +1206,23 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         BarcodeWindowDoor.Show(_services, _user, id, Name);
     }
 
+    /// <summary>The history of the medicine on the form. A new, unsaved medicine has no story yet.</summary>
+    private void OpenHistory()
+    {
+        if (!RefreshEditorAccess()) return;
+        if (_editingId is not int id || id <= 0)
+        {
+            SetStatus("Save the medicine first - a new row has no history yet.", true);
+            return;
+        }
+
+        ProductHistoryDoor.Show(_services, _user, id, Name);
+    }
+
     /// <summary>Photo gallery for the medicine on the form. A new, unsaved medicine has no id yet.</summary>
     private void OpenPhotos()
     {
+        if (!RefreshEditorAccess()) return;
         if (_editingId is not int id || id <= 0)
         {
             SetStatus("Save the medicine first, then add its photos.", true);
@@ -721,6 +1234,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void DeactivateSelected()
     {
+        if (!RefreshEditorAccess()) return;
         if (_editingId is not int id || id <= 0)
         {
             SetStatus("Save or edit an existing product first.", true);
@@ -733,60 +1247,202 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         {
             return;
         }
+        if (!RefreshEditorAccess()) return;
         var result = _services.Products.Deactivate(_user, id);
         if (!result.Ok)
         {
+            if (!RefreshEditorAccess()) return;
             SetStatus(result.Error ?? "The product could not be removed.", true);
             return;
         }
 
-        Load();
-        NewProduct();
-        SetStatus($"{name} was removed from the list (history is kept).", false);
-        EditorSaved?.Invoke();
+        try
+        {
+            Load();
+            if (!_lastProductLoadSucceeded)
+            {
+                InvalidateEditor("SAVED. The product was put away, but the list could not refresh. Do not repeat the action.");
+                return;
+            }
+            NewProduct();
+            SetStatus($"{name} was removed from the list (history is kept).", false);
+            EditorSaved?.Invoke();
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Product was put away but its editor could not refresh.", exception);
+            InvalidateEditor("SAVED. The product was put away, but could not refresh. Do not repeat the action.");
+        }
     }
 
     private void AddCategory()
     {
-        var result = _services.Products.AddCategory(_user, NewCategoryName);
-        if (!result.Ok)
+        SaveQuickCatalog(() => _services.Products.AddCategory(_user, NewCategoryName), id =>
         {
-            SetStatus(result.Error ?? "The category could not be saved.", true);
+            NewCategoryName = string.Empty;
+            LoadLookups();
+            SelectedCategory = Categories.FirstOrDefault(row => row.Id == id);
+            return SelectedCategory?.Id == id;
+        }, "Category");
+    }
+
+    private void AddFormula()
+    {
+        SaveQuickCatalog(() => _services.Products.AddFormula(_user, NewFormulaName), id =>
+        {
+            NewFormulaName = string.Empty;
+            LoadLookups();
+            SelectedFormula = Formulas.FirstOrDefault(row => row.Id == id);
+            return SelectedFormula?.Id == id;
+        }, "Salt");
+    }
+
+    private void AddBrand()
+    {
+        SaveQuickCatalog(() => _services.Products.AddBrand(_user, NewBrandName), id =>
+        {
+            NewBrandName = string.Empty;
+            LoadLookups();
+            SelectedBrand = Brands.FirstOrDefault(row => row.Id == id);
+            return SelectedBrand?.Id == id;
+        }, "Brand");
+    }
+
+    private void UnlinkFormula()
+    {
+        if (_formulaLinkId is null)
+        {
+            SetStatus("No salt is linked; the typed text stays as it is.", false);
             return;
         }
 
-        var id = result.Value;
-        NewCategoryName = string.Empty;
-        LoadLookups();
-        SelectedCategory = Categories.FirstOrDefault(c => c.Id == id);
-        SetStatus("Category added.", false);
+        _formulaLinkId = null;
+        _unlinkFormula = _editingId is not null;
+        SelectedFormula = null;
+        UpdateFormulaHint();
+        SetStatus("Salt link dropped. The typed text stays; save to keep it that way.", false);
     }
+
+    private void UnlinkBrand()
+    {
+        if (_brandLinkId is null)
+        {
+            SetStatus("No brand is linked; the typed text stays as it is.", false);
+            return;
+        }
+
+        _brandLinkId = null;
+        _unlinkBrand = _editingId is not null;
+        SelectedBrand = null;
+        UpdateBrandHint();
+        SetStatus("Brand link dropped. The typed text stays; save to keep it that way.", false);
+    }
+
+    private void UpdateFormulaHint() =>
+        FormulaLinkHint = _formulaLinkId is null
+            ? "Typed text — pick a salt to link it, or add a new salt below."
+            : "Linked salt: " + (SelectedFormula?.Name ?? string.Empty) + ". Retyping the text drops the link.";
+
+    private void UpdateBrandHint() =>
+        BrandLinkHint = _brandLinkId is null
+            ? "Typed text — pick a brand to link it, or add a new brand below."
+            : "Linked brand: " + (SelectedBrand?.Name ?? string.Empty) + ". Retyping the text drops the link.";
+
+    private static bool LinkTextMatches(string? linked, string? typed) =>
+        string.Equals((linked ?? string.Empty).Trim(), (typed ?? string.Empty).Trim(),
+            StringComparison.OrdinalIgnoreCase);
+
+    private void ClearPreferredSupplier()
+    {
+        if (_preferredSupplierId is null && !_clearPreferredSupplier)
+        {
+            SetStatus("No preferred supplier is set; purchase history is untouched.", false);
+            return;
+        }
+
+        _preferredSupplierId = null;
+        _clearPreferredSupplier = _editingId is not null;
+        SelectedPreferredSupplier = null;
+        UpdatePreferredHint();
+        SetStatus("Preferred supplier cleared. Purchase history is untouched; save to keep it that way.", false);
+    }
+
+    private void LoadSupplierHistory(int productId)
+    {
+        _supplierHistoryText = string.Empty;
+        var history = _services.Products.GetProductSuppliers(productId);
+        if (!history.Ok || history.Value is null)
+        {
+            return;
+        }
+
+        var names = history.Value
+            .Where(row => !row.IsPreferred && !string.IsNullOrWhiteSpace(row.SupplierName))
+            .Select(row => row.SupplierName!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (names.Count > 0)
+        {
+            _supplierHistoryText = " Bought before from: " + string.Join(", ", names) + ".";
+        }
+    }
+
+    private void UpdatePreferredHint() =>
+        PreferredSupplierHint = (_preferredSupplierId is null
+            ? "No preferred supplier — pick one above. History never picks for you."
+            : "Preferred supplier: " + (SelectedPreferredSupplier?.Name ?? string.Empty) + ".")
+            + _supplierHistoryText;
 
     private void AddCompany()
     {
-        var result = _services.Products.AddCompany(_user, NewCompanyName);
-        if (!result.Ok)
+        SaveQuickCatalog(() => _services.Products.AddCompany(_user, NewCompanyName), id =>
         {
-            SetStatus(result.Error ?? "The company could not be saved.", true);
+            NewCompanyName = string.Empty;
+            LoadLookups();
+            SelectedCompany = Companies.FirstOrDefault(row => row.Id == id);
+            return SelectedCompany?.Id == id;
+        }, "Company");
+    }
+
+    private void SaveQuickCatalog(Func<ServiceResult<int>> create, Func<int, bool> consume, string label)
+    {
+        if (!RefreshEditorAccess()) return;
+        if (!_recordSave.Ready || !_quickCatalogSave.TryBegin())
+        {
+            SetStatus("Verify the previous record save before reopening this page. Do not repeat the quick creation.", true);
             return;
         }
-
-        var id = result.Value;
-        NewCompanyName = string.Empty;
-        LoadLookups();
-        SelectedCompany = Companies.FirstOrDefault(c => c.Id == id);
-        SetStatus("Company added.", false);
-    }
-
-    private static string? ResolvePhotoPath(Product product)
-    {
-        if (string.IsNullOrWhiteSpace(product.PhotoFileName))
+        try
         {
-            return null;
+            var result = create();
+            if (!result.Ok)
+            {
+                _quickCatalogSave.ObserveFailure(result);
+                SetStatus(result.Error ?? "Catalog save outcome is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+            _quickCatalogSave.AcknowledgeCommit();
+            if (!consume(result.Value))
+            {
+                SetStatus("SAVED. " + label + " #" + result.Value + " was created, but could not be selected. Verify before reopening this page; do not add it again.", true);
+                return;
+            }
+            SetStatus(label + " added and picked.", false);
+            _quickCatalogSave.CompleteReset();
         }
-        var path = Path.Combine(AppPaths.PhotosFolder, product.PhotoFileName);
-        return File.Exists(path) ? path : null;
+        catch (Exception exception)
+        {
+            _quickCatalogSave.ObserveException();
+            _services.Log.Error("Quick catalog creation did not finish its UI flow.", exception);
+            SetStatus(_quickCatalogSave.WasAcknowledged
+                ? "SAVED. The catalog record was created, but could not refresh. Verify before reopening this page; do not add it again."
+                : "Catalog save outcome is unconfirmed. Verify before reopening this page; do not add it again.", true);
+        }
     }
+
+    private string? ResolvePhotoPath(Product product) =>
+        // Portion 17: the one formula lives on the service; this page only points at it.
+        _services.Photos.CoverPath(product.PhotoFileName);
 
     private void SetStatus(string message, bool isError)
     {

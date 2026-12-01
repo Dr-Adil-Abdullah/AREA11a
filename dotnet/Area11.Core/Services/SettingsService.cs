@@ -35,6 +35,22 @@ public sealed class SettingsService
         Reload();
     }
 
+    // Narrow composition/cache bridge for FocusGuardService's atomic shared telemetry transaction.
+    internal Database SessionTelemetryDatabase => _db;
+
+    internal void PublishSessionTelemetry(IReadOnlyDictionary<string, string> values)
+    {
+        lock (_gate)
+        {
+            foreach (var pair in values)
+            {
+                if (pair.Key is not ("session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"))
+                    throw new InvalidOperationException("Not a session telemetry key.");
+                _cache[pair.Key] = pair.Value;
+            }
+        }
+    }
+
     public static IReadOnlyCollection<string> KnownKeys => Defaults.Keys.ToArray();
 
     /// <summary>Writes any key that is missing in the database (first start or after an update).</summary>
@@ -97,6 +113,76 @@ public sealed class SettingsService
                     _cache[row.Key] = row.Value;
                 }
             }
+        }
+    }
+
+    /// <summary>Security projection reads the CURRENT DB/main switch,not this instance's UI cache.
+    /// Within Snapshot/Tx this borrows that same connection. Missing keeps the shipped ON default;
+    /// malformed/read failure denies visibility. It does not overwrite unsaved Settings UI text.</summary>
+    public bool CurrentFinancialVisibility()
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                var raw = _db.QuerySingle<string>(connection,
+                    "SELECT value FROM settings WHERE key=@key;", new { key = MasterFoundationSettings.ProfitShowMargins });
+                return raw is null || (bool.TryParse(raw, out var flag) ? flag
+                    : long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && number != 0);
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Financial visibility could not be verified.", exception);
+            return false;
+        }
+    }
+
+    /// <summary>Current persisted screen-lock switch, not the UI cache. Only JSON booleans and
+    /// legacy 0/1 are evidence. Missing/malformed/unreadable is unknown, never a fabricated OFF.
+    /// Read-only: does not refresh an open edit baseline, repair data, or change financial policy.</summary>
+    public ServiceResult<bool> ReadCurrentFocusGuard()
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                var raw = _db.QuerySingle<string>(connection,
+                    "SELECT value FROM settings WHERE key=@key;", new { key = FocusGuardService.GuardKey });
+                return raw?.Trim() switch
+                {
+                    "true" or "1" => ServiceResult<bool>.Success(true),
+                    "false" or "0" => ServiceResult<bool>.Success(false),
+                    _ => ServiceResult<bool>.Fail("The screen-lock setting is missing or invalid.")
+                };
+            });
+        }
+        catch (Exception)
+        {
+            // The runtime guard logs a transition once, never a credential-bearing raw exception.
+            return ServiceResult<bool>.Fail("The screen-lock setting could not be read.");
+        }
+    }
+
+    /// <summary>Current persisted startup mode, not the UI cache. Missing/malformed/unreadable
+    /// is unknown. D-119/C runtime fallback belongs to StartupService, never a database repair.</summary>
+    public ServiceResult<string> ReadCurrentStartupMode()
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                var raw = _db.QuerySingle<string>(connection,
+                    "SELECT value FROM settings WHERE key=@key;", new { key = StartupService.ModeKey });
+                var mode = JsonSerializer.Deserialize<string>(raw ?? "null");
+                return mode is StartupService.Manual or StartupService.Auto or StartupService.Protected
+                    ? ServiceResult<string>.Success(mode)
+                    : ServiceResult<string>.Fail("The startup mode is missing or invalid.");
+            });
+        }
+        catch (Exception)
+        {
+            return ServiceResult<string>.Fail("The startup mode could not be read.");
         }
     }
 
@@ -168,9 +254,9 @@ public sealed class SettingsService
     }
 
     /// <summary>
-    /// A **screen preference** (which menu groups are folded) is stored like any other setting, but it
-    /// is deliberately **not** written into the black box: it changes nothing about money or stock,
-    /// and a shop that folds and unfolds the menu all day would push the real changes off the page.
+    /// A **silent value** (the session heartbeat, a last-seen stamp) is stored like any other setting,
+    /// but it is deliberately **not** written into the black box: it changes nothing about money or
+    /// stock, and a stamp written every 30 seconds would push the real changes off the page.
     ///
     /// The key must still exist in <see cref="Defaults"/> - an unknown key is a bug in the caller,
     /// not a preference, and is refused rather than written.
@@ -182,6 +268,19 @@ public sealed class SettingsService
             return ServiceResult.Fail($"Unknown setting '{key}'.");
         }
 
+        // Actorless writes are runtime bookkeeping, never arbitrary shop/security/cloud configuration.
+        if (!IsRuntimePreference(key))
+            return ServiceResult.Fail("This setting must use the authorized, audited settings path.");
+
+        if (key == AuthService.RecoveryWordKey)
+            return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
+        if (key == FocusGuardService.GuardKey)
+            return ServiceResult.Fail("Screen lock must use the audited owner settings path.");
+        if (key == MasterFoundationSettings.ProfitShowMargins)
+            return ServiceResult.Fail("Financial visibility must use the audited owner settings path.");
+        if (key is "discount.billBasis" or "discount.blockBelowCost")
+            return ServiceResult.Fail("Pricing policy must use the audited owner settings path.");
+
         // Application words are owner-visible settings, not transient UI preferences. Keep them on
         // the validated, permission-checked and audited SetMany/AppLabelService path.
         if (key.StartsWith("labels.", StringComparison.Ordinal))
@@ -191,6 +290,10 @@ public sealed class SettingsService
         if (key.StartsWith("appearance.", StringComparison.Ordinal))
         {
             return ServiceResult.Fail("Application appearance must be saved through the audited settings path.");
+        }
+        if (string.Equals(key, "brand.appName", StringComparison.Ordinal))
+        {
+            return ServiceResult.Fail("The application name must be saved through the audited settings path.");
         }
 
         try
@@ -221,17 +324,252 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         }
     }
 
+    private static bool IsRuntimePreference(string key) => key is
+        "session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"
+        or "session.handoverAt" or "session.handoverBy"
+        or "backup.lastRunAt" or "backup.lastFile" or "backup.lastRestoreSummary"
+        or "sync.lastSyncAt" or "sync.status" or "sync.lastError"
+        or "hardware.testedAt" or "hardware.testedBy" or "hardware.note" or "hardware.testedWidth" or "hardware.passed";
+
+    /// <summary>Fixed local installer/emergency-start paths only, not a general actorless setter.
+    /// Windows registry/CLI trust is separate from in-app session authorization.</summary>
+    internal ServiceResult SaveSystemStartupMode(bool automatic)
+    {
+        var json = JsonSerializer.Serialize(automatic ? StartupService.Auto : StartupService.Manual);
+        try
+        {
+            _db.Tx(connection =>
+            {
+                var old = _db.Scalar(connection, "SELECT value FROM settings WHERE key = @key;", new { key = StartupService.ModeKey })?.ToString();
+                _db.Execute(connection, @"
+INSERT INTO settings(key, value, updated_at) VALUES(@key, @value, @at)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+                    new { key = StartupService.ModeKey, value = json, at = Clock.Now() });
+                if (automatic)
+                    _audit.Record(connection, null, "Settings", "settings_change", "settings", StartupService.ModeKey, old, json);
+            });
+            lock (_gate) { _cache[StartupService.ModeKey] = json; }
+            return ServiceResult.Success();
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The system startup mode could not be saved.", exception);
+            return ServiceResult.Fail("The startup mode could not be saved.");
+        }
+    }
+
+    /// <summary>Fixed Shift-at-startup recovery only: manual mode AND its system audit in one
+    /// observed transaction. No actorless arbitrary key/value, no Focus Guard or installer write.</summary>
+    internal ServiceResult ResetStartupForRecovery()
+    {
+        var outcome = new TransactionOutcome();
+        var committed = false;
+        var json = JsonSerializer.Serialize(StartupService.Manual);
+        try
+        {
+            var receipt = _db.Tx(connection =>
+            {
+                var old = _db.Scalar(connection, "SELECT value FROM settings WHERE key=@key;",
+                    new { key = StartupService.ModeKey })?.ToString();
+                _db.Execute(connection, @"
+INSERT INTO settings(key,value,updated_at) VALUES(@key,@value,@at)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at;",
+                    new { key = StartupService.ModeKey, value = json, at = Clock.Now() });
+                _audit.Record(connection, null, "Auth", "protection_reset", "settings", StartupService.ModeKey,
+                    old, json, "Startup mode reset to manual by Shift-at-startup recovery; Windows cleanup is a separate best-effort stage. Screen lock is unchanged.");
+                return new SettingsEditForm(_db, new Dictionary<string, string> { [StartupService.ModeKey] = json },
+                    new Dictionary<string, string> { [StartupService.ModeKey] = SettingFingerprint(connection, StartupService.ModeKey) }, false);
+            }, outcome);
+            committed = true;
+            lock (_gate) _cache[StartupService.ModeKey] = json;
+            return new ServiceResult { Ok = true, SettingsEdit = receipt };
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Startup recovery save did not finish. Exception type: " + exception.GetType().Name);
+            return new ServiceResult { NoCommitConfirmed = !committed && outcome.NoCommitConfirmed,
+                Error = committed ? "SAVED. Manual startup and its audit were stored, but local refresh failed. Verify before retrying."
+                    : outcome.NoCommitConfirmed ? "Startup recovery was not saved; no commit was made."
+                    : "Startup recovery saving is unconfirmed. Verify startup settings and the black box before retrying." };
+        }
+    }
+
+    /// <summary>Verification only, never a rebase: do not clean Windows entries for a newer mode.</summary>
+    internal bool MatchesStartupRecovery(SettingsEditForm receipt)
+    {
+        try
+        {
+            // RequireEdit needs an owning write transaction. Read/Snapshot cannot satisfy that guard.
+            // This transaction only checks the original receipt; it ends BEFORE Windows cleanup.
+            return _db.Tx(connection =>
+            {
+                RequireEdit(connection, receipt, new[] { StartupService.ModeKey });
+                return receipt.GetRaw(StartupService.ModeKey) == JsonSerializer.Serialize(StartupService.Manual);
+            });
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>Current local Settings reader; this is not proof of an authenticated session.</summary>
+    public ServiceResult CheckAccess(User? actor)
+    {
+        try
+        {
+            _db.Read(connection => RequireWriter(connection, actor, new[] { "store.name" }));
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Settings access could not be checked.", exception);
+            return ServiceResult.Fail("Settings access could not be checked. Refresh and try again.");
+        }
+    }
+
+    public ServiceResult CheckCloudAccess(User? actor)
+    {
+        try
+        {
+            _db.Read(connection => RequireWriter(connection, actor, new[] { SyncService.KeyKey }));
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Cloud settings access could not be checked.", exception);
+            return ServiceResult.Fail("Cloud settings access could not be checked.");
+        }
+    }
+
+    private User RequireWriter(SqliteConnection connection, User? actor, IEnumerable<string> keys)
+    {
+        if (_permissions is null) throw new ValidationException("Settings permissions are not available.");
+        // Resolve identity and the first gate together on this connection. For write callers the
+        // Database.Read used by Can borrows this exact transaction connection.
+        var keyList = keys.ToArray();
+        var module = keyList.Length > 0 && keyList.All(IsCloudConfiguration) ? Modules.Sync
+            : keyList.Length > 0 && keyList.All(IsBackupSchedule) ? Modules.Backup
+            : keyList.Length == 1 && keyList[0] == "printer.autoPrint" ? Modules.Pos : Modules.Settings;
+        var current = SnapshotReadAccess.Require(_db, connection, _permissions, actor, module, Modules.Settings);
+        if (keyList.Any(IsCloudConfiguration) && !_permissions.Can(current, Modules.Sync))
+            throw new ValidationException("You do not have permission to change cloud configuration.");
+        return current;
+    }
+
+    private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
+        || key is "discount.billBasis" or "appearance.iconFileName" or "brand.appName" or "lockdown.focusGuard"
+            or "startup.mode" or "discount.maxPercentCashier" or "discount.maxPercentManager" or MasterFoundationSettings.ProfitShowMargins;
+
+    // Workbook applies prevalidated settings within its existing ONE transaction, never via nested Tx.
+    internal void RequireBulkWriter(SqliteConnection connection, User? actor, IEnumerable<string> keys)
+    {
+        var keyList = keys.ToArray();
+        RequireWriter(connection, actor, keyList);
+        if (keyList.Any(RequiresOwner)) OwnerAccess.Require(_db, connection, actor);
+    }
+
+    private static bool IsCloudConfiguration(string key) => key is
+        "sync.enabled" or "sync.url" or "sync.key" or "sync.table" or "sync.shopId" or "sync.automaticEnabled" or "sync.automaticMinutes";
+    private static bool IsBackupSchedule(string key) => key is "backup.autoEnabled" or "backup.everyHours" or "backup.keep";
+
+    /// <summary>Read only the requested edit keys through one authorized snapshot,not the cache.
+    /// Key presence and exact persisted JSON are fingerprinted;runtime counters are not included unless requested.</summary>
+    public ServiceResult<SettingsEditForm> LoadEditForm(User? actor, IEnumerable<string> keys)
+    {
+        var selected = keys.Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToArray();
+        if (selected.Length == 0 || selected.Any(k => !Defaults.ContainsKey(k) || k == AuthService.RecoveryWordKey))
+            return ServiceResult<SettingsEditForm>.Fail("Choose known, non-recovery settings to edit.");
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                RequireWriter(connection, actor, selected);
+                var values = new Dictionary<string, string>(StringComparer.Ordinal);
+                var baselines = new Dictionary<string, string>(StringComparer.Ordinal);
+                var hasCloudKey = false;
+                foreach (var key in selected)
+                {
+                    var raw = _db.QuerySingle<string>(connection, "SELECT value FROM settings WHERE key=@key;", new { key });
+                    baselines[key] = SettingFingerprint(connection, key);
+                    if (key == SyncService.KeyKey)
+                    {
+                        try { hasCloudKey = !string.IsNullOrWhiteSpace(JsonSerializer.Deserialize<string>(raw ?? Defaults[key])); }
+                        catch (JsonException) { hasCloudKey = false; }
+                    }
+                    else values[key] = raw ?? Defaults[key];
+                }
+                return ServiceResult<SettingsEditForm>.Success(new SettingsEditForm(_db, values, baselines, hasCloudKey));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<SettingsEditForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Settings edit form could not be read.", exception);
+            return ServiceResult<SettingsEditForm>.Fail("Settings could not be loaded. Refresh before editing.");
+        }
+    }
+
+    private string SettingFingerprint(SqliteConnection connection, string key) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            _db.Fingerprint(connection, "SELECT key,value FROM settings WHERE key=@entity;", 0, key))));
+
+    private void RequireEdit(SqliteConnection connection, SettingsEditForm expected, IEnumerable<string> keys)
+    {
+        _db.RequireWriteTransaction(connection);
+        if (!ReferenceEquals(expected.Database, _db))
+            throw new ValidationException("Settings changed or belong to another editor. Nothing from this save was stored. Refresh and review.");
+        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+            if (!expected.Baselines.TryGetValue(key, out var old) || old != SettingFingerprint(connection, key))
+                throw new ValidationException("Settings changed after this form was loaded. Nothing from this save was stored. Refresh and review.");
+    }
+
+    internal ServiceResult CheckStartupEdit(User actor, SettingsEditForm expected)
+    {
+        try
+        {
+            _db.Tx(connection =>
+            {
+                OwnerAccess.Require(_db, connection, actor);
+                RequireWriter(connection, actor, new[] { StartupService.ModeKey });
+                RequireEdit(connection, expected, new[] { StartupService.ModeKey });
+                return true;
+            });
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("Startup edit state could not be checked.", exception);
+            return ServiceResult.Fail("Startup settings could not be checked. Refresh first.");
+        }
+    }
+
+    /// <summary>Checked form path. Imperative Set/SetMany callers remain distinct from loaded edits.</summary>
+    public ServiceResult SaveEditForm(IReadOnlyDictionary<string, object?> values, User? actor, SettingsEditForm? expected) =>
+        expected is null ? ServiceResult.Fail("Load Settings again before saving this form.") : SetMany(values, actor, expected);
+
     /// <summary>Owner-visible change: old → new is written into the black box.</summary>
-    public ServiceResult Set(string key, object? value, User? actor) =>
-        SetMany(new Dictionary<string, object?> { [key] = value }, actor);
+    public ServiceResult Set(string key, object? value, User? actor, SettingsEditForm? expected = null) =>
+        SetMany(new Dictionary<string, object?> { [key] = value }, actor, expected);
 
     /// <summary>
     /// Saves several settings as ONE transaction: either every value is stored or none is.
     /// The Settings screen edits a dozen fields at once, and half a page of saved values would be
     /// worse than a refusal (the paper width could change while the copy count does not).
     /// </summary>
-    public ServiceResult SetMany(IReadOnlyDictionary<string, object?> values, User? actor)
+    public ServiceResult SetMany(IReadOnlyDictionary<string, object?> values, User? actor, SettingsEditForm? expected = null)
     {
+        if (values.ContainsKey(AuthService.RecoveryWordKey))
+            return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
+        if (values.TryGetValue("discount.billBasis", out var billBasis))
+        {
+            if (!IsCurrentOwner(actor)) return ServiceResult.Fail("Only the owner can change the default discount basis.");
+            if (billBasis is not string basis || basis is not ("profit" or "retail"))
+                return ServiceResult.Fail("Choose profit or retail for the bill discount basis.");
+        }
+        if (values.TryGetValue("discount.blockBelowCost", out var belowCost) && belowCost is not true)
+            return ServiceResult.Fail("Selling below purchase cost is not allowed for any role.");
+
         // Labels can also be saved as part of the Settings screen's larger atomic dictionary. Guard
         // that real path here as well as AppLabelService.Save, so a direct Core caller cannot bypass
         // the Settings permission. A manually constructed service without permissions fails closed.
@@ -252,6 +590,31 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             return ServiceResult.Fail("Only the owner can change the application icon.");
         }
 
+        if (values.ContainsKey("lockdown.focusGuard") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the screen lock.");
+        }
+
+        // Owner's word (Nov 2026, reverses D-77): the window title shows his own app name.
+        if (values.TryGetValue("brand.appName", out var appName))
+        {
+            if (actor?.IsOwner != true)
+            {
+                return ServiceResult.Fail("Only the owner can change the application name.");
+            }
+
+            var clean = appName?.ToString()?.Trim() ?? string.Empty;
+
+            if (clean.Length == 0 || clean.Length > 40)
+            {
+                return ServiceResult.Fail("The application name must be 1 to 40 letters.");
+            }
+        }
+
+        var ownerOnly = values.Keys.Any(RequiresOwner);
+        if (ownerOnly && !IsCurrentOwner(actor))
+            return ServiceResult.Fail("Only the active owner can change these protected settings.");
+
         var preparation = PrepareBulk(values);
         if (!preparation.Ok || preparation.Value is null)
         {
@@ -259,11 +622,20 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         }
 
         var prepared = preparation.Value;
+        var outcome = new TransactionOutcome();
+        var committed = false;
+        SettingsEditForm? savedForm = null;
 
         try
         {
             _db.Tx(connection =>
             {
+                var writer = RequireWriter(connection, actor, values.Keys);
+                if (ownerOnly) OwnerAccess.Require(_db, connection, actor);
+                // Cloud enable/configuration depends on the masked credential too,even if not replaced.
+                var checkedKeys = values.Keys.Concat(values.Keys.Any(IsCloudConfiguration)
+                    ? new[] { SyncService.KeyKey } : Array.Empty<string>());
+                if (expected is not null) RequireEdit(connection, expected, checkedKeys);
                 foreach (var pair in values)
                 {
                     var json = prepared[pair.Key];
@@ -276,9 +648,25 @@ INSERT INTO settings(key, value, updated_at) VALUES(@key, @value, @at)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
                         new { key = pair.Key, value = json, at = Clock.Now() });
 
-                    _audit.Record(connection, actor, "Settings", "settings_change", "settings", pair.Key, old, json);
+                    // New cloud credentials must never be copied into audit old/new payloads.
+                    // Existing historical audit rows are deliberately not rewritten.
+                    var secret = pair.Key == SyncService.KeyKey;
+                    _audit.Record(connection, writer, "Settings", "settings_change", "settings", pair.Key,
+                        secret ? "{\"secret\":\"not disclosed\"}" : old,
+                        secret ? "{\"secret\":\"changed\"}" : json);
                 }
-            });
+                if (expected is not null)
+                {
+                    var baselines = values.Keys.ToDictionary(k => k, k => SettingFingerprint(connection, k), StringComparer.Ordinal);
+                    var visible = prepared.Where(p => p.Key != SyncService.KeyKey).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+                    bool? hasKey = values.ContainsKey(SyncService.KeyKey)
+                        ? !string.IsNullOrWhiteSpace(values[SyncService.KeyKey]?.ToString()) : null;
+                    // Rebase ONLY written keys. Never bless a concurrent change in untouched form fields.
+                    savedForm = expected.WithSaved(visible, baselines, hasKey);
+                }
+                return true;
+            }, outcome);
+            committed = true;
 
             lock (_gate)
             {
@@ -288,12 +676,203 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 }
             }
 
-            return ServiceResult.Success();
+            return new ServiceResult { Ok = true, SettingsEdit = savedForm };
+        }
+        catch (ValidationException exception)
+        {
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "Settings save is unconfirmed. Refresh and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error($"Settings could not be saved ({string.Join(", ", values.Keys)}).", exception);
-            return ServiceResult.Fail("The settings could not be saved.");
+            return new ServiceResult { Error = committed ? "SAVED. Settings were stored but local refresh failed. Reopen Settings."
+                : outcome.NoCommitConfirmed ? "Settings were not saved; no commit was made."
+                : "Settings save is unconfirmed. Refresh and verify before retrying.", NoCommitConfirmed = !committed && outcome.NoCommitConfirmed };
+        }
+    }
+
+    internal static IEnumerable<string> WorkbookEditKeys(IEnumerable<string> keys)
+    {
+        var selected = keys.ToHashSet(StringComparer.Ordinal);
+        if (selected.Overlaps(new[] { "discount.maxPercentCashier", "discount.maxPercentManager" }))
+            selected.UnionWith(new[] { "discount.maxPercentCashier", "discount.maxPercentManager" });
+        if (selected.Overlaps(new[] { "supplier.returnCutoffDays", "supplier.returnAlertDays" }))
+            selected.UnionWith(new[] { "supplier.returnCutoffDays", "supplier.returnAlertDays" });
+        return selected;
+    }
+
+    internal void RequireWorkbookEdit(SqliteConnection connection, SettingsEditForm? expected, IEnumerable<string> keys)
+    {
+        if (expected is null) throw new ValidationException("Preview the workbook again before applying Settings.");
+        RequireEdit(connection, expected, WorkbookEditKeys(keys));
+    }
+
+    // Preflight before icon file I/O;the final Set repeats auth+CAS under its own write transaction.
+    // This operation writes no shop data,so even a failed preflight COMMIT cannot save an icon.
+    internal ServiceResult CheckIconEdit(User? actor, SettingsEditForm? expected)
+    {
+        try
+        {
+            _db.Tx(connection =>
+            {
+                OwnerAccess.Require(_db, connection, actor);
+                RequireWriter(connection, actor, new[] { IconAssetService.Key });
+                if (expected is null) throw new ValidationException("Refresh Settings before changing the icon.");
+                RequireEdit(connection, expected, new[] { IconAssetService.Key });
+                return true;
+            });
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return new ServiceResult { Error = exception.Message, NoCommitConfirmed = true }; }
+        catch (Exception exception)
+        {
+            _log.Error("Icon edit state could not be checked.", exception);
+            return new ServiceResult { Error = "Icon settings could not be checked. Refresh before changing the icon.", NoCommitConfirmed = true };
+        }
+    }
+
+    internal bool HardwareBaselineRequired => _db.Sessions.Enabled;
+
+    // Fixed hardware record only: five values and ONE audit share the checked transaction.
+    // Printer dependencies are compared too,although this operation never writes them.
+    internal ServiceResult SaveHardwareTest(User? actor, HardwareReport report, SettingsEditForm expected)
+    {
+        var outcome = new TransactionOutcome();
+        var committed = false;
+        try
+        {
+            var values = new Dictionary<string, object?>
+            {
+                [HardwareService.SettingAt] = report.CheckedAt,
+                [HardwareService.SettingBy] = report.CheckedBy,
+                [HardwareService.SettingNote] = report.Note ?? string.Empty,
+                [HardwareService.SettingWidth] = report.CheckedWidthMm,
+                [HardwareService.SettingPassed] = string.Join(",", report.Checks.Where(c => c.Passed)
+                    .Select(c => c.Key).OrderBy(k => k, StringComparer.Ordinal))
+            };
+            var prepared = values.ToDictionary(p => p.Key, p => JsonSerializer.Serialize(p.Value), StringComparer.Ordinal);
+            var next = _db.Tx(connection =>
+            {
+                var writer = RequireWriter(connection, actor, HardwareService.EditKeys);
+                RequireEdit(connection, expected, HardwareService.EditKeys);
+                foreach (var pair in prepared)
+                    _db.Execute(connection, @"
+INSERT INTO settings(key,value,updated_at) VALUES(@key,@value,@at)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at;",
+                        new { key = pair.Key, value = pair.Value, at = Clock.Now() });
+                _audit.Record(connection, writer, Modules.Settings, "hardware_test", details: report.SummaryText);
+                var baselines = prepared.Keys.ToDictionary(k => k, k => SettingFingerprint(connection, k), StringComparer.Ordinal);
+                return expected.WithSaved(prepared, baselines, null);
+            }, outcome);
+            committed = true;
+            lock (_gate) foreach (var pair in prepared) _cache[pair.Key] = pair.Value;
+            return new ServiceResult { Ok = true, SettingsEdit = next };
+        }
+        catch (ValidationException exception)
+        {
+            return new ServiceResult { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "Hardware result saving is unconfirmed. Refresh and verify before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Hardware result saving did not finish.", exception);
+            return new ServiceResult { Error = committed ? "SAVED. Hardware result stored but local refresh failed. Reopen Hardware."
+                : outcome.NoCommitConfirmed ? "Hardware result was not saved; no commit was made."
+                : "Hardware result saving is unconfirmed. Refresh and verify before retrying.", NoCommitConfirmed = !committed && outcome.NoCommitConfirmed };
+        }
+    }
+
+    internal ServiceResult SaveRecoveryHash(User actor, string hash) =>
+        SaveRecoveryHashCore(actor, hash, null, checkedEdit: false);
+
+    internal ServiceResult SaveRecoveryHash(User actor, string hash, EditVersion? expected) =>
+        SaveRecoveryHashCore(actor, hash, expected, checkedEdit: true);
+
+    private ServiceResult SaveRecoveryHashCore(User actor, string hash, EditVersion? expected, bool checkedEdit)
+    {
+        var outcome = new TransactionOutcome();
+        RecoveryEditForm? committedForm = null;
+        try
+        {
+            var json = JsonSerializer.Serialize(hash);
+            var next = _db.Tx(connection =>
+            {
+                var owner = OwnerAccess.Require(_db, connection, actor);
+                if (checkedEdit)
+                {
+                    if (expected is null) throw new ValidationException("The recovery editor changed or was not loaded. Refresh and review.");
+                    EditConcurrency.Require(_db, connection, "recovery_word", 0, expected);
+                }
+                _db.Execute(connection, @"
+INSERT INTO settings(key, value, updated_at) VALUES(@key, @value, @at)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+                    new { key = AuthService.RecoveryWordKey, value = json, at = Clock.Now() });
+                _audit.Record(connection, owner, "Auth", "recovery_word_changed",
+                    details: hash.Length == 0 ? "back to the factory word" : "changed");
+                return CaptureRecoveryEdit(connection);
+            }, outcome);
+            committedForm = next; // Only an acknowledged Tx result can reach the cache/UI.
+            lock (_gate) { _cache[AuthService.RecoveryWordKey] = json; }
+            return RecoverySaved(next);
+        }
+        catch (Exception exception)
+        {
+            if (exception is not ValidationException) _log.Error("The recovery word save did not finish.", exception);
+            if (committedForm is not null)
+                return RecoverySaved(committedForm, "SAVED. The recovery word was stored but local refresh failed. Refresh and verify.");
+            return new ServiceResult
+            {
+                Error = !outcome.NoCommitConfirmed ? "Recovery word saving is unconfirmed. Refresh and verify before retrying."
+                    : exception is ValidationException ? exception.Message : "The recovery word was not saved; no commit was made.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed
+            };
+        }
+    }
+
+    private static ServiceResult RecoverySaved(RecoveryEditForm next, params string[] warnings) =>
+        new() { Ok = true, RecoveryEdit = next, EditVersion = next.EditVersion, Warnings = warnings };
+
+    internal ServiceResult<RecoveryEditForm> LoadRecoveryEditForm(User? actor)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                OwnerAccess.Require(_db, connection, actor);
+                return ServiceResult<RecoveryEditForm>.Success(CaptureRecoveryEdit(connection));
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<RecoveryEditForm>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The recovery word editor could not be loaded.", exception);
+            return ServiceResult<RecoveryEditForm>.Fail("The recovery word editor could not be loaded. Refresh before editing.");
+        }
+    }
+
+    private RecoveryEditForm CaptureRecoveryEdit(SqliteConnection connection)
+    {
+        var raw = _db.QuerySingle<string>(connection, "SELECT value FROM settings WHERE key=@key;", new { key = AuthService.RecoveryWordKey });
+        var hash = raw is null ? string.Empty : JsonSerializer.Deserialize<string>(raw) ?? string.Empty;
+        return new RecoveryEditForm(hash.Trim().Length == 0, EditConcurrency.Capture(_db, connection, "recovery_word", 0));
+    }
+
+    private bool IsCurrentOwner(User? actor)
+    {
+        if (actor is not { IsOwner: true, Active: true } || actor.Id <= 0) return false;
+        try
+        {
+            _db.Sessions.Require(actor);
+            using var connection = _db.Open();
+            return _db.QuerySingle<User>(connection,
+                "SELECT id, name, role, active FROM users WHERE id = @id;", new { id = actor.Id })
+                is { IsOwner: true, Active: true };
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The owner account could not be verified for pricing settings.", exception);
+            return false;
         }
     }
 
@@ -303,7 +882,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// transaction. It is internal so an arbitrary UI cannot bypass the normal permission path.
     /// </summary>
     internal ServiceResult<IReadOnlyDictionary<string, string>> PrepareBulk(
-        IReadOnlyDictionary<string, object?> values)
+        IReadOnlyDictionary<string, object?> values, SqliteConnection? connection = null)
     {
         var prepared = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -314,7 +893,11 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return ServiceResult<IReadOnlyDictionary<string, string>>.Fail($"Unknown setting '{pair.Key}'.");
             }
 
-            var refusal = Guard(pair.Key, pair.Value, values);
+            if (pair.Key == "discount.billBasis" && pair.Value is not ("profit" or "retail"))
+                return ServiceResult<IReadOnlyDictionary<string, string>>.Fail("Choose profit or retail for the bill discount basis.");
+            if (pair.Key == "discount.blockBelowCost" && pair.Value is not true)
+                return ServiceResult<IReadOnlyDictionary<string, string>>.Fail("Purchase-cost protection cannot be disabled.");
+            var refusal = Guard(pair.Key, pair.Value, values, connection);
             if (refusal is not null)
             {
                 return ServiceResult<IReadOnlyDictionary<string, string>>.Fail(refusal);
@@ -399,7 +982,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// The few keys where a wrong number breaks the shop. The screen is not the only doorway into
     /// this service, so the rule lives here (D-26: a printed receipt cannot be un-printed).
     /// </summary>
-    private string? Guard(string key, object? value, IReadOnlyDictionary<string, object?> incoming)
+    private string? Guard(string key, object? value, IReadOnlyDictionary<string, object?> incoming, SqliteConnection? connection = null)
     {
         double Other(string otherKey, double fallback)
         {
@@ -408,7 +991,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return providedNumber;
             }
 
-            return GetDouble(otherKey, fallback);
+            if (connection is null) return GetDouble(otherKey, fallback);
+            var raw = _db.QuerySingle<string>(connection, "SELECT value FROM settings WHERE key=@key;", new { key = otherKey });
+            return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var current) ? current : fallback;
         }
 
         if (key.StartsWith("labels.", StringComparison.Ordinal))
@@ -564,6 +1149,13 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                     ? null
                     : "The sign-out time must be 1, 2, 4, 6 or 12 hours (or 0 for the 12-hour limit only).";
 
+            // Startup and close (Portion 16). Three words only: anything else would silently become
+            // manual on read, and a mode that silently changes itself is worse than a refusal.
+            case "startup.mode":
+                return TextValue(value) is "manual" or "auto" or "protected"
+                    ? null
+                    : "The startup mode must be manual, auto or protected.";
+
             default:
                 return null;
         }
@@ -677,9 +1269,6 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("store.footerNote", "Thank you for your visit.");
         Text("store.terms", "Medicines are returnable within 7 days with the original receipt.");
         Text("brand.appName", "Area11");
-        Text("brand.shortName", "A11");
-        Text("brand.logoDataUrl", string.Empty);
-        Text("brand.primaryColor", "#0e7490");
 
         // ---- Billing and numbering (Spec 12.5.12) ----
         Text("bill.purchasePrefix", "PINV-");
@@ -707,10 +1296,11 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Number("tax.percent", 0);
         Text("tax.label", "Sales Tax");
 
-        // ---- Discount (27-Oct owner decision: always full retail/selling price) ----
+        // ---- Discount (D-107: future profit default, owner-selectable retail, per-person caps) ----
         Flag("discount.enabled", true);
-        // Legacy key retained for old databases; the 27-Oct owner rule always discounts full retail.
-        Text("discount.mode", "retail");
+        // Retired keys retained for old databases/tools; active allowances live per person.
+        Text("discount.mode", "retail"); // Retired legacy key, not the active basis.
+        Text("discount.billBasis", "profit");
         Number("discount.maxPercentCashier", 5);
         Number("discount.maxPercentManager", 20);
         Flag("discount.blockBelowCost", true);
@@ -734,14 +1324,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 
         // ---- Receipt layout (the printer itself is declared once, at the top of this method) ----
         Text("receipt.datePosition", "top");
-        Flag("receipt.showOriginalPrice", true);
         Flag("receipt.showDiscount", true);
-        Flag("receipt.showSavings", false);
-        Flag("receipt.showCostColumns", false);
-
-        // ---- Payments ----
-        Raw("payment.methods", "[\"cash\",\"credit\"]");
-        Text("payment.default", "cash");
 
         // ---- Stock ----
         // Both legacy keys stay readable so an old database needs no destructive migration. D-93 removed
@@ -750,9 +1333,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Flag("stock.warnNegative", true);
 
         // ---- Returns (U-28, D-02) ----
-        Flag("returns.requireInvoice", true);
         Number("returns.maxDays", 0);
-        Flag("returns.cashierRestockToShelf", false);
 
         // ---- Credit ----
         Flag("credit.blockOverLimit", false);
@@ -762,10 +1343,16 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Number("security.pinLength", 4);
         Number("security.autoLockMinutes", 15);
         Number("security.sessionHours", 12);
-        Flag("security.requireLogin", true);
+        // The "forgot password" door (Phase 2, owner's word): empty means the factory word
+        // ("area11") signs the owner in; otherwise this holds the hash of the owner's own word.
+        // Locked out of the workbook - a hash must never travel in a spreadsheet.
+        Text("security.recoveryWordHash", string.Empty);
 
         // ---- Backup (F-36) ----
-        Flag("backup.autoEnabled", false);
+        // On since v0.63.0 (owner's word, Nov 2026: data loss is the biggest fear). A new shop is
+        // protected from its first day; an old shop is switched on by migration 032; the Backup
+        // page keeps its one-tick switch for any shop that wants it off.
+        Flag("backup.autoEnabled", true);
         Number("backup.everyHours", 24);
         Number("backup.keep", 7);
         // Bookkeeping for the daily backup: when it last ran and which file it made. Kept out of the
@@ -783,7 +1370,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("sync.shopId", "shop-1");
         Text("sync.status", "not_configured");
         Text("sync.lastSyncAt", string.Empty);
-        // Safe Phase 1 default: no background timer until the separately approved Phase 7 enables it.
+        Text("sync.lastError", string.Empty);
+        // Portion 15 is the separately approved Phase 7: the background timer is now allowed, and it
+        // stays off until the owner ticks it. Minutes are validated (whole, 5 to 1440) on the save path.
         Flag("sync.automaticEnabled", false);
         Number("sync.automaticMinutes", 15);
 
@@ -791,14 +1380,6 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Flag("whatsapp.preparePdf", true);
         Text("whatsapp.exportDirectory", string.Empty);
         Flag("profit.showMargins", true);
-
-        // ---- Menu (D-51) ----
-        // The folded groups, by key ("stock", "money" ...). A menu fold is a preference, not a
-        // business fact, so it is stored beside the settings but kept out of the black box (see
-        // SetUiOnly below) - a busy day must not bury a real change under a hundred menu clicks.
-        Raw("menu.collapsedGroups", "[]");
-        // The owner's tick: keep every group open and take the folding away altogether.
-        Flag("menu.pinnedOpen", false);
 
         // ---- Session and the drawer (v0.35.0, D-92) ----
         // How long the counter may stand untouched before the person is signed out (hours; 0 = only
@@ -810,15 +1391,25 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("session.handoverAt", string.Empty);
         Text("session.handoverBy", string.Empty);
 
+        // ---- Startup and close (Portion 16): manual starts and closes by hand; auto starts with
+        // Windows; protected also asks for the password on every close. Manual by default: the
+        // shop must opt into auto-start and protection on purpose.
+        Text("startup.mode", "manual");
+
+        // ---- Screen lockdown (owner's word, Nov 2026): off until the owner opts in; session.*
+        // is the run's own silent telemetry (kill detection), never audited per write.
+        Flag("lockdown.focusGuard", false);
+        Text("session.lastUser", string.Empty);
+        Text("session.lastStart", string.Empty);
+        Text("session.lastSeen", string.Empty);
+        Flag("session.cleanExit", true);
+
         // ---- Application section labels (E-12/S-05) ----
         // One catalog supplies the defaults, the editor, the Core guard and the WPF resources.
         foreach (var label in AppLabelService.Definitions)
         {
             Text(label.SettingKey, label.DefaultText);
         }
-
-        // ---- Owner ----
-        Text("owner.name", "Owner");
 
         return map;
     }

@@ -36,6 +36,7 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     private string _itemsText = "0";
     private string _salesText = "Rs 0";
     private string _discountText = "Rs 0";
+    private string _extraDiscountText = "Rs 0";
     private string _averageBillText = "Rs 0";
     private string _cashText = "Rs 0";
     private string _creditText = "Rs 0";
@@ -62,6 +63,9 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
         Month30Command = new RelayCommand(() => Select(ReportRange.Last30));
         MonthCommand = new RelayCommand(() => Select(ReportRange.ThisMonth));
         RefreshCommand = new RelayCommand(Load);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
+        PrintCommand = new RelayCommand(PrintReport);
+        WhatsAppCommand = new RelayCommand(SendOnWhatsApp);
 
         Load();
     }
@@ -76,6 +80,8 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<ReportDeadRow> DeadStock { get; } = new();
 
+    public RelayCommand PrintWindowsCommand { get; }
+
     public RelayCommand TodayCommand { get; }
 
     public RelayCommand WeekCommand { get; }
@@ -85,6 +91,12 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     public RelayCommand MonthCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
+
+    /// <summary>Portion 11: the open period as a printed sales report.</summary>
+    public RelayCommand PrintCommand { get; }
+
+    /// <summary>Portion 12: the open period as WhatsApp text plus a PDF the owner attaches by hand.</summary>
+    public RelayCommand WhatsAppCommand { get; }
 
     public string PeriodLabel
     {
@@ -135,6 +147,7 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _salesText, value);
     }
 
+    public string ExtraDiscountText { get => _extraDiscountText; private set => SetProperty(ref _extraDiscountText, value); }
     public string DiscountText
     {
         get => _discountText;
@@ -228,10 +241,39 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     /// <summary>Dashboard cards always mean today, even when this page was previously on another range.</summary>
     public void ShowToday() => Select(ReportRange.Today);
 
+    private void PrintWindows()
+    {
+        var printed = WindowsExternalDocumentDoor.Sales(_services, _user);
+        IsStatusError = !printed.Ok;
+        StatusText = WindowsDocumentPrinter.ResultMessage(printed);
+    }
+
     private void Select(ReportRange range)
     {
         _range = range;
         Load();
+    }
+
+    /// <summary>
+    /// External paper has its own explicit period and allowlisted data. Internal report numbers
+    /// remain on the screen behind the existing owner-delegated permission gate.
+    /// </summary>
+    private void PrintReport()
+    {
+        var result = ExternalDocumentDoor.Sales(_services, _user, share: false);
+        IsStatusError = !result.Ok;
+        StatusText = result.Message;
+    }
+
+    /// <summary>
+    /// The external sales summary: new period/warning, separate data, same safe text and PDF.
+    /// This does not serialize the internal report, even for the owner.
+    /// </summary>
+    private void SendOnWhatsApp()
+    {
+        var result = ExternalDocumentDoor.Sales(_services, _user, share: true);
+        IsStatusError = !result.Ok;
+        StatusText = result.Message;
     }
 
     private void Load()
@@ -268,6 +310,7 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
         ItemsText = value.Totals.ItemsText;
         SalesText = value.Totals.SalesText;
         DiscountText = value.Totals.DiscountText;
+        ExtraDiscountText = value.Totals.ExtraDiscountText;
         AverageBillText = value.Totals.AverageBillText;
         CashText = value.Totals.CashText;
         CreditText = value.Totals.CreditText;

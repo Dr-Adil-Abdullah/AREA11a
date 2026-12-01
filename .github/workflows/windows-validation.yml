@@ -1,0 +1,106 @@
+name: Windows validation
+
+# Validation only: no installer, application launch, deployment or shop credentials.
+# Keep push scope on the Arena working branch, not other owner branches.
+on:
+  push:
+    branches: [arena/b4b7bf7b-area11a]
+    paths:
+      - '.github/workflows/windows-validation.yml'
+      - 'Area11.sln'
+      - 'dotnet/**'
+      - 'tools/check_repo.py'
+      - 'tools/build_rules_matrix.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Release build and synthetic tests
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install repository check dependencies
+        run: python -m pip install tree-sitter tree-sitter-c-sharp markdown
+      - name: Repository checks
+        shell: pwsh
+        run: |
+          python tools/check_repo.py 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error::$message"
+            }
+            exit $code
+          }
+          python tools/build_rules_matrix.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Restore solution
+        shell: pwsh
+        run: |
+          dotnet restore Area11.sln 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error::$message"
+            }
+            exit $code
+          }
+      - name: Build Core, Tests and Desktop in Release
+        shell: pwsh
+        run: |
+          dotnet build Area11.sln --no-restore -c Release 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 8 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
+      - name: Test synthetic databases only
+        shell: pwsh
+        run: |
+          dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 20 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
+      - name: WPF page renderer smoke (no printer, dialog or shop database)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release 2>&1 | Tee-Object -Variable report
+          $code = $LASTEXITCODE
+          $report | Select-Object -Last 16 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            if ($code -ne 0) { Write-Host "::error::$message" }
+            else { Write-Host "::notice::$message" }
+          }
+          exit $code
+      - name: Retain test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-validation-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 14

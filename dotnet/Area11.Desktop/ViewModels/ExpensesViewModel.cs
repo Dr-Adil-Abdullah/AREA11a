@@ -28,6 +28,8 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
 
     private readonly AppServices _services;
     private readonly User _user;
+    private readonly PostingAttemptGuard _posting = new();
+    private bool _postingInProgress;
 
     private string _title = string.Empty;
     private string _amountText = string.Empty;
@@ -45,6 +47,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     private string _stockPreview = string.Empty;
     private Product? _selectedProduct;
     private BatchRow? _selectedBatch;
+    private CashOutRow? _selectedRow;
 
     private string _todayText = "Rs 0";
     private string _statusText = "Type what was spent, or what the owner took, then press Save.";
@@ -58,10 +61,13 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Expense, saveWithParent: true);
         DocEditor.LoadNew();
 
+        ManageCategoriesCommand = new RelayCommand(ManageCategories);
         SaveExpenseCommand = new RelayCommand(SaveExpense);
         SaveDrawingCommand = new RelayCommand(SaveDrawing);
         SearchCommand = new RelayCommand(Search);
         RefreshCommand = new RelayCommand(Load);
+        PrintWindowsCommand = new RelayCommand(PrintWindows);
+        PrintVoucherCommand = new RelayCommand(PrintVoucher);
 
         Load();
     }
@@ -72,10 +78,14 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<BatchRow> Batches { get; } = new();
 
-    /// <summary>The eight categories the shop actually uses; "Other" is last so nothing is ever blocked.</summary>
-    public IReadOnlyList<CategoryOption> Categories { get; } = ExpenseService.Categories
-        .Select(key => new CategoryOption(key, ExpenseService.CategoryLabel(key)))
-        .ToList();
+    /// <summary>The shop's own list (running costs, then stock goods); reloaded on every Load.</summary>
+    public ObservableCollection<CategoryOption> Categories { get; } = new();
+
+    public bool CanManageCategories => _user.IsOwner;
+
+    public RelayCommand PrintWindowsCommand { get; }
+
+    public RelayCommand ManageCategoriesCommand { get; }
 
     public IReadOnlyList<string> DrawingKinds { get; } = new[] { "Cash", "Goods" };
 
@@ -91,6 +101,59 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     public RelayCommand SearchCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
+
+    /// <summary>Portion 11: the picked entry as a printed voucher for the file.</summary>
+    public RelayCommand PrintVoucherCommand { get; }
+
+    /// <summary>The entry picked in the "what went out" list; null until the owner picks one.</summary>
+    public CashOutRow? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (SetProperty(ref _selectedRow, value))
+            {
+                OnPropertyChanged(nameof(CanPrintVoucher));
+            }
+        }
+    }
+
+    public bool CanPrintVoucher => SelectedRow is not null;
+
+    /// <summary>
+    /// The picked entry on paper - an expense voucher or an owner-drawing slip. The paper is read
+    /// back from the database, so it always matches the black box, and printing changes nothing.
+    /// </summary>
+    private void PrintWindows()
+    {
+        if (SelectedRow is not { } row) { SetStatus("Pick a saved entry first.", true); return; }
+        var kind = row.Kind;
+        var id = row.Id;
+        var printed = WindowsDocumentPrinter.PrintSingle(_services,
+            () => _services.CashOut.BuildVoucherDocument(kind, id, _user));
+        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+    }
+
+    private void PrintVoucher()
+    {
+        if (SelectedRow is null)
+        {
+            SetStatus("Pick an entry in the list first.", true);
+            return;
+        }
+
+        var document = _services.CashOut.BuildVoucherDocument(SelectedRow.Kind, SelectedRow.Id, _user);
+        if (!document.Ok || document.Value is null)
+        {
+            SetStatus(document.Error ?? "The voucher could not be prepared.", true);
+            return;
+        }
+
+        var printed = _services.Printer.Print(document.Value);
+        SetStatus(printed.Ok
+            ? "Voucher sent to the printer."
+            : "The printer did not answer: " + printed.Error, !printed.Ok);
+    }
 
     /// <summary>Recording an expense is money going out of the till, so it needs the Cash permission.</summary>
     public bool CanRecord => _services.Permissions.Can(_user, Modules.Cash);
@@ -108,6 +171,35 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
     {
         get => _category;
         set => SetProperty(ref _category, value);
+    }
+
+    private void ManageCategories()
+    {
+        if (!CanManageCategories)
+        {
+            return;
+        }
+
+        ExpenseCategoryWindowDoor.Show(_services, _user);
+        RefreshCategories();
+    }
+
+    private void RefreshCategories()
+    {
+        var keep = Category?.Key ?? "other";
+        Categories.Clear();
+
+        foreach (var row in _services.ExpenseCategories.List())
+        {
+            Categories.Add(new CategoryOption(
+                row.Name, ExpenseCategoryService.Label(row.Name) + " (" + row.TypeLabel + ")"));
+        }
+
+        Category = Categories.FirstOrDefault(item =>
+                string.Equals(item.Key, keep, StringComparison.OrdinalIgnoreCase))
+            ?? Categories.FirstOrDefault(item => item.Key == "other")
+            ?? Categories.FirstOrDefault()
+            ?? new CategoryOption("other", "Other");
     }
 
     public string Title
@@ -240,14 +332,16 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        RefreshCategories();
+        SelectedRow = null;
         Rows.Clear();
 
-        foreach (var row in _services.CashOut.List())
+        foreach (var row in _services.CashOut.List(_user))
         {
             Rows.Add(row);
         }
 
-        var today = _services.CashOut.Today();
+        var today = _services.CashOut.Today(_user);
         TodayText = "Today: " + today.CashOutLabel + " out of the drawer (shop " + today.ExpenseLabel
                     + ", owner cash " + today.DrawingLabel + ") · goods taken at cost " + today.GoodsLabel
                     + " · " + today.Entries + " entr" + (today.Entries == 1 ? "y" : "ies");
@@ -257,7 +351,9 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(IsOwner));
     }
 
-    private void SaveExpense()
+    private void SaveExpense() => RunPosting(SaveExpenseOnce);
+
+    private void SaveExpenseOnce()
     {
         if (!Money.TryParse(AmountText, out var rupees) || rupees <= 0)
         {
@@ -276,22 +372,27 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
 
         var result = _services.CashOut.AddExpense(_user, input);
 
-        if (!result.Ok || result.Value is null)
+        if (!result.Ok)
         {
+            _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The expense could not be saved.", true);
             return;
         }
 
+        _posting.AcknowledgeCommit();
+        if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
 
         Title = string.Empty;
         AmountText = string.Empty;
         ExpenseNote = string.Empty;
         DocEditor.LoadNew();
+        if (!DocEditor.LoadedSuccessfully) throw new InvalidOperationException("Saved expense editor could not reset.");
 
         Load();
 
-        var message = Category.Label + " " + Money.Format(saved.AmountPaisa) + " recorded.";
+        _posting.CompleteReset();
+        var message = "SAVED. " + Category.Label + " " + Money.Format(saved.AmountPaisa) + " recorded.";
         SetStatus(saved.HasWarning ? message + " " + saved.WarningText : message, saved.HasWarning);
     }
 
@@ -306,7 +407,9 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         SaveGoodsDrawing();
     }
 
-    private void SaveCashDrawing()
+    private void SaveCashDrawing() => RunPosting(SaveCashDrawingOnce);
+
+    private void SaveCashDrawingOnce()
     {
         if (!Money.TryParse(DrawingAmountText, out var rupees) || rupees <= 0)
         {
@@ -321,23 +424,29 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             Note = DrawingNote
         });
 
-        if (!result.Ok || result.Value is null)
+        if (!result.Ok)
         {
+            _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The drawing could not be saved.", true);
             return;
         }
 
+        _posting.AcknowledgeCommit();
+        if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
         DrawingAmountText = string.Empty;
         DrawingNote = string.Empty;
 
         Load();
 
-        var message = "Owner took " + Money.Format(saved.AmountPaisa) + " cash.";
+        _posting.CompleteReset();
+        var message = "SAVED. Owner took " + saved.AmountLabel + " cash.";
         SetStatus(saved.HasWarning ? message + " " + saved.WarningText : message, saved.HasWarning);
     }
 
-    private void SaveGoodsDrawing()
+    private void SaveGoodsDrawing() => RunPosting(SaveGoodsDrawingOnce);
+
+    private void SaveGoodsDrawingOnce()
     {
         if (SelectedProduct is null)
         {
@@ -363,12 +472,15 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             Note = DrawingNote
         });
 
-        if (!result.Ok || result.Value is null)
+        if (!result.Ok)
         {
+            _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The drawing could not be saved.", true);
             return;
         }
 
+        _posting.AcknowledgeCommit();
+        if (result.Value is null) throw new InvalidOperationException("Acknowledged entry has no result.");
         var saved = result.Value;
         QtyText = string.Empty;
         DrawingNote = string.Empty;
@@ -376,15 +488,16 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         Load();
         LoadBatches();
 
-        var message = "Owner took " + Qty.Format(saved.QtyBase) + " of " + name + ", valued at cost "
-                      + Money.Format(saved.AmountPaisa) + ".";
+        _posting.CompleteReset();
+        var message = "SAVED. Owner took " + Qty.Format(saved.QtyBase) + " of " + name + ", valued at cost "
+                      + saved.AmountLabel + ".";
 
         SetStatus(saved.HasWarning ? message + " " + saved.WarningText : message, saved.HasWarning);
     }
 
     private void Search()
     {
-        var result = _services.Products.Search(SearchText);
+        var result = _services.Products.Search(_user, SearchText, purpose: ProductReadPurpose.Expense);
 
         Results.Clear();
 
@@ -415,7 +528,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Stock.Batches(SelectedProduct.Id);
+        var result = _services.Stock.Batches(_user, SelectedProduct.Id, ProductReadPurpose.Expense);
 
         if (result.Ok && result.Value is not null)
         {
@@ -431,7 +544,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         RefreshPreview();
     }
 
-    /// <summary>Shows what will be recorded before the button is pressed. Pure arithmetic.</summary>
+    /// <summary>Reads fresh authorized inputs for the preview; writes nothing.</summary>
     private void RefreshPreview()
     {
         if (SelectedProduct is null)
@@ -441,27 +554,60 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var perUnit = Packs.PerUnit(SelectedProduct.BoxStrips, SelectedProduct.StripTablets, Unit);
-
+        var prepared = _services.Stock.PrepareBatchCost(_user, SelectedProduct.Id, SelectedBatch?.Id,
+            ProductReadPurpose.Expense);
+        if (!prepared.Ok || prepared.Value is null)
+        {
+            ValuePreview = "hidden";
+            StockPreview = prepared.Error ?? "Refresh and select the medicine and batch again.";
+            return;
+        }
+        var fresh = prepared.Value;
+        var perUnit = Packs.PerUnit(fresh.BoxStrips, fresh.StripTablets, Unit);
         Qty.TryParse(QtyText, out var qty);
         var qtyBase = Calc.ToBase(qty, perUnit);
-
-        var cost = SelectedBatch is not null && SelectedBatch.CostPaisa > 0
-            ? SelectedBatch.CostPaisa
-            : SelectedProduct.CostPaisa;
+        var cost = fresh.CostPaisa;
 
         ValuePreview = Money.Format(Calc.Round(qtyBase * cost)) + " at cost";
 
         StockPreview = SelectedBatch is null
             ? "No batch on this medicine."
-            : "Batch " + SelectedBatch.BatchNo + ": " + Qty.Format(SelectedBatch.QtyBase) + " now -> "
-              + Qty.Format(SelectedBatch.QtyBase - qtyBase) + " after";
+            : "Batch " + SelectedBatch.BatchNo + ": " + Qty.Format(fresh.QtyBase) + " now -> "
+              + Qty.Format(fresh.QtyBase - qtyBase) + " after";
 
-        var willGoMinus = SelectedBatch is not null && SelectedBatch.QtyBase - qtyBase < 0;
+        var willGoMinus = SelectedBatch is not null && fresh.QtyBase - qtyBase < 0;
 
         if (willGoMinus)
         {
             StockPreview += "  (NOT ALLOWED - reduce the quantity or count/receive stock first)";
+        }
+    }
+
+    private void RunPosting(Action action)
+    {
+        if (_postingInProgress) return;
+        if (!_posting.TryBegin())
+        {
+            SetStatus(_posting.WasAcknowledged
+                ? "SAVED. The earlier entry could not finish resetting. Do not post it again; verify history, then reopen the page."
+                : "The earlier posting outcome is unconfirmed. Verify history before retrying; reopen the page only after verification.", true);
+            return;
+        }
+        _postingInProgress = true;
+        try { action(); }
+        catch (Exception exception)
+        {
+            _posting.ObserveException();
+            _services.Log.Error("Posting or its result cleanup failed; verify history before reuse.", exception);
+            SetStatus(_posting.WasAcknowledged
+                ? "SAVED. The entry was stored, but its page could not finish. Do not post it again; verify history, then reopen the page."
+                : "The posting outcome could not be confirmed. Check history before retrying; do not create another copy.", true);
+        }
+        finally
+        {
+            // A normal validation return before any service call is safe, not an unknown commit.
+            if (_posting.InFlight) _posting.CancelBeforeWrite();
+            _postingInProgress = false;
         }
     }
 

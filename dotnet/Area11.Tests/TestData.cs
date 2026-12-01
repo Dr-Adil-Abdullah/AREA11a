@@ -13,6 +13,14 @@ internal static class TestData
 {
     public static readonly User Owner = new() { Id = 1, Name = "Owner", Role = "owner" };
 
+    /// <summary>
+    /// The name the seed gives the owner-role account (SeedService + migration 033). Tests that read
+    /// a name back through the users table (shifts, expenses, stock history, alerts, shift report)
+    /// must expect THIS, not the fixture above: the fixture is only the actor passed in, while those
+    /// services resolve the stored name by id.
+    /// </summary>
+    public const string SeedOwnerName = "admin";
+
     /// <summary>Adds a medicine that has stock sitting on one batch (expiry far away).</summary>
     public static int AddProduct(
         TestDatabase test,
@@ -95,11 +103,23 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
         return new User { Id = id, Name = char.ToUpperInvariant(role[0]) + role[1..], Role = role };
     }
 
+    /// <summary>Test-only direct seeding/corruption, not a production settings authorization door.</summary>
+    public static void SeedRawSetting(TestDatabase test, string key, object? value)
+    {
+        test.Database.Tx(c =>
+        {
+            var changed = test.Database.Execute(c, "UPDATE settings SET value=@value WHERE key=@key;",
+                new { key, value = System.Text.Json.JsonSerializer.Serialize(value) });
+            if (changed != 1) throw new InvalidOperationException("A synthetic setting fixture key was not found.");
+        });
+        test.Settings.Reload();
+    }
+
     /// <summary>A cashier: makes bills, cannot take money out of the shop.</summary>
     public static User Cashier(TestDatabase test) => AddUser(test, "cashier");
 
     public static PurchaseService Purchases(TestDatabase test) =>
-        new(test.Database, test.Audit, new NumberingService(test.Settings),
+        new(test.Database, test.Audit, new NumberingService(test.Settings), test.Settings,
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     /// <summary>
@@ -122,11 +142,11 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
 
     /// <summary>Reports (F-34). One factory, so a constructor change breaks in one place.</summary>
     public static ReportService Reports(TestDatabase test) =>
-        new(test.Database, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+        new(test.Database, test.Settings, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     /// <summary>The reading side of the black box (F-35). One factory, one constructor change.</summary>
     public static AuditHistoryService AuditHistory(TestDatabase test) =>
-        new(test.Database, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+        new(test.Database, new PermissionService(test.Database, test.Log, test.Audit), test.Log, test.Settings);
 
     /// <summary>Customers and suppliers (D-50 added the "new customer" form, so the service is used).</summary>
     public static PartnerService Partners(TestDatabase test) =>
@@ -155,7 +175,9 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
     {
         var shifts = Shifts(test);
 
-        if (shifts.Current() is null)
+        var page = shifts.Page(Owner);
+        if (!page.Ok || page.Value is null) throw new InvalidOperationException(page.Error);
+        if (page.Value.Current is null)
         {
             shifts.Open(Owner, 0, "test");
         }
@@ -190,7 +212,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
         new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     public static ReturnReceiptService ReturnReceipts(TestDatabase test) =>
-        new(test.Database, test.Settings, test.Log);
+        new(test.Database, test.Settings, test.Log, Permissions(test));
 
     public static ProvisionalReturnService Provisionals(TestDatabase test) =>
         new(test.Database, test.Audit, new NumberingService(test.Settings),

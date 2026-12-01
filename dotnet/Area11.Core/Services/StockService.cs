@@ -58,11 +58,15 @@ public sealed class StockService
     }
 
     /// <summary>The live batches of one medicine, oldest expiry first - where the medicine actually is.</summary>
-    public ServiceResult<List<BatchRow>> Batches(int productId)
+    public ServiceResult<List<BatchRow>> Batches(User? user, int productId,
+        ProductReadPurpose purpose = ProductReadPurpose.WriteOff)
     {
         try
         {
             using var connection = _db.Open();
+            RequireBatchPurpose(purpose);
+            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, purpose);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
 
             var rows = _db.Query<BatchRow>(connection, @"
 SELECT b.id AS id, b.product_id AS productId, b.batch_no AS batchNo, b.expiry_date AS expiryDate,
@@ -80,9 +84,15 @@ ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b
             foreach (var row in rows)
             {
                 row.Levels = levels;
+                row.CostKnown = canSeeCost;
+                if (!canSeeCost) row.CostPaisa = 0;
             }
 
             return ServiceResult<List<BatchRow>>.Success(rows);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<BatchRow>>.Fail(exception.Message);
         }
         catch (Exception exception)
         {
@@ -91,37 +101,108 @@ ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b
         }
     }
 
+    /// <summary>
+    /// Fresh read-only cost preparation for a selected batch. Denial is not a zero-valued quote.
+    /// Existing posting fallback (positive batch cost, otherwise product cost) is retained.
+    /// This does not authorize a subsequent write or revoke previously prepared objects.
+    /// </summary>
+    public ServiceResult<BatchCostPreparation> PrepareBatchCost(User? user, int productId, int? batchId,
+        ProductReadPurpose purpose)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            RequireBatchPurpose(purpose);
+            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, purpose);
+            ProductReadAccess.RequirePreparationCost(reader, purpose, _permissions, _settings);
+            var product = _db.QuerySingle<ProductRow>(connection, @"
+SELECT id, name, base_unit AS baseUnit, box_strips AS boxStrips, strip_tablets AS stripTablets,
+       cost_paisa AS costPaisa, retail_paisa AS retailPaisa
+FROM products WHERE id = @id AND active = 1;", new { id = productId })
+                ?? throw new ValidationException("That medicine is no longer active. Refresh and select it again.");
+            var batch = _db.QuerySingle<BatchDbRow>(connection, @"
+SELECT id, batch_no AS batchNo, qty_base AS qtyBase, cost_paisa AS costPaisa, expiry_date AS expiryDate
+FROM batches
+WHERE product_id = @productId AND active = 1 AND (@batchId IS NULL OR id = @batchId)
+ORDER BY id LIMIT 1;", new { productId, batchId });
+            if (batchId is not null && batch is null)
+                throw new ValidationException("That batch is no longer active for this medicine. Refresh and select it again.");
+            if (batchId is null && (batch is not null || purpose == ProductReadPurpose.SupplierReturn))
+                throw new ValidationException("Choose a current batch before preparing its cost.");
+            return ServiceResult<BatchCostPreparation>.Success(new BatchCostPreparation
+            {
+                ProductId = product.Id, ProductName = product.Name,
+                BatchId = batch?.Id, BatchNo = batch?.BatchNo,
+                QtyBase = batch?.QtyBase ?? 0,
+                CostPaisa = batch is not null && batch.CostPaisa > 0 ? batch.CostPaisa : product.CostPaisa,
+                BaseUnit = product.BaseUnit, BoxStrips = product.BoxStrips, StripTablets = product.StripTablets
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<BatchCostPreparation>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The batch cost could not be prepared.", exception);
+            return ServiceResult<BatchCostPreparation>.Fail("The batch cost could not be prepared. Refresh and try again.");
+        }
+    }
+
+    private static void RequireBatchPurpose(ProductReadPurpose purpose)
+    {
+        if (purpose is not (ProductReadPurpose.WriteOff or ProductReadPurpose.Expense or ProductReadPurpose.SupplierReturn))
+            throw new ValidationException("Choose a supported batch reading workflow.");
+    }
+
     /// <summary>Writes the goods off (or corrects the count). Owner or manager only (19.1).</summary>
     public ServiceResult<WriteOffResult> WriteOff(WriteOffInput input, User user)
     {
+        var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Stock))
         {
-            return ServiceResult<WriteOffResult>.Fail("You do not have permission to change stock.");
+            return new ServiceResult<WriteOffResult> { Error = "You do not have permission to change stock.", NoCommitConfirmed = true };
         }
 
         try
         {
-            return _db.Tx(connection => Save(connection, input, user));
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Stock);
+                var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                var result = Save(connection, input, user);
+                if (result.Value is { } value)
+                {
+                    value.CostKnown = canSeeCost;
+                    if (!canSeeCost) value.LossPaisa = 0;
+                }
+                return result;
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<WriteOffResult>.Fail(exception.Message);
+            return new ServiceResult<WriteOffResult> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The write-off could not be saved.", exception);
-            return ServiceResult<WriteOffResult>.Fail("The write-off could not be saved. Nothing was changed.");
+            return new ServiceResult<WriteOffResult> { Error = outcome.NoCommitConfirmed
+                ? "The stock entry was not applied; no commit was made."
+                : "The stock posting outcome could not be confirmed. Check its history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
     /// <summary>The write-off history, newest first - which goods went where, and at what cost.</summary>
-    public List<WriteOffRow> History(int limit = 200)
+    public List<WriteOffRow> History(User? user, int limit = 200)
     {
         try
         {
             using var connection = _db.Open();
 
-            return _db.Query<WriteOffRow>(connection, @"
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Stock);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+            var rows = _db.Query<WriteOffRow>(connection, @"
 SELECT a.id AS id, a.date AS date, p.name AS productName, b.batch_no AS batchNo,
        b.expiry_date AS expiryDate, a.direction AS direction, a.qty_base AS qtyBase,
        a.qty_entered AS qtyEntered, a.unit_entered AS unitEntered, a.value_paisa AS valuePaisa,
@@ -132,7 +213,14 @@ LEFT JOIN batches b ON b.id = a.batch_id
 LEFT JOIN users u ON u.id = a.user_id
 ORDER BY a.id DESC
 LIMIT @limit;", new { limit = Math.Clamp(limit, 1, 1000) });
+            foreach (var row in rows)
+            {
+                row.CostKnown = canSeeCost;
+                if (!canSeeCost) row.ValuePaisa = 0;
+            }
+            return rows;
         }
+        catch (ValidationException) { return new List<WriteOffRow>(); }
         catch (Exception exception)
         {
             _log.Error("The write-off history could not be read.", exception);
@@ -141,21 +229,24 @@ LIMIT @limit;", new { limit = Math.Clamp(limit, 1, 1000) });
     }
 
     /// <summary>Money written off since midnight - the number the owner checks before closing.</summary>
-    public long LossTodayPaisa()
+    public long? LossTodayPaisa(User? user)
     {
         try
         {
             using var connection = _db.Open();
 
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Stock);
+            if (!CostPolicy.CanSee(_permissions, _settings, reader)) return null;
             return Convert.ToInt64(_db.Scalar(connection, @"
 SELECT IFNULL(SUM(CASE WHEN direction = 'out' THEN value_paisa ELSE -value_paisa END), 0)
 FROM stock_adjustments
 WHERE date >= date('now', 'localtime') || ' 00:00:00';") ?? 0L);
         }
+        catch (ValidationException) { return null; }
         catch (Exception exception)
         {
             _log.Error("Today's write-off value could not be read.", exception);
-            return 0L;
+            return null;
         }
     }
 
@@ -314,19 +405,8 @@ VALUES(@date, @productId, @batchId, @direction, @qtyBase, @unit, @qtyEntered,
 
     // ------------------------------------------------------------------ helpers
 
-    private static double PerUnit(ProductRow product, string? unit)
-    {
-        var word = (unit ?? string.Empty).Trim().ToLowerInvariant();
-        var perStrip = Math.Max(1, product.StripTablets);
-        var perBox = Math.Max(1, product.BoxStrips) * perStrip;
-
-        return word switch
-        {
-            "box" => product.BoxStrips > 0 ? perBox : 1,
-            "strip" => product.StripTablets > 0 ? perStrip : 1,
-            _ => 1
-        };
-    }
+    private static double PerUnit(ProductRow product, string? unit) =>
+        Packs.PerUnit(product.BoxStrips, product.StripTablets, unit);
 
     private static string ReasonLabel(string reason) => reason switch
     {

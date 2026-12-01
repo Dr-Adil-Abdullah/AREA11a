@@ -24,10 +24,17 @@ public sealed class PartnerService
     private PhotoService Photos() =>
         new(_db, _audit, new PermissionService(_db, _log, _audit), _log, _photosFolder);
 
-    public ServiceResult<List<Customer>> GetCustomers(string? search = null)
+    public ServiceResult<List<Customer>> GetCustomers(string? search = null, User? actor = null)
     {
         try
         {
+            if (_db.Sessions.Enabled)
+            {
+                _db.Sessions.Require(actor);
+                var permissions = new PermissionService(_db, _log, _audit);
+                if (!permissions.Can(actor, Modules.Customers) && !permissions.Can(actor, Modules.Pos))
+                    throw new ValidationException("Current workflow access is required to read this list.");
+            }
             var term = (search ?? string.Empty).Trim();
 
             using var connection = _db.Open();
@@ -50,16 +57,18 @@ ORDER BY name COLLATE NOCASE;",
 
     /// <summary>
     /// A new customer with its answers and, optionally, a photo chosen on the same form. The photo
-    /// joins the gallery inside the same transaction, before the answers are validated; a failed
-    /// creation leaves neither a row nor a copied file.
+    /// joins the gallery inside the same transaction, before the answers are validated; a
+    /// confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> CreateCustomer(User actor, string name, string? phone, string category,
         IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null)
     {
+        var outcome = new TransactionOutcome();
+        ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
         var clean = (name ?? string.Empty).Trim();
         if (clean.Length < 2)
         {
-            return ServiceResult<int>.Fail("Enter the customer's name.");
+            return Refuse("Enter the customer's name.");
         }
 
         var type = (category ?? "normal").Trim().ToLowerInvariant();
@@ -79,7 +88,7 @@ ORDER BY name COLLATE NOCASE;",
                 var stagedError = Photos().ValidateSource(staged);
                 if (stagedError is not null)
                 {
-                    return ServiceResult<int>.Fail(stagedError);
+                    return Refuse(stagedError);
                 }
             }
 
@@ -98,7 +107,7 @@ LIMIT 1;",
 
                 if (!string.IsNullOrEmpty(owner))
                 {
-                    return ServiceResult<int>.Fail(
+                    return Refuse(
                         "That phone number already belongs to " + owner
                         + ". Open that customer to put the sale on their khata, or leave the phone empty.");
                 }
@@ -106,6 +115,12 @@ LIMIT 1;",
 
             var id = _db.Tx(connection =>
             {
+                // The early lookup is only a friendly preflight. Recheck after BEGIN IMMEDIATE:
+                // two pages/connections must not both pass the preflight and create the same phone.
+                if (cleanPhone is not null && _db.QuerySingle<string>(connection,
+                    "SELECT name FROM customers WHERE active=1 AND IFNULL(phone,'')=@phone LIMIT 1;",
+                    new { phone = cleanPhone }) is { } existingPhoneOwner)
+                    throw new ValidationException("That phone number already belongs to " + existingPhoneOwner + ". Open that customer or leave the phone empty.");
                 if (cleanPhone is null && NativeFieldPolicyService.IsRequired(_db, connection, "customer.phone"))
                     throw new ValidationException("Customer phone is required by the owner's field settings.");
                 _db.Execute(connection, @"
@@ -133,20 +148,24 @@ VALUES(@name, @phone, @category, 0, 0, 0, 1, 1, @at);",
                     newValue: $"{{\"name\":\"{clean}\",\"category\":\"{type}\"}}");
 
                 return newId;
-            });
+            }, outcome);
 
             return ServiceResult<int>.Success(id);
         }
         catch (ValidationException exception)
         {
-            Photos().DiscardCopy(stagedCopy);
-            return ServiceResult<int>.Fail(exception.Message);
+            PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
-            Photos().DiscardCopy(stagedCopy);
+            PhotoService.DiscardCopy(stagedCopy, outcome, _log);
             _log.Error("A customer could not be created.", exception);
-            return ServiceResult<int>.Fail("The customer could not be saved.");
+            return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "The customer was not saved. Any leftover photo copy is logged."
+                : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -163,17 +182,24 @@ VALUES(@name, @phone, @category, 0, 0, 0, 1, 1, @at);",
     ///     customers share, is the owner's business: it is saved and said out loud (U-30 spirit).
     /// </summary>
     public ServiceResult<CustomerEditResult> UpdateCustomer(User actor, CustomerEditInput input,
-        IReadOnlyDictionary<int, string?>? customValues = null)
+        IReadOnlyDictionary<int, string?>? customValues = null, EditVersion? expected = null)
     {
+        var outcome = new TransactionOutcome();
+        ServiceResult<CustomerEditResult> Refuse(string error) => new()
+        {
+            Error = outcome.NoCommitConfirmed ? error
+                : "The customer save outcome is unconfirmed. Verify the record and extra fields before retrying.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
         if (input is null)
         {
-            return ServiceResult<CustomerEditResult>.Fail("Nothing to save.");
+            return Refuse("Nothing to save.");
         }
 
         var name = (input.Name ?? string.Empty).Trim();
         if (name.Length < 2)
         {
-            return ServiceResult<CustomerEditResult>.Fail("Enter the customer's name (at least two letters).");
+            return Refuse("Enter the customer's name (at least two letters).");
         }
 
         var category = (input.Category ?? "normal").Trim().ToLowerInvariant();
@@ -186,29 +212,55 @@ VALUES(@name, @phone, @category, 0, 0, 0, 1, 1, @at);",
 
         if (input.CreditLimitPaisa is < 0)
         {
-            return ServiceResult<CustomerEditResult>.Fail("The credit limit cannot be negative. Use 0 for no limit.");
+            return Refuse("The credit limit cannot be negative. Use 0 for no limit.");
         }
 
         try
         {
             return _db.Tx(connection =>
             {
+                actor = SnapshotReadAccess.Require(_db, connection, new PermissionService(_db, _log, _audit), actor, Modules.Customers);
+                EditConcurrency.Require(_db, connection, EditConcurrency.Customer, input.Id, expected);
                 var result = SaveCustomer(connection, actor, input, name, phone, category);
                 if (!result.Ok || customValues is null) return result;
                 var custom = new CustomFieldService(_db, _audit, new PermissionService(_db, _log, _audit), _log);
                 var answers = custom.SaveValuesInTransaction(connection, actor, CustomFieldEntity.Customer, input.Id, customValues);
                 if (!answers.Ok) throw new ValidationException(answers.Error ?? "Customer extra fields could not be saved.");
                 return result;
-            });
+            }, outcome);
         }
         catch (ValidationException exception)
         {
-            return ServiceResult<CustomerEditResult>.Fail(exception.Message);
+            return Refuse(exception.Message);
         }
         catch (Exception exception)
         {
             _log.Error("The customer " + input.Id + " could not be updated.", exception);
-            return ServiceResult<CustomerEditResult>.Fail("The customer could not be saved. Nothing was changed.");
+            return Refuse("The customer could not be saved. Nothing was changed.");
+        }
+    }
+
+    public ServiceResult<RecordEditForm<Customer>> LoadCustomerEditForm(User actor, int id)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var permissions = new PermissionService(_db, _log, _audit);
+                SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Customers);
+                var record = _db.QuerySingle<Customer>(connection,
+                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active FROM customers WHERE id=@id AND active=1;", new { id });
+                if (record is null) return ServiceResult<RecordEditForm<Customer>>.Fail("That customer is no longer active. Refresh the list.");
+                var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(actor, CustomFieldEntity.Customer, id);
+                if (!extra.Ok || extra.Value is null) return ServiceResult<RecordEditForm<Customer>>.Fail(extra.Error ?? "Extra fields could not be loaded.");
+                return ServiceResult<RecordEditForm<Customer>>.Success(new RecordEditForm<Customer>
+                { Record = record, Extra = extra.Value, Version = EditConcurrency.Capture(_db, connection, EditConcurrency.Customer, id) });
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Customer editor snapshot failed.", exception);
+            return ServiceResult<RecordEditForm<Customer>>.Fail("The customer editor could not be loaded. Refresh before editing.");
         }
     }
 
@@ -220,6 +272,8 @@ VALUES(@name, @phone, @category, 0, 0, 0, 1, 1, @at);",
         string? phone,
         string category)
     {
+        // Every returned refusal below precedes the first UPDATE/audit; no parent write ran.
+        ServiceResult<CustomerEditResult> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
         // The public Customer model is reused on purpose: Dapper is happiest with a public type, and
         // there is no second row class to keep in step with the schema.
         var row = _db.QuerySingle<Customer>(connection, @"
@@ -231,14 +285,14 @@ WHERE id = @id AND active = 1;",
 
         if (row is null)
         {
-            return ServiceResult<CustomerEditResult>.Fail("That customer no longer exists - refresh the list.");
+            return Refuse("That customer no longer exists - refresh the list.");
         }
 
         // Preserve old customers who already lack a phone on an unrelated edit, but do not allow
         // an existing phone to be removed once the owner has made the field required.
         if (phone is null && !string.IsNullOrWhiteSpace(row.Phone)
             && NativeFieldPolicyService.IsRequired(_db, connection, "customer.phone"))
-            return ServiceResult<CustomerEditResult>.Fail("Customer phone is required by the owner's field settings.");
+            return Refuse("Customer phone is required by the owner's field settings.");
 
         var result = new CustomerEditResult
         {
@@ -253,7 +307,7 @@ WHERE id = @id AND active = 1;",
         {
             if (!actor.CanManage)
             {
-                return ServiceResult<CustomerEditResult>.Fail(
+                return Refuse(
                     "Only the owner or a manager can change a credit limit. Nothing was changed.");
             }
 
@@ -303,10 +357,17 @@ WHERE id = @id;",
         return ServiceResult<CustomerEditResult>.Success(result);
     }
 
-    public ServiceResult<List<Supplier>> GetSuppliers()
+    public ServiceResult<List<Supplier>> GetSuppliers(User? actor = null)
     {
         try
         {
+            if (_db.Sessions.Enabled)
+            {
+                _db.Sessions.Require(actor);
+                var permissions = new PermissionService(_db, _log, _audit);
+                if (!permissions.Can(actor, Modules.Suppliers) && !permissions.Can(actor, Modules.Purchases) && !permissions.Can(actor, Modules.Products))
+                    throw new ValidationException("Current workflow access is required to read this list.");
+            }
             using var connection = _db.Open();
             var rows = _db.Query<Supplier>(connection, @"
 SELECT id, name, agency, phone, balance_paisa, notes, active
@@ -323,21 +384,23 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
 
     /// <summary>
     /// A new supplier with its answers and, optionally, a photo chosen on the same form. The photo
-    /// joins the gallery inside the same transaction, before the answers are validated; a failed
-    /// creation leaves neither a row nor a copied file.
+    /// joins the gallery inside the same transaction, before the answers are validated; a
+    /// confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> CreateSupplier(User actor, string name, string? phone, string? agency,
         IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null)
     {
+        var outcome = new TransactionOutcome();
+        ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
         if (!actor.CanManage)
         {
-            return ServiceResult<int>.Fail("Only the owner or a manager can add suppliers.");
+            return Refuse("Only the owner or a manager can add suppliers.");
         }
 
         var clean = (name ?? string.Empty).Trim();
         if (clean.Length < 2)
         {
-            return ServiceResult<int>.Fail("Enter the supplier's name.");
+            return Refuse("Enter the supplier's name.");
         }
 
         var staged = string.IsNullOrWhiteSpace(stagedPhotoPath) ? null : stagedPhotoPath.Trim();
@@ -346,7 +409,7 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
             var stagedError = Photos().ValidateSource(staged);
             if (stagedError is not null)
             {
-                return ServiceResult<int>.Fail(stagedError);
+                return Refuse(stagedError);
             }
         }
 
@@ -384,20 +447,24 @@ VALUES(@name, @agency, @phone, 0, 1, @at);",
                     newValue: $"{{\"name\":\"{clean}\"}}");
 
                 return newId;
-            });
+            }, outcome);
 
             return ServiceResult<int>.Success(id);
         }
         catch (ValidationException exception)
         {
-            Photos().DiscardCopy(stagedCopy);
-            return ServiceResult<int>.Fail(exception.Message);
+            PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
-            Photos().DiscardCopy(stagedCopy);
+            PhotoService.DiscardCopy(stagedCopy, outcome, _log);
             _log.Error("A supplier could not be created.", exception);
-            return ServiceResult<int>.Fail("The supplier could not be saved.");
+            return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "The supplier was not saved. Any leftover photo copy is logged."
+                : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 }
