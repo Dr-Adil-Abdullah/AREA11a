@@ -457,7 +457,7 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     }
 
     private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
-        || key is "discount.billBasis" or "appearance.iconFileName" or "brand.appName" or "lockdown.focusGuard"
+        || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or "brand.appName" or "lockdown.focusGuard"
             or "startup.mode" or "discount.maxPercentCashier" or "discount.maxPercentManager" or MasterFoundationSettings.ProfitShowMargins;
 
     // Workbook applies prevalidated settings within its existing ONE transaction, never via nested Tx.
@@ -588,6 +588,11 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
         if (values.ContainsKey("appearance.iconFileName") && actor?.IsOwner != true)
         {
             return ServiceResult.Fail("Only the owner can change the application icon.");
+        }
+
+        if (values.ContainsKey("appearance.theme") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the application appearance.");
         }
 
         if (values.ContainsKey("lockdown.focusGuard") && actor?.IsOwner != true)
@@ -1005,6 +1010,11 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 
         switch (key)
         {
+            case "appearance.theme":
+                // Stored canonically: exactly one of the eight registry keys, no silent re-casing.
+                return AppThemes.IsKnownKey(TextValue(value))
+                    ? null : "Choose one of the available appearances (Marigold, Poppy, Neem or Neel; Light or Dark).";
+
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
                 return iconName.Length == 0 || (iconName.Length == 48
@@ -1261,6 +1271,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Medium and large are deliberately bounded so product grids remain usable.
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
+        // The owner-chosen appearance (v0.172.0, D-126). One of the eight AppTheme keys; the phone
+        // home is the registry in Area11.Core/Utils/AppTheme.cs. Marigold Light keeps the release look.
+        Text("appearance.theme", "marigold-light");
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

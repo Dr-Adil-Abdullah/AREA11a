@@ -1,7 +1,10 @@
 # AREA11 — مالک کے فیصلے (ایک ہی فائل میں تمام معلومات)
 
-> موجودہ اختیار/حتمی حدود: [فیصلہ۱۲۵](#decision-d-125) (تازہ ترین؛ حصہ ۵ — کارٹ مقدار کا قدم) اور اس سے پہلے [فیصلہ۱۲۴](#decision-d-124)؛واحد تازہ داخلی دروازہ [ہینڈ آف](../HANDOFF.md)۔ نیچے سابق نتائج اپنے وقت کے ہیں؛تازہ فیصلے کو ان سے منسوخ نہ سمجھیں۔
+> موجودہ اختیار/حتمی حدود: [فیصلہ۱۲۶](#decision-d-126) (تازہ ترین؛ حصہ ۶ — پوری ایپ تھیم، مالک کے انتخاب سے) اور اس سے پہلے [فیصلہ۱۲۵](#decision-d-125)؛واحد تازہ داخلی دروازہ [ہینڈ آف](../HANDOFF.md)۔ نیچے سابق نتائج اپنے وقت کے ہیں؛تازہ فیصلے کو ان سے منسوخ نہ سمجھیں۔
 
+> **⏳ PT-132 / D-126 — حصہ ۶ (پوری ایپ تھیم)، v0.172.0 Marigold؛خودکار اور static جانچ کامیاب، عملی قبولیت کھلی:** مالک کے «نیکسٹ» اور اس کے چار جوابات (چار palette + سب کا Light/Dark؛ ترجیح صرف مالک، کاروباری DB میں محفوظ؛ scope: spec جیسا + تمام گرڈ/ہیڈر/منتخب قطار تک) پر ایپلication پوری تھیم بدلتی ہے — Settings → **Appearance** میں Marigold (ڈیفالٹ/release colour)، Poppy، Neem، Neel؛ ہر ایک Light/Dark (۸ انتخاب)؛ انتخاب فوراً تمام کھلی ونڈوز/گرڈ/ڈائیلاگ پر لاگو؛ Save پر مالک-صرف audited path `appearance.theme` (settings) میں؛ corrupt/گم row ⇒ خاموش Marigold Light، **row read پر کبھی rewrite نہیں**؛ رسید/PDF (white paper)، گائیڈ کی اپنی تھیم، fixed dark sidebar rail غیر متاثر؛ تمام page hexes theme tokens میں بدل دیے گئے (گرڈ/ہیڈر/سیلیکٹڈ قطار/field/hover/scrim)؛ WCAG AA (≥4.5) har pair پر test-pinned۔ نیا Core projection `AppTheme` + 13 نئے public cases؛ کل 4381 (4368 + 13)۔ **حدود:** مالی فارمولے/quote/posting/تاریخی بل اصل؛ installer Phase 6 غیر مجاز؛ قبل از خود حصہ ۷ شروع نہیں — [رپورٹ](THEME-APPEARANCE-URDU.md)۔
+
+> موجودہ اختیار/حتمی حدود: [فیصلہ۱۲۵](#decision-d-125) (تازہ ترین؛ حصہ ۵ — کارٹ مقدار کا قدم) اور اس سے پہلے [فیصلہ۱۲۴](#decision-d-124)؛واحد تازہ داخلی دروازہ [ہینڈ آف](../HANDOFF.md)۔ نیچے سابق نتائج اپنے وقت کے ہیں؛تازہ فیصلے کو ان سے منسوخ نہ سمجھیں۔
 > **⏳ PT-131 / D-125 — حصہ ۵ کا محدود پہلا مرحلہ، v0.171.0 Poppy؛خودکار اور static جانچ کامیاب، عملی قبولیت کھلی:** مالک کے «حصہ ۵» اور «ہر یونٹ کا اپنا قدم؛ ضرورت نہ ہو تو ڈیفالٹ 0.25؛ ٹائپ سے کوئی اعشاری؛ +/− صرف طے شدہ قدم؛ قدم منفی/صفر نہیں؛ مقدار کبھی اسٹاک سے زیادہ نہیں» پر کاؤنٹر کارٹ میں مقدار بِل کے بغیر بدلی: ٹائپ شدہ اعشاری کوئی بھی قبول (صفر/خالی/غلط خانہ صفر نہیں بنتا)، +/− بٹن منتخب اکائی کے طے شدہ قدم سے (managed `units.qty_step`، migration 041؛ ڈیفالٹ 0.25؛ whole-only 1)، صفر پر تصدیق کے بعد ہی سطر ہٹتی ہے، base یونٹ کی پورے اکائی طلب لازمی، اسٹاک سے زیادہ مقدار روکی گئی، Manage units میں قدم کا خانہ۔ 17 نئے public cases؛ متوقع کل 4368 (4351 + 17)۔ **حدود:** مالی فارمولے/quote/posting راستے، رسید کی شکل اور تاریخی بل بالکل اصل؛ صرف Windows compile/run/WPF acceptance باقی — [رپورٹ](CART-QUANTITY-EDIT-URDU.md)۔ نہ حصہ ۶، نہ عالمی تھیم، نہ installer؛ قبل از خود کوئی نیا حصہ شروع نہیں۔
 
 
@@ -91,6 +94,21 @@
 > **⏳ تازہ اصل build blocker — v0.134.1 Borage source fix:** مالک کےv0.134.0WindowsrunمیںCorecompileFAIL،1CS0411/3warnings،36.79s؛tests/appنہیںچلے۔ Product.UpdateکےobservedTxمیںexplicitobject?اورno-op/finalreturnnullکی3محدوداصلاحات؛[اصلثبوت/وجہ/حدود](WINDOWS-V1340-BUILD-FAILURE-URDU.md)۔126static/3نئیlexicalregressionsمحدود؛3347C#suiteاوراصلWindowsrerunابھیباقی۔ CustomFieldimplementationpaused؛پہلےیہblocker،پھر1تا5باقی؛6/installerنہیں۔ نیچےv0.134.0/docs-onlyاورپرانےنتائجتاریخیہیں۔
 
 > **⏳ D-117 — موجودہ مکمل حالت پہلے یہاں پڑھیں:** [ہوا/باقی کام،دیر اور عارضی اندازہ](COMPLETE-STATUS-AND-DECISIONS-URDU.md)؛[تمام117 فیصلے + پانچ بنیادی اصول](DECISION-REGISTER-INDEX-URDU.md)؛[اگلا CustomField Update جائزہ شروع](CUSTOM-FIELD-NEXT-SCOPE-URDU.md)۔ Code v0.134.0/3347suiteUNRUN؛اس documentation turn میں production code نہیں بدلا۔ نیچے پرانے checkpoint کے نتائج اور “شروع نہیں” والے جملے اپنے وقت کے تاریخی ہیں،موجودہ منظوری/نتیجہ نہیں؛پہلے1تا5 بند،پھر6۔
+
+<a id="decision-d-126"></a>
+
+## D-126 — حصہ ۶: پوری ایپ تھیم — چار palettes، Light/Dark، صرف مالک، محفوظ بحالی
+
+2026-12-01؛ مالک نے «نیکسٹ» پر حصہ ۶ منتخب کیا اور پہلے پوچھے گئے چار سوالات کے جوابات دیے:
+
+1. **رنگ:** Marigold (`#B45309` — نیا release colour اور ڈیفالٹ؛ Dark hover `#92400E`، soft `#FBF0DF`)، Poppy (`#8A3324` — 0.171.0)، Neem (`#047857`)، Neel (`#1D4ED8`)؛ ہر palette کا اپنا Light **اور** Dark (کل ۸ انتخاب)۔
+2. **شکل:** مکمل dark mode شامل — تمام صفحے، گرڈ، ڈائیلاگ، بٹن، منتخب قطار theme-aware (رسید/پی ڈی ایف اب بھی سفید کاغذ پر)۔
+3. **محفوظ بحالی:** ترجیح کاروباری DB میں (`appearance.theme`, settings)؛ **صرف مالک** بدل سکتا ہے (manager/cashier نہیں؛ SetMany کا owner-only gate + guard؛ SetUiOnly سے بچاتا ہے)؛ محفوظ انتخاب ری اسٹارٹ پر واپس لاگو؛ corrupt/گم row پر خاموش Marigold Light — **read کبھی row نہیں لکھتا**؛ مالک Save کرے تو ٹھیک، ورنہ ڈیفالٹ ہی رہتا ہے۔
+4. **Scope:** spec جیسا + تمام گرڈ/ہیڈر/منتخب قطار/field/hover/scrim/ghost کی ہارڈ کوڈڈ hexes نئے theme tokens میں بدلیاں (کوئی page اپنے رنگ بند نہیں کرتا)؛ WCAG AA (≥4.5) ہر pair پر "theme contract" tests بنا دیے۔
+
+**غیر متاثر طلب:** رسید/پی ڈی ایف white paper، گائیڈ کا اپنا theme (GuidePreferences)، dark sidebar rail (مستقل dark)، کاروباری منطق/مالی فارمولے/لی آؤٹ/اسکرینز کا order — کچھ نہیں چھیڑا گیا۔
+
+یہ حصہ ۷ (کاؤنٹر/پروفائل/چھانٹی/تاریخ) کے لیے کھلا سوال نہیں حل کرتا: حصہ ۷ کا «کاروباری تاریخ کا محفوظ منظور شدہ مستقل رویہ» اپنا الگ فیصلہ مانگتا ہے اور پوچھے بغیر شروع نہیں ہوگا۔ [رپورٹ](THEME-APPEARANCE-URDU.md)۔
 
 <a id="decision-d-125"></a>
 

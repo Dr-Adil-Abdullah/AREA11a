@@ -251,7 +251,7 @@
                                 <ItemsControl ItemsSource="{Binding HeldCarts}" Margin="0,6,0,0">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#F8FAFC" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                            <Border Background="{StaticResource GhostHoverBrush}" CornerRadius="6" Padding="8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -445,7 +445,7 @@
                 <TextBlock Text="{Binding LastBill}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastBill}" />
             </StackPanel>
         </Border>
-        <Border Grid.Row="0" Grid.RowSpan="4" Background="#B3FFFFFF"
+        <Border Grid.Row="0" Grid.RowSpan="4" Background="{StaticResource ScrimBrush}"
                 Visibility="{Binding IsBlocked, Converter={StaticResource BoolToVis}}">
             <Border Style="{StaticResource Card}" MaxWidth="620" VerticalAlignment="Center"
                     HorizontalAlignment="Center" Padding="26">

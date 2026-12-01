@@ -607,6 +607,20 @@ tests through the public service methods and a real bill in `TestDatabase`.
 >   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156.
 >   Windows CI run 46683906821 = SUCCESS (Release build + 4368/4368 cases, SKIP: 0). Physical-Windows acceptance is still open, as always.
 >
+> **v0.172.0 (Marigold `#B45309`) — حصہ ۶ (پوری ایپ تھیم) — PT-132 / D-126 (owner «نیکسٹ», 2026-12-01): the owner can now re-tint the whole app.**
+>
+> * Scope by owner's decision, nothing more: four palettes (Marigold = new release colour/default, Poppy, Neem, Neel),
+>   each in Light AND Dark (eight choices); dark mode covers every page/grid/dialog/button/selected row; receipts stay white paper;
+>   the guide's own theme and the fixed dark sidebar rail are untouched.
+> * Settings → "App name & icon" tab gained an owner-only Appearance group (8-row ListBox, live apply, no new tab);
+>   selection saves with the main Settings atomic transaction as owner-only `appearance.theme` (registry-validated;
+>   SetUiOnly refuses it). Opening Settings re-applies the saved theme, so an unsaved preview never survives.
+> * Runtime switch = mutating the shared SolidColorBrush instances from Application.Resources (`AppThemePainter.cs`);
+>   applied BEFORE the first window (App.OnStartup). Corrupt/missing row → Marigold Light + one log line; the row is NEVER rewritten by reads.
+> * All hard-coded page hexes converted to new/existing theme tokens (grid headers, selected row, field, hover, scrim, ghost, ListBoxItem).
+> * New Core projection `AppTheme`; 13 new public cases (`AppThemeTests.cs`) — expected total 4381. WCAG AA (≥ 4.5) pinned per pair per variant.
+> * Windows CI run for this release is pending (this note ships before it); physical-Windows acceptance is open, as always.
+>
 > **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
 >
 > * Decision 6 (گائیڈ دو بٹن) — implemented only as scoped: a bottom reading bar with «پچھلا»/«اگلا» follows the authored

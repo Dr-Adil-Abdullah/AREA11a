@@ -127,7 +127,7 @@
                             <TextBox Text="{Binding Snapshot.EarlierText, Mode=OneWay}" IsReadOnly="True"
                                      AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Disabled"
                                      MinHeight="76" Padding="10" FontFamily="Consolas" FontSize="12"
-                                     Background="#F8FAFC" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                     Background="{StaticResource GhostHoverBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="2">
@@ -135,7 +135,7 @@
                             <TextBox Text="{Binding Snapshot.RecordedText, Mode=OneWay}" IsReadOnly="True"
                                      AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Disabled"
                                      MinHeight="76" Padding="10" FontFamily="Consolas" FontSize="12"
-                                     Background="#F8FAFC" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                     Background="{StaticResource GhostHoverBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
                         </StackPanel>
                     </Grid>
 

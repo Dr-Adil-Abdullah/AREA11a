@@ -82,6 +82,9 @@ public partial class App : Application
             CrashReporter.AppName = ShopAppName();
             LabelResources.Apply(_services.AppLabels);
             IconAssets.Apply(_services);
+            // D-126 / حصہ ۶: the owner's saved appearance re-tints the shared brushes before the
+            // first window exists, so nobody ever sees the default colours and then a flash of Marigold.
+            AppThemePainter.ApplySaved(_services.Settings, _services.Log);
 
             // The Shift-at-startup recovery (Portion 16, owner's word): protection off, back to
             // manual. Said out loud in a box, because a silent reset would read as a bug the next

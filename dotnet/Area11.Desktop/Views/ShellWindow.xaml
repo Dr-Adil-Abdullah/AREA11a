@@ -361,7 +361,7 @@
                           DisplayMemberPath="DisplayName"
                           IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
                           Width="250" Height="34" Margin="10,2,0,2"
-                          Background="#F8FAFC" Foreground="{StaticResource TextBrush}"
+                          Background="{StaticResource FieldBrush}" Foreground="{StaticResource TextBrush}"
                           HorizontalAlignment="Right" VerticalAlignment="Center"
                           ToolTip="Product folder / category - type letters to find one"
                           Visibility="{Binding IsShowingProducts, Converter={StaticResource BoolToVis}}"

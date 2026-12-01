@@ -129,6 +129,7 @@ public sealed class SettingsViewModel : ObservableObject
     private static readonly string[] FormKeys =
     {
         "appearance.productPhotoSize",
+        "appearance.theme",
         IconAssetService.Key,
         "store.name",
         "brand.appName",
@@ -165,6 +166,64 @@ public sealed class SettingsViewModel : ObservableObject
         "loyalty.vipThreshold",
     };
     private static readonly string[] CloudFormKeys = { "sync.enabled", "sync.url", "sync.table", "sync.shopId", "sync.automaticEnabled", "sync.automaticMinutes", "sync.key" };
+
+    /// <summary>One selectable appearance (palette + mode). Public class so the XAML binding
+    /// checker can see it; immutable by construction.</summary>
+    public sealed class AppearanceChoice
+    {
+        public AppearanceChoice(string key, string displayName)
+        {
+            Key = key;
+            DisplayName = displayName;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+    }
+
+    private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
+        .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
+        .ToList();
+    private AppearanceChoice? _selectedAppearanceChoice;
+    private string _savedAppearanceKey = AppThemes.DefaultKey;
+
+    public bool CanChangeAppearance => _user?.IsOwner == true;
+
+    public IReadOnlyList<AppearanceChoice> AppearanceChoices => _appearanceChoices;
+
+    /// <summary>Live preview only — the choice reaches the database on Save.</summary>
+    public AppearanceChoice? SelectedAppearanceChoice
+    {
+        get => _selectedAppearanceChoice;
+        set
+        {
+            if (value is null || value.Key == _selectedAppearanceChoice?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangeAppearance)
+            {
+                SetStatus("Only the owner can change the application appearance.", true);
+                OnPropertyChanged(nameof(SelectedAppearanceChoice));
+                return;
+            }
+
+            _selectedAppearanceChoice = value;
+            OnPropertyChanged(nameof(SelectedAppearanceChoice));
+            var variant = AppThemes.Find(value.Key);
+            if (variant is not null)
+            {
+                // The shared brushes are mutated in place, so every open page/dialog follows instantly.
+                AppThemePainter.Apply(variant, _services.Log);
+            }
+
+            SetStatus("Appearance preview applied — press Save to keep it.", false);
+        }
+    }
+
+    public string AppearanceSummary =>
+        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Marigold — Light");
 
     private bool _settingsAccessAllowed;
     private bool _cloudAccessAllowed;
@@ -827,6 +886,15 @@ public sealed class SettingsViewModel : ObservableObject
         var settings = loaded.Value;
         _editForm = settings;
 
+        var themeVariant = AppThemes.Normalize(settings.GetString(AppThemes.ThemeKey), out _);
+        _savedAppearanceKey = themeVariant.Key;
+        _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
+        // Re-applying the saved theme is deliberate: a preview on this screen must never survive a
+        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Marigold Light.
+        AppThemePainter.Apply(themeVariant, _services.Log);
+        OnPropertyChanged(nameof(SelectedAppearanceChoice));
+        OnPropertyChanged(nameof(AppearanceSummary));
+
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
         StoreName = settings.GetString("store.name");
@@ -1335,6 +1403,14 @@ public sealed class SettingsViewModel : ObservableObject
             }
         }
 
+        // The appearance is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedAppearanceChoice is not null
+            && !string.Equals(SelectedAppearanceChoice.Key, form.GetString(AppThemes.ThemeKey), StringComparison.Ordinal))
+        {
+            values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
+        }
+
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
         if (CanChangeAppName && !string.Equals(AppDisplayName.Trim(),
@@ -1366,6 +1442,12 @@ public sealed class SettingsViewModel : ObservableObject
                 return;
             }
             _mainSettingsAttempt.AcknowledgeCommit();
+            if (values.TryGetValue(AppThemes.ThemeKey, out var committedTheme) && committedTheme is string committedKey)
+            {
+                _savedAppearanceKey = committedKey;
+                OnPropertyChanged(nameof(AppearanceSummary));
+            }
+
             savedStages = "Main settings SAVED.";
             form = result.SettingsEdit;
             _editForm = form;

@@ -56,9 +56,40 @@
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
+
+            <!-- ============================ APPEARANCE (PT-132 / D-126) ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: re-tint the whole application — pages, grids, dialogs, buttons and selected rows. Four palettes, each in Light and Dark. Picking one previews instantly; press Save below to keep it. The saved choice returns whenever the application starts, and receipts always print on white paper."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AppearanceSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,4" />
+                                <ListBox ItemsSource="{Binding AppearanceChoices}"
+                                         SelectedItem="{Binding SelectedAppearanceChoice, Mode=TwoWay}"
+                                         IsEnabled="{Binding CanChangeAppearance}"
+                                         Width="320" HorizontalAlignment="Left"
+                                         MinHeight="286"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         AutomationProperties.Name="Application appearance">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
+                                                <Border Width="34" Height="20" CornerRadius="4" Margin="0,0,10,0"
+                                                        Background="{Binding Key, Converter={StaticResource ThemeSwatchBrush}}"
+                                                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                                <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Text="Not seeing the Save effect everywhere? The preview is immediate for this and every open window. A window opened earlier from before the preview keeps whatever bitmap it already drew; reopen it once."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+
             <TabItem guide:GuideContext.Topic="system.settings.shop" Header="Shop">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
