@@ -607,6 +607,8 @@ tests through the public service methods and a real bill in `TestDatabase`.
 >   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156.
 >   Windows CI run 46683906821 = SUCCESS (Release build + 4368/4368 cases, SKIP: 0). Physical-Windows acceptance is still open, as always.
 >
+> **v0.174.0 (Hibiscus `#8A3324`, Poppy) — حصہ ۹ پہلا حصہ (صرف فیصلہ-آزاد صفحہ وار پیش نظارہ) — PT-134 (owner «نیکسٹ», 2026-12-01):** new `PagePreviewWindow` hosts the exact same `FlowDocument` the Windows driver gets (`WindowsDocumentPrinter.Build`, ISOA4 reference 740×1040); «Pages / صفحہ وار» button in the print preview window (three doors); every click rebuilds (cancel/revoke ⇒ nothing previewed); thermal stale-copy bug fixed (`freshSingle`); WindowsPrintSmoke 11→16 checks; no financial/receipt/PDF/export changes; **expected total stays 4383**. Windows CI pending at write time — never pre-claim. PDF/export Urdu and the remaining privacy closings are NOT in this slice — owner decisions A/B open; Part 9 is NOT complete. Physical acceptance open.
+>
 > **v0.173.0 (Lantana `#8A3324`, Poppy) — حصہ ۷ (کاؤنٹر/پروفائل/چھانٹی/کاروباری تاریخ) — PT-133 / D-127 (owner «نیکسٹ», 2026-12-01; name Lantana, Poppy stays the release colour per D-126): the counter gain, the uniform person card, the supplier ordering and the business-date ruling.**
 >
 > * Scope by owner's decision, nothing more: **«Full screen»** is its own Settings tick (`lockdown.fullscreen`) - plain maximize + taskbar hide only,

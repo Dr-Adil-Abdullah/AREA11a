@@ -1,4 +1,8 @@
-# موجودہ حالت اور اصل ثبوت — ۰٫۱۶۶٫۰ بیگونیا
+# موجودہ حالت اور اصل ثبوت — ۰٫۱۷۴٫۰ Hibiscus
+
+## حصہ ۹ — پہلا حصہ: «عین صفحہ وار پیش نظارہ» (۱ دسمبر ۲۰۲۶ / PT-134)
+
+**نسخہ ۰٫۱۷۴٫۰ Hibiscus** (Poppy رہائی رنگ برقرار)۔ فیصلہ-آزاد حصہ — مالک کے «نیکسٹ» پر بنایا گیا؛ **حصہ ۹ مکمل نہیں۔** نیا shared `PagePreviewWindow` (FlowDocumentReader/Page) — وہی FlowDocument جو `WindowsDocumentPrinter.Build` ڈرائیور کو تیار کرتا ہے (ISOA4 حوالہ 740×1040)؛ print-preview ونڈو میں «Pages / صفحہ وار» بٹن (History single/bulk + external statements)؛ ہر کلک rebuild — cancel/عدم اجازت پر کچھ نہیں؛ thermal stale-copy بگ درست (freshSingle)؛ WindowsPrintSmoke ۱۱→۱۶ (طویل اردو statement: 120 قطار، مخلوط زبان سطر، white paper، bold «کل Rs 1,234.50» intact، کوئی قطار گم نہیں)۔ مالی فارمولے/quote/posting/رسید/PDF(white paper)/guide theme/fixed rail/تاریخی بل غیر متاثر۔ **کوئی نیا public C# assertion نہیں — متوقع کل 4383 برقرار** (Desktop WPF-only؛ Core اصل)۔ `check_repo.py` 156/156؛ دونوں قدیمی negative probes PASS؛ external-boundary (22) + windows-page-print (22) PASS۔ **Windows CI 46767444420 جاری/حاصل — سبز دعلوم نہیں؛ دانستہ pre-claim منع؛ نتیجہ آنے پر یہ لائن اپ ڈیٹ ہوگی۔** **PDF/برآمد اردو (Courier-limit) اور رازداری کی باقی حدود (Product history فوری masking، جامع لاگ redaction، workbook/backup boundaries) اسی حصے میں شامل نہیں — مالک کے فیصلوں الف/ب پر کھلی** — [حد فہرست](PART-9-OPEN-LIMITS-URDU.md)، [حصہ ۹ رپورٹ](PART-9-PAGE-PREVIEW-URDU.md)۔ عملی قبولیت کھلی۔
 
 ## مرجع اور ثبوت کی حد
 

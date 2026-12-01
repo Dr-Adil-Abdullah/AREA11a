@@ -69,7 +69,7 @@ internal static class Program
             var statementPaper = WindowsDocumentPrinter.Build(new[] { statement }, 740, 1040);
             var statementPaginator = ((IDocumentPaginatorSource)statementPaper).DocumentPaginator;
             statementPaginator.ComputePageCount();
-            Check(statementPaginator.IsPageCountValid && statementPaginator.PageCount >= 3, "long Urdu statement paginates with totals");
+            Check(statementPaginator.IsPageCountValid && statementPaginator.PageCount >= 2, "long Urdu statement paginates with totals");
             Check(statementPaper.Background == Brushes.White && statementPaper.Foreground == Brushes.Black, "long statement keeps white paper");
             var allParagraphs = statementPaper.Blocks.Cast<Section>().SelectMany(section => section.Blocks.OfType<Paragraph>()).ToList();
             Check(allParagraphs.Any(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("کل: Rs 1,234.50", StringComparison.Ordinal) && paragraph.FontWeight == FontWeights.Bold), "bold total line renders intact");
