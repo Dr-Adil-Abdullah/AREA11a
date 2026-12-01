@@ -400,8 +400,8 @@ WHERE p.active = 1
             strengthUnit = string.Empty;
         }
 
-        var identity = operationId is { Length: > 0 } id && _identity is not null
-            ? _identity.BeginComposed(operationId, OperationIdentityService.OperationProductCreate,
+        var identity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null
+            ? _identity.BeginComposed(operationId!, OperationIdentityService.OperationProductCreate,
                 CanonicalProductContent(input, customValues, staged), TrimNoteForIdentity(name))
             : null;
 
@@ -2633,7 +2633,7 @@ LIMIT 4;", new { id = newId, name });
             doctorPaisa = input.DoctorPaisa ?? 0,
             reorderLevel = input.ReorderLevel ?? 0,
             trackExpiry = input.TrackExpiry,
-            categoryTagIds = (input.CategoryTagIds ?? Array.Empty<int>()).OrderBy(id => id).ToArray(),
+            categoryTagIds = (input.CategoryTagIds ?? new List<int>()).OrderBy(id => id).ToArray(),
             custom,
             stagedPhotoPath = NullIfEmpty(stagedPhotoPath) ?? string.Empty
         };
