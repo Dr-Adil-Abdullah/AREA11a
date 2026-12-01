@@ -11,11 +11,12 @@
          docs/VERSIONS.md). The owner tests every build on his own PC and finds the new one by its
          colour, so a code change is always shipped with a new colour. These shipped values are the
          Marigold Light appearance; since v0.172.0 the owner may re-tint the app in Settings →
-         Appearance (three palettes × Light/Dark, owner-only, saved as appearance.theme in settings,
+         Appearance (four palettes × Light/Dark, owner-only, saved as appearance.theme in settings,
          see AppTheme.cs). The brushes are mutated in place, so every open window follows instantly.
          White text sits on these brushes - keep every shade at 4.5:1 or better (tests pin this). -->
     <SolidColorBrush x:Key="BrandBrush" Color="#B45309" />
     <SolidColorBrush x:Key="BrandDarkBrush" Color="#92400E" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#92400E" />
     <SolidColorBrush x:Key="BrandSoftBrush" Color="#FBF0DF" />
     <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
@@ -397,7 +398,7 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Chip" Property="Background" Value="{StaticResource BrandSoftBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>

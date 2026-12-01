@@ -45,7 +45,7 @@
                 <!-- F-50: the grid below is a guess, and the page says so before a row is picked. -->
                 <TextBlock Text="{Binding SearchNote}" TextWrapping="Wrap" MaxWidth="360" FontWeight="Bold"
                            FontSize="11" Margin="0,4,0,0" HorizontalAlignment="Right" TextAlignment="Right"
-                           Foreground="{StaticResource BrandDarkBrush}"
+                           Foreground="{StaticResource BrandEmphasisBrush}"
                            Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </DockPanel>

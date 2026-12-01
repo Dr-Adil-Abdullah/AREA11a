@@ -86,7 +86,7 @@
                                                            HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsSkipped}" Value="True">
                                                                     <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
@@ -216,7 +216,7 @@
                                                            HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsSkipped}" Value="True">
                                                                     <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
@@ -340,7 +340,7 @@
 
                                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ChangeLabel}"
                                                        FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"
-                                                       Foreground="{StaticResource BrandDarkBrush}" />
+                                                       Foreground="{StaticResource BrandEmphasisBrush}" />
 
                                             <TextBlock Grid.Row="1" Grid.Column="1" Text="below cost - refused"
                                                        FontSize="10" HorizontalAlignment="Right"
@@ -375,7 +375,7 @@
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11.5">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStatusError}" Value="True">
                                 <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />

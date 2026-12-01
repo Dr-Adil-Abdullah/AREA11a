@@ -61,7 +61,7 @@
                                            Foreground="{StaticResource BrandBrush}" />
                                 <TextBlock Text="{Binding CountText}" Style="{StaticResource FieldHint}" />
                                 <TextBlock Text="{Binding OpeningText}" Style="{StaticResource FieldHint}"
-                                           Foreground="{StaticResource BrandDarkBrush}"
+                                           Foreground="{StaticResource BrandEmphasisBrush}"
                                            Visibility="{Binding HasOpeningTotal, Converter={StaticResource BoolToVis}}" />
                             </StackPanel>
 

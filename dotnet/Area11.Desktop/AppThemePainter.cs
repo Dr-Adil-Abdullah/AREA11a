@@ -18,7 +18,7 @@ internal static class AppThemePainter
         ("CanvasBrush", c => c.Canvas), ("SurfaceBrush", c => c.Surface),
         ("SidebarBrush", c => c.Sidebar), ("SidebarItemBrush", c => c.SidebarItem),
         ("TextBrush", c => c.Text), ("MutedBrush", c => c.Muted), ("LineBrush", c => c.Line),
-        ("BrandBrush", c => c.Brand), ("BrandDarkBrush", c => c.BrandDark), ("BrandSoftBrush", c => c.BrandSoft),
+        ("BrandBrush", c => c.Brand), ("BrandDarkBrush", c => c.BrandDark), ("BrandEmphasisBrush", c => c.BrandEmphasis), ("BrandSoftBrush", c => c.BrandSoft),
         ("FieldBrush", c => c.Field),
         ("GridHeaderBrush", c => c.GridHeader), ("GridHeaderTextBrush", c => c.GridHeaderText),
         ("GridHoverBrush", c => c.GridHover),

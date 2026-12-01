@@ -301,7 +301,7 @@
                                    Style="{StaticResource FieldHint}" Foreground="{StaticResource WarningBrush}"
                                    Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
                         <TextBlock Text="{Binding SearchHint}" TextWrapping="Wrap" FontWeight="Bold" FontSize="11.5"
-                                   Foreground="{StaticResource BrandDarkBrush}" />
+                                   Foreground="{StaticResource BrandEmphasisBrush}" />
                     </StackPanel>
                     <TextBlock x:Name="SearchStandbyHint" Grid.Row="2" Text="Type or edit the search above to show matches here. Pick the correct strength / pack, then Add to cart."
                                TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="3,10,3,0">

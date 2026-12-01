@@ -17,7 +17,7 @@ namespace Area11.Core.Utils;
 public sealed record AppThemeColors(
     string Canvas, string Surface, string Sidebar, string SidebarItem,
     string Text, string Muted, string Line,
-    string Brand, string BrandDark, string BrandSoft,
+    string Brand, string BrandDark, string BrandEmphasis, string BrandSoft,
     string Field, string GridHeader, string GridHeaderText, string GridHover,
     string Danger, string DangerSoft, string Success, string SuccessSoft, string Warning, string WarningSoft,
     string GhostHover, string Scrim,
@@ -39,7 +39,7 @@ public static class AppThemes
     private static AppThemeColors Light(AppThemeAccent accent) => new(
         Canvas: "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
         Text: "#111827", Muted: "#5F6873", Line: "#E5E7EB",
-        Brand: accent.Brand, BrandDark: accent.BrandDark, BrandSoft: accent.SoftLight,
+        Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandDark, BrandSoft: accent.SoftLight,
         Field: "#FFFFFF", GridHeader: "#F8FAFC", GridHeaderText: "#111827", GridHover: "#EDF0F4",
         Danger: "#B91C1C", DangerSoft: "#FEF2F2", Success: "#047857", SuccessSoft: "#ECFDF5",
         Warning: "#B45309", WarningSoft: "#FFFBEB",
@@ -50,7 +50,7 @@ public static class AppThemes
     private static AppThemeColors Dark(AppThemeAccent accent) => new(
         Canvas: "#0F172A", Surface: "#1E293B", Sidebar: "#0B1120", SidebarItem: "#263449",
         Text: "#F1F5F9", Muted: "#94A3B8", Line: "#263449",
-        Brand: accent.Brand, BrandDark: accent.BrandLight, BrandSoft: accent.SoftDark,
+        Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandLight, BrandSoft: accent.SoftDark,
         Field: "#111C30", GridHeader: "#263449", GridHeaderText: "#F1F5F9", GridHover: "#334155",
         Danger: "#F87171", DangerSoft: "#3B1D1D", Success: "#34D399", SuccessSoft: "#122E24",
         Warning: "#FBBF24", WarningSoft: "#33240E",

@@ -24,7 +24,7 @@
                                                   VerticalAlignment="Center"/>
                             </Border>
                             <Border x:Name="CardFocusStroke" BorderThickness="3" CornerRadius="12" Visibility="Collapsed"
-                                    BorderBrush="{DynamicResource BrandDarkBrush}" IsHitTestVisible="False"/>
+                                    BorderBrush="{DynamicResource BrandEmphasisBrush}" IsHitTestVisible="False"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CardFocusStroke" Property="Visibility" Value="Visible"/></Trigger>
@@ -43,7 +43,7 @@
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BrandEmphasisBrush}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -51,7 +51,7 @@
             <Style.Triggers>
                 <Trigger Property="IsKeyboardFocused" Value="True">
                     <Setter Property="BorderThickness" Value="3"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BrandDarkBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BrandEmphasisBrush}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -67,7 +67,7 @@
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <Border x:Name="SidebarFocusStroke" BorderThickness="3" CornerRadius="6" Visibility="Collapsed"
-                                    BorderBrush="{DynamicResource BrandDarkBrush}" IsHitTestVisible="False"/>
+                                    BorderBrush="{DynamicResource BrandEmphasisBrush}" IsHitTestVisible="False"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
@@ -92,7 +92,7 @@
                         <Grid>
                             <Ellipse Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1"/>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Ellipse x:Name="HeaderFocusStroke" Stroke="{DynamicResource BrandDarkBrush}"
+                            <Ellipse x:Name="HeaderFocusStroke" Stroke="{DynamicResource BrandEmphasisBrush}"
                                      StrokeThickness="3" Visibility="Collapsed" IsHitTestVisible="False"/>
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -186,7 +186,7 @@
                         <TextBlock x:Name="DirectorySummary" FontSize="14" Foreground="{DynamicResource MutedBrush}"
                                    TextWrapping="Wrap" Margin="0,8,0,12"/>
                         <TextBlock x:Name="ChildrenTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"
-                                   Foreground="{DynamicResource BrandDarkBrush}"/>
+                                   Foreground="{DynamicResource BrandEmphasisBrush}"/>
                         <UniformGrid x:Name="ChildPanel" Columns="1"/>
                         <!-- Full authored guidance remains available without a second scroll box or route. -->
                         <Expander x:Name="DirectoryIntroduction" Header="اس حصے کی مکمل رہنمائی" Margin="0,16,0,0"

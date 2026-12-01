@@ -21,7 +21,7 @@ public sealed class AppThemeTests
     {
         Assert.Equal(8, AppThemes.All.Count);
         Assert.Equal(8, AppThemes.All.Select(v => v.Key).Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(new[] { "light", "dark" }, AppThemes.All.Select(v => v.Mode.ToLowerInvariant()).Distinct().OrderBy(v => v, StringComparer.Ordinal));
+        Assert.Equal(new[] { "dark", "light" }, AppThemes.All.Select(v => v.Mode.ToLowerInvariant()).Distinct().OrderBy(v => v, StringComparer.Ordinal));
         foreach (var variant in AppThemes.All)
         {
             Assert.Equal(variant.Key, variant.Key.ToLowerInvariant());
@@ -84,8 +84,8 @@ public sealed class AppThemeTests
             // White text on the accent buttons (and their hover shade)...
             Assert.True(AppThemes.ContrastRatio("#FFFFFF", c.Brand) >= 4.5d, variant.Key + " Brand vs white");
             Assert.True(AppThemes.ContrastRatio("#FFFFFF", c.BrandDark) >= 4.5d, variant.Key + " BrandDark vs white");
-            // ...accent emphasis text on the soft tint...
-            Assert.True(AppThemes.ContrastRatio(c.BrandDark, c.BrandSoft) >= 4.5d, variant.Key + " emphasis on soft");
+            // ...accent emphasis text on the soft tint (the selected-chip / status-line foreground)...
+            Assert.True(AppThemes.ContrastRatio(c.BrandEmphasis, c.BrandSoft) >= 4.5d, variant.Key + " emphasis on soft");
             // ...body text on canvas and surface...
             Assert.True(AppThemes.ContrastRatio(c.Text, c.Canvas) >= 4.5d, variant.Key + " Text on Canvas");
             Assert.True(AppThemes.ContrastRatio(c.Text, c.Surface) >= 4.5d, variant.Key + " Text on Surface");

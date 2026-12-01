@@ -19,7 +19,7 @@
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11.5">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStatusError}" Value="True">
                                 <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />

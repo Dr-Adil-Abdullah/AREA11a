@@ -417,7 +417,7 @@
                 <StackPanel>
                     <TextBlock Text="{Binding EmptyHint, Converter={StaticResource EmptyHintText}, ConverterParameter=Headline}"
                                FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                               Foreground="{StaticResource BrandDarkBrush}" />
+                               Foreground="{StaticResource BrandEmphasisBrush}" />
                     <TextBlock Text="{Binding EmptyHint, Converter={StaticResource EmptyHintText}, ConverterParameter=Advice}"
                                Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
                 </StackPanel>
@@ -440,7 +440,7 @@
                         <Border DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="27"
                                 Background="{StaticResource BrandSoftBrush}">
                             <Grid>
-                                <TextBlock Text="{Binding Initials}" Foreground="{StaticResource BrandDarkBrush}"
+                                <TextBlock Text="{Binding Initials}" Foreground="{StaticResource BrandEmphasisBrush}"
                                            FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 <Ellipse Visibility="{Binding HasUserPhoto, Converter={StaticResource BoolToVis}}">
                                     <Ellipse.Fill><ImageBrush ImageSource="{Binding UserPhoto}" Stretch="UniformToFill" /></Ellipse.Fill>
