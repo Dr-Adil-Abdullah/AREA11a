@@ -47,7 +47,7 @@ Registry (۸ unique canonical)، default = marigold-light + BuildInfo hex sync،
 
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
-- **Windows CI 46692235527 — کامیاب** (Release build + **4381/4381 cases، SKIP 0**، ۰ errors/۳۲ warnings؛ اس سے پہلے 46690549211 دو failing tests کے ساتھ سرخ تھا — emphasis-on-soft کو الگ `BrandEmphasis` token میں بانٹ دیا گیا، دونوں tests کامیاب)۔
+- **Windows CI 46694795608 — کامیاب** (Release build + **4381/4381 cases، SKIP 0**، ۰ errors/۳۲ warnings؛ اس سے پہلے 46690549211 دو failing tests کے ساتھ سرخ تھا — emphasis-on-soft کو الگ `BrandEmphasis` token میں بانٹ دیا گیا، دونوں tests کامیاب)۔
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - صرف **Linux sandbox** — `dotnet` CLI نہیں؛ Windows compile/build/CI ابھی نئے push پر چلے گا۔
