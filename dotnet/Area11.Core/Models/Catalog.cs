@@ -1,3 +1,5 @@
+using Area11.Core.Utils;
+
 namespace Area11.Core.Models;
 
 public sealed class Category
@@ -45,6 +47,9 @@ public sealed class Unit
     /// <summary>Whole stock quantities are required for this unit; the flag survives a rename.</summary>
     public bool WholeOnly { get; set; }
 
+    /// <summary>Counter + / − step for this unit (D-125). Default 0.25; the owner sets it per unit.</summary>
+    public double QtyStep { get; set; } = 0.25;
+
     public int SortOrder { get; set; }
 
     /// <summary>Current products using this as their stock-count base unit.</summary>
@@ -57,7 +62,7 @@ public sealed class Unit
 
     public string ActiveLabel => Active ? "Active" : "Put away";
 
-    public string QuantityLabel => WholeOnly ? "Whole units" : "Fractions allowed";
+    public string QuantityLabel => (WholeOnly ? "Whole units" : "Fractions allowed") + " · step " + Qty.Format(QtyStep);
 
     public string CatalogLabel => Active ? Name : Name + " (put away)";
 

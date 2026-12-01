@@ -595,6 +595,17 @@ tests through the public service methods and a real bill in `TestDatabase`.
 
 ## 8. Current state (update this line if you finish a phase)
 
+> **v0.171.0 (Poppy `#8A3324`) — حصہ ۵ (کارٹ مقدار) — PT-131 / D-125 (owner «نیکسٹ», 2026-11-30): counter cart quantity editing.**
+>
+> * Scope by owner's decision, nothing more: type any decimal; +/- buttons step only by the managed
+>   unit's stored step (`units.qty_step`, migration 041; default 0.25; whole-only rows default and require a whole step ≥ 1);
+>   zero quantity needs confirmation (typed or button) before a row is removed; an empty/partial/negative box never becomes zero;
+>   a line may never exceed on-hand stock (base units); whole-only base demand must stay whole.
+> * Manage units gained the step field (core `ProductService.AddUnit/UpdateUnit` accept `qtyStep`, default 0.25; D-125 validation).
+>   Box/strip move as whole packs (step 1); the typed box is unrestricted decimals. No financial formula, quote or posting path changed.
+> * New Core projection `QuantityStep` (pure logic); 17 new public cases (`QuantityStepTests.cs`) — expected total 4368;
+>   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156. Windows acceptance open, as always.
+>
 > **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
 >
 > * Decision 6 (گائیڈ دو بٹن) — implemented only as scoped: a bottom reading bar with «پچھلا»/«اگلا» follows the authored

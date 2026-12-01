@@ -86,11 +86,33 @@
                     </DockPanel>
                     <DataGrid x:Name="CartGrid" Grid.Row="1" ItemsSource="{Binding Cart}"
                               IsReadOnly="True" PreviewMouseDoubleClick="OnCartLineDoubleClick"
-                              ToolTip="Rate is rupees per this line's unit. Double-click a row (or select it and press Enter) for its final rate / item discount. Owner-managed personal limits apply.">
+                              ToolTip="Rate is rupees per this line's unit. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Item" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" />
-                            <DataGridTextColumn Header="Qty" Binding="{Binding QuantityText, Mode=OneWay}" Width="60" />
+                            <DataGridTemplateColumn Header="Qty" Width="128">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="−" Width="28" Height="26" Padding="0"
+                                                    Style="{StaticResource GhostButton}" FontSize="14"
+                                                    ToolTip="Step down by this unit's configured step"
+                                                    Click="OnCartQtyMinus" AutomationProperties.Name="Decrease quantity" />
+                                            <TextBox Text="{Binding QuantityEditor, UpdateSourceTrigger=PropertyChanged}"
+                                                     Width="56" Margin="4,0" Padding="2,2,2,2" MaxLength="12"
+                                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                     IsTabStop="True" FontSize="12"
+                                                     ToolTip="Type any decimal; Enter or leaving the box commits it. An empty or invalid box never becomes zero."
+                                                     AutomationProperties.Name="Quantity"
+                                                     KeyDown="OnCartQtyKeyDown" LostFocus="OnCartQtyLostFocus" />
+                                            <Button Content="+" Width="28" Height="26" Padding="0"
+                                                    Style="{StaticResource GhostButton}" FontSize="14"
+                                                    ToolTip="Step up by this unit's configured step"
+                                                    Click="OnCartQtyPlus" AutomationProperties.Name="Increase quantity" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Rate Rs" Width="85">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>

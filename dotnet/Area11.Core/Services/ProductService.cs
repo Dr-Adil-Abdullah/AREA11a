@@ -2063,7 +2063,7 @@ ORDER BY s.name COLLATE NOCASE, s.id;");
             return _db.Snapshot(connection =>
             {
             var rows = _db.Query<Unit>(connection, @"
-SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.sort_order AS sortOrder,
+SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.qty_step AS qtyStep, u.sort_order AS sortOrder,
        (SELECT COUNT(1) FROM products p WHERE LOWER(TRIM(p.base_unit)) = u.name) AS productCount,
        (SELECT COUNT(1) FROM products p
         WHERE p.strength_value > 0 AND LOWER(TRIM(p.strength_unit)) = u.name) AS strengthCount
@@ -2081,7 +2081,7 @@ FROM units u
         }
     }
 
-    public ServiceResult<int> AddUnit(User actor, string? name, int? sortOrder = null, bool wholeOnly = false)
+    public ServiceResult<int> AddUnit(User actor, string? name, int? sortOrder = null, bool wholeOnly = false, double? qtyStep = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new()
@@ -2105,6 +2105,17 @@ FROM units u
             return Refuse("Keep the unit name under 40 characters.");
         }
 
+        var addStep = qtyStep ?? (wholeOnly ? 1d : QuantityStep.DefaultStep);
+        if (!QuantityStep.IsValidStep(addStep) || addStep > QuantityStep.MaxQuantity)
+        {
+            return Refuse("The step must be a positive number at or below 1,000,000,000 (for example 0.25).");
+        }
+
+        if (wholeOnly && !QuantityStep.IsWholeNumber(addStep))
+        {
+            return Refuse("Whole-only units need a whole step of at least 1 (for example 1).");
+        }
+
         try
         {
             return _db.Tx(connection =>
@@ -2122,8 +2133,8 @@ FROM units u
                 }
 
                 _db.Execute(connection,
-                    "INSERT INTO units(name, active, whole_only, sort_order) VALUES(@name, 1, @wholeOnly, @order);",
-                    new { name = clean, wholeOnly, order });
+                    "INSERT INTO units(name, active, whole_only, qty_step, sort_order) VALUES(@name, 1, @wholeOnly, @step, @order);",
+                    new { name = clean, wholeOnly, step = addStep, order });
                 var id = Convert.ToInt32(_db.Scalar(connection,
                     "SELECT id FROM units WHERE rowid = last_insert_rowid();") ?? 0);
                 _audit.RecordChange(connection, actor, "Inventory", "unit_create", "units",
@@ -2140,7 +2151,7 @@ FROM units u
     }
 
     /// <summary>Renames current product labels atomically; historical quantities and documents are untouched.</summary>
-    public ServiceResult UpdateUnit(User actor, int id, string? name, int sortOrder, bool? wholeOnly = null, EditVersion? expected = null)
+    public ServiceResult UpdateUnit(User actor, int id, string? name, int sortOrder, bool? wholeOnly = null, EditVersion? expected = null, double? qtyStep = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult Refuse(string error) => new()
@@ -2175,15 +2186,26 @@ FROM units u
                 {
                     throw new ValidationException("That unit name is already used, including by a put-away unit.");
                 }
+                var effectiveWholeOnly = wholeOnly ?? before.WholeOnly;
+                var effectiveStep = qtyStep ?? before.QtyStep;
+                if (!QuantityStep.IsValidStep(effectiveStep) || effectiveStep > QuantityStep.MaxQuantity)
+                {
+                    throw new ValidationException("The step must be a positive number at or below 1,000,000,000 (for example 0.25).");
+                }
 
-                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, id, at = Clock.Now() };
+                if (effectiveWholeOnly && !QuantityStep.IsWholeNumber(effectiveStep))
+                {
+                    throw new ValidationException("Whole-only units need a whole step of at least 1 (for example 1).");
+                }
+
+                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, qtyStep, id, at = Clock.Now() };
                 _db.Execute(connection, @"
 UPDATE products SET base_unit = @clean, updated_at = @at
 WHERE LOWER(TRIM(base_unit)) = @old;", parameters);
                 _db.Execute(connection, @"
 UPDATE products SET strength_unit = @clean, updated_at = @at
 WHERE strength_value > 0 AND LOWER(TRIM(strength_unit)) = @old;", parameters);
-                _db.Execute(connection, "UPDATE units SET name = @clean, whole_only = COALESCE(@wholeOnly, whole_only), sort_order = @order WHERE id = @id", parameters);
+                _db.Execute(connection, "UPDATE units SET name = @clean, whole_only = COALESCE(@wholeOnly, whole_only), qty_step = COALESCE(@qtyStep, qty_step), sort_order = @order WHERE id = @id", parameters);
                 _audit.RecordChange(connection, actor, "Inventory", "unit_update", "units",
                     id.ToString(), before, FindUnit(connection, id),
                     "Current product unit labels updated together; no stock quantity or historical document was rewritten.");
@@ -2247,7 +2269,7 @@ WHERE strength_value > 0 AND LOWER(TRIM(strength_unit)) = @old;", parameters);
 
     private Unit? FindUnit(SqliteConnection connection, int id) =>
         _db.QuerySingle<Unit>(connection, @"
-SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.sort_order AS sortOrder,
+SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.qty_step AS qtyStep, u.sort_order AS sortOrder,
        (SELECT COUNT(1) FROM products p WHERE LOWER(TRIM(p.base_unit)) = u.name) AS productCount,
        (SELECT COUNT(1) FROM products p
         WHERE p.strength_value > 0 AND LOWER(TRIM(p.strength_unit)) = u.name) AS strengthCount

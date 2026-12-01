@@ -80,9 +80,55 @@ public partial class PosView : UserControl
         var source = e.OriginalSource as DependencyObject;
         var row = FindParent<DataGridRow>(source);
         if (row?.Item is not PosCartLine line || FindParent<ButtonBase>(source) is not null
+            || FindParent<TextBox>(source) is not null
             || !ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(row), CartGrid)) return;
         e.Handled = true;
         if (DataContext is PosViewModel viewModel) viewModel.EditCartLine(line);
+    }
+
+    private static PosCartLine? LineUnder(DependencyObject element)
+        => (element as FrameworkElement)?.DataContext as PosCartLine;
+
+    private void OnCartQtyMinus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is PosViewModel viewModel)
+        {
+            viewModel.DecreaseLineQuantity(LineUnder((DependencyObject)sender));
+        }
+    }
+
+    private void OnCartQtyPlus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is PosViewModel viewModel)
+        {
+            viewModel.IncreaseLineQuantity(LineUnder((DependencyObject)sender));
+        }
+    }
+
+    private void OnCartQtyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not PosViewModel viewModel) return;
+        var line = LineUnder((DependencyObject)sender);
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                viewModel.CommitLineQuantityFromEditor(line, interactive: true);
+                break;
+            case Key.Escape:
+                e.Handled = true;
+                viewModel.RevertLineQuantityEditor(line);
+                break;
+        }
+    }
+
+    private void OnCartQtyLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is PosViewModel viewModel)
+        {
+            // A typed 0 must not pop a dialog just because focus moved; revert and explain instead.
+            viewModel.CommitLineQuantityFromEditor(LineUnder((DependencyObject)sender), interactive: false);
+        }
     }
 
     private static T? FindParent<T>(DependencyObject? child) where T : DependencyObject

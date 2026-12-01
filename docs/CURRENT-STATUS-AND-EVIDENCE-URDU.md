@@ -14,13 +14,13 @@
 
 ## دس فیصلوں کا موجودہ حساب
 
-> **۳۰ نومبر ۲۰۲۶ کا تازہ ترین ایڈجسٹمنٹ (v0.170.0 Gardenia):** فیصلہ ۶ اور ۷ کا کوڈ بدل گیا۔ یہ دستاویز بذاتِ خود v0.166.0 دور کی ہے؛ رولیں صرف دس فیصلوں کے حساب کے لیے بدلی ہیں، ورژن ثبوت کے لیے نہیں۔ دونوں اب ⏳ ہیں — کوڈ/سورس جانچ موجود، **ونڈوز قبولیت کھلی**۔ بقیہ قطاریں ویسے کی ویسے v0.166.0 دور کی ہیں۔
+> **۳۰ نومبر ۲۰۲۶ کا تازہ ترین ایڈجسٹمنٹ (v0.170.0 / v0.171.0):** فیصلہ ۳ (کارٹ مقدار، حصہ ۵) اور فیصلے ۶ و ۷ (گائیڈ) کا کوڈ بدل گیا۔ یہ دستاویز بذاتِ خود v0.166.0 دور کی ہے؛ قطاریں صرف دس فیصلوں کے حساب کے لیے بدلی ہیں، ورژن ثبوت کے لیے نہیں۔ یہ تینوں اب ⏳ ہیں — کوڈ/سورس جانچ موجود، **ونڈوز قبولیت کھلی**۔ بقیہ قطاریں ویسے کی ویسے v0.166.0 دور کی ہیں۔
 
 |نمبر|حالت اور مطلب|نفاذ/جانچ کا اصل حوالہ|
 |---|---|---|
 |۱|✅ مدت/رازداری/تین حسابی حصے،صرف مواد اور حساب کی ثابت حد|[تین حصے سطر۶۴](../dotnet/Area11.Tests/ExternalDocumentTests.cs#L64)،[دن۹۴](../dotnet/Area11.Tests/ExternalDocumentTests.cs#L94)،[بعد کی signed تبدیلی۱۰۷](../dotnet/Area11.Tests/ExternalDocumentTests.cs#L107)،[مدت لازم۲۷۱](../dotnet/Area11.Tests/ExternalDocumentTests.cs#L271)؛[حتمی قواعد](EXTERNAL-DOCUMENTS-PART3-URDU.md#L7)|
 |۲|⏳ منتخب قطار کا کوڈ مکمل؛اصل ونڈوز row-click قبولیت باقی،مالک کا نہ چھیڑنے کا حکم اصل|[بٹن۸۱](../dotnet/Area11.Desktop/Views/PosView.xaml#L81)،[طریقہ۱۱۴۱](../dotnet/Area11.Desktop/ViewModels/PosViewModel.cs#L1141)،[سورس جانچ۱۳](../tools/check_cart_selection_source_negative.py#L13)؛یہ WPF clicks نہیں|
-|۳|❌ مطلوبہ کارٹ مقدار ایڈیٹر/+−/صفر تصدیق نہیں|[کارٹ صرف پڑھائی۸۸،مقدار۹۳](../dotnet/Area11.Desktop/Views/PosView.xaml#L88)،[پرانی توثیق۱۱۱۱](../dotnet/Area11.Desktop/ViewModels/PosViewModel.cs#L1111)؛نئے بہاؤ کا ٹیسٹ نہیں|
+|۳|⏳ کارٹ مقدار ایڈیٹر +/− (managed یونٹ قدم)، ٹائپ اعشاری، صفر تصدیق، اسٹاک حد — حصہ ۵ done؛ Windows قبولیت کھلی|[XAML qty cell](../dotnet/Area11.Desktop/Views/PosView.xaml#L93)،[Step منطق/ھینڈلرز](../dotnet/Area11.Desktop/ViewModels/PosViewModel.cs#L2247)،[QuantityStep](../dotnet/Area11.Core/Utils/QuantityStep.cs)،[ٹیسٹس](../dotnet/Area11.Tests/QuantityStepTests.cs)؛WPF قبولیت نہیں|
 |۴|❌ پوری ایپ کی نئی تھیم نہیں؛گائیڈ کی اپنی تھیم موجود|[اصل حد](TEN-DECISIONS-PLAN-AND-CART-REMOVE-URDU.md)،[گائیڈ ترجیح ٹیسٹ۲۲](../dotnet/Area11.Tests/GuidePreferenceTests.cs#L22)؛یہ عالمی تھیم نہیں|
 |۵|⏳ مالی ہسٹری کی تازہ بندش/صفائی ثابت؛دوسرے کاؤنٹر کی عملی قبولیت باقی|[بندش۲۴/وقفہ۳۵](../dotnet/Area11.Desktop/Views/ProductHistoryWindow.xaml.cs#L24)،[اجازت ٹیسٹ۶۱](../dotnet/Area11.Tests/ProductHistoryLiveStateTests.cs#L61)،[صاف حوالہ۷۹](../dotnet/Area11.Tests/ProductHistoryLiveStateTests.cs#L79)،[اصل projection۲۶۴](../dotnet/Area11.Tests/ProductHistoryLiveStateTests.cs#L264)|
 |۶|⏳ گائیڈ کے نچلے اگلا/پچھلا بن چکے — مقررہ پڑھنے کی ترتیب (DFS authored order) پر؛ پہلے موضوع پر «پچھلا» غیر فعال، آخری پر «اگلا» غیر فعال؛ structural Back اصل برقرار؛ Windows قبولیت کھلی|[نچلا پڑھائی بار](../dotnet/Area11.Desktop/Views/GuideView.xaml#L255)،[ہینڈلرز/اپڈیٹ](../dotnet/Area11.Desktop/Views/GuideView.xaml.cs#L375)،[Core projection](../dotnet/Area11.Core/Utils/GuideReadingOrder.cs)،[8 نئے cases](../dotnet/Area11.Tests/GuideReadingOrderTests.cs)؛سورس/static پڑتال موجود، WPF کلک قبولیت نہیں|
@@ -29,7 +29,7 @@
 |۹|⏳ کاؤنٹر کے موجودہ اجزا ہیں؛مکمل مطلوبہ پیکیج نہیں|[فوکس گارڈ۲۶۰](../dotnet/Area11.Desktop/Views/ShellWindow.xaml.cs#L260)،[کالم۹۱](../dotnet/Area11.Desktop/Views/PosView.xaml#L91)،[کلید۱۶۷](../dotnet/Area11.Desktop/Views/PosView.xaml.cs#L167)؛مکمل نئے مجموعے کا قبولیتی ٹیسٹ نہیں|
 |۱۰|⏳ منفرد PDF مکمل؛لازمی پاس ورڈ اور الگ آزمائشی تنصیب نہیں|[PDF نفاذ۱۴۲](../dotnet/Area11.Core/Services/WhatsAppService.cs#L142)،[پرانی فائل۱۳۶](../dotnet/Area11.Tests/PdfExportSafetyTests.cs#L136)،[exclusive۳۳۲](../dotnet/Area11.Tests/PdfExportSafetyTests.cs#L332)،[لاگ اِن۷۶](../dotnet/Area11.Desktop/ViewModels/LoginViewModel.cs#L76)|
 
-**دس فیصلے:۱مکمل،۷جزوی،۲غیرنافذ۔** یہ مکمل ایپ یا کام کے گھنٹوں کا فیصد نہیں۔
+**دس فیصلے:۱مکمل،۸جزوی،۱غیرنافذ۔** یہ مکمل ایپ یا کام کے گھنٹوں کا فیصد نہیں۔
 
 ## سابق موضوعات کے مرتب کردہ ۳۱ عنوان
 

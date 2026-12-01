@@ -835,6 +835,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _catalog.AddRange(products.Value);
         }
 
+        RefreshUnitRules();
         LoadBarcodeMap();
 
         var customers = _services.Partners.GetCustomers(actor: _user);
@@ -1063,6 +1064,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
             LineDiscountBasis = basis,
             LineDiscountPercent = percent,
+            QuantityEditor = Qty.Edit(quantity),
             RateText = Money.Edit(rate),
             RateChanged = Recalculate
         };
@@ -1118,6 +1120,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (existing is not null)
         {
             existing.Quantity += quantity;
+            existing.QuantityEditor = Qty.Edit(existing.Quantity);
             Recalculate();
         }
         else
@@ -2091,12 +2094,249 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         StatusMessage = message;
         IsStatusError = isError;
     }
+
+    /// <summary>D-125: the managed unit row owns the counter step. Unknown/missing units keep the 0.25 default.</summary>
+    private readonly Dictionary<string, (bool WholeOnly, double Step)> _unitRules = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string NormalizeUnitKey(string? value) =>
+        string.Join(" ", (value ?? string.Empty).Trim()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .ToLowerInvariant();
+
+    private void RefreshUnitRules()
+    {
+        _unitRules.Clear();
+        // The counter reads its rules from the managed list; if the read fails, the counter keeps the
+        // documented defaults (0.25, fractions allowed) and every stock/sale guard still applies.
+        var result = _services.Products.GetUnits(activeOnly: false);
+        if (result.Ok && result.Value is not null)
+        {
+            foreach (var unit in result.Value)
+            {
+                _unitRules[NormalizeUnitKey(unit.Name)] = (unit.WholeOnly, unit.QtyStep);
+            }
+        }
+    }
+
+    private bool IsWholeBaseUnit(Product? product)
+        => product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule) && rule.WholeOnly;
+
+    private double StepFor(PosCartLine line, Product? product)
+    {
+        var selected = NormalizeUnitKey(line.Unit);
+        if (selected is "box" or "strip")
+        {
+            return 1d; // packs always move as whole packs
+        }
+
+        if (product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule))
+        {
+            return QuantityStep.Effective(rule.Step, rule.WholeOnly);
+        }
+
+        return QuantityStep.DefaultStep;
+    }
+
+    private double DemandBase(Product product, PosCartLine line, double quantity)
+        => quantity * product.QuantityPerSelectedUnit(line.Unit);
+
+    private double OthersDemandBase(Product product, PosCartLine line)
+        => Cart.Where(other => !ReferenceEquals(other, line) && other.ProductId == line.ProductId)
+            .Sum(other => DemandBase(product, other, other.Quantity));
+
+    private bool TryAcceptQuantity(PosCartLine line, Product product, double quantity, double othersBase, out string error)
+    {
+        error = string.Empty;
+        if (!double.IsFinite(quantity) || quantity <= 0d)
+        {
+            error = $"{product.Name}: the quantity must be a number above zero.";
+            return false;
+        }
+
+        if (quantity > QuantityStep.MaxQuantity)
+        {
+            error = $"{product.Name}: that quantity is far above any pharmacy stock.";
+            return false;
+        }
+
+        var demand = DemandBase(product, line, quantity);
+        if (IsWholeBaseUnit(product) && !QuantityStep.IsWholeNumber(demand))
+        {
+            error = $"{product.Name}: only whole {Packs.Display(product.BaseUnit)} quantities are allowed for this unit.";
+            return false;
+        }
+
+        if (!QuantityStep.WithinStock(othersBase + demand, product.StockBase))
+        {
+            var perUnit = product.QuantityPerSelectedUnit(line.Unit);
+            var room = Math.Max(0d, (product.StockBase - othersBase) / Math.Max(1d, perUnit));
+            error = $"{product.Name}: not enough stock. What is left for this line: {Qty.Edit(room)} {Packs.Display(line.Unit)}.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Commits the typed quantity (Enter / lost focus / before a step button). Never silently zeroes a line.</summary>
+    private bool CommitLineQuantity(PosCartLine line, bool interactive, out bool removedLine)
+    {
+        removedLine = false;
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        var evaluated = QuantityStep.Evaluate(line.QuantityEditor);
+        switch (evaluated.Status)
+        {
+            case QuantityEditStatus.Ok:
+                if (!TryAcceptQuantity(line, product, evaluated.Value, othersBase, out var error))
+                {
+                    SetStatus(error, true);
+                    if (!interactive)
+                    {
+                        line.QuantityEditor = Qty.Edit(line.Quantity);
+                    }
+
+                    return false;
+                }
+
+                line.Quantity = evaluated.Value;
+                line.QuantityEditor = Qty.Edit(evaluated.Value);
+                Recalculate();
+                return true;
+            case QuantityEditStatus.Zero:
+                if (!interactive)
+                {
+                    line.QuantityEditor = Qty.Edit(line.Quantity);
+                    SetStatus($"{line.Name}: a typed 0 never removes a row by itself — press Enter and confirm, or press − to step down.", true);
+                    return false;
+                }
+
+                if (MessageBox.Show($"This sets the quantity to zero. Remove {line.Name} from the cart?",
+                        "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                {
+                    RemoveSelected(line);
+                    removedLine = true;
+                    SetStatus($"{line.Name} removed from the cart.", false);
+                    return true;
+                }
+
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                return false;
+            case QuantityEditStatus.Empty:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: type a quantity first. An empty box never becomes zero.", true);
+                return false;
+            case QuantityEditStatus.TooLarge:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: that quantity is far above any pharmacy stock.", true);
+                return false;
+            default:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: enter a decimal like 0.75 or 2. A negative quantity is not allowed.", true);
+                return false;
+        }
+    }
+
+    /// <summary>One press of + or −: the line steps by the managed unit's step, never by an arbitrary amount.</summary>
+    private bool StepLine(PosCartLine? line, int direction)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked)
+        {
+            SetStatus("The counter is not ready right now.", true);
+            return false;
+        }
+
+        if (line is null || !Cart.Contains(line))
+        {
+            SetStatus("Select a cart row to change its quantity.", true);
+            return false;
+        }
+
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            return false;
+        }
+
+        // A dirty editor is committed (or refused) before the button moves anything.
+        var typed = (line.QuantityEditor ?? string.Empty).Trim();
+        if (!string.Equals(typed, Qty.Edit(line.Quantity), StringComparison.Ordinal))
+        {
+            if (!CommitLineQuantity(line, interactive: true, out _))
+            {
+                return false;
+            }
+
+            if (!Cart.Contains(line))
+            {
+                return true; // the typed zero was confirmed as a removal
+            }
+        }
+
+        var step = StepFor(line, product);
+        var next = QuantityStep.Advance(line.Quantity, step, direction);
+        if (next <= 0d)
+        {
+            if (MessageBox.Show($"This reaches zero. Remove {line.Name} from the cart?",
+                    "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            {
+                RemoveSelected(line);
+                SetStatus($"{line.Name} removed from the cart.", false);
+            }
+
+            return true;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        if (!TryAcceptQuantity(line, product, next, othersBase, out var error))
+        {
+            SetStatus(error, true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        line.Quantity = next;
+        line.QuantityEditor = Qty.Edit(next);
+        Recalculate();
+        return true;
+    }
+
+    /// <summary>Enter / lost focus: commit the typed quantity. An empty or invalid box never becomes a quantity.</summary>
+    public bool CommitLineQuantityFromEditor(PosCartLine? line, bool interactive)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked) return false;
+        if (line is null || !Cart.Contains(line)) return false;
+        return CommitLineQuantity(line, interactive, out _);
+    }
+
+    /// <summary>Escape: put the committed quantity back on screen.</summary>
+    public void RevertLineQuantityEditor(PosCartLine? line)
+    {
+        if (line is null) return;
+        line.QuantityEditor = Qty.Edit(line.Quantity);
+    }
+
+    /// <summary>+ press on a cart row.</summary>
+    public bool IncreaseLineQuantity(PosCartLine? line) => StepLine(line, +1);
+
+    /// <summary>− press on a cart row.</summary>
+    public bool DecreaseLineQuantity(PosCartLine? line) => StepLine(line, -1);
+
+
 }
 
 /// <summary>One cart line. Quantities are double because the schema stores REAL.</summary>
 public sealed class PosCartLine : ObservableObject
 {
     private double _quantity;
+    private string _quantityEditor = "1";
     private string _rateText = "0";
 
     public int ProductId { get; init; }
@@ -2140,6 +2380,13 @@ public sealed class PosCartLine : ObservableObject
                 OnPropertyChanged(nameof(QuantityText));
             }
         }
+    }
+
+    /// <summary>Inline editor text; committing is owned by the view-model, never by the binding.</summary>
+    public string QuantityEditor
+    {
+        get => _quantityEditor;
+        set => SetProperty(ref _quantityEditor, value);
     }
 
     public string QuantityText => Qty.Format(Quantity);
