@@ -366,7 +366,7 @@ ORDER BY id DESC LIMIT 1;",
     public void AMinusStockLine_CarriesItsOwnMedicine()
     {
         using var test = new TestDatabase();
-        var product = GoNegative(test, "Panadol 500mg");
+        var product = TestData.AddProduct(test, batchQty: -3, name: "Panadol 500mg"); // legacy minus row
 
         var line = Alerts(test).Report().Live.Single(alert => alert.Type == "negstock");
 
@@ -418,7 +418,7 @@ ORDER BY id DESC LIMIT 1;",
         using var test = new TestDatabase();
 
         LowShelf(test, "Panadol 500mg", 1);                          // lowstock  -> stock
-        GoNegative(test, "Augmentin 625mg");                          // negstock  -> stock
+        TestData.AddProduct(test, batchQty: -3, name: "Augmentin 625mg"); // negstock -> stock
         OpenDrawer(test, DateTime.Today.AddDays(-1));                 // shift_open -> cash
 
         var live = Alerts(test).Report().Live;
