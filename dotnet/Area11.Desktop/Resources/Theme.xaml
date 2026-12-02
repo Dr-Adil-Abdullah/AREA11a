@@ -330,6 +330,8 @@
         <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="Height" Value="30" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="Transparent" />
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Background" Value="{StaticResource GridHoverBrush}" />
@@ -337,6 +339,8 @@
             <Trigger Property="IsSelected" Value="True">
                 <Setter Property="Background" Value="{StaticResource SelectedRowBrush}" />
                 <Setter Property="Foreground" Value="{StaticResource SelectedRowTextBrush}" />
+                <Setter Property="BorderThickness" Value="4,0,0,0" />
+                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
             </Trigger>
         </Style.Triggers>
     </Style>
@@ -372,6 +376,8 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Chip" Property="Background" Value="{StaticResource SelectedRowBrush}" />
+                            <Setter TargetName="Chip" Property="BorderThickness" Value="4,0,0,0" />
+                            <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource BrandBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource SelectedRowTextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>

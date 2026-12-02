@@ -42,28 +42,74 @@
 
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Live}"
                               SelectedItem="{Binding Selected, Mode=TwoWay}">
-                        <DataGrid.RowStyle>
-                            <Style TargetType="DataGridRow">
-                                <Style.Triggers>
-                                    <!-- Red: financial/urgent. Yellow: medium warning. Green: ordinary reminder. -->
-                                    <DataTrigger Binding="{Binding IsCritical}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsAmber}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsGreen}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
+                            <!-- Severity strip: red financial/urgent, yellow medium, green reminder.
+                                 The colour lives in this thin left strip only; the row background
+                                 stays free for the selection light background (Theme.xaml). -->
+                            <DataGridTemplateColumn Width="6">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border>
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCritical}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsAmber}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource WarningBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsGreen}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource SuccessBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <!-- Who may touch it: the two kinds the owner asked for (D-50). -->
                             <DataGridTextColumn Header="Who" Binding="{Binding KindLabel, Mode=OneWay}" Width="86" />
                             <DataGridTextColumn Header="Alert" Binding="{Binding TypeLabel, Mode=OneWay}" Width="130" />
                             <DataGridTextColumn Header="Item" Binding="{Binding Title, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Detail" Binding="{Binding Detail, Mode=OneWay}" Width="2.4*" />
+                            <!-- Selection tick: a small circle with a tick on the right, visible
+                                 only while this row is the selected one. -->
+                            <DataGridTemplateColumn Width="36">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Ellipse Width="20" Height="20" Fill="{StaticResource BrandBrush}">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <TextBlock Text="✓" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>
@@ -137,6 +183,40 @@
                                     <DataGridTextColumn Header="Item" Binding="{Binding Title, Mode=OneWay}" Width="*" />
                                     <DataGridTextColumn Header="Reason" Binding="{Binding Reason, Mode=OneWay}" Width="1.6*" />
                                     <DataGridTextColumn Header="When" Binding="{Binding EndedAt, Mode=OneWay}" Width="120" />
+                                    <!-- Selection tick: same right-side circle as the live list. -->
+                                    <DataGridTemplateColumn Width="36">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource BrandBrush}">
+                                                        <Ellipse.Style>
+                                                            <Style TargetType="Ellipse">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Ellipse.Style>
+                                                    </Ellipse>
+                                                    <TextBlock Text="✓" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
 
