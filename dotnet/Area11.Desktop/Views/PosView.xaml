@@ -96,7 +96,7 @@
                     </DockPanel>
                     <DataGrid x:Name="CartGrid" Grid.Row="1" ItemsSource="{Binding Cart}"
                               IsReadOnly="True" PreviewMouseDoubleClick="OnCartLineDoubleClick"
-                              ToolTip="Rate is rupees per this line's unit. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
+                              ToolTip="Rate is rupees per this line's unit. Original = qty × rate before any discount. Discount = this line's own discount (bill discount for normal lines, the line's percentage in discount mode, none in manual mode). Final = after this line's discount, before bill rounding/points and Extra Discount. Drag column headers to reorder them. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Item" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" />
@@ -132,6 +132,9 @@
 
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Pricing" Binding="{Binding PricingLabel, Mode=OneWay}" Width="170" />
+                            <DataGridTextColumn Header="Original Rs" Binding="{Binding GrossText, Mode=OneWay}" Width="95" />
+                            <DataGridTextColumn Header="Discount Rs" Binding="{Binding DiscountText, Mode=OneWay}" Width="95" />
+                            <DataGridTextColumn Header="Final Rs" Binding="{Binding NetText, Mode=OneWay}" Width="95" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

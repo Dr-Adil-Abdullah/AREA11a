@@ -35,8 +35,39 @@ public sealed class LinePricingViewModel : ObservableObject
     public IReadOnlyList<string> Bases { get; } = new[] { "profit", "retail" };
     public string Mode { get => _mode; set { if (SetProperty(ref _mode, value)) RefreshPreview(); } }
     public string Basis { get => _basis; set { if (SetProperty(ref _basis, value)) RefreshPreview(); } }
-    public string Rate { get => _rate; set { if (SetProperty(ref _rate, value)) RefreshPreview(); } }
-    public string Percent { get => _percent; set { if (SetProperty(ref _percent, value)) RefreshPreview(); } }
+
+    // A typed rate/percentage IS the cashier's intent: no silent discard while the ComboBox is still
+    // on "normal". Typing a number into either field now switches the mode it belongs to, and the
+    // Preview states exactly what Apply will do.
+    public string Rate
+    {
+        get => _rate;
+        set
+        {
+            if (!SetProperty(ref _rate, value)) return;
+            if (Mode != "manual" && Money.TryParse(value ?? string.Empty, out var rate) && rate > 0)
+            {
+                _mode = "manual";
+                OnPropertyChanged(nameof(Mode));
+            }
+            RefreshPreview();
+        }
+    }
+
+    public string Percent
+    {
+        get => _percent;
+        set
+        {
+            if (!SetProperty(ref _percent, value)) return;
+            if (Mode != "discount" && decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var percent) && percent > 0m)
+            {
+                _mode = "discount";
+                OnPropertyChanged(nameof(Mode));
+            }
+            RefreshPreview();
+        }
+    }
     public string Preview { get => _preview; private set => SetProperty(ref _preview, value); }
     public RelayCommand ApplyCommand { get; }
     public RelayCommand ResetCommand { get; }
@@ -57,8 +88,18 @@ public sealed class LinePricingViewModel : ObservableObject
         DiscountPercent = Mode == "discount" ? percent : 0;
         var quote = _quote(Mode, RatePaisa, DiscountPercent, Basis);
         if (!quote.Ok || quote.Value is null) { Preview = quote.Error ?? "This change is not allowed."; return false; }
+
+        // Always state explicitly what Apply will do to the item - the counter must never guess.
+        var savedAs = Mode switch
+        {
+            "manual" => "Saved as: final rate " + Money.Format(RatePaisa) + " per unit (no bill discount on this item).",
+            "discount" => "Saved as: this item's " + DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)
+                + "% " + (Basis == "profit" ? "profit" : "selling total (retail)") + " discount (no bill discount on this item).",
+            _ => "Saved as: normal price (bill discount applies, if any)."
+        };
         var line = quote.Value;
-        Preview = "This line before bill rounding/points: " + Money.Format(line.NetPaisa);
+        Preview = savedAs
+            + "\nThis line before bill rounding/points: " + Money.Format(line.NetPaisa);
         if (line.CostKnown)
             Preview += "\nActual allocated batch cost: " + Money.Format(line.CostPaisa);
         if (line.ProfitKnown)

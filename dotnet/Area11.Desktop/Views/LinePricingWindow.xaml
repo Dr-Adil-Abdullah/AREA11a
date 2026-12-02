@@ -9,7 +9,7 @@
             <TextBlock Text="{Binding Reference}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
             <TextBlock Text="Pricing mode" Style="{StaticResource FieldLabel}" Margin="0,12,0,0" />
             <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" />
-            <TextBlock Text="normal = use bill discount; manual = final rate; discount = this item's own percentage. Edited items never receive bill discount as well."
+            <TextBlock Text="normal = use bill discount; manual = final rate; discount = this item's own percentage. Typing into the rate or percent box switches its mode automatically. Edited items never receive bill discount as well."
                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
             <TextBlock Text="Final rate per selected unit (manual mode only)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
             <TextBox Text="{Binding Rate, UpdateSourceTrigger=PropertyChanged}" />

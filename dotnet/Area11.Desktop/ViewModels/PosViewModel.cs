@@ -1507,6 +1507,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (Cart.Count == 0)
         {
             _availabilityWarningShown = false;
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "Rs 0";
             DiscountText = "Rs 0";
             PreExtraTotalText = "Rs 0";
@@ -1534,6 +1535,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var quote = _services.Sales.Quote(input, _user);
         if (!quote.Ok || quote.Value is null)
         {
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "—";
             DiscountText = "—";
             PreExtraTotalText = "—";
@@ -1547,6 +1549,11 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        for (var i = 0; i < Cart.Count && i < quote.Value.Lines.Count; i++)
+        {
+            var priced = quote.Value.Lines[i];
+            Cart[i].SetLineAmounts(priced.GrossPaisa, priced.GrossPaisa - priced.NetPaisa, priced.NetPaisa);
+        }
         SubtotalText = Money.Format(quote.Value.SubtotalPaisa);
         DiscountText = Money.Format(quote.Value.DiscountPaisa);
         PreExtraTotalText = Money.Format(quote.Value.PreExtraTotalPaisa);
@@ -1897,6 +1904,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void MaskCounterTotals()
     {
+        foreach (var row in Cart) row.MaskLineAmounts();
         SubtotalText = DiscountText = TotalText = ChangeText = "—";
         PreExtraTotalText = ExtraDiscountText = CashPartText = CreditPartText = "—";
         PointsUsedText = string.Empty; HasPointsUsed = false;
@@ -2356,6 +2364,9 @@ public sealed class PosCartLine : ObservableObject
     private double _quantity;
     private string _quantityEditor = "1";
     private string _rateText = "0";
+    private string _grossText = "—";
+    private string _discountText = "—";
+    private string _netText = "—";
 
     public int ProductId { get; init; }
 
@@ -2409,7 +2420,31 @@ public sealed class PosCartLine : ObservableObject
 
     public string QuantityText => Qty.Format(Quantity);
 
+    /// <summary>Original line amount (Qty × rate, before this line's discount and before bill rounding/points/Extra Discount).</summary>
+    public string GrossText { get => _grossText; private set => SetProperty(ref _grossText, value); }
+
+    /// <summary>This line's own discount amount (bill discount for normal lines, its own percentage in discount mode, zero in manual mode).</summary>
+    public string DiscountText { get => _discountText; private set => SetProperty(ref _discountText, value); }
+
+    /// <summary>Line amount after this line's discount (still before bill rounding/points and before Extra Discount).</summary>
+    public string NetText { get => _netText; private set => SetProperty(ref _netText, value); }
+
     public string UnitLabel => Packs.Display(Unit);
+
+    public void SetLineAmounts(long grossPaisa, long discountPaisa, long netPaisa)
+    {
+        GrossText = Money.Format(grossPaisa);
+        DiscountText = discountPaisa == 0 ? "Rs 0.00" : "−" + Money.Format(discountPaisa);
+        NetText = Money.Format(netPaisa);
+    }
+
+    /// <summary>Access loss / quote failure: the money cells show dashes, never stale numbers.</summary>
+    public void MaskLineAmounts()
+    {
+        GrossText = "—";
+        DiscountText = "—";
+        NetText = "—";
+    }
 }
 
 /// <summary>
