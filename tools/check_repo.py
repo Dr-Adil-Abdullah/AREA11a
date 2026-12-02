@@ -11361,6 +11361,56 @@ def check_pos_search_layout_options() -> None:
     REPORT.append('POS search layout: side/dropdown/fullscreen choice, owner-gated save, live preview, additive migration/seeds/pins; Windows runtime acceptance separate')
 
 
+def check_no_element_percent_length() -> None:
+    """No Height/Width/Min/Max may be written as a percentage on an ELEMENT.
+
+    Why this rule exists: WPF accepts a percentage only inside a RowDefinition/ColumnDefinition.
+    Written on any other element ('Height="50%"' on a Border) the LengthConverter turns the % into
+    the unit name and throws FormatException - "'50%' string cannot be converted to Length" - which
+    the template loader wraps as a XamlParseException. On 2026-12-02 23:16 that killed the window
+    the moment the owner signed in (app 0.174.0), before any page existed: nothing in the C# build
+    or in the XAML binding pass can see it, because the value is an ordinary string until WPF
+    parses it. The owner had asked for a half-screen dropdown, and "50%" is what a person writes.
+
+    The safe shape: a star row/column on a Grid wrapper (1*), or a real length (240).
+    """
+    lengths = ("Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight")
+    checked = 0
+    problems = 0
+
+    for path in sorted(DOTNET.rglob("*.xaml")):
+        if {"obj", "bin"} & set(path.parts):
+            continue
+
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError:
+            # Malformed XAML is a different gate's job; do not report a second, guessed fault here.
+            continue
+
+        checked += 1
+
+        for element in root.iter():
+            if not isinstance(element.tag, str):
+                continue
+
+            # A percentage IS the unit here: the row/column share of the Grid's own space.
+            if element.tag.rsplit("}", 1)[-1] in ("RowDefinition", "ColumnDefinition"):
+                continue
+
+            for attribute in lengths:
+                value = element.get(attribute)
+
+                if value and "%" in value:
+                    problems += 1
+                    fail(f"{rel(path)}: <{element.tag.rsplit('}', 1)[-1]} {attribute}=\"{value}\"> - "
+                         "a percentage length is only legal on a Grid RowDefinition/ColumnDefinition; "
+                         "on an element WPF throws a XamlParseException when the window opens")
+
+    REPORT.append(f"Lengths: {checked} XAML file(s) parsed, {problems} percentage-on-element problem(s)")
+
+
+
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
     from check_cart_selection_source_negative import main as check_selected_cart_contract
@@ -11573,6 +11623,7 @@ def main() -> int:
     check_windows_page_print_boundaries()
     check_direct_windows_print_boundaries()
     check_pos_search_layout_options()
+    check_no_element_percent_length()
     check_csharp_grammar()
 
     if not quiet:

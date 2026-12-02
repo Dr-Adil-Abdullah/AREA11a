@@ -83,9 +83,12 @@ public partial class PosView : UserControl
         WorkspaceGapColumn.Width = side ? new GridLength(8) : new GridLength(0);
         SearchResultsPanel.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
 
-        SearchDropdownPanel.Visibility = !side && layout == "dropdown" && resultsOpen
+        // The host's 50/50 rows give the dropdown card the top half of the cart; both are hidden
+        // together so the card can never draw at full height (the 50% Length crash, 2026-12-02).
+        SearchDropdownHost.Visibility = !side && layout == "dropdown" && resultsOpen
             ? Visibility.Visible
             : Visibility.Collapsed;
+        SearchDropdownPanel.Visibility = SearchDropdownHost.Visibility;
         SearchFullscreenPanel.Visibility = !side && layout == "fullscreen" && resultsOpen
             ? Visibility.Visible
             : Visibility.Collapsed;

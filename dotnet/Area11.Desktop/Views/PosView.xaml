@@ -417,28 +417,39 @@
             <!-- POS layout setting (owner, 2026-12-02): the full-cart top-search surfaces. Only one
                  is open at a time and only while the search has matches; the reserved side pane and
                  the cart itself are never replaced, only joined by this overlay. -->
-            <Border x:Name="SearchDropdownPanel" Grid.Column="2" Panel.ZIndex="10" VerticalAlignment="Top"
-                    Height="50%" Margin="6" Visibility="Collapsed"
-                    Style="{StaticResource Card}" Padding="12">
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                        <Button DockPanel.Dock="Right" Content="Close (Esc)" Command="{Binding CloseSearchResultsCommand}"
-                                Style="{StaticResource GhostButton}" Padding="10,4" />
-                        <StackPanel>
-                            <TextBlock Text="Matches — check, then click one to add." FontWeight="SemiBold" FontSize="13" />
-                            <TextBlock Text="Suggestions only — check before adding." TextWrapping="Wrap" FontSize="10" FontWeight="SemiBold"
-                                       Foreground="{StaticResource WarningBrush}"
-                                       Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Text="{Binding SearchHint}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="11.5"
-                                       Foreground="{StaticResource BrandEmphasisBrush}" />
-                        </StackPanel>
-                    </DockPanel>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding Products}" ItemTemplate="{StaticResource SearchResultRowTemplate}" />
-                    </ScrollViewer>
-                </Grid>
-            </Border>
+            <!-- The half-screen share is set by this wrapper's ROW, never by a Height on the
+                 border: WPF reads a Length such as 50% written on an element as "50% inches" and
+                 the window dies at sign-in with a XamlParseException (owner's crash,
+                 2026-12-02 23:16). The wrapper's two star rows split the cart's height 50/50, and
+                 the dropdown card sits in the first one - so it covers only the top half. -->
+            <Grid x:Name="SearchDropdownHost" Grid.Column="2" Panel.ZIndex="10" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="1*" />
+                    <RowDefinition Height="1*" />
+                </Grid.RowDefinitions>
+
+                <Border x:Name="SearchDropdownPanel" Grid.Row="0" Margin="6"
+                        Style="{StaticResource Card}" Padding="12">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="Close (Esc)" Command="{Binding CloseSearchResultsCommand}"
+                                    Style="{StaticResource GhostButton}" Padding="10,4" />
+                            <StackPanel>
+                                <TextBlock Text="Matches — check, then click one to add." FontWeight="SemiBold" FontSize="13" />
+                                <TextBlock Text="Suggestions only — check before adding." TextWrapping="Wrap" FontSize="10" FontWeight="SemiBold"
+                                           Foreground="{StaticResource WarningBrush}"
+                                           Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
+                                <TextBlock Text="{Binding SearchHint}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="11.5"
+                                           Foreground="{StaticResource BrandEmphasisBrush}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Products}" ItemTemplate="{StaticResource SearchResultRowTemplate}" />
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
             <Border x:Name="SearchFullscreenPanel" Grid.Column="2" Panel.ZIndex="10" Margin="6"
                     Visibility="Collapsed" Style="{StaticResource Card}" Padding="14">
                 <Grid>
