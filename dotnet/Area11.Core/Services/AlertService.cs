@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -158,6 +158,7 @@ ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id
                 {
                     EntityId = lowStock.Count,                 // the count IS the key, see below
                     ProductId = lowStock[0].ProductId,         // worst shelf first, see ORDER BY
+                    ProductIds = Distinct(lowStock),
                     Count = lowStock.Count,
                     Type = TypeLowStock,
                     Title = lowStock.Count + (lowStock.Count == 1 ? " medicine is" : " medicines are")
@@ -188,6 +189,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
                 {
                     EntityId = expired.Count,
                     ProductId = expired[0].ProductId,          // the nearest expired batch
+                    ProductIds = Distinct(expired),
                     Count = expired.Count,
                     Type = TypeExpired,
                     Title = expired.Count + (expired.Count == 1 ? " batch has" : " batches have")
@@ -219,6 +221,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;", new { days = expiryDays });
                 {
                     EntityId = nearingExpiry.Count,
                     ProductId = nearingExpiry[0].ProductId,    // the nearest date, FEFO order
+                    ProductIds = Distinct(nearingExpiry),
                     Count = nearingExpiry.Count,
                     Type = TypeExpirySoon,
                     Title = nearingExpiry.Count + (nearingExpiry.Count == 1 ? " batch is" : " batches are") +
@@ -299,7 +302,13 @@ FROM alert_dismissals;")
                     // A folded line must keep its own number: the title says "2 medicines", and a row
                     // that says Count = 1 while the title says 2 is the kind of small lie that makes
                     // the operator stop trusting the screen.
-                    Count = problem.Count
+                    Count = problem.Count,
+
+                    // Every medicine behind a folded line, worst first; one id for a single line and
+                    // none for a cash/no-bill line.
+                    ProductIds = problem.ProductIds.Count > 0
+                        ? problem.ProductIds
+                        : problem.ProductId > 0 ? new List<int> { problem.ProductId } : new List<int>()
                 };
 
                 if (dismissals.TryGetValue(key, out var dismissal) && !MovedSince(problem.LastChange, dismissal.CreatedAt))
@@ -703,12 +712,31 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
     private static string ShortDate(string? raw) =>
         raw is { Length: >= 16 } ? raw[..16] : raw ?? string.Empty;
 
+    /// <summary>
+    /// The medicines of a folded line, in the order the query already put them (worst shelf first,
+    /// nearest date first), with duplicates removed. A batch list can name one medicine twice
+    /// (two batches), and the Products page must not be told to highlight the same row twice.
+    /// </summary>
+    private static List<int> Distinct(IEnumerable<ProblemRow> rows) =>
+        rows.Select(row => row.ProductId)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+
     private sealed class ProblemRow
     {
         public int EntityId { get; set; }
 
         /// <summary>The medicine behind the row; 0 when the query has no single product.</summary>
         public int ProductId { get; set; }
+
+        /// <summary>
+        /// Every medicine a folded line stands for, worst first. Filled only where several rows are
+        /// folded into one alert (running out, expired, nearing expiry); the other lists leave it
+        /// empty because one row is one medicine. Never read from SQL - it is filled in code after
+        /// the query (the mapper ignores any column it does not know).
+        /// </summary>
+        public List<int> ProductIds { get; set; } = new();
 
         public string? Name { get; set; }
 

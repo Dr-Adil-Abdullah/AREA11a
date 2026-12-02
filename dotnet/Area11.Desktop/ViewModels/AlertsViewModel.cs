@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows.Controls;
 using Area11.Core.Models;
 using Area11.Core.Services;
@@ -234,21 +234,16 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(EmptyHint));
     }
 
-    /// <summary>Open, put a reminder away, end with a reason - the same three doors as the cards.</summary>
+    /// <summary>
+    /// One door only: "End this alert". The owner's second correction (Point 2) took BOTH the
+    /// "put this reminder away" box and the "open" box out of this menu - its words were "only
+    /// 'end, with a reason' is left". Opening still has its own doors: a double-click on the row
+    /// and the button on the right; the ended list keeps its own "bring it back" menu.
+    /// </summary>
     private ContextMenu BuildRowMenu()
     {
-        var open = new MenuItem { Header = "Open this alert", Command = OpenRowCommand };
-        var putAway = new MenuItem { Header = "Put this reminder away", Command = DismissLightCommand };
-        var end = new MenuItem { Header = "End this alert (owner, with a reason)", Command = DismissCommand };
-
         var menu = new ContextMenu();
-        menu.Items.Add(open);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(putAway);
-        menu.Items.Add(end);
-
-        // A reminder-only door must look closed on a serious line, exactly like the card's button.
-        menu.Opened += (_, _) => putAway.IsEnabled = CanPutAway;
+        menu.Items.Add(new MenuItem { Header = "End this alert (owner, with a reason)", Command = DismissCommand });
         return menu;
     }
 
@@ -399,9 +394,10 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
                 return;
             }
 
-            // A folded line (a thin shelf, expired batches) names its worst/first medicine; a line
-            // with no medicine at all has nothing to highlight and says so.
-            if (row.ProductId <= 0)
+            // A folded line (a thin shelf, expired batches) names EVERY medicine behind it, worst
+            // first - the owner's first correction: never show only one. A line with no medicine
+            // at all has nothing to highlight and says so.
+            if (row.ProductIds.Count == 0)
             {
                 SetStatus("This line does not name one medicine, so there is no shelf to show.", false);
                 return;
@@ -452,6 +448,7 @@ public sealed class AlertRow
         Type = alert.Type;
         EntityId = alert.EntityId;
         ProductId = alert.ProductId;
+        ProductIds = alert.ProductIds.ToList();
         TypeLabel = alert.TypeLabel;
         Title = alert.Title;
         Detail = alert.Detail;
@@ -474,6 +471,13 @@ public sealed class AlertRow
 
     /// <summary>The medicine behind this alert, 0 when there is none. Point 2 opens it.</summary>
     public int ProductId { get; }
+
+    /// <summary>
+    /// Every medicine a folded line stands for, worst first (Point 2, first correction). The
+    /// Products page opens with the whole group selected; a single line holds one id and a cash
+    /// line holds none.
+    /// </summary>
+    public IReadOnlyList<int> ProductIds { get; }
 
     public string TypeLabel { get; }
 

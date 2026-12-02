@@ -11411,6 +11411,79 @@ def check_no_element_percent_length() -> None:
 
 
 
+def check_alert_point2_corrections() -> None:
+    """The owner's three corrections to Point 2, pinned so a later edit cannot quietly undo them.
+
+    Why source contracts and not only C# tests: the three things he asked for are a GROUP of
+    medicines, a MENU with one box, and a DATE RANGE that is visible. A test can prove the service
+    carries every medicine; it cannot see a menu that grew a second item back, or a page whose
+    range sentence was removed while the default stayed 30 days.
+    """
+    alert_model = (DOTNET / "Area11.Core/Models/AlertModels.cs").read_text(encoding="utf-8-sig")
+    service = (DOTNET / "Area11.Core/Services/AlertService.cs").read_text(encoding="utf-8-sig")
+    alerts_vm = (DOTNET / "Area11.Desktop/ViewModels/AlertsViewModel.cs").read_text(encoding="utf-8-sig")
+    shell_vm = (DOTNET / "Area11.Desktop/ViewModels/ShellViewModel.cs").read_text(encoding="utf-8-sig")
+    products_vm = (DOTNET / "Area11.Desktop/ViewModels/ProductsViewModel.cs").read_text(encoding="utf-8-sig")
+    audit_vm = (DOTNET / "Area11.Desktop/ViewModels/AuditViewModel.cs").read_text(encoding="utf-8-sig")
+    audit_view = (DOTNET / "Area11.Desktop/Views/AuditView.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/AlertKindTests.cs").read_text(encoding="utf-8-sig")
+
+    # Correction 1: every medicine of a folded line travels to the Products page, worst first.
+    for needle, why in (
+        ("public List<int> ProductIds { get; set; } = new();", "the alert carries the whole group"),
+        ("ProductIds = Distinct(lowStock)", "the thin-shelf line lists every medicine"),
+        ("ProductIds = Distinct(expired)", "the expired line lists every medicine"),
+        ("ProductIds = Distinct(nearingExpiry)", "the nearing-expiry line lists every medicine"),
+    ):
+        if needle not in alert_model + service:
+            fail("Point 2 correction 1: " + why + f" is missing ({needle})")
+
+    if "products.FocusProductGroup(row.ProductIds, ShowAlerts)" not in shell_vm:
+        fail("Point 2 correction 1: the shell no longer opens the whole alert group")
+    if "public void FocusProductGroup(" not in products_vm:
+        fail("Point 2 correction 1: FocusProductGroup is gone from the Products page")
+    if "Items.Move(index, rank)" not in products_vm:
+        fail("Point 2 correction 1: the group is no longer moved to the top, worst first")
+
+    # Correction 2: the live grid's right-click menu carries one box only - end, with a reason.
+    menu = alerts_vm.split("private ContextMenu BuildRowMenu()", 1)[-1].split("private ContextMenu BuildEndedMenu()", 1)[0]
+    for forbidden, why in (
+        ("Put this reminder away", "the 'put away' box must stay out of the menu"),
+        ("Open this alert", "the menu must carry only the end door"),
+    ):
+        if forbidden in menu:
+            fail("Point 2 correction 2: " + why)
+    if menu.count("menu.Items.Add(") != 1:
+        fail("Point 2 correction 2: the live grid's right-click menu must have exactly one box")
+    ended = alerts_vm.split("private ContextMenu BuildEndedMenu()", 1)[-1].split("/// <summary>Rebuilds", 1)[0]
+    if "Bring this alert back" not in ended:
+        fail("Point 2 correction 2: the ended list's 'bring it back' door is gone")
+
+    # Correction 3: the black box opens on 30 days AND shows/edits the range.
+    if 'private const string DefaultRange = Last30;' not in audit_vm:
+        fail("Point 2 correction 3: the black box no longer opens on the last 30 days")
+    for needle, why in (
+        ("public string RangeLabel", "the visible range sentence"),
+        ("public DateTime? FromDate", "the first-day box"),
+        ("public DateTime? ToDate", "the last-day box"),
+        ("SelectedDate=\"{Binding FromDate, Mode=TwoWay}\"", "the first-day picker on the screen"),
+        ("SelectedDate=\"{Binding ToDate, Mode=TwoWay}\"", "the last-day picker on the screen"),
+        ('Text="{Binding RangeLabel}"', "the range sentence on the screen"),
+    ):
+        if needle not in audit_vm + audit_view:
+            fail("Point 2 correction 3: " + why + f" is missing ({needle})")
+
+    # The tests that keep the three corrections honest.
+    for fact in ("AFoldedLowShelfLine_CarriesEveryMedicine_WorstFirst",
+                 "ANearingExpiryLine_ListsEachMedicineOnce_NearestDateFirst",
+                 "TheBlackBoxOpensOnTheLastThirtyDays_AndTheVisibleDatesBoundTheRead"):
+        if fact not in tests:
+            fail(f"Point 2 correction tests: '{fact}' is missing")
+
+    REPORT.append("Point 2 corrections: whole alert group worst-first, one-box end menu with the "
+                  "ended list's bring-back, black box opens on 30 days with visible editable dates")
+
+
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
     from check_cart_selection_source_negative import main as check_selected_cart_contract
@@ -11616,6 +11689,7 @@ def main() -> int:
     check_stocktake_session_mutations()
     check_guide_approved_part1()
     check_guide_approved_part2()
+    check_alert_point2_corrections()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()

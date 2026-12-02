@@ -1339,8 +1339,10 @@ public sealed class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Point 2: a stock/expiry alert opens the Products page with the same medicine selected, and
-    /// hangs a "Back to alert" button at the top only while that page was reached this way.
+    /// Point 2 (first correction): a stock/expiry alert opens the Products page with EVERY medicine
+    /// the line stands for - worst first, the worst one selected - and hangs a "Back to alert"
+    /// button at the top only while that page was reached this way. A cash line carries no medicine
+    /// and never comes here.
     /// </summary>
     private void GoToAlertedProduct(AlertRow row)
     {
@@ -1348,7 +1350,7 @@ public sealed class ShellViewModel : ObservableObject
 
         if (CurrentViewModel is ProductsViewModel products)
         {
-            products.FocusProduct(row.ProductId, ShowAlerts);
+            products.FocusProductGroup(row.ProductIds, ShowAlerts);
         }
     }
 

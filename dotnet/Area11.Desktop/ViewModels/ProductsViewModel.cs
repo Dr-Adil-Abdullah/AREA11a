@@ -1170,11 +1170,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private void ClearFilter() => ApplyFilter();
 
     /// <summary>
-    /// Point 2: opens one medicine because an alert named it. The filters are cleared first, so an
-    /// old search or category can never hide the row the alert is about; then the same medicine is
-    /// selected and scrolled to. Nothing here writes to a product or a stock number.
+    /// Point 2, first correction: opens the medicines an alert stands for - five shelves running
+    /// out, several batches nearing expiry - **all of them**, in the alert's own order (worst
+    /// first), with the worst one selected and scrolled to. The earlier door opened one medicine
+    /// and left the rest of the group invisible; the owner rejected that.
+    ///
+    /// The filters are cleared first, so an old search or category can never hide the group. A
+    /// medicine that is no longer in the active list is left out and counted in the sentence -
+    /// never silently claimed as shown. Nothing here writes to a product or a stock number.
     /// </summary>
-    public void FocusProduct(int productId, Action backToAlerts)
+    public void FocusProductGroup(IReadOnlyList<int> productIds, Action backToAlerts)
     {
         // ApplyFilter is also an ordinary door (it clears the alert visit), so the visit is marked
         // after the list has been rebuilt, not before it.
@@ -1183,16 +1188,43 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _backToAlerts = backToAlerts;
         OnPropertyChanged(nameof(ShowBackToAlerts));
 
-        var hit = Items.FirstOrDefault(product => product.Id == productId);
+        var wanted = productIds.Where(id => id > 0).Distinct().ToList();
+        var found = wanted.Select(id => Items.FirstOrDefault(product => product.Id == id))
+                          .Where(product => product is not null)
+                          .Select(product => product!)
+                          .ToList();
 
-        if (hit is null)
+        if (found.Count == 0)
         {
-            SetStatus("The medicine named by the alert is not in the active list now - it may have been changed or put away. Use Clear filter to widen the list.", true);
+            SetStatus("The medicines named by the alert are not in the active list now - they may have been changed or put away. Use Clear filter to widen the list.", true);
             return;
         }
 
-        SelectedProduct = hit;
-        SetStatus("Showing the medicine named by the alert. \"Back to alert\" at the top returns to the board.", false);
+        // The whole group moves to the top, in the alert's own order (worst first), so the owner
+        // sees all of them at once - the earlier door showed one row and left the rest out of sight.
+        // Nothing is removed: the rest of the list stays below and Clear filter restores its order.
+        var rank = 0;
+        foreach (var product in found)
+        {
+            var index = Items.IndexOf(product);
+            if (index > rank)
+            {
+                Items.Move(index, rank);
+            }
+
+            rank++;
+        }
+
+        SelectedProduct = found[0];
+
+        var missing = wanted.Count - found.Count;
+        SetStatus(
+            found.Count == 1
+                ? "Showing the medicine named by the alert. \"Back to alert\" at the top returns to the board."
+                : "Showing the " + found.Count + " medicines named by this alert, worst first - they are at the top, and the worst one is selected."
+                  + (missing > 0 ? " " + missing + " of them are no longer in the active list." : string.Empty)
+                  + " \"Back to alert\" at the top returns to the board.",
+            false);
     }
 
     /// <summary>True while this page was opened from the alert board (Point 2).</summary>

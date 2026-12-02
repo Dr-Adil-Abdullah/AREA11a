@@ -31,6 +31,14 @@ public sealed class AlertItem
     /// </summary>
     public int ProductId { get; set; }
 
+    /// <summary>
+    /// Every medicine behind this line, worst first. A folded alert (five shelves running out,
+    /// several batches nearing expiry) names all of them here, so the Products page can open with
+    /// the whole group instead of one row; a single-medicine line holds exactly one id and a
+    /// cash/no-bill line holds none. Read-only projection: no stock number is changed.
+    /// </summary>
+    public List<int> ProductIds { get; set; } = new();
+
     public string Title { get; set; } = string.Empty;
 
     public string Detail { get; set; } = string.Empty;

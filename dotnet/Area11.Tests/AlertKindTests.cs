@@ -1,5 +1,7 @@
+using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 using Xunit;
 
 namespace Area11.Tests;
@@ -40,6 +42,21 @@ VALUES(@userId, @at, 0, 0, 0, 0, 'open');",
 
             return (int)test.Database.NextId(connection);
         });
+    }
+
+    /// <summary>Moves one medicine's batches to a chosen number of days from today.</summary>
+    private static int ExpiringIn(TestDatabase test, string name, int days)
+    {
+        var product = TestData.AddProduct(test, batchQty: 40, name: name);
+        var date = DateTime.ParseExact(Clock.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            .AddDays(days)
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE batches SET expiry_date = @date WHERE product_id = @productId;",
+            new { productId = product, date }));
+
+        return product;
     }
 
     private static void ExpireEverything(TestDatabase test, int productId)
@@ -431,5 +448,129 @@ ORDER BY id DESC LIMIT 1;",
         Assert.True(cash >= 1);
         Assert.True(stock >= 2);
         Assert.Equal(live.Count, cash + stock + other);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Point 2, correction 1: a folded line must open EVERY medicine it stands for, worst first.
+    // ---------------------------------------------------------------------------------------
+
+    [Fact]
+    public void AFoldedLowShelfLine_CarriesEveryMedicine_WorstFirst()
+    {
+        using var test = new TestDatabase();
+        LowShelf(test, "Augmentin 625mg", 1);
+        var almostEmpty = LowShelf(test, "Panadol 500mg", 0);
+        LowShelf(test, "Calpol syrup", 4);
+        LowShelf(test, "Brufen 400mg", 7);
+        LowShelf(test, "Motilium 10mg", 9);
+
+        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "lowstock");
+
+        // Every medicine, not one: the products page opens the whole group.
+        Assert.Equal(5, line.ProductIds.Count);
+        Assert.Equal(5, line.ProductIds.Distinct().Count());
+
+        // Worst first: the shelf with nothing on it leads, and the first id is the same one the
+        // screen selects.
+        Assert.Equal(almostEmpty, line.ProductIds[0]);
+        Assert.Equal(almostEmpty, line.ProductId);
+    }
+
+    [Fact]
+    public void ANearingExpiryLine_ListsEachMedicineOnce_NearestDateFirst()
+    {
+        using var test = new TestDatabase();
+
+        var later = ExpiringIn(test, "Zed syrup", 60);
+        var nearest = ExpiringIn(test, "Alpha tablets", 5);
+
+        // A second batch of the same medicine must not repeat its id: one row on the screen is one
+        // highlight, and a repeated id would read as two medicines.
+        var shared = TestData.AddProduct(test, batchQty: 10, name: "Mid cream");
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE batches SET expiry_date = date('now','localtime','+12 days') WHERE product_id = @productId;",
+            new { productId = shared }));
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+INSERT INTO batches(product_id, batch_no, expiry_date, expiry_ym, qty_base, cost_paisa, retail_paisa,
+                    is_sample, active, created_at)
+VALUES(@productId, 'B-2', date('now','localtime','+40 days'), '2027-06', 5, 20000, 30000, 0, 1, datetime('now'));",
+            new { productId = shared }));
+
+        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "expiry_soon");
+
+        Assert.Equal(3, line.Count);
+        Assert.Equal(3, line.ProductIds.Count);
+        Assert.Equal(nearest, line.ProductIds[0]);
+        Assert.Equal(shared, line.ProductIds[1]);
+        Assert.Equal(later, line.ProductIds[2]);
+    }
+
+    [Fact]
+    public void ASingleMedicineLine_CarriesJustThatMedicine_AndACashLineCarriesNone()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, batchQty: -3, name: "Panadol 500mg");
+
+        var minus = Alerts(test).Report().Live.Single(alert => alert.Type == "negstock");
+        Assert.Equal(new[] { product }, minus.ProductIds);
+
+        var shiftId = OpenDrawer(test, DateTime.Today.AddDays(-1));
+        var drawer = Alerts(test).Report().Live.Single(alert => alert.Key == "shift_open:" + shiftId);
+        Assert.Empty(drawer.ProductIds);
+
+        // The single-medicine field stays as it was, so nothing that reads it changes meaning.
+        Assert.Equal(0, drawer.ProductId);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Point 2, correction 3: the black box opens on the last 30 days, with the dates visible.
+    // ---------------------------------------------------------------------------------------
+
+    [Fact]
+    public void TheBlackBoxOpensOnTheLastThirtyDays_AndTheVisibleDatesBoundTheRead()
+    {
+        using var test = new TestDatabase();
+        var today = DateTime.ParseExact(Clock.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        // One line inside the default period and one outside it: the default must really bound the
+        // read, not merely be printed on the screen.
+        RecordAt(test, today.AddDays(-3), "shift_close", "12");
+        RecordAt(test, today.AddDays(-40), "shift_close", "13");
+
+        var page = TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-29), today), TestData.Owner);
+
+        Assert.True(page.Ok, page.Error);
+        Assert.Single(page.Value!.Rows);
+        Assert.Equal("12", page.Value.Rows[0].EntityId);
+
+        // Widening the dates by hand (7 days -> nothing, 60 days -> both) is the same read with a
+        // different pair, which is exactly what the two boxes on the screen do.
+        Assert.Empty(TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-6), today), TestData.Owner).Value!.Rows);
+        Assert.Equal(2, TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-59), today), TestData.Owner).Value!.Rows.Count);
+    }
+
+    /// <summary>The filter the page builds from its two visible dates.</summary>
+    private static AuditFilter FilterFor(DateTime from, DateTime to)
+    {
+        var filter = new AuditFilter { Limit = 500 };
+        filter.FromDate = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        filter.ToDate = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return filter;
+    }
+
+    /// <summary>One audit line stamped at a chosen day - the only way to test an old period.</summary>
+    private static void RecordAt(TestDatabase test, DateTime at, string action, string entityId)
+    {
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+INSERT INTO audit_logs(at, user_id, user_name, action, module, entity, entity_id, old_value, new_value, details)
+VALUES(@at, @userId, @name, @action, 'Cash', 'shifts', @entityId, NULL, NULL, NULL);",
+            new
+            {
+                at = at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " 12:00:00",
+                userId = TestData.Owner.Id,
+                name = TestData.Owner.Name,
+                action,
+                entityId
+            }));
     }
 }

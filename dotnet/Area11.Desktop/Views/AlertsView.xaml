@@ -14,7 +14,7 @@
                 <TextBlock Text="{DynamicResource AppLabel.alerts}" Style="{StaticResource PageTitle}" />
                 <TextBlock Text="A reminder may be put away by anyone. Anything that is money or stock needs the owner, and the reason stays on record."
                            Style="{StaticResource PageSubtitle}" />
-                <TextBlock Text="Double-click a line to open it; right-click for the same menu."
+                <TextBlock Text="Double-click a line to open it. A right-click offers one door only: end it, with a reason."
                            Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
             </StackPanel>
 
@@ -176,8 +176,8 @@
                                     Command="{Binding OpenRowCommand}"
                                     ToolTip="The same door as a double-click or a right-click." />
 
-                            <TextBlock Text="Bringing an ended line back is on the lower list's right-click menu, and on its button below."
-                                       Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="The right-click menu on a live line has one box: end it, with a reason. Opening is a double-click or the button above; bringing an ended line back is on the lower list's right-click menu and on its button below."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
