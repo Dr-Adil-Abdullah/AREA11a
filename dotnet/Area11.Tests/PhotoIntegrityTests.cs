@@ -6,7 +6,7 @@ using Xunit;
 namespace Area11.Tests;
 
 /// <summary>
-/// Photo integrity and folder accounting (حصہ ۱۰, PT-138 / D-132). The Add path may store only
+/// Photo integrity and folder accounting (حصہ ۱۰). The Add path may store only
 /// bytes that look like the picture the name claims; the owner-only folder audit is read-only
 /// and never deletes anything.
 /// </summary>
@@ -196,6 +196,59 @@ public sealed class PhotoIntegrityTests
         Assert.True(audit.Ok, audit.Error);
         Assert.Equal(1, audit.Value!.ReferencedActive);
         Assert.Contains(added.FileName, audit.Value.MissingFiles);
+    }
+
+    // ============================== locked source / replaced folder ==============================
+
+    [Fact]
+    public void ExclusiveLockOnTheSourceFileIsARefusalNotACrash()
+    {
+        using var test = new TestDatabase();
+        using var folders = new PhotoIntegrityFixture();
+
+        var product = TestData.AddProduct(test);
+        var source = folders.SourceFile("locked.jpg");
+
+        // This process holds the file open with FileShare.None - .NET enforces that in-process
+        // on every OS, and Windows hard-enforces it cross-process. The head-check open must fail,
+        // the error must be reported, and nothing may be copied or written to the database.
+        using (new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var added = folders.Photos(test).Add(TestData.Owner, PhotoEntity.Product, product, source);
+
+            Assert.False(added.Ok);
+            Assert.True(added.NoCommitConfirmed);
+            Assert.Contains("could not be read", added.Error);
+        }
+
+        Assert.Equal(0L, folders.Rows(test, "SELECT COUNT(1) FROM photos;"));
+        Assert.Empty(Directory.GetFiles(folders.PhotoFolder));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public void ThePhotosFolderPathReplacedByAFileIsARefusalNotACrash()
+    {
+        using var test = new TestDatabase();
+        using var folders = new PhotoIntegrityFixture();
+
+        var product = TestData.AddProduct(test);
+        var source = folders.SourceFile("loose.jpg");
+
+        // Someone removed the photos folder from outside and dropped a file at the same path.
+        // Directory.CreateDirectory must fail with an ordinary I/O error and Add must surface it
+        // as a normal refusal - no partial copy, no half-written database.
+        Directory.Delete(folders.PhotoFolder, recursive: true);
+        File.WriteAllBytes(folders.PhotoFolder, TestData.MinimalImageBytes(".png"));
+
+        var added = folders.Photos(test).Add(TestData.Owner, PhotoEntity.Product, product, source);
+
+        Assert.False(added.Ok);
+        Assert.True(added.NoCommitConfirmed);
+        Assert.True(added.Error.Length > 0);
+        Assert.Equal(0L, folders.Rows(test, "SELECT COUNT(1) FROM photos;"));
+        Assert.True(File.Exists(source));
+        Assert.Equal(TestData.MinimalImageBytes(".png"), File.ReadAllBytes(folders.PhotoFolder));
     }
 
     /// <summary>One throw-away source folder and one photo folder per test.</summary>
