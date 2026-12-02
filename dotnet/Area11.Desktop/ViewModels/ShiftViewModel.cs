@@ -353,14 +353,21 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         if (!UpdateAccess()) return;
         var handover = _lastHandover;
         if (handover is null) { SetStatus("Hand the drawer over first.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services, () =>
+        ServiceResult<ReceiptDocument> BuildFresh()
         {
             var access = _services.Shifts.CheckAccess(_user);
             return !access.Ok
                 ? ServiceResult<ReceiptDocument>.Fail(access.Error ?? "Current Cash access is required.")
                 : ServiceResult<ReceiptDocument>.Success(_services.HandoverSlips.Build(handover));
-        });
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        }
+        var built = BuildFresh();
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The handover slip could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, BuildFresh);
+        SetStatus("Print preview closed.", false);
     }
 
     private void LoadPeople()
@@ -498,7 +505,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
         var document = _services.HandoverSlips.Build(_lastHandover);
         var sent = WhatsAppFlow.Send(_services, null, document.PlainText,
-            document.Title, document.Lines.Select(line => line.Text), "handover-slip.pdf");
+            document);
         SetStatus(sent.Message, !sent.Ok);
     }
 

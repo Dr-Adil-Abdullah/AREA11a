@@ -517,9 +517,14 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         if (_collectInProgress || !UpdateAccess()) return;
         var paymentId = LastPaymentId;
         if (Selected is null || paymentId <= 0) { SetStatus("Receive a collection first.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.Ledger.PaymentReceipt(_user, paymentId));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.Ledger.PaymentReceipt(_user, paymentId);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.Ledger.PaymentReceipt(_user, paymentId));
+        SetStatus("Print preview closed.", false);
     }
 
     private void ShowCustomer()

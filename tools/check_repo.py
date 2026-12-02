@@ -7306,8 +7306,9 @@ def check_phase_four_access_projections():
     if 'MaskProfit(rows, ProfitPolicy.CanSee(_permissions, _settings, reader));' not in reps:
         FAILURES.append('Phase4 Doctors must respect the same global-plus-person profit policy')
     history = (core / 'ProductHistoryService.cs').read_text()
-    if 'if (!history.CanSeeProfit)\n                foreach (var row in history.Sales) row.ProfitPaisa = 0;' not in history:
-        FAILURES.append('Phase4 ProductHistory.Load must mask raw denied profit, not only UI/CSV')
+    for token in ('row.ProfitKnown = history.CanSeeProfit;', 'if (!row.ProfitKnown)', 'row.ProfitPaisa = 0;'):
+        if token not in history:
+            FAILURES.append('Phase4 ProductHistory.Load must mask raw denied profit, not only UI/CSV: ' + token)
     tests = (DOTNET / 'Area11.Tests/PhaseFourAccessProjectionTests.cs').read_text()
     for name in ('NativeFieldNoOpDoesNotBypassCurrentOwnerCheck', 'NativeFieldAcknowledgementUsesCurrentStoredOwnerName',
                  'DoctorProfitGrantDoesNotOverrideGlobalHideSwitch', 'ProductHistoryDoesNotReturnHiddenRawProfitToManager',

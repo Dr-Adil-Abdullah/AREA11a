@@ -271,9 +271,14 @@ public sealed class PurchasesViewModel : ObservableObject
         if (_saveInProgress) { SetStatus("Wait for the current save to finish. Do not post again.", true); return; }
         var purchaseId = _lastPurchaseId;
         if (purchaseId <= 0) { SetStatus("Save a purchase first. This prints only the last saved invoice.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.Purchases.BuildInvoiceDocument(purchaseId, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.Purchases.BuildInvoiceDocument(purchaseId, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The purchase invoice could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.Purchases.BuildInvoiceDocument(purchaseId, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void ApplyMonthYear()
@@ -694,8 +699,7 @@ public sealed class PurchasesViewModel : ObservableObject
         }
 
         var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "purchase-" + _lastPurchaseCode + ".pdf");
+            document.Value);
         SetStatus(sent.Message, !sent.Ok);
     }
 

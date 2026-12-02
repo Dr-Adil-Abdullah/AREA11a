@@ -222,9 +222,14 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         if (_returnInProgress) { SetStatus("Wait for the current return to finish. Do not refund again.", true); return; }
         var code = _lastWindowsReturnCode;
         if (code.Length == 0) { SetStatus("No completed return number is remembered on this page. Use return history to pick an exact return.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ReturnReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ReturnReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The return receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ReturnReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Find()

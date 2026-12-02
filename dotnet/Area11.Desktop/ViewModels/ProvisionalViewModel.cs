@@ -252,9 +252,14 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         if (!_listLoaded || SelectedEntry is null || !Pending.Concat(History).Contains(SelectedEntry))
         { SetStatus("Pick a current loaded entry first.", true); return; }
         var code = SelectedEntry.Code;
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ProvisionalReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ProvisionalReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ProvisionalReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Search()

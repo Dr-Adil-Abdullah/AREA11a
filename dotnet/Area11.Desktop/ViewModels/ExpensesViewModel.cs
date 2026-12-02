@@ -134,9 +134,14 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         if (SelectedRow is not { } row) { SetStatus("Pick a saved entry first.", true); return; }
         var kind = row.Kind;
         var id = row.Id;
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.CashOut.BuildVoucherDocument(kind, id, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.CashOut.BuildVoucherDocument(kind, id, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The voucher could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.CashOut.BuildVoucherDocument(kind, id, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void PrintVoucher()

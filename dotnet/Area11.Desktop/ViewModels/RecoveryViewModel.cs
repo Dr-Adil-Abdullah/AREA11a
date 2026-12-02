@@ -324,9 +324,14 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
         if (IsBusy || !UpdateAccess()) return;
         var paymentId = _lastPaymentId;
         if (paymentId <= 0) { SetStatus("Receive a payment first.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.Recovery.SlipDocument(paymentId, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.Recovery.SlipDocument(paymentId, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The recovery slip could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.Recovery.SlipDocument(paymentId, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void ApplyFilter()

@@ -328,9 +328,14 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _postingInProgress = true;
         try
         {
-            var printed = WindowsDocumentPrinter.PrintSingle(_services,
-                () => _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly));
-            SetStatus(WindowsDocumentPrinter.ResultMessage(printed) + " Input kept.", !printed.Ok);
+            var built = _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly);
+            if (!built.Ok || built.Value is null)
+            {
+                SetStatus((built.Error ?? "The sheet could not be rebuilt.") + " Input kept.", true);
+                return;
+            }
+            PrintPreviewDoor.Show(_services, built.Value, () => _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly));
+            SetStatus("Print preview closed. Input kept.", false);
         }
         finally { _postingInProgress = false; }
     }

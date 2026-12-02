@@ -26,10 +26,12 @@ public sealed class LogService
 
     private void Write(string level, string message, Exception? exception)
     {
-        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}";
+        // Portion 9: redact at THE sink, not only at the trail/crash/header. Every shop log line -
+        // whoever wrote it, however it was built - carries no user-profile path and no secret pair.
+        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {LogRedactor.Redact(message ?? string.Empty)}";
         if (exception is not null)
         {
-            line += Environment.NewLine + exception;
+            line += Environment.NewLine + LogRedactor.Redact(exception.ToString());
         }
 
         lock (_gate)
