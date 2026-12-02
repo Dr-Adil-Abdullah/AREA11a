@@ -14,6 +14,8 @@
                 <TextBlock Text="{DynamicResource AppLabel.alerts}" Style="{StaticResource PageTitle}" />
                 <TextBlock Text="A reminder may be put away by anyone. Anything that is money or stock needs the owner, and the reason stays on record."
                            Style="{StaticResource PageSubtitle}" />
+                <TextBlock Text="Double-click a line to open it; right-click for the same menu."
+                           Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
             </StackPanel>
 
             <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -32,6 +34,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -40,7 +43,27 @@
                         <TextBlock Text="{Binding SummaryText}" Style="{StaticResource FieldHint}" />
                     </StackPanel>
 
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding Live}"
+                    <!-- Four filter boxes (Point 2). "All" shows every line; the other three split the
+                         board by what the line is about, so the owner can walk his money first without
+                         reading the whole list. -->
+                    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+                        <RadioButton Content="All" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsAllFilter, Mode=TwoWay}"
+                                     ToolTip="Every live alert." />
+                        <RadioButton Content="Cash / Shift" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsCashShiftFilter, Mode=TwoWay}"
+                                     ToolTip="The drawer and the counted-cash differences." />
+                        <RadioButton Content="Stock / Expiry" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsStockFilter, Mode=TwoWay}"
+                                     ToolTip="Minus stock, quarantine, supplier return, expiry and a thin shelf." />
+                        <RadioButton Content="Other" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsRestFilter, Mode=TwoWay}"
+                                     ToolTip="No-bill returns and everything that is not cash or stock." />
+                    </WrapPanel>
+
+                    <Grid Grid.Row="2">
+                    <DataGrid x:Name="LiveGrid" ItemsSource="{Binding Live}"
+                              MouseDoubleClick="OnAlertDoubleClick"
                               SelectedItem="{Binding Selected, Mode=TwoWay}">
                         <DataGrid.Columns>
                             <!-- Severity strip: red financial/urgent, yellow medium, green reminder.
@@ -112,6 +135,16 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+
+                    <!-- The box is chosen but empty: say so instead of showing a blank white grid. -->
+                    <Border Background="{StaticResource SurfaceBrush}" Padding="14" CornerRadius="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding ShowFilterEmpty, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Nothing in this box right now. Choose All to see the whole board."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" MaxWidth="240"
+                                   TextAlignment="Center" />
+                    </Border>
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -129,6 +162,22 @@
                                     Command="{Binding DismissLightCommand}"
                                     IsEnabled="{Binding CanPutAway}"
                                     ToolTip="Any signed-in person may do this for a reminder." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Open the picked alert" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Cash and shift lines open the black box, narrowed to the cash lines - only for a person who may read it. Stock and expiry lines open Products on the same medicine, with “Back to alert” at the top."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                            <Button Content="Open the picked alert" Style="{StaticResource GhostButton}"
+                                    Margin="0,8,0,0" HorizontalAlignment="Left"
+                                    Command="{Binding OpenRowCommand}"
+                                    ToolTip="The same door as a double-click or a right-click." />
+
+                            <TextBlock Text="Bringing an ended line back is on the lower list's right-click menu, and on its button below."
+                                       Style="{StaticResource FieldHint}" />
                         </StackPanel>
                     </Border>
 
@@ -177,8 +226,9 @@
                             <TextBlock Text="Alerts the owner ended" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="Reason, who and when - kept for good." Style="{StaticResource FieldHint}" />
 
-                            <DataGrid ItemsSource="{Binding Ended}" Height="220" Margin="0,8,0,0"
+                            <DataGrid x:Name="EndedGrid" ItemsSource="{Binding Ended}" Height="220" Margin="0,8,0,0"
                                       SelectedItem="{Binding Selected, Mode=TwoWay}">
+
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Item" Binding="{Binding Title, Mode=OneWay}" Width="*" />
                                     <DataGridTextColumn Header="Reason" Binding="{Binding Reason, Mode=OneWay}" Width="1.6*" />

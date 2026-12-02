@@ -1305,7 +1305,11 @@ public sealed class ShellViewModel : ObservableObject
         {
             if (_alertsPage is null)
             {
-                _alertsPage = new AlertsViewModel(_services, _user, RefreshAlerts, row => GoToShift());
+                _alertsPage = new AlertsViewModel(
+                    _services, _user, RefreshAlerts,
+                    row => GoToShift(),
+                    row => GoToAudit(row),
+                    row => GoToAlertedProduct(row));
             }
 
             var page = _alertsPage;
@@ -1318,6 +1322,34 @@ public sealed class ShellViewModel : ObservableObject
         UpdateHeaderNavigation();
         CurrentViewModel = opened.Ok ? opened.Page! : new PageFaultViewModel(opened.Fault!);
         IsShowingAlerts = true;
+    }
+
+    /// <summary>
+    /// Point 2: a cash/shift alert opens the black box, already narrowed to the cash module. The
+    /// page's own service reads the permission again, so a hidden menu is never the security.
+    /// </summary>
+    private void GoToAudit(AlertRow _)
+    {
+        OpenNavPage("audit");
+
+        if (CurrentViewModel is AuditViewModel audit)
+        {
+            audit.ShowCashShiftLines("shift");
+        }
+    }
+
+    /// <summary>
+    /// Point 2: a stock/expiry alert opens the Products page with the same medicine selected, and
+    /// hangs a "Back to alert" button at the top only while that page was reached this way.
+    /// </summary>
+    private void GoToAlertedProduct(AlertRow row)
+    {
+        OpenNavPage("products");
+
+        if (CurrentViewModel is ProductsViewModel products)
+        {
+            products.FocusProduct(row.ProductId, ShowAlerts);
+        }
     }
 
     /// <summary>

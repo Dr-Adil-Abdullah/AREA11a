@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows.Controls;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -20,18 +21,25 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     /// <summary>
     /// Why this page has nothing on it, in the shop's words (v0.33.0, D-89). **Null when it
     /// has rows**, so nothing in this page has to keep a second flag in step with its list.
+    /// Uses the full live list, not the filtered view, so a filter that hides everything
+    /// never claims the board itself is empty.
     /// </summary>
-    public EmptyHint? EmptyHint => EmptyPage.When(Live.Count + Ended.Count == 0, "Alerts");
+    public EmptyHint? EmptyHint => EmptyPage.When(_allLive.Count + Ended.Count == 0, "Alerts");
 
     private readonly AppServices _services;
     private readonly User _user;
     private readonly Action? _onChanged;
     private readonly Action<AlertRow>? _openShift;
+    private readonly Action<AlertRow>? _openAudit;
+    private readonly Action<AlertRow>? _openStock;
+
+    private readonly List<AlertRow> _allLive = new();
 
     private string _statusText = "Every alert stays until the owner ends it with a written reason.";
     private bool _isStatusError;
     private string _reasonText = string.Empty;
     private AlertRow? _selected;
+    private int _selectedFilterIndex;
 
     /// <param name="onChanged">
     /// Called after an alert is ended or brought back, so the red bar in the window frame updates
@@ -41,18 +49,29 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     /// Portion 14: walks to the drawer's page for a shift alert. Passed by the shell, the way the
     /// dashboard's links travel - this page never reaches for the frame itself.
     /// </param>
-    public AlertsViewModel(AppServices services, User user, Action? onChanged = null, Action<AlertRow>? openShift = null)
+    /// <param name="openAudit">
+    /// Cash/shift alerts open the black box (audit page) when the user has audit access.
+    /// </param>
+    /// <param name="openStock">
+    /// Stock/expiry alerts open the products page with the same medicine selected.
+    /// </param>
+    public AlertsViewModel(AppServices services, User user, Action? onChanged = null, Action<AlertRow>? openShift = null, Action<AlertRow>? openAudit = null, Action<AlertRow>? openStock = null)
     {
         _services = services;
         _user = user;
         _onChanged = onChanged;
         _openShift = openShift;
+        _openAudit = openAudit;
+        _openStock = openStock;
 
         RefreshCommand = new RelayCommand(Load);
         DismissCommand = new RelayCommand(Dismiss);
         DismissLightCommand = new RelayCommand(DismissLight);
         RestoreCommand = new RelayCommand(Restore);
         OpenShiftCommand = new RelayCommand(OpenShiftRow);
+        OpenRowCommand = new RelayCommand<AlertRow>(OpenRow);
+        RowMenu = BuildRowMenu();
+        EndedMenu = BuildEndedMenu();
 
         Load();
     }
@@ -60,6 +79,17 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<AlertRow> Live { get; } = new();
 
     public ObservableCollection<AlertRow> Ended { get; } = new();
+
+    /// <summary>
+    /// The board's one right-click menu. It is built here, not in XAML, so it is the page's own
+    /// object: WPF instantiates a ContextMenu outside the tree (its DataContext is never inherited),
+    /// and a menu declared in the page therefore cannot reach Refresh/Dismiss. This menu keeps a
+    /// plain reference to the page, and the grid selects the clicked line before the menu opens.
+    /// </summary>
+    public ContextMenu RowMenu { get; }
+
+    /// <summary>The ended list's menu: one door, "bring it back" - the same button as the card below.</summary>
+    public ContextMenu EndedMenu { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -72,6 +102,57 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     /// <summary>Portion 14: shift alerts open the drawer's page; the rest stay put, and say so.</summary>
     public RelayCommand OpenShiftCommand { get; }
+
+    /// <summary>
+    /// Double-click / right-click on ONE named row. The grid's right click selects the row first,
+    /// and this door takes the row it was given - so a menu can never act on a line that was picked
+    /// a minute earlier. Passing no row means "the selected line", which the menus use.
+    /// </summary>
+    public RelayCommand<AlertRow> OpenRowCommand { get; }
+
+    /// <summary>Filter box index: 0 = All, 1 = Cash / Shift, 2 = Stock / Expiry, 3 = Other.</summary>
+    public int SelectedFilterIndex
+    {
+        get => _selectedFilterIndex;
+        set
+        {
+            var wanted = value < 0 || value > 3 ? 0 : value;
+
+            if (SetProperty(ref _selectedFilterIndex, wanted))
+            {
+                ApplyFilter();
+                OnPropertyChanged(nameof(IsAllFilter));
+                OnPropertyChanged(nameof(IsCashShiftFilter));
+                OnPropertyChanged(nameof(IsStockFilter));
+                OnPropertyChanged(nameof(IsRestFilter));
+            }
+        }
+    }
+
+    /// <summary>True when the "All" chip is the chosen filter.</summary>
+    public bool IsAllFilter
+    {
+        get => _selectedFilterIndex == 0;
+        set { if (value) SelectedFilterIndex = 0; }
+    }
+
+    public bool IsCashShiftFilter
+    {
+        get => _selectedFilterIndex == 1;
+        set { if (value) SelectedFilterIndex = 1; }
+    }
+
+    public bool IsStockFilter
+    {
+        get => _selectedFilterIndex == 2;
+        set { if (value) SelectedFilterIndex = 2; }
+    }
+
+    public bool IsRestFilter
+    {
+        get => _selectedFilterIndex == 3;
+        set { if (value) SelectedFilterIndex = 3; }
+    }
 
     public bool IsOwner => _user.IsOwner;
 
@@ -107,6 +188,12 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     /// <summary>True when the picked row is a reminder, so "Put away" is the right button for it.</summary>
     public bool CanPutAway => _selected is { IsLight: true, IsEnded: false };
 
+    /// <summary>
+    /// The chosen box has nothing in it, but the board does. The grid is empty then, and an empty
+    /// grid with no words is the thing the owner reads as "the alerts are gone".
+    /// </summary>
+    public bool ShowFilterEmpty => Live.Count == 0 && _allLive.Count > 0;
+
     public string StatusText
     {
         get => _statusText;
@@ -123,10 +210,10 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     {
         var report = _services.Alert.Report();
 
-        Live.Clear();
+        _allLive.Clear();
         foreach (var alert in report.Live)
         {
-            Live.Add(new AlertRow(alert));
+            _allLive.Add(new AlertRow(alert));
         }
 
         Ended.Clear();
@@ -135,7 +222,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
             Ended.Add(new AlertRow(alert));
         }
 
-        Selected = Live.FirstOrDefault();
+        ApplyFilter();
 
         // The sentence comes from the model, so the board and the bell can never word it differently.
         SummaryText = report.LiveCount == 0
@@ -144,7 +231,56 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
         OnPropertyChanged(nameof(SummaryText));
         OnPropertyChanged(nameof(SelectedCaption));
+        OnPropertyChanged(nameof(EmptyHint));
     }
+
+    /// <summary>Open, put a reminder away, end with a reason - the same three doors as the cards.</summary>
+    private ContextMenu BuildRowMenu()
+    {
+        var open = new MenuItem { Header = "Open this alert", Command = OpenRowCommand };
+        var putAway = new MenuItem { Header = "Put this reminder away", Command = DismissLightCommand };
+        var end = new MenuItem { Header = "End this alert (owner, with a reason)", Command = DismissCommand };
+
+        var menu = new ContextMenu();
+        menu.Items.Add(open);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(putAway);
+        menu.Items.Add(end);
+
+        // A reminder-only door must look closed on a serious line, exactly like the card's button.
+        menu.Opened += (_, _) => putAway.IsEnabled = CanPutAway;
+        return menu;
+    }
+
+    private ContextMenu BuildEndedMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "Bring this alert back", Command = RestoreCommand });
+        return menu;
+    }
+
+    /// <summary>Rebuilds the visible live list from the full list according to the filter box.</summary>
+    private void ApplyFilter()
+    {
+        Live.Clear();
+        foreach (var row in _allLive)
+        {
+            if (_selectedFilterIndex == 1 && !IsCashShift(row)) continue;
+            if (_selectedFilterIndex == 2 && !IsStockExpiry(row)) continue;
+            if (_selectedFilterIndex == 3 && (IsCashShift(row) || IsStockExpiry(row))) continue;
+            Live.Add(row);
+        }
+
+        Selected = Live.FirstOrDefault();
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(ShowFilterEmpty));
+    }
+
+    /// <summary>Cash and drawer alerts - the list itself lives in AlertItem, one list only.</summary>
+    internal static bool IsCashShift(AlertRow row) => AlertItem.IsCashShiftType(row.Type);
+
+    /// <summary>Everything the shelf is about - the list itself lives in AlertItem.</summary>
+    internal static bool IsStockExpiry(AlertRow row) => AlertItem.IsStockType(row.Type);
 
     private void Dismiss()
     {
@@ -223,10 +359,60 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         _openShift?.Invoke(Selected);
     }
 
-    internal static bool IsShiftAlert(AlertRow row) =>
-        string.Equals(row.Type, AlertService.TypeShiftOpeningDifference, StringComparison.Ordinal)
-        || string.Equals(row.Type, AlertService.TypeShiftClosingDifference, StringComparison.Ordinal)
-        || string.Equals(row.Type, AlertService.TypeShiftOpen, StringComparison.Ordinal);
+    internal static bool IsShiftAlert(AlertRow row) => AlertItem.IsCashShiftType(row.Type);
+
+    /// <summary>
+    /// Double-click / right-click Open. Cash/shift goes to the black box when the user has audit
+    /// access, otherwise a plain message and no navigation. Stock/expiry goes to the products page
+    /// with the same medicine. Everything else stays put with a plain message.
+    /// </summary>
+    private void OpenRow(AlertRow? row)
+    {
+        // A double-click hands over the row under the pointer; a right-click menu has no row to
+        // pass, so it uses the line the menu was opened on - the grid selected it first.
+        row ??= Selected;
+
+        if (row is null)
+        {
+            SetStatus("Pick the alert you want to open.", true);
+            return;
+        }
+
+        if (IsCashShift(row))
+        {
+            var access = _services.AuditHistory.CheckAccess(_user);
+            if (!access.Ok || !access.Value)
+            {
+                SetStatus("You do not have access to this section.", false);
+                return;
+            }
+
+            _openAudit?.Invoke(row);
+            return;
+        }
+
+        if (IsStockExpiry(row))
+        {
+            if (!_services.Permissions.Can(_user, Modules.Products))
+            {
+                SetStatus("You do not have access to this section.", false);
+                return;
+            }
+
+            // A folded line (a thin shelf, expired batches) names its worst/first medicine; a line
+            // with no medicine at all has nothing to highlight and says so.
+            if (row.ProductId <= 0)
+            {
+                SetStatus("This line does not name one medicine, so there is no shelf to show.", false);
+                return;
+            }
+
+            _openStock?.Invoke(row);
+            return;
+        }
+
+        SetStatus("This alert has no direct page; it stays on the board.", false);
+    }
 
     private void Restore()
     {
@@ -264,6 +450,8 @@ public sealed class AlertRow
     {
         Key = alert.Key;
         Type = alert.Type;
+        EntityId = alert.EntityId;
+        ProductId = alert.ProductId;
         TypeLabel = alert.TypeLabel;
         Title = alert.Title;
         Detail = alert.Detail;
@@ -280,6 +468,12 @@ public sealed class AlertRow
     public string Key { get; }
 
     public string Type { get; }
+
+    /// <summary>The row's own id (a shift, a batch, a return) - the key that never changes.</summary>
+    public int EntityId { get; }
+
+    /// <summary>The medicine behind this alert, 0 when there is none. Point 2 opens it.</summary>
+    public int ProductId { get; }
 
     public string TypeLabel { get; }
 

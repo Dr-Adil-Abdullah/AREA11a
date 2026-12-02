@@ -85,7 +85,7 @@ public sealed class AlertService
             var problems = new List<ProblemRow>();
 
             problems.AddRange(_db.Query<ProblemRow>(connection, @"
-SELECT p.id AS entityId, p.name AS name,
+SELECT p.id AS entityId, p.id AS productId, p.name AS name,
        SUM(b.qty_base) AS qty,
        COALESCE((SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id = p.id), '') AS lastChange
 FROM products p
@@ -96,7 +96,8 @@ HAVING SUM(b.qty_base) < 0
 ORDER BY SUM(b.qty_base) ASC;" ));
 
             problems.AddRange(_db.Query<ProblemRow>(connection, @"
-SELECT r.id AS entityId, s.name_snapshot AS name, r.qty_base AS qty, r.created_at AS lastChange,
+SELECT r.id AS entityId, IFNULL(s.product_id, 0) AS productId,
+       s.name_snapshot AS name, r.qty_base AS qty, r.created_at AS lastChange,
        r.qcode AS qcode, r.date AS date
 FROM sale_returns r
 LEFT JOIN sale_items s ON s.id = r.sale_item_id
@@ -122,7 +123,7 @@ ORDER BY q.id DESC;"));
             if (cutoffDays > 0 && alertDays > cutoffDays)
             {
                 problems.AddRange(_db.Query<ProblemRow>(connection, @"
-SELECT b.id AS entityId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
+SELECT b.id AS entityId, p.id AS productId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
        b.expiry_date AS date, 'supplier_cutoff' AS type,
        CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS daysLeft
 FROM batches b
@@ -139,7 +140,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;",
             // aggregate quantity that is never read: SQLite SUM may expose either Int64 or Double,
             // while the quantity itself remains REAL and must never be truncated for this screen.
             var lowStock = _db.Query<ProblemRow>(connection, @"
-SELECT p.id AS entityId, p.name AS name
+SELECT p.id AS entityId, p.id AS productId, p.name AS name
 FROM products p
 WHERE p.active = 1
   AND IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) >= 0
@@ -156,6 +157,7 @@ ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id
                 problems.Add(new ProblemRow
                 {
                     EntityId = lowStock.Count,                 // the count IS the key, see below
+                    ProductId = lowStock[0].ProductId,         // worst shelf first, see ORDER BY
                     Count = lowStock.Count,
                     Type = TypeLowStock,
                     Title = lowStock.Count + (lowStock.Count == 1 ? " medicine is" : " medicines are")
@@ -168,7 +170,7 @@ ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id
 
             // ---- goods already past their date and still on the shelf (serious) ----
             var expired = _db.Query<ProblemRow>(connection, @"
-SELECT b.id AS entityId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
+SELECT b.id AS entityId, p.id AS productId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
        b.expiry_date AS date, CAST(b.qty_base * b.cost_paisa AS INTEGER) AS refundPaisa
 FROM batches b
 JOIN products p ON p.id = b.product_id
@@ -185,6 +187,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
                 problems.Add(new ProblemRow
                 {
                     EntityId = expired.Count,
+                    ProductId = expired[0].ProductId,          // the nearest expired batch
                     Count = expired.Count,
                     Type = TypeExpired,
                     Title = expired.Count + (expired.Count == 1 ? " batch has" : " batches have")
@@ -198,7 +201,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
             // ---- batches nearing expiry: an ordinary green reminder, not a financial adjustment ----
             var expiryDays = _settings.ExpiryBands.Level3Days;
             var nearingExpiry = _db.Query<ProblemRow>(connection, @"
-SELECT b.id AS entityId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
+SELECT b.id AS entityId, p.id AS productId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
        b.expiry_date AS date, 'expiry_soon' AS type,
        CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS daysLeft
 FROM batches b
@@ -215,6 +218,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;", new { days = expiryDays });
                 problems.Add(new ProblemRow
                 {
                     EntityId = nearingExpiry.Count,
+                    ProductId = nearingExpiry[0].ProductId,    // the nearest date, FEFO order
                     Count = nearingExpiry.Count,
                     Type = TypeExpirySoon,
                     Title = nearingExpiry.Count + (nearingExpiry.Count == 1 ? " batch is" : " batches are") +
@@ -284,6 +288,7 @@ FROM alert_dismissals;")
                     Key = key,
                     Type = kind,
                     EntityId = problem.EntityId,
+                    ProductId = problem.ProductId,
                     Title = !string.IsNullOrWhiteSpace(problem.Title)
                         ? problem.Title!
                         : string.IsNullOrWhiteSpace(problem.Name) ? "(unknown medicine)" : problem.Name!,
@@ -701,6 +706,9 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
     private sealed class ProblemRow
     {
         public int EntityId { get; set; }
+
+        /// <summary>The medicine behind the row; 0 when the query has no single product.</summary>
+        public int ProductId { get; set; }
 
         public string? Name { get; set; }
 

@@ -196,6 +196,24 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    /// <summary>
+    /// Point 2: the board's cash/shift alert opens the black box already narrowed to the cash
+    /// module, last 30 days, so the operator sees the drawer's lines instead of every line in the
+    /// shop. This only sets the page's own filters - it never writes and never reads a record.
+    /// </summary>
+    public void ShowCashShiftLines(string search)
+    {
+        _selectedModule = "Cash";
+        _selectedAction = string.Empty;
+        _searchText = search;
+        _range = Last30;
+        OnPropertyChanged(nameof(SearchText));
+        OnPropertyChanged(nameof(SelectedModule));
+        OnPropertyChanged(nameof(SelectedAction));
+        OnPropertyChanged(nameof(Range));
+        Load();
+    }
+
     public void RefreshAccess()
     {
         var access = _services.AuditHistory.CheckAccess(_user);

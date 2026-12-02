@@ -31,6 +31,18 @@
                     <ComboBox Width="150" Margin="6,0,0,0" ItemsSource="{Binding SupplierFilterOptions}" DisplayMemberPath="Name"
                               SelectedItem="{Binding SelectedSupplierFilter, Mode=TwoWay}"
                               ToolTip="Filter by supplier: preferred or purchase history" />
+                    <!-- Point 2: the way back is at the top, and only while this page was opened
+                         from an alert - a plain visit to Products never shows it. -->
+                    <Border Margin="8,0,0,0" Padding="6,2" CornerRadius="7"
+                            Background="{StaticResource BrandSoftBrush}"
+                            BorderBrush="{StaticResource BrandBrush}" BorderThickness="1,1,1,1"
+                            Visibility="{Binding ShowBackToAlerts, Converter={StaticResource BoolToVis}}">
+                        <Button Content="← Back to alert" Style="{StaticResource GhostButton}" Padding="8,2"
+                                FontSize="11.5" Background="Transparent" BorderThickness="0"
+                                Foreground="{StaticResource BrandEmphasisBrush}"
+                                Command="{Binding BackToAlertsCommand}"
+                                ToolTip="Returns to the alert board you came from." />
+                    </Border>
                     <Button Content="New product" Style="{StaticResource GhostButton}" Command="{Binding NewCommand}"
                             Margin="8,0,0,0" />
                     <Button Content="Edit product" Style="{StaticResource GhostButton}" Command="{Binding EditCommand}"
@@ -52,7 +64,8 @@
 
         <Grid Grid.Row="1">
             <Border Grid.Column="0" Style="{StaticResource Card}" Padding="10">
-                <DataGrid RowHeight="NaN" x:Name="ProductGrid" MouseDoubleClick="OnProductDoubleClick" ItemsSource="{Binding Items}"
+                <DataGrid RowHeight="NaN" x:Name="ProductGrid" MouseDoubleClick="OnProductDoubleClick"
+                          SelectionChanged="OnProductSelectionChanged" ItemsSource="{Binding Items}"
                           SelectedItem="{Binding SelectedProduct, Mode=TwoWay}">
                     <DataGrid.Columns>
                         <DataGridTemplateColumn Header="Photo" Width="90">

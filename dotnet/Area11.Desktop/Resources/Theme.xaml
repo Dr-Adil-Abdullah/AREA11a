@@ -386,6 +386,47 @@
         </Setter>
     </Style>
 
+    <!-- ============ Filter chips (Point 2: the alert board's four boxes) ============ -->
+    <!--
+        A ToggleButton drawn as a small chip. The chosen box is tinted with the brand's soft colour
+        and carries the same thick left edge the selected rows use, so "this one is chosen" reads
+        the same way everywhere. Hover is a light grey; nothing here is a button that acts on a bill.
+    -->
+    <Style x:Key="FilterChip" TargetType="RadioButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Chip" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource GhostHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                            <Setter TargetName="Chip" Property="BorderThickness" Value="3,1,1,1" />
+                            <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="DataGrid">
         <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />

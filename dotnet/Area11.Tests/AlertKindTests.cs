@@ -332,4 +332,104 @@ ORDER BY id DESC LIMIT 1;",
             Assert.False(string.IsNullOrWhiteSpace(label));
         }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Point 2: the board's four filter boxes and the "same medicine" a stock line must open.
+    // ---------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("shift_open", true, false)]
+    [InlineData("shift_opening_difference", true, false)]
+    [InlineData("shift_closing_difference", true, false)]
+    [InlineData("negstock", false, true)]
+    [InlineData("quarantine", false, true)]
+    [InlineData("supplier_cutoff", false, true)]
+    [InlineData("lowstock", false, true)]
+    [InlineData("expired", false, true)]
+    [InlineData("expiry_soon", false, true)]
+    [InlineData("provisional", false, false)]
+    [InlineData("provisional_linked", false, false)]
+    public void EveryKind_BelongsToExactlyOneFilterBox(string type, bool cashShift, bool stock)
+    {
+        // One list decides the boxes, and no kind may fall into two: a line that is in both boxes
+        // would disappear from "Other" and from neither of the two the owner actually checks.
+        Assert.Equal(cashShift, AlertItem.IsCashShiftType(type));
+        Assert.Equal(stock, AlertItem.IsStockType(type));
+        Assert.False(cashShift && stock);
+
+        var alert = new AlertItem { Type = type };
+        Assert.Equal(cashShift, alert.IsCashShift);
+        Assert.Equal(stock, alert.IsStock);
+    }
+
+    [Fact]
+    public void AMinusStockLine_CarriesItsOwnMedicine()
+    {
+        using var test = new TestDatabase();
+        var product = GoNegative(test, "Panadol 500mg");
+
+        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "negstock");
+
+        // Without this the page could only open "some" medicine, which is worse than opening none.
+        Assert.Equal(product, line.ProductId);
+    }
+
+    [Fact]
+    public void AFoldedLowShelfLine_NamesItsWorstShelf()
+    {
+        using var test = new TestDatabase();
+        LowShelf(test, "Augmentin 625mg", 1);
+        var almostEmpty = LowShelf(test, "Panadol 500mg", 0);
+
+        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "lowstock");
+
+        // The query orders lowest first, so the medicine the operator most needs is the one opened.
+        Assert.Equal(almostEmpty, line.ProductId);
+        Assert.Equal(2, line.Count);
+    }
+
+    [Fact]
+    public void AnExpiredBatchLine_CarriesTheMedicine_AndAShiftLineCarriesNone()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        ExpireEverything(test, product);
+
+        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "expired");
+        Assert.Equal(product, line.ProductId);
+
+        using var shop = new TestDatabase();
+        var shift = OpenDrawer(shop, DateTime.Today.AddDays(-1));
+
+        var shiftLine = Alerts(shop).Report().Live.Single(alert => alert.Type == "shift_open");
+        Assert.Equal(0, shiftLine.ProductId);
+        Assert.True(shiftLine.IsCashShift);
+        Assert.Equal(shift, shiftLine.EntityId);
+    }
+
+    /// <summary>
+    /// The board's four boxes, run on the same data the page reads: each live line must appear in
+    /// exactly one of cash/shift, stock/expiry or "other", and "All" must hold them all. A line in
+    /// two boxes would vanish from "Other"; a line in none would vanish from every box but "All".
+    /// </summary>
+    [Fact]
+    public void TheFourFilterBoxes_SplitTheBoardWithoutLosingALine()
+    {
+        using var test = new TestDatabase();
+
+        LowShelf(test, "Panadol 500mg", 1);                          // lowstock  -> stock
+        GoNegative(test, "Augmentin 625mg");                          // negstock  -> stock
+        OpenDrawer(test, DateTime.Today.AddDays(-1));                 // shift_open -> cash
+
+        var live = Alerts(test).Report().Live;
+        Assert.True(live.Count >= 3, "the test needs at least three live lines");
+
+        var cash = live.Count(line => line.IsCashShift);
+        var stock = live.Count(line => line.IsStock);
+        var other = live.Count(line => !line.IsCashShift && !line.IsStock);
+
+        Assert.True(cash >= 1);
+        Assert.True(stock >= 2);
+        Assert.Equal(live.Count, cash + stock + other);
+    }
 }

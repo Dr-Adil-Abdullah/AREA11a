@@ -79,6 +79,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private bool _fillingLink;
     private string _statusMessage = "Select a product to edit, or start a new one.";
     private bool _isStatusError;
+    private Action? _backToAlerts;
 
     public ProductsViewModel(AppServices services, User user)
     {
@@ -100,6 +101,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         ManageCatalogCommand = new RelayCommand(ManageCatalog);
         ManageUnitsCommand = new RelayCommand(ManageUnits);
         ClearFilterCommand = new RelayCommand(ClearFilter);
+        BackToAlertsCommand = new RelayCommand(BackToAlerts);
         OpenCategoryFilterCommand = new RelayCommand<int>(id => ApplyFilter(categoryId: id));
         OpenCompanyFilterCommand = new RelayCommand<int>(id => ApplyFilter(companyId: id));
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
@@ -193,6 +195,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand ClearFilterCommand { get; }
 
+    /// <summary>Point 2: the top bar's button that returns to the alert board.</summary>
+    public RelayCommand BackToAlertsCommand { get; }
+
     public RelayCommand<int> OpenCategoryFilterCommand { get; }
 
     public RelayCommand<int> OpenCompanyFilterCommand { get; }
@@ -208,6 +213,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _searchText, value))
             {
+                EndAlertVisit();
                 Load();
             }
         }
@@ -1124,7 +1130,6 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         SetStatus(error + " Unsaved editor values were discarded; close, refresh and reopen before another action.", true);
     }
 
-    /// <summary>One predictable doorway for category, company, dashboard and strength links.</summary>
     public void ApplyFilter(
         int? categoryId = null,
         int? companyId = null,
@@ -1138,6 +1143,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _lowStockOnly = lowStockOnly;
         _strengthFilter = (strength ?? string.Empty).Trim();
         _searchText = string.Empty;
+        EndAlertVisit();
         OnPropertyChanged(nameof(CategoryFilterId));
         OnPropertyChanged(nameof(SelectedSupplierFilter));
         OnPropertyChanged(nameof(SearchText));
@@ -1146,7 +1152,59 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    /// <summary>
+    /// Any other way into this page - the menu, a category link, a search - is not an alert visit,
+    /// so the "Back to alert" bar goes away and a later alert visit can hang its own way back.
+    /// </summary>
+    private void EndAlertVisit()
+    {
+        if (_backToAlerts is null)
+        {
+            return;
+        }
+
+        _backToAlerts = null;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+    }
+
     private void ClearFilter() => ApplyFilter();
+
+    /// <summary>
+    /// Point 2: opens one medicine because an alert named it. The filters are cleared first, so an
+    /// old search or category can never hide the row the alert is about; then the same medicine is
+    /// selected and scrolled to. Nothing here writes to a product or a stock number.
+    /// </summary>
+    public void FocusProduct(int productId, Action backToAlerts)
+    {
+        // ApplyFilter is also an ordinary door (it clears the alert visit), so the visit is marked
+        // after the list has been rebuilt, not before it.
+        ApplyFilter();
+
+        _backToAlerts = backToAlerts;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+
+        var hit = Items.FirstOrDefault(product => product.Id == productId);
+
+        if (hit is null)
+        {
+            SetStatus("The medicine named by the alert is not in the active list now - it may have been changed or put away. Use Clear filter to widen the list.", true);
+            return;
+        }
+
+        SelectedProduct = hit;
+        SetStatus("Showing the medicine named by the alert. \"Back to alert\" at the top returns to the board.", false);
+    }
+
+    /// <summary>True while this page was opened from the alert board (Point 2).</summary>
+    public bool ShowBackToAlerts => _backToAlerts is not null;
+
+    private void BackToAlerts()
+    {
+        var back = _backToAlerts;
+        _backToAlerts = null;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+        back?.Invoke();
+    }
 
     private void ManageUnits()
     {

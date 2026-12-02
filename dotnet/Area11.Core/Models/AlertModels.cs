@@ -23,6 +23,14 @@ public sealed class AlertItem
 
     public int EntityId { get; set; }
 
+    /// <summary>
+    /// The medicine this alert is about, when there is exactly one (minus stock) or when a folded
+    /// line names its worst/first shelf (running out, expired, nearing expiry). 0 = no single
+    /// medicine (a shift, a no-bill return). Point 2 uses it to select the same medicine on the
+    /// Products page; it never changes a stock number.
+    /// </summary>
+    public int ProductId { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string Detail { get; set; } = string.Empty;
@@ -72,6 +80,26 @@ public sealed class AlertItem
     /// <summary>One list, used by the model AND by AlertService, so the two can never disagree.</summary>
     public static bool IsReminderType(string? type) =>
         type is "shift_open" or "provisional_linked" or "expiry_soon";
+
+    /// <summary>
+    /// The draw's own alerts: the shift itself and the two counted-cash differences (Point 2's
+    /// "Cash / Shift" box). One list, used by the screen and by its tests.
+    /// </summary>
+    public static bool IsCashShiftType(string? type) =>
+        type is "shift_open" or "shift_opening_difference" or "shift_closing_difference";
+
+    /// <summary>
+    /// Everything the shelf is about: minus stock, quarantine, supplier return, expiry and a thin
+    /// shelf (Point 2's "Stock / Expiry" box). "Other" is what is neither this nor cash.
+    /// </summary>
+    public static bool IsStockType(string? type) =>
+        type is "negstock" or "quarantine" or "supplier_cutoff" or "lowstock" or "expired" or "expiry_soon";
+
+    /// <summary>True on a cash/shift line; the board's first filter box.</summary>
+    public bool IsCashShift => IsCashShiftType(Type);
+
+    /// <summary>True on a stock or expiry line; the board's second filter box.</summary>
+    public bool IsStock => IsStockType(Type);
 
     public string TypeLabel => Type switch
     {
