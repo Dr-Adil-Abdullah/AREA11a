@@ -203,7 +203,7 @@ public sealed class PhotoIntegrityTests
     {
         private readonly string _root;
 
-        public Fixture()
+        public PhotoIntegrityFixture()
         {
             _root = Path.Combine(Path.GetTempPath(), "area11-photo-integrity-tests", Guid.NewGuid().ToString("N"));
             PhotoFolder = Path.Combine(_root, "photos");

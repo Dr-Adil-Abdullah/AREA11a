@@ -329,11 +329,12 @@ ORDER BY sort_order, id;",
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var length = stream.Length;
-            var headRead = stream.Read(head, 0, headSize);
+            var headRead = (int)Math.Min(headSize, length);
+            stream.ReadExactly(head.AsSpan(0, headRead));
             if (length > headRead)
             {
                 stream.Seek(Math.Max(0, length - tail.Length), SeekOrigin.Begin);
-                stream.Read(tail, 0, tail.Length);
+                stream.ReadExactly(tail);
             }
 
             switch (extension)
@@ -547,7 +548,7 @@ VALUES(@entity, @entityId, @fileName, @sortOrder, 1, @at);",
         {
             log.Info("A copied photo could not be removed after confirmed no-commit; verify before cleanup: " + path);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             // Any other failure (permissions model quirks, sharing races) still leaves the copy
             // for the owner to verify and remove by hand - never crash the error path.
