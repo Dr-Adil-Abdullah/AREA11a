@@ -112,4 +112,5 @@
 
 فیچر بورڈ اور اس سے بنی چیک لسٹ کے۵۷بڑےفیچر،دسفیصلوںکےمحدود۱/۵/۴اورمرتب۳۱کےدائرےالگہیں؛اعدادکااختلافچھپائیںنہیں،انہیںایکفیصدنہبنائیں۔ منتخبقطارمالکنےقبولکرکےمحفوظکی،مگرمتعلقہحقیقیrow-clickکاالگثبوتکھلاہے؛اسےدوبارہکوڈبدلنےکیوجہنہبنائیں۔
 
+- **Windows CI 46805982782 (commit `26c3081`) — سبز؛ Release build + synthetic tests + WPF page smoke ✓؛ POS سرچ لے آؤٹ تین (PT-137 / D-131)؛ `check_repo.py` 157/157 (1 additive pin)؛ متوقع کل 4383 برقرار؛ عملی قبولیت کھلی۔**
 - **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔
