@@ -1,3 +1,4 @@
+using System.Linq;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -12,6 +13,38 @@ namespace Area11.Tests;
 internal static class TestData
 {
     public static readonly User Owner = new() { Id = 1, Name = "Owner", Role = "owner" };
+
+    /// <summary>
+    /// Minimal byte sequences that pass the photo integrity gate (magic bytes + end marker). They are
+    /// not decodable pictures - they exist so service tests can walk the Add path the same way a real
+    /// photo does. An explicit text payload means "not a picture on purpose".
+    /// </summary>
+    public static byte[] MinimalImageBytes(string extension)
+    {
+        switch (extension.ToLowerInvariant())
+        {
+            case ".jpg":
+            case ".jpeg":
+                return new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9 };
+            case ".png":
+                return new byte[]
+                {
+                    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // signature
+                    0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR length+type
+                    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, // 1x1 RGBA
+                    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 // IEND + CRC
+                };
+            case ".gif":
+                return new byte[] { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x3B };
+            case ".bmp":
+                return new byte[] { 0x42, 0x4D }
+                    .Concat(BitConverter.GetBytes((uint)26))
+                    .Concat(new byte[20])
+                    .ToArray();
+            default:
+                return System.Text.Encoding.ASCII.GetBytes("not a picture");
+        }
+    }
 
     /// <summary>
     /// The name the seed gives the owner-role account (SeedService + migration 033). Tests that read

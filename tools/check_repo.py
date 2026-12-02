@@ -7587,7 +7587,8 @@ def check_photo_current_boundaries():
     add = photo.split('internal ServiceResult<PhotoItem> AddInTransaction(',1)[-1].split('internal static void CopyOwned(',1)[0]
     if not (add.find('RequireGallery(') < add.find('CopyOwned(') < add.find('_audit.Record(connection, writer,')):
         FAILURES.append('Current photo writer must be checked before file copy and stored audit')
-    if photo.count('_audit.Record(connection, writer,') != 3 or 'DiscardCopy(copiedPath, outcome, _log);' not in photo:
+    if photo.count('_audit.Record(connection, writer,') != 4 or 'DiscardCopy(copiedPath, outcome, _log);' not in photo:
+        # 4 = AddInTransaction + SetProductCover + ChangeActive + AuditFolder (حصہ ۱۰, owner-only); same stored-current-writer contract on all four.
         FAILURES.append('Photo add/cover/visibility audit needs stored current writer; failed new copy cleanup retained')
     for token in ('public bool RefreshAccess()', '_services.Photos.CheckAccess(_user, Entity, EntityId)',
                   'Selected = null;', 'Preview = null;', 'CountText = "Photos not loaded";',
