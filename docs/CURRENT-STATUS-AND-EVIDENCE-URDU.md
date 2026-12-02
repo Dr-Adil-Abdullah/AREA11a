@@ -1,8 +1,8 @@
 # موجودہ حالت اور اصل ثبوت — ۰٫۱۷۴٫۰ Hibiscus
 
-## حصہ ۹ — دوسرا حصہ: print-to-PDF اردو + دونوں رازداری حدود + ۱۱ راستے preview-first (۲ دسمبر ۲۰۲۶ / PT-135; CI pending)
+## حصہ ۹ — دوسرا حصہ: print-to-PDF اردو + دونوں رازداری حدود + ۱۱ راستے preview-first (۲ دسمبر ۲۰۲۶ / PT-135؛ CI 46793372823 سبز)
 
-مالک کے فیصلے (۲ دسمبر): **الف** = Windows A4 print-to-PDF (Courier صرف اندرونی؛ WhatsApp PDF اسی راستے سے؛ layout/pages/business logic/receipt-PDF رویہ چھینا نہیں)، **ب** = both (Product history audit + مدل-سطح `ProfitKnown` «hidden» فوری masking؛ جامع لاگ redaction — `LogService.Write`/`BindingWatch`/`Program.Main` account-name)، **ج** = all_preview (۹ صفحے + WindowsExternalDoor ×2؛ SaleHistory return-reprint استثنیٰ)، **حصہ ۷** = «pending»۔ کوڈ ۲ دسمبر کو مکمل؛ مقامی: `check_repo.py` **156/156**، grammar pass 539 فائلیں بلا error (5,577 calls + 12,125 references resolved)؛ **کوئی نیا public C# assertion نہیں — متوقع کل 4383 برقرار**؛ Windows CI کا نتیجہ **pending** (push پر چلے گا)۔ [دوسرا حصہ رپورٹ](PART-9-SECOND-HALF-URDU.md)؛[فیصلہ۱۲۹](OWNER-DECISIONS.md#decision-d-129)۔ عملی قبولیت (حصہ ۷ + حصہ ۹) کھلی۔
+مالک کے فیصلے (۲ دسمبر): **الف** = Windows A4 print-to-PDF (Courier صرف اندرونی؛ WhatsApp PDF اسی راستے سے؛ layout/pages/business logic/receipt-PDF رویہ چھینا نہیں)، **ب** = both (Product history audit + مدل-سطح `ProfitKnown` «hidden» فوری masking؛ جامع لاگ redaction — `LogService.Write`/`BindingWatch`/`Program.Main` account-name)، **ج** = all_preview (۹ صفحے + WindowsExternalDoor ×2؛ SaleHistory return-reprint استثنیٰ)، **حصہ ۷** = «pending»۔ کوڈ ۲ دسمبر کو مکمل؛ مقامی: `check_repo.py` **156/156**، grammar pass 539 فائلیں بلا error (5,577 calls + 12,125 references resolved)؛ **کوئی نیا public C# assertion نہیں — متوقع کل 4383 برقرار**؛ **Windows CI رن 46793372823 سبز** (`3074afc`: Release build + synthetic tests + WPF page smoke)۔ [دوسرا حصہ رپورٹ](PART-9-SECOND-HALF-URDU.md)؛[فیصلہ۱۲۹](OWNER-DECISIONS.md#decision-d-129)۔ عملی قبولیت (حصہ ۷ + حصہ ۹) کھلی۔
 
 ## حصہ ۹ — پہلا حصہ: «عین صفحہ وار پیش نظارہ» (۱ دسمبر ۲۰۲۶ / PT-134)
 

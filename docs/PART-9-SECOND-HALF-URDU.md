@@ -1,6 +1,6 @@
 # حصہ ۹ — دوسرا حصہ: Windows print-to-PDF اردو راستہ + رازداری کی دو حدود + ۱۱ Windows A4 راستے preview-first (PT-135 / D-129، ۲ دسمبر ۲۰۲۶)
 
-**نسخہ ۰٫۱۷۴٫۰ Hibiscus برقرار** (Poppy رہائی رنگ برقرار؛ مالک نے کوئی نیا نمبر/نام نہیں کہا)۔ مالک کے چار جوابات (۲ دسمبر ۲۰۲۶) کے بعد «نیکسٹ» پر: (الف) بیرونی/WhatsApp PDF **Windows A4 print-to-PDF** راستے سے؛ (ب) رازداری کی **دونوں** باقی ماندہ حدود؛ (ج) **سب ۱۱** Windows A4 براہِ ڈرائیور راستے **preview-first**؛ حصہ ۷ کی عملی قبولیت **تاحال کھلی**۔ کوڈ ۲ دسمبر ۲۰۲۶ کو مکمل ہوا؛ **Windows CI نتیجہ اس فائل سمیت پش کے بعد حتمی** (نیچے ثبوت)۔ ** حصہ ۹ کی عملی قبولیت (اصل PC) کھلی ہے۔**
+**نسخہ ۰٫۱۷۴٫۰ Hibiscus برقرار** (Poppy رہائی رنگ برقرار؛ مالک نے کوئی نیا نمبر/نام نہیں کہا)۔ مالک کے چار جوابات (۲ دسمبر ۲۰۲۶) کے بعد «نیکسٹ» پر: (الف) بیرونی/WhatsApp PDF **Windows A4 print-to-PDF** راستے سے؛ (ب) رازداری کی **دونوں** باقی ماندہ حدود؛ (ج) **سب ۱۱** Windows A4 براہِ ڈرائیور راستے **preview-first**؛ حصہ ۷ کی عملی قبولیت **تاحال کھلی**۔ کوڈ ۲ دسمبر ۲۰۲۶ کو مکمل ہوا؛ **Windows CI رن 46793372823 سبز** (`3074afc`: Release build + synthetic tests + WPF page smoke)۔ ** حصہ ۹ کی عملی قبولیت (اصل PC) کھلی ہے۔**
 
 ## مالک کے فیصلے (جوں کی توں)
 
@@ -60,7 +60,7 @@
 ## ثبوت
 
 - مقامی static: `python3 tools/check_repo.py` → **156/156**؛ **واقعی grammar pass:** 539 C# فائلیں parse، **کوئی error node نہیں؛ 5,577 static calls + 12,125 member references resolved, 0 problems**؛ external-boundary (22)، windows-page-print (22)، direct-windows (نئی حدود)، pdf-export، product-history-live سب PASS۔
-- **Windows CI:** اس commit کا نتیجہ اسی فائل/handoff میں پش کے بعد درج؛ **تاحال اس دستاویز کی تدوین کے وقت pending**۔ پچھلا سبز رن **46768614525** (پہلے حصے کا؛ `413f551`)۔ اگر نیا رن سرخ ہو تو اس کی وجہ درج کی جائے گی؛ smoke assertions بدلنے کی کوئی منصوبہ نہیں۔
+- **Windows CI:** رن **46793372823 سبز** (`3074afc`: Release build + synthetic tests + 16-check WPF page smoke)۔ پچھلا سبز رن **46768614525** (پہلے حصہ؛ `413f551`)۔
 - **کوئی نیا public C# assertion نہیں — متوقع کل 4383 برقرار** (WORKSPACE: `RUN-TESTS.cmd EXPECTED=4383`)۔
 - **اپنی سمجھ پر، حقیقی گنتی نہیں:** 4383 صرف توقع ہے؛ اصل ونڈوز رن 4383 شمار کرے گی۔
 
