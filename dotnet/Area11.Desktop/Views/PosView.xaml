@@ -212,7 +212,7 @@
                     </DockPanel>
                     <DataGrid x:Name="CartGrid" Grid.Row="1" ItemsSource="{Binding Cart}"
                               IsReadOnly="True" PreviewMouseDoubleClick="OnCartLineDoubleClick"
-                              ToolTip="Rate is rupees per this line's unit. Original = qty × rate before any discount. Discount = this line's own discount (bill discount for normal lines, the line's percentage in discount mode, none in manual mode). Final = after this line's discount, before bill rounding/points and Extra Discount. Drag column headers to reorder them. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
+                              ToolTip="Rate is rupees per this line's unit. Original = qty × the medicine's saved (shelf) rate, so a typed-down rate never changes it. Discount = original − final (typed-down amount plus this line's own discount). Discount % = that amount as a percentage of Original. Final = what the line costs the customer after its own discount, before bill rounding/points and Extra Discount. Discount = this line's own discount (bill discount for normal lines, the line's percentage in discount mode, none in manual mode). Final = after this line's discount, before bill rounding/points and Extra Discount. Drag column headers to reorder them. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Item" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" />
@@ -248,8 +248,12 @@
 
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Pricing" Binding="{Binding PricingLabel, Mode=OneWay}" Width="170" />
+                            <!-- Original = qty × the medicine's SAVED rate (not the typed rate):
+                                 a 5 g item saved at Rs 300, typed down to 250, reads
+                                 Original 300 · Discount −50 · 16.7% · Final 250. -->
                             <DataGridTextColumn Header="Original Rs" Binding="{Binding GrossText, Mode=OneWay}" Width="95" />
                             <DataGridTextColumn Header="Discount Rs" Binding="{Binding DiscountText, Mode=OneWay}" Width="95" />
+                            <DataGridTextColumn Header="Discount %" Binding="{Binding DiscountPercentText, Mode=OneWay}" Width="88" />
                             <DataGridTextColumn Header="Final Rs" Binding="{Binding NetText, Mode=OneWay}" Width="95" />
                         </DataGrid.Columns>
                     </DataGrid>
@@ -590,6 +594,13 @@
                     <StackPanel Grid.Column="3" Margin="8,0,0,0">
                         <TextBlock Text="Subtotal" Style="{StaticResource MetricLabel}" />
                         <TextBlock Text="{Binding SubtotalText}" FontSize="14" VerticalAlignment="Center" />
+                        <!-- Money given away by typing rates BELOW the shelf price. Not a bill
+                             discount (Discount stays 0 for those), so it is stated on its own line;
+                             hidden entirely when nothing was typed down. -->
+                        <TextBlock Text="{Binding ShelfReductionText, StringFormat='Below shelf price: {0}'}"
+                                   FontSize="11" Foreground="#B45309"
+                                   Visibility="{Binding HasShelfReduction, Converter={StaticResource BoolToVis}}"
+                                   ToolTip="Sum of (Original − Final) over the lines: the amount taken off the medicines' saved prices by rate edits. The bill Discount cell stays 0 because this is not a bill discount." />
                     </StackPanel>
                     <StackPanel Grid.Column="4" Margin="8,0,0,0">
                         <TextBlock Text="Discount" Style="{StaticResource MetricLabel}" />

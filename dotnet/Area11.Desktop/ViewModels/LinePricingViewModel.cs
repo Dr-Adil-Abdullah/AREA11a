@@ -12,10 +12,13 @@ public sealed class LinePricingViewModel : ObservableObject
     private string _mode, _basis, _rate, _percent, _preview = string.Empty;
 
     public LinePricingViewModel(string appName, string title, string reference, string mode, string basis, string rate,
-        decimal percent, Func<string, long, decimal, string, ServiceResult<SaleLinePricing>> quote)
+        decimal percent, Func<string, long, decimal, string, ServiceResult<SaleLinePricing>> quote,
+        long savedRatePaisa = 0, double quantity = 1)
     {
         WindowTitle = (string.IsNullOrWhiteSpace(appName) ? "Area11" : appName) + " — Item price / discount";
         Title = title;
+        SavedRatePaisa = savedRatePaisa;
+        Quantity = quantity;
         Reference = reference;
         _mode = mode;
         _basis = basis;
@@ -31,6 +34,11 @@ public sealed class LinePricingViewModel : ObservableObject
     public string WindowTitle { get; }
     public string Title { get; }
     public string Reference { get; }
+
+    /// <summary>The line's shelf rate and quantity, so the dialog can state Original and the discount live.</summary>
+    public long SavedRatePaisa { get; }
+
+    public double Quantity { get; }
     public IReadOnlyList<string> Modes { get; } = new[] { "normal", "manual", "discount" };
     public IReadOnlyList<string> Bases { get; } = new[] { "profit", "retail" };
     public string Mode { get => _mode; set { if (SetProperty(ref _mode, value)) RefreshPreview(); } }
@@ -98,8 +106,23 @@ public sealed class LinePricingViewModel : ObservableObject
             _ => "Saved as: normal price (bill discount applies, if any)."
         };
         var line = quote.Value;
-        Preview = savedAs
-            + "\nThis line before bill rounding/points: " + Money.Format(line.NetPaisa);
+
+        // The same four numbers the cart grid will show, so the cashier sees the give-away BEFORE
+        // pressing Apply: Original is always the shelf rate, never what is being typed here.
+        if (SavedRatePaisa > 0)
+        {
+            var original = LineMoneyDisplay.OriginalPaisa(Quantity, SavedRatePaisa);
+            var (originalText, discountText, percentText) = LineMoneyDisplay.Texts(original, line.NetPaisa);
+            Preview = savedAs
+                + "\nOriginal " + originalText + " · Discount " + discountText + " (" + percentText + ")"
+                + " · Final " + Money.Format(line.NetPaisa);
+        }
+        else
+        {
+            Preview = savedAs;
+        }
+
+        Preview += "\nThis line before bill rounding/points: " + Money.Format(line.NetPaisa);
         if (line.CostKnown)
             Preview += "\nActual allocated batch cost: " + Money.Format(line.CostPaisa);
         if (line.ProfitKnown)

@@ -63,6 +63,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _newCustomerPhone = string.Empty;
 
     private string _subtotalText = "Rs 0";
+    private string _shelfReductionText = string.Empty;
     private string _discountText = "Rs 0";
     private string _totalText = "Rs 0";
     private string _changeText = "Rs 0";
@@ -401,7 +402,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return quote.Ok && quote.Value is not null
                     ? ServiceResult<SaleLinePricing>.Success(quote.Value.Lines[index])
                     : ServiceResult<SaleLinePricing>.Fail(quote.Error ?? "Cannot quote this change.");
-            });
+            }, line.SavedRatePaisa, line.Quantity);
         var window = new Area11.Desktop.Views.LinePricingWindow(editor)
         {
             Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
@@ -721,6 +722,29 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         get => _subtotalText;
         private set => SetProperty(ref _subtotalText, value);
     }
+
+    /// <summary>
+    /// What the cart gave away by typing rates BELOW the shelf price, e.g. "−Rs 50".
+    ///
+    /// This is deliberately kept apart from the bill's Discount cell: a typed-down rate lowers the
+    /// line's own price (it is not a bill discount, and the books must not call it one), but if the
+    /// two cells disagreed on screen the counter would look wrong - Discount 0 beside a line reading
+    /// −50. So the bill states the shelf reduction separately and honestly. Empty when nothing was
+    /// typed down, so ordinary bills look exactly as they did.
+    /// </summary>
+    public string ShelfReductionText
+    {
+        get => _shelfReductionText;
+        private set
+        {
+            if (SetProperty(ref _shelfReductionText, value))
+            {
+                OnPropertyChanged(nameof(HasShelfReduction));
+            }
+        }
+    }
+
+    public bool HasShelfReduction => !string.IsNullOrEmpty(_shelfReductionText);
 
     public string DiscountText
     {
@@ -1119,6 +1143,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Unit = unit,
             Quantity = quantity,
             GuideRatePaisa = guideRate,
+            // The shelf price at the moment of the add: the line's "original" for ever after.
+            // A restored parked line whose product has since left the catalogue keeps the rate the
+            // parking itself stored, so Original is never a misleading zero.
+            SavedRatePaisa = guideRate > 0 ? guideRate : savedRate,
             PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
             LineDiscountBasis = basis,
             LineDiscountPercent = percent,
@@ -1549,6 +1577,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _availabilityWarningShown = false;
             foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "Rs 0";
+            ShelfReductionText = string.Empty;
             DiscountText = "Rs 0";
             PreExtraTotalText = "Rs 0";
             ExtraDiscountText = "Rs 0";
@@ -1577,6 +1606,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "—";
+            ShelfReductionText = string.Empty;
             DiscountText = "—";
             PreExtraTotalText = "—";
             ExtraDiscountText = Money.Format(_appliedExtraDiscount);
@@ -1589,11 +1619,25 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        var shelfReduction = 0L;
         for (var i = 0; i < Cart.Count && i < quote.Value.Lines.Count; i++)
         {
             var priced = quote.Value.Lines[i];
-            Cart[i].SetLineAmounts(priced.GrossPaisa, priced.GrossPaisa - priced.NetPaisa, priced.NetPaisa);
+            var line = Cart[i];
+
+            // Original comes from the SHELF price the line was added at, never from the typed rate:
+            // Rs 300 saved, typed down to 250, must read Original 300 · Discount 50 · 16.7% · Final 250.
+            // Final is the quote's own line total, so a line that was split over two batches cannot
+            // make the four cells disagree with the bill.
+            var original = LineMoneyDisplay.OriginalPaisa(line.Quantity, line.SavedRatePaisa);
+            line.SetLineAmounts(original, priced.NetPaisa);
+
+            // The honest bridge between Original and Final, summed for the bill below.
+            shelfReduction += line.FinalPaisa < original ? original - line.FinalPaisa : 0;
         }
+
+        ShelfReductionText = shelfReduction == 0 ? string.Empty : "−" + Money.Format(shelfReduction);
+
         SubtotalText = Money.Format(quote.Value.SubtotalPaisa);
         DiscountText = Money.Format(quote.Value.DiscountPaisa);
         PreExtraTotalText = Money.Format(quote.Value.PreExtraTotalPaisa);
@@ -2406,6 +2450,7 @@ public sealed class PosCartLine : ObservableObject
     private string _rateText = "0";
     private string _grossText = "—";
     private string _discountText = "—";
+    private string _discountPercentText = "—";
     private string _netText = "—";
 
     public int ProductId { get; init; }
@@ -2416,6 +2461,15 @@ public sealed class PosCartLine : ObservableObject
 
     /// <summary>Ordinary retail in paisa, used only to distinguish untouched and custom rates.</summary>
     public long GuideRatePaisa { get; init; }
+
+    /// <summary>
+    /// The medicine's **own saved selling rate** for this line's unit at the moment the line was
+    /// added (before any counter edit). This is the reference the owner means by "original price":
+    /// a 5 g item saved at Rs 300 and typed down to Rs 250 must still show 300 as the original -
+    /// never 500, and never a number that moves with the edit. It is a copy, so changing the rate
+    /// later cannot rewrite it.
+    /// </summary>
+    public long SavedRatePaisa { get; init; }
 
     /// <summary>Editable rupees per selected unit; SaleService converts and verifies the final rate.</summary>
     public string RateText
@@ -2460,22 +2514,42 @@ public sealed class PosCartLine : ObservableObject
 
     public string QuantityText => Qty.Format(Quantity);
 
-    /// <summary>Original line amount (Qty × rate, before this line's discount and before bill rounding/points/Extra Discount).</summary>
+    /// <summary>
+    /// **Original Rs**: Qty × the medicine's saved rate - what the shelf price says the line is
+    /// worth before the counter touches anything. A typed-down rate lowers Final, never this.
+    /// </summary>
     public string GrossText { get => _grossText; private set => SetProperty(ref _grossText, value); }
 
-    /// <summary>This line's own discount amount (bill discount for normal lines, its own percentage in discount mode, zero in manual mode).</summary>
+    /// <summary>
+    /// **Discount Rs**: original − final. It therefore combines a typed-down rate and this line's
+    /// own discount, which is exactly the money taken off the shelf price on this line.
+    /// </summary>
     public string DiscountText { get => _discountText; private set => SetProperty(ref _discountText, value); }
 
-    /// <summary>Line amount after this line's discount (still before bill rounding/points and before Extra Discount).</summary>
+    /// <summary>**Discount %**: that same amount as a percentage of Original Rs.</summary>
+    public string DiscountPercentText { get => _discountPercentText; private set => SetProperty(ref _discountPercentText, value); }
+
+    /// <summary>**Final Rs**: what this line actually costs the customer (after its own discount, before bill-level extras).</summary>
     public string NetText { get => _netText; private set => SetProperty(ref _netText, value); }
+
+    /// <summary>The final amount of this line in paisa, exactly as the quote stated it.</summary>
+    public long FinalPaisa { get; private set; }
 
     public string UnitLabel => Packs.Display(Unit);
 
-    public void SetLineAmounts(long grossPaisa, long discountPaisa, long netPaisa)
+    /// <summary>
+    /// Fills the four money cells from ONE pair of integers - the shelf value and the line's real
+    /// total - so the four numbers can never disagree with each other or with the subtotal.
+    /// </summary>
+    public void SetLineAmounts(long originalPaisa, long finalPaisa)
     {
-        GrossText = Money.Format(grossPaisa);
-        DiscountText = discountPaisa == 0 ? "Rs 0.00" : "−" + Money.Format(discountPaisa);
-        NetText = Money.Format(netPaisa);
+        // All three derive from one pair of integers, in Core, where the tests can see them.
+        var (original, discount, percent) = LineMoneyDisplay.Texts(originalPaisa, finalPaisa);
+        GrossText = original;
+        DiscountText = discount;
+        DiscountPercentText = percent;
+        NetText = Money.Format(finalPaisa);
+        FinalPaisa = finalPaisa;
     }
 
     /// <summary>Access loss / quote failure: the money cells show dashes, never stale numbers.</summary>
@@ -2483,7 +2557,9 @@ public sealed class PosCartLine : ObservableObject
     {
         GrossText = "—";
         DiscountText = "—";
+        DiscountPercentText = "—";
         NetText = "—";
+        FinalPaisa = 0;
     }
 }
 

@@ -11411,6 +11411,78 @@ def check_no_element_percent_length() -> None:
 
 
 
+def check_pos_original_price_part_a() -> None:
+    """The owner's part A: "Original Rs" is the SAVED rate × quantity, never the typed one.
+
+    Why a source gate and not only C# tests: the arithmetic is proven in
+    PosOriginalPriceTests, but the arithmetic only reaches the screen if the cart line KEEPS the
+    saved rate, the requote USES it, and the grid still shows all four cells. A later tidy-up could
+    keep every test green while wiring the line back to the quote's own gross (the 500 bug).
+    """
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/PosView.xaml").read_text(encoding="utf-8-sig")
+    core = (DOTNET / "Area11.Core/Utils/LineMoneyDisplay.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/PosOriginalPriceTests.cs").read_text(encoding="utf-8-sig")
+
+    # The line keeps a copy of the shelf rate, stamped when it was added.
+    if "public long SavedRatePaisa { get; init; }" not in vm:
+        fail("Part A: the cart line no longer keeps the saved rate")
+    if "SavedRatePaisa = guideRate" not in vm:
+        fail("Part A: a new cart line is no longer stamped with the shelf rate")
+
+    # The requote derives Original from that copy - not from the quote's own gross.
+    if "LineMoneyDisplay.OriginalPaisa(line.Quantity, line.SavedRatePaisa)" not in vm:
+        fail("Part A: Original Rs is no longer qty x saved rate (the 500 bug is back)")
+    for forbidden in (
+        "SetLineAmounts(priced.GrossPaisa",
+        "priced.GrossPaisa - priced.NetPaisa",
+    ):
+        if forbidden in vm:
+            fail("Part A: a money cell is fed from the quote's edited gross again (" + forbidden + ")")
+
+    # Four cells, all four bound, and the arithmetic still in Core where the tests see it.
+    for needle, why in (
+        ("public string DiscountPercentText", "the discount percentage cell is gone"),
+        ("DiscountPercentText = percent;", "the percentage cell is no longer filled"),
+        ("OriginalPaisa(line.Quantity", "the original amount helper is no longer used"),
+    ):
+        if needle not in vm and needle not in core:
+            fail("Part A: " + why)
+
+    # The editor dialog states the same four numbers before Apply, from the same helper.
+    dialog = (DOTNET / "Area11.Desktop/ViewModels/LinePricingViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("LineMoneyDisplay.Texts(original, line.NetPaisa)", "the editor no longer previews the discount"),
+        ("SavedRatePaisa", "the editor lost the shelf rate it must keep showing"),
+    ):
+        if needle not in dialog:
+            fail("Part A: " + why)
+
+    # A typed-down rate is not a bill discount, so the bill states it on its own line - never as a
+    # silent contradiction between a line reading -50 and a Discount cell reading 0.
+    for needle, why in (
+        ("ShelfReductionText", "the bill's below-shelf-price line is gone"),
+        ("HasShelfReduction", "the below-shelf-price line can no longer hide on an ordinary bill"),
+    ):
+        if needle not in vm or needle not in view:
+            fail("Part A: " + why)
+
+    if 'Header="Discount %"' not in view:
+        fail("Part A: the POS grid lost its Discount % column")
+    for binding in ("{Binding GrossText", "{Binding DiscountText", "{Binding DiscountPercentText", "{Binding NetText"):
+        if binding not in view:
+            fail("Part A: a money column is no longer bound (" + binding + ")")
+
+    # The owner's own example, kept in the tests so the numbers cannot drift.
+    for needle in ("Assert.Equal(30000, original)", 'Assert.Equal("16.7%", LineMoneyDisplay.DiscountPercentText(original, typedFinal))'):
+        if needle not in tests:
+            fail("Part A: the owner's 300 -> 250 example is no longer asserted (" + needle + ")")
+
+    REPORT.append("Part A - POS original price: qty x SAVED shelf rate stays Original (300 typed to "
+                  "250 still reads 300), with Discount Rs, Discount % and Final from one pair of "
+                  "integers; six Core facts cover the owner's example and its edges")
+
+
 def check_alert_point2_corrections() -> None:
     """The owner's three corrections to Point 2, pinned so a later edit cannot quietly undo them.
 
@@ -11482,7 +11554,6 @@ def check_alert_point2_corrections() -> None:
 
     REPORT.append("Point 2 corrections: whole alert group worst-first, one-box end menu with the "
                   "ended list's bring-back, black box opens on 30 days with visible editable dates")
-
 
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
@@ -11690,6 +11761,7 @@ def main() -> int:
     check_guide_approved_part1()
     check_guide_approved_part2()
     check_alert_point2_corrections()
+    check_pos_original_price_part_a()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()
