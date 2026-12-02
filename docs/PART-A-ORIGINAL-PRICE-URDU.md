@@ -47,7 +47,7 @@ var gross = Calc.Round(pricePerSelected * lineInput.Quantity);   // ← ترمی
 | نیا گیٹ کیا پکڑتا ہے | شیلف ریٹ کا محفوظ نہ رہنا، `priced.GrossPaisa` سے خانے بھرنا (۵۰۰ بگ کی واپسی)، Discount % کالم/بائنڈنگ کا غائب ہونا، ایڈٹ ڈائلاگ کا پیش نظارہ، بِل کی «Below shelf price» سطر |
 | نئے C# کیس | `PosOriginalPriceTests` — **۶** کیس: مالک کی ۳۰۰→۲۵۰ مثال، بغیر ترمیم (کوئی ڈسکاؤنٹ نہیں)، اعشاری مقدار (۲٫۵ گرام)، مہنگی اسپیشل ریٹ (منفی نہیں)، بے معنی اِن پٹ (۰، کریش نہیں)، فیصد کی گولائی |
 | متوقع کیس | `tools/RUN-TESTS.cmd` **EXPECTED=4428** (۴۴۲۲ + ۶) |
-| Windows CI | اسی پش پر `Release build and synthetic tests` — نتیجہ نیچے رپورٹ میں شامل کیا جائے گا |
+| Windows CI | **46964274656 — success** (`cdce23f`): Release build (Core+Tests+Desktop) ✔ · Test synthetic databases ✔ · WPF page-renderer smoke ✔ · Repository checks ✔ — تمام ۱۴ مرحلے سبز |
 
 ## ۵۔ جانچنے کا فزیکل راستہ (مالک کے لیے)
 
