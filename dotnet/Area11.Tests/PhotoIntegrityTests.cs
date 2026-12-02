@@ -253,6 +253,34 @@ public sealed class PhotoIntegrityTests
         Assert.Equal(TestData.MinimalImageBytes(".png"), File.ReadAllBytes(folders.PhotoFolder));
     }
 
+    [Fact]
+    public void ThePhotosFolderPathIsAFileAtStartupDoesNotStopTheService()
+    {
+        using var test = new TestDatabase();
+        using var folders = new PhotoIntegrityFixture();
+
+        var product = TestData.AddProduct(test);
+        var source = folders.SourceFile("loose.jpg");
+
+        // The folder was fine when everything was written yesterday, but this morning the path
+        // holds a file (someone copied something to the wrong place). The service must construct
+        // and the audit must report - the app must get as far as the owner seeing the problem.
+        Directory.Delete(folders.PhotoFolder, recursive: true);
+        File.WriteAllBytes(folders.PhotoFolder, TestData.MinimalImageBytes(".png"));
+
+        var photos = folders.Photos(test);
+
+        var audit = photos.AuditFolder(TestData.Owner);
+
+        Assert.True(audit.Ok, audit.Error);
+
+        var added = photos.Add(TestData.Owner, PhotoEntity.Product, product, source);
+
+        Assert.False(added.Ok);
+        Assert.True(added.NoCommitConfirmed);
+        Assert.Equal(0L, folders.Rows(test, "SELECT COUNT(1) FROM photos;"));
+    }
+
     /// <summary>One throw-away source folder and one photo folder per test.</summary>
     private sealed class PhotoIntegrityFixture : IDisposable
     {

@@ -63,7 +63,16 @@ public sealed class PhotoService
         _log = log;
 
         PhotosFolder = string.IsNullOrWhiteSpace(photosFolder) ? AppPaths.PhotosFolder : photosFolder;
-        Directory.CreateDirectory(PhotosFolder);
+        try
+        {
+            Directory.CreateDirectory(PhotosFolder);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // The shop must still start (حصہ ۱۰). The folder audit reports the state and Add
+            // re-creates the folder right before it copies - or refuses plainly when it cannot.
+            _log.Error("The photos folder could not be created at startup: " + PhotosFolder, exception);
+        }
     }
 
     public string PhotosFolder { get; }
