@@ -498,7 +498,9 @@ VALUES(@productId, 'B-2', date('now','localtime','+40 days'), '2027-06', 5, 2000
 
         var line = Alerts(test).Report().Live.Single(alert => alert.Type == "expiry_soon");
 
-        Assert.Equal(3, line.Count);
+        // Four batches, three medicines: the title counts batches ("4 batches"), while the
+        // Products page must be told three rows - the shared medicine once, at its nearest date.
+        Assert.Equal(4, line.Count);
         Assert.Equal(3, line.ProductIds.Count);
         Assert.Equal(nearest, line.ProductIds[0]);
         Assert.Equal(shared, line.ProductIds[1]);
@@ -532,21 +534,26 @@ VALUES(@productId, 'B-2', date('now','localtime','+40 days'), '2027-06', 5, 2000
         using var test = new TestDatabase();
         var today = DateTime.ParseExact(Clock.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-        // One line inside the default period and one outside it: the default must really bound the
-        // read, not merely be printed on the screen.
-        RecordAt(test, today.AddDays(-3), "shift_close", "12");
-        RecordAt(test, today.AddDays(-40), "shift_close", "13");
+        // Two lines of our own: one inside the default 30 days, one far outside it. The seeded
+        // database already writes its own lines "today", so the checks below name OUR ids and
+        // never count the whole page.
+        RecordAt(test, today.AddDays(-2), "shift_close", "900012");
+        RecordAt(test, today.AddDays(-40), "shift_close", "900013");
 
-        var page = TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-29), today), TestData.Owner);
+        var month = TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-29), today), TestData.Owner);
+        Assert.True(month.Ok, month.Error);
 
-        Assert.True(page.Ok, page.Error);
-        Assert.Single(page.Value!.Rows);
-        Assert.Equal("12", page.Value.Rows[0].EntityId);
+        // The default period holds the recent line and leaves the 40-day-old one out.
+        Assert.Contains(month.Value!.Rows, row => row.EntityId == "900012");
+        Assert.DoesNotContain(month.Value.Rows, row => row.EntityId == "900013");
 
-        // Widening the dates by hand (7 days -> nothing, 60 days -> both) is the same read with a
-        // different pair, which is exactly what the two boxes on the screen do.
-        Assert.Empty(TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-6), today), TestData.Owner).Value!.Rows);
-        Assert.Equal(2, TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-59), today), TestData.Owner).Value!.Rows.Count);
+        // Narrowing the boxes to today drops the 2-day-old line; widening them to 60 days brings
+        // the old one back. That is exactly what changing the two dates on the screen does.
+        var todayOnly = TestData.AuditHistory(test).Read(FilterFor(today, today), TestData.Owner);
+        Assert.DoesNotContain(todayOnly.Value!.Rows, row => row.EntityId == "900012");
+
+        var wider = TestData.AuditHistory(test).Read(FilterFor(today.AddDays(-59), today), TestData.Owner);
+        Assert.Contains(wider.Value!.Rows, row => row.EntityId == "900013");
     }
 
     /// <summary>The filter the page builds from its two visible dates.</summary>
