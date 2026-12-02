@@ -86,6 +86,31 @@
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>
+
+                        <!-- ============================ POS LAYOUT ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="POS layout" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: where the counter search shows medicines. The cart is the same cart in all three - only the search placement changes. Changing the choice applies at once; press Save to keep it. The stock, rate and formula always stay visible, in every layout."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding PosLayoutChoices}"
+                                          SelectedItem="{Binding SelectedPosLayout, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangePosSearchLayout}"
+                                          HorizontalAlignment="Left" MinWidth="330" Margin="0,8,0,0"
+                                          AutomationProperties.Name="POS layout">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Detail, StringFormat='  —  {0}'}"
+                                                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding PosLayoutSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

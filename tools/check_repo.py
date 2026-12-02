@@ -11319,6 +11319,47 @@ def check_guide_approved_part2():
     REPORT.append('Guide approved part2:left overlay/pin,measured clickable trail,titles in reading scroll,PC-local per-login cosmetic preferences;32 public cases UNRUN,NOT WPF/DPI/durable identity proof')
 
 
+def check_pos_search_layout_options() -> None:
+    """POS search placement (owner 2026-12-02): three persisted layouts, additive only."""
+    core = DOTNET / 'Area11.Core/Services/SettingsService.cs'
+    settings = core.read_text()
+    for token in ('Text("pos.searchLayout", "side")',
+                  'case "pos.searchLayout"',
+                  'Only the owner can change the POS layout.'):
+        if token not in settings:
+            FAILURES.append('POS layout settings contract: missing ' + token)
+    migration = DOTNET / 'Area11.Core/Data/Migrations/042_pos_search_layout.sql'
+    if not migration.is_file() or 'pos.searchLayout' not in migration.read_text():
+        FAILURES.append('POS layout migration: 042_pos_search_layout.sql must seed the side default')
+    pos = (DOTNET / 'Area11.Desktop/Views/PosView.xaml').read_text()
+    for token in ('SearchResultRowTemplate', 'SearchResultCardTemplate',
+                  'SearchDropdownPanel', 'SearchFullscreenPanel', 'StockLow',
+                  'SearchResultsPanel', 'SearchColumn', 'WorkspaceGapColumn'):
+        if token not in pos:
+            FAILURES.append('POS layout view contract: missing ' + token)
+    pos_cs = (DOTNET / 'Area11.Desktop/Views/PosView.xaml.cs').read_text()
+    for token in ('ApplySearchLayout', 'SearchDropdownPanel', 'SearchFullscreenPanel'):
+        if token not in pos_cs:
+            FAILURES.append('POS layout view wiring: missing ' + token)
+    pos_vm = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('public string SearchLayout', 'pos.searchLayout', 'SearchLayoutChanged'):
+        if token not in pos_vm:
+            FAILURES.append('POS layout model contract: missing ' + token)
+    settings_vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    for token in ('PosLayoutChoices', 'SelectedPosLayout', 'PosLayoutSummary',
+                  'CanChangePosSearchLayout', 'pos.searchLayout'):
+        if token not in settings_vm:
+            FAILURES.append('POS layout Settings plumbing: missing ' + token)
+    settings_xaml = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    if 'AutomationProperties.Name="POS layout"' not in settings_xaml:
+        FAILURES.append('POS layout Settings row: the owner-facing entry is missing')
+    app = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text()
+    for token in ('SettingsSaved', 'PreviewPosSearchLayout', 'PosSearchLayoutOverride'):
+        if token not in app:
+            FAILURES.append('POS layout live preview: missing ' + token)
+    REPORT.append('POS search layout: side/dropdown/fullscreen choice, owner-gated save, live preview, additive migration/seeds/pins; Windows runtime acceptance separate')
+
+
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
     from check_cart_selection_source_negative import main as check_selected_cart_contract
@@ -11530,6 +11571,7 @@ def main() -> int:
     check_product_history_live_boundaries()
     check_windows_page_print_boundaries()
     check_direct_windows_print_boundaries()
+    check_pos_search_layout_options()
     check_csharp_grammar()
 
     if not quiet:

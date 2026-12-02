@@ -102,6 +102,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services = services;
         _user = user;
+        // Any saved setting may carry the POS layout - re-read on every notification, so the
+        // counter re-layouts itself without a restart (the cart is never rebuilt).
+        services.SettingsSaved += OnSettingsSaved;
         NewCustomerEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer, saveWithParent: true);
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Sale, saveWithParent: true);
         DocEditor.LoadNew();
@@ -180,6 +183,43 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         get => _isSearchResultsOpen;
         private set => SetProperty(ref _isSearchResultsOpen, value);
+    }
+
+    /// <summary>
+    /// How the counter search is placed: "side" (reserved side pane - the shipping default),
+    /// "dropdown" (full-width cart with a half-screen detail overlay) or "fullscreen"
+    /// (full-screen results grid over the cart). Owner-selected in Settings -> App name & icon ->
+    /// POS layout; corrupt/missing values fall back to "side".
+    /// </summary>
+    public string SearchLayout
+    {
+        get
+        {
+            var preview = _services.PosSearchLayoutOverride;
+            if (preview is "side" or "dropdown" or "fullscreen")
+            {
+                // The Settings picker is being tried right now; restart returns to the saved choice.
+                return preview;
+            }
+
+            var value = _services.Settings.GetString("pos.searchLayout");
+            return value is "dropdown" or "fullscreen" ? value : "side";
+        }
+    }
+
+    /// <summary>Internal hook for the view: the owner saved settings; re-read the layout.</summary>
+    internal event Action? SearchLayoutChanged;
+
+    private void OnSettingsSaved()
+    {
+        SearchLayoutChanged?.Invoke();
+    }
+
+    /// <summary>Called when the view unloads; the view is recreated on every navigation.</summary>
+    internal void DetachSearchLayout()
+    {
+        _services.SettingsSaved -= OnSettingsSaved;
+        SearchLayoutChanged = null;
     }
 
     public bool ShowCheckoutDetails

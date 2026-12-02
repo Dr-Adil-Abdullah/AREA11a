@@ -131,6 +131,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         "appearance.productPhotoSize",
         "appearance.theme",
+        "pos.searchLayout",
         IconAssetService.Key,
         "store.name",
         "brand.appName",
@@ -183,11 +184,34 @@ public sealed class SettingsViewModel : ObservableObject
         public string DisplayName { get; }
     }
 
+    public sealed class PosLayoutChoice
+    {
+        public PosLayoutChoice(string key, string displayName, string detail)
+        {
+            Key = key;
+            DisplayName = displayName;
+            Detail = detail;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        public string Detail { get; }
+    }
+
     private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
         .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
         .ToList();
     private AppearanceChoice? _selectedAppearanceChoice;
     private string _savedAppearanceKey = AppThemes.DefaultKey;
+
+    private readonly List<PosLayoutChoice> _posLayoutChoices = new()
+    {
+        new PosLayoutChoice("side", "Side search (default)", "Reserved narrow pane beside the cart"),
+        new PosLayoutChoice("dropdown", "Top search - half-screen dropdown", "Full-width cart; matches in a detail overlay"),
+        new PosLayoutChoice("fullscreen", "Top search - full-screen grid", "Full-width cart; matches as a large card grid")
+    };
+    private PosLayoutChoice? _selectedPosLayout;
+    private string _savedPosLayoutKey = "side";
 
     public bool CanChangeAppearance => _user?.IsOwner == true;
 
@@ -226,6 +250,41 @@ public sealed class SettingsViewModel : ObservableObject
 
     public string AppearanceSummary =>
         "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Poppy — Light");
+
+    public bool CanChangePosSearchLayout => _user?.IsOwner == true;
+
+    public IReadOnlyList<PosLayoutChoice> PosLayoutChoices => _posLayoutChoices;
+
+    /// <summary>
+    /// Live preview only - like the appearance picker, the saved choice is what returns on restart;
+    /// pressing Save is what makes it the shop's layout.
+    /// </summary>
+    public PosLayoutChoice? SelectedPosLayout
+    {
+        get => _selectedPosLayout;
+        set
+        {
+            if (value is null || value.Key == _selectedPosLayout?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangePosSearchLayout)
+            {
+                SetStatus("Only the owner can change the POS layout.", true);
+                OnPropertyChanged(nameof(SelectedPosLayout));
+                return;
+            }
+
+            _selectedPosLayout = value;
+            OnPropertyChanged(nameof(SelectedPosLayout));
+            _services.PreviewPosSearchLayout(value.Key); // the open counter re-layouts right now
+            SetStatus("POS layout preview applied - press Save to keep it.", false);
+        }
+    }
+
+    public string PosLayoutSummary =>
+        "Saved: " + (_posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey)?.DisplayName ?? "Side search (default)");
 
     private bool _settingsAccessAllowed;
     private bool _cloudAccessAllowed;
@@ -908,6 +967,15 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedAppearanceChoice));
         OnPropertyChanged(nameof(AppearanceSummary));
 
+        var savedLayout = settings.GetString("pos.searchLayout");
+        _savedPosLayoutKey = savedLayout is "side" or "dropdown" or "fullscreen" ? savedLayout : "side";
+        _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
+        OnPropertyChanged(nameof(SelectedPosLayout));
+        OnPropertyChanged(nameof(PosLayoutSummary));
+        // Same rule as the appearance preview above: a preview on this screen must never survive
+        // a reopen without Save, so the open counter falls back to the saved choice.
+        _services.ClearPosSearchLayoutPreview();
+
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
         StoreName = settings.GetString("store.name");
@@ -1426,6 +1494,14 @@ public sealed class SettingsViewModel : ObservableObject
             values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
         }
 
+        // The POS layout is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedPosLayout is not null
+            && !string.Equals(SelectedPosLayout.Key, form.GetString("pos.searchLayout"), StringComparison.Ordinal))
+        {
+            values["pos.searchLayout"] = SelectedPosLayout.Key;
+        }
+
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
         if (CanChangeAppName && !string.Equals(AppDisplayName.Trim(),
@@ -1461,6 +1537,15 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 _savedAppearanceKey = committedKey;
                 OnPropertyChanged(nameof(AppearanceSummary));
+            }
+
+            if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
+            {
+                _savedPosLayoutKey = committedPosKey;
+                OnPropertyChanged(nameof(PosLayoutSummary));
+                // The counter re-reads the saved choice now that it exists; a failed save never
+                // fires this, so the live preview stays honest either way.
+                _services.NotifySettingsSaved();
             }
 
             savedStages = "Main settings SAVED.";

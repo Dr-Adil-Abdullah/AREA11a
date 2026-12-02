@@ -598,6 +598,11 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
             return ServiceResult.Fail("Only the owner can change the application appearance.");
         }
 
+        if (values.ContainsKey("pos.searchLayout") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the POS layout.");
+        }
+
         if (values.ContainsKey("lockdown.focusGuard") && actor?.IsOwner != true)
         {
             return ServiceResult.Fail("Only the owner can change the screen lock.");
@@ -1031,6 +1036,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                     && Guid.TryParseExact(iconName.Substring(12, 32), "N", out _))
                     ? null : "The application icon name is invalid.";
 
+            case "pos.searchLayout":
+                return TextValue(value) is "side" or "dropdown" or "fullscreen"
+                    ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
+
             case "appearance.productPhotoSize":
                 return TextValue(value) is "medium" or "large"
                     ? null : "Choose medium or large product photos.";
@@ -1282,6 +1291,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // The owner-chosen appearance (v0.172.0, D-126). One of the eight AppTheme keys; the phone
         // home is the registry in Area11.Core/Utils/AppTheme.cs. Poppy Light keeps the release look.
         Text("appearance.theme", "poppy-light");
+        // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
+        // (the shipping default). The two top-search choices are owner-selected at runtime and are
+        // read fresh every time the counter view loads, so a saved choice survives a restart.
+        Text("pos.searchLayout", "side");
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

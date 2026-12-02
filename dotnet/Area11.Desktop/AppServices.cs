@@ -299,6 +299,54 @@ public sealed class AppServices
     // Local settings/staff writers notify open history without waiting for its remote-access timer.
     public event Action? HistoryAccessChanged;
 
+    /// <summary>
+    /// Raised when Settings are saved (any scope). Lightweight observers (the counter's search
+    /// layout) re-read their own keys - the frame never pulls a page's strings in behind it.
+    /// </summary>
+    public event Action? SettingsSaved;
+
+    /// <summary>
+    /// Session-only POS layout preview (owner 2026-12-02): the open counter follows the Settings
+    /// picker instantly, the database takes the choice on Save, and the saved choice is what
+    /// returns on restart. Normalised on the way in; anything else reads as the shipping default.
+    /// </summary>
+    public string? PosSearchLayoutOverride { get; private set; }
+
+    public void PreviewPosSearchLayout(string layout)
+    {
+        PosSearchLayoutOverride = layout is "side" or "dropdown" or "fullscreen" ? layout : null;
+        NotifySettingsSaved();
+    }
+
+    /// <summary>Drops any session preview; the open counter falls back to the saved choice.</summary>
+    public void ClearPosSearchLayoutPreview()
+    {
+        PosSearchLayoutOverride = null;
+        NotifySettingsSaved();
+    }
+
+    /// <summary>Observers must never take the settings save down; a throwing handler is logged and skipped.</summary>
+    public void NotifySettingsSaved()
+    {
+        var handlers = SettingsSaved;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)handler)();
+            }
+            catch (Exception exception)
+            {
+                Log.Error("A settings observer failed while applying the new settings.", exception);
+            }
+        }
+    }
+
     public void NotifyHistoryAccessChanged()
     {
         if (HistoryAccessChanged is not { } handlers) return;

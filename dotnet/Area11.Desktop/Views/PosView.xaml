@@ -32,6 +32,122 @@
                 <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Search surfaces for the POS layout setting (owner-selected; all bound to the same Products/SelectedProduct). -->
+        <DataTemplate x:Key="SearchResultRowTemplate">
+            <Button Click="OnOverlayRowClick" Padding="2,2" BorderThickness="1" BorderBrush="Transparent"
+                    Background="Transparent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <Grid Margin="4,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="66" /><ColumnDefinition Width="1.5*" /><ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="140" /><ColumnDefinition Width="80" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="58" Height="58" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource LineBrush}" VerticalAlignment="Center">
+                        <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
+                        <TextBlock Text="No photo" FontSize="8" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="13" />
+                        <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StrengthLabel}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding PackSizeLabel}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StockLabel, StringFormat='In stock: {0}'}" FontSize="13" FontWeight="Bold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Converter={StaticResource StockLow}}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding PackLabel}" FontSize="9" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding RetailText}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource BrandBrush}" />
+                        <TextBlock Text="per selected unit" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="5" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="11" />
+                        <TextBlock Text="Add ⏎" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource BrandBrush}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="SearchResultCardTemplate">
+            <Button Width="300" Height="252" Margin="6" Padding="0" BorderThickness="1" BorderBrush="{StaticResource LineBrush}"
+                    Background="#FBFAF9" Click="OnOverlayRowClick" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <Grid Margin="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="92" Height="92" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
+                            <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
+                            <TextBlock Text="No photo" FontSize="9" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
+                        </Border>
+                        <StackPanel Margin="10,2,0,0" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="150" />
+                            <TextBlock Text="{Binding PackSizeLabel}" FontSize="11" TextWrapping="Wrap" MaxWidth="150" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding StockLabel, StringFormat='In stock: {0}'}" FontSize="13" FontWeight="Bold" Margin="0,4,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Converter={StaticResource StockLow}}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Text="{Binding StrengthLabel}" FontSize="12" FontWeight="SemiBold" Margin="2,10,0,0" />
+                    <StackPanel Grid.Row="2" VerticalAlignment="Top" Margin="2,4,0,0">
+                        <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" MaxHeight="36" />
+                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <DockPanel Grid.Row="3" Margin="0,6,0,0">
+                        <TextBlock Text="{Binding RetailText}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource BrandBrush}" VerticalAlignment="Center" />
+                        <Border HorizontalAlignment="Right" CornerRadius="8" Background="{StaticResource BrandBrush}" Padding="10,6">
+                            <TextBlock Text="Add to cart" FontSize="12" FontWeight="SemiBold" Foreground="White" />
+                        </Border>
+                    </DockPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
     </UserControl.Resources>
     <!-- Owner chose the reserved search pane. Phase 1 changes navigation, not money rules. -->
     <Grid>
@@ -78,8 +194,8 @@
         </Border>
         <Grid x:Name="CounterWorkspace" Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1*" MinWidth="200" MaxWidth="340" />
-                <ColumnDefinition Width="8" />
+                <ColumnDefinition x:Name="SearchColumn" Width="1*" MinWidth="200" MaxWidth="340" />
+                <ColumnDefinition x:Name="WorkspaceGapColumn" Width="8" />
                 <ColumnDefinition Width="2.4*" />
             </Grid.ColumnDefinitions>
             <Border x:Name="CartPanel" Grid.Column="2" Style="{StaticResource Card}" Padding="8">
@@ -298,6 +414,58 @@
             </Border>
             <!-- Search keeps its own reserved width even when empty. Only matches clear after
                  Add/scan; no result row can cover or resize the cart. -->
+            <!-- POS layout setting (owner, 2026-12-02): the full-cart top-search surfaces. Only one
+                 is open at a time and only while the search has matches; the reserved side pane and
+                 the cart itself are never replaced, only joined by this overlay. -->
+            <Border x:Name="SearchDropdownPanel" Grid.Column="2" Panel.ZIndex="10" VerticalAlignment="Top"
+                    Height="50%" Margin="6" Visibility="Collapsed"
+                    Style="{StaticResource Card}" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Close (Esc)" Command="{Binding CloseSearchResultsCommand}"
+                                Style="{StaticResource GhostButton}" Padding="10,4" />
+                        <StackPanel>
+                            <TextBlock Text="Matches — check, then click one to add." FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock Text="Suggestions only — check before adding." TextWrapping="Wrap" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{StaticResource WarningBrush}"
+                                       Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding SearchHint}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="11.5"
+                                       Foreground="{StaticResource BrandEmphasisBrush}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Products}" ItemTemplate="{StaticResource SearchResultRowTemplate}" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+            <Border x:Name="SearchFullscreenPanel" Grid.Column="2" Panel.ZIndex="10" Margin="6"
+                    Visibility="Collapsed" Style="{StaticResource Card}" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Close (Esc)" Command="{Binding CloseSearchResultsCommand}"
+                                Style="{StaticResource GhostButton}" Padding="10,4" />
+                        <StackPanel>
+                            <TextBlock Text="Matches — click a card to add it." FontWeight="SemiBold" FontSize="14" />
+                            <TextBlock Text="Suggestions only — check before adding.  Esc closes · Enter adds the highlighted card." TextWrapping="Wrap"
+                                       FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}"
+                                       Visibility="{Binding IsSearchGuessing, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding SearchHint}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="11.5"
+                                       Foreground="{StaticResource BrandEmphasisBrush}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Products}" ItemTemplate="{StaticResource SearchResultCardTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
             <Border x:Name="SearchResultsPanel" Grid.Column="0" Style="{StaticResource Card}" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -359,7 +527,18 @@
                                                     <TextBlock Text="{Binding PackSizeLabel, Mode=OneWay}" FontSize="11" TextWrapping="Wrap" />
                                                 </WrapPanel>
                                                 <WrapPanel>
-                                                    <TextBlock Text="{Binding StockLabel, Mode=OneWay}" FontSize="11" Margin="0,0,7,0" />
+                                                    <TextBlock Text="{Binding StockLabel, Mode=OneWay}" FontSize="11" Margin="0,0,7,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Converter={StaticResource StockLow}}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                                        <Setter Property="FontWeight" Value="Bold" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                     <TextBlock Text="{Binding RetailText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
                                                 </WrapPanel>
                                                 <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />

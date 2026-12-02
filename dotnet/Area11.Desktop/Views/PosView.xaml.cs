@@ -11,13 +11,153 @@ namespace Area11.Desktop.Views;
 public partial class PosView : UserControl
 {
     private readonly DispatcherTimer _parkedAccessTimer;
+    private PosViewModel? _layoutViewModel;
+
     public PosView()
     {
         InitializeComponent();
         _parkedAccessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _parkedAccessTimer.Tick += (_, _) => CheckParkedAccess();
-        Loaded += (_, _) => { CheckParkedAccess(); _parkedAccessTimer.Start(); };
+        Loaded += (_, _) =>
+        {
+            CheckParkedAccess();
+            _parkedAccessTimer.Start();
+            AttachSearchLayout();
+        };
         Unloaded += (_, _) => _parkedAccessTimer.Stop();
+        Unloaded += (_, _) => DetachSearchLayout();
+    }
+
+    private void AttachSearchLayout()
+    {
+        DetachSearchLayout();
+        if (DataContext is not PosViewModel model)
+        {
+            return;
+        }
+
+        _layoutViewModel = model;
+        model.PropertyChanged += OnLayoutPropertyChanged;
+        model.SearchLayoutChanged += ApplySearchLayout;
+        ApplySearchLayout();
+    }
+
+    private void DetachSearchLayout()
+    {
+        if (_layoutViewModel is null)
+        {
+            return;
+        }
+
+        _layoutViewModel.PropertyChanged -= OnLayoutPropertyChanged;
+        _layoutViewModel.SearchLayoutChanged -= ApplySearchLayout;
+        _layoutViewModel.DetachSearchLayout();
+        _layoutViewModel = null;
+    }
+
+    private void OnLayoutPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PosViewModel.IsSearchResultsOpen) or nameof(PosViewModel.SearchLayout))
+        {
+            ApplySearchLayout();
+        }
+    }
+
+    private string CurrentLayout()
+        => (DataContext as PosViewModel)?.SearchLayout ?? "side";
+
+    /// <summary>
+    /// One view, three placements. The reserved side pane and the two top-search overlays never
+    /// co-exist; the cart itself is never rebuilt, so an in-flight bill survives a layout change.
+    /// The static column definitions stay as they shipped; the runtime Width/Visibility below are
+    /// what a non-default saved choice switches to.
+    /// </summary>
+    private void ApplySearchLayout()
+    {
+        var layout = CurrentLayout();
+        var side = layout == "side";
+        var resultsOpen = (_layoutViewModel ?? DataContext as PosViewModel)?.IsSearchResultsOpen == true;
+
+        SearchColumn.MinWidth = side ? 200 : 0;
+        SearchColumn.Width = side ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        WorkspaceGapColumn.Width = side ? new GridLength(8) : new GridLength(0);
+        SearchResultsPanel.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+
+        SearchDropdownPanel.Visibility = !side && layout == "dropdown" && resultsOpen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        SearchFullscreenPanel.Visibility = !side && layout == "fullscreen" && resultsOpen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>First button bound to a medicine row/card - never the panel's Close button.</summary>
+    private static Button? FindFirstResultButton(DependencyObject? root)
+    {
+        if (root is null)
+        {
+            return null;
+        }
+
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is Button { DataContext: Area11.Core.Models.Product } match)
+            {
+                return match;
+            }
+
+            var nested = FindFirstResultButton(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool FocusFirstResult(Border panel)
+    {
+        var button = FindFirstResultButton(panel);
+        return button is not null && button.Focus();
+    }
+
+    private bool FocusOverlayFirstResult()
+    {
+        var panel = SearchDropdownPanel.Visibility == Visibility.Visible
+            ? SearchDropdownPanel
+            : SearchFullscreenPanel;
+        if (panel.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        var model = DataContext as PosViewModel;
+        if (model is not null && model.SelectedProduct is null && model.Products.Count > 0)
+        {
+            model.SelectedProduct = model.Products[0];
+        }
+
+        return FocusFirstResult(panel);
+    }
+
+    private bool IsFocusWithinSearchOverlay()
+        => SearchDropdownPanel.IsKeyboardFocusWithin || SearchFullscreenPanel.IsKeyboardFocusWithin;
+
+    private void OnOverlayRowClick(object sender, RoutedEventArgs e)
+    {
+        // A row IS the Add gesture in the two full-cart layouts - one guarded AddCommand path,
+        // the same one the Add button and Barcode Enter use.
+        if (DataContext is PosViewModel viewModel && sender is FrameworkElement { DataContext: Area11.Core.Models.Product product })
+        {
+            viewModel.SelectedProduct = product;
+            if (viewModel.AddCommand.CanExecute(null))
+            {
+                viewModel.AddCommand.Execute(null);
+                FocusSearchAfterAdd();
+            }
+        }
     }
     private void CheckParkedAccess()
     {
@@ -228,17 +368,45 @@ public partial class PosView : UserControl
         }
         if (Keyboard.Modifiers == ModifierKeys.None)
         {
-            if (e.Key == Key.Down && MedicineSearchBox.IsKeyboardFocusWithin
-                && SearchMatchesGrid.IsVisible && SearchMatchesGrid.Items.Count > 0)
+            if (e.Key == Key.Down && MedicineSearchBox.IsKeyboardFocusWithin)
             {
-                e.Handled = FocusGrid(SearchMatchesGrid);
-                return;
+                if (CurrentLayout() != "side" && SearchMatchesGrid.Items.Count > 0)
+                {
+                    e.Handled = FocusOverlayFirstResult();
+                    return;
+                }
+                if (SearchMatchesGrid.IsVisible && SearchMatchesGrid.Items.Count > 0)
+                {
+                    e.Handled = FocusGrid(SearchMatchesGrid);
+                    return;
+                }
             }
             if (e.Key == Key.Enter && SearchMatchesGrid.IsKeyboardFocusWithin
                 && FindParent<ButtonBase>(source) is null)
             {
                 e.Handled = true;
                 if (!e.IsRepeat) AddFocusedSearchMatch();
+                return;
+            }
+            if (e.Key == Key.Enter && IsFocusWithinSearchOverlay()
+                && FindParent<ButtonBase>(source) is null
+                && DataContext is PosViewModel overlayModel)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                {
+                    if (overlayModel.SelectedProduct is null && overlayModel.Products.Count > 0)
+                    {
+                        overlayModel.SelectedProduct = overlayModel.Products[0];
+                    }
+
+                    if (overlayModel.AddCommand.CanExecute(null))
+                    {
+                        overlayModel.AddCommand.Execute(null);
+                        FocusSearchAfterAdd();
+                    }
+                }
+
                 return;
             }
             if (e.Key == Key.Enter && CartGrid.IsKeyboardFocusWithin)
@@ -276,7 +444,7 @@ public partial class PosView : UserControl
         if (e.Key == Key.Escape && FindParent<ComboBox>(source) is ComboBox { IsDropDownOpen: true }) return;
         if (e.Key == Key.Escape && DataContext is PosViewModel searchModel && searchModel.IsSearchResultsOpen)
         {
-            var returnToSearch = SearchMatchesGrid.IsKeyboardFocusWithin;
+            var returnToSearch = SearchMatchesGrid.IsKeyboardFocusWithin || IsFocusWithinSearchOverlay();
             searchModel.CloseSearchResultsCommand.Execute(null);
             if (returnToSearch) MedicineSearchBox.Focus();
             e.Handled = true;
