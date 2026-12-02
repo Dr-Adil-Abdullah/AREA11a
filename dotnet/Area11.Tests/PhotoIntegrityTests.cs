@@ -227,21 +227,23 @@ public sealed class PhotoIntegrityTests
     }
 
     [Fact]
-    public void ThePhotosFolderPathReplacedByAFileIsARefusalNotACrash()
+    public void ThePhotosFolderPathReplacedByAFileAfterStartupIsARefusalNotACrash()
     {
         using var test = new TestDatabase();
         using var folders = new PhotoIntegrityFixture();
 
         var product = TestData.AddProduct(test);
         var source = folders.SourceFile("loose.jpg");
+        var photos = folders.Photos(test);
 
-        // Someone removed the photos folder from outside and dropped a file at the same path.
-        // Directory.CreateDirectory must fail with an ordinary I/O error and Add must surface it
-        // as a normal refusal - no partial copy, no half-written database.
+        // The service exists and the folder was fine at startup (the ctor creates it). Someone
+        // then removed the folder from outside and dropped a file at the same path. The Add path
+        // recreates the folder right before the copy; CreateDirectory must surface an ordinary
+        // I/O error, and Add must report it as a normal refusal - not a crash, no partial copy.
         Directory.Delete(folders.PhotoFolder, recursive: true);
         File.WriteAllBytes(folders.PhotoFolder, TestData.MinimalImageBytes(".png"));
 
-        var added = folders.Photos(test).Add(TestData.Owner, PhotoEntity.Product, product, source);
+        var added = photos.Add(TestData.Owner, PhotoEntity.Product, product, source);
 
         Assert.False(added.Ok);
         Assert.True(added.NoCommitConfirmed);
