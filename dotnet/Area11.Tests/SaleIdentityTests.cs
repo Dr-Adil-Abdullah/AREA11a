@@ -78,12 +78,13 @@ public sealed class SaleIdentityTests
         var id = Guid.NewGuid().ToString("N");
 
         // A pending row, then an app start marks it unknown - exactly what a crash leaves behind.
+        var billInput = One(fixture.Product);
         var begin = fixture.Identity.BeginComposed(id, OperationIdentityService.OperationSaleCreate,
-            "{\"shop\":\"synthetic\"}", "interrupted bill");
+            Content(billInput), "interrupted bill");
         Assert.Equal(OperationIdentityBeginKind.Proceed, begin.Kind);
         Assert.Equal(1, fixture.Identity.MarkInterrupted());
 
-        var refused = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        var refused = fixture.Sales.Create(billInput, TestData.Owner, id);
 
         Assert.False(refused.Ok);
         Assert.False(refused.NoCommitConfirmed);
@@ -95,7 +96,7 @@ public sealed class SaleIdentityTests
         var resolved = fixture.Identity.ResolveVerified(TestData.Owner, id, present: false);
         Assert.True(resolved.Ok, resolved.Error);
 
-        var retried = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        var retried = fixture.Sales.Create(billInput, TestData.Owner, id);
         Assert.True(retried.Ok, retried.Error);
         Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
     }
@@ -138,12 +139,16 @@ public sealed class SaleIdentityTests
         Assert.Contains(saved.Value!.Code, Scalar(test,
             "SELECT result_json FROM operation_identity WHERE operation_id = @id;", id));
 
-        // A refusal must not leave a committed or silent row behind.
+        // A bill that fails inside its transaction must close its identity as failed - never leave
+        // it pending (which would block the retry) and never mark it committed (which would lie).
+        // Selling more than the shelf holds is a real, controlled failure: the stock rule refuses.
         var other = Guid.NewGuid().ToString("N");
-        var refused = fixture.Sales.Create(One(fixture.Product, qty: 99), TestData.Owner, other);
+        var refused = fixture.Sales.Create(One(fixture.Product, qty: 200), TestData.Owner, other);
         Assert.False(refused.Ok);
+        Assert.True(refused.NoCommitConfirmed); // the rule proved nothing was written
         Assert.Equal("failed", Scalar(test,
             "SELECT status FROM operation_identity WHERE operation_id = @id;", other));
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
     }
 
     // ------------------------------ helpers ------------------------------

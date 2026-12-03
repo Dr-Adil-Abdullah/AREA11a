@@ -189,7 +189,7 @@ VALUES (@operationId, @shopKey, @operation, @hash, 'pending', @note, @at);",
             "committed" => BeginOutcome.AlreadyCommitted(existing.ResultJson),
             "unknown" => BeginOutcome.VerificationRequired(),
             "resolved" => BeginOutcome.ResolvedAlready(),
-            "failed" => ReopenFailed(connection, operationId),
+            "failed" => ReopenFailed(connection, operationId, hash, note),
 
             // "pending" here is left over from an earlier run: a live request creates its row and
             // commits in the same call, so once a new call arrives that row has no owner. The crash
@@ -201,11 +201,16 @@ VALUES (@operationId, @shopKey, @operation, @hash, 'pending', @note, @at);",
         };
     }
 
-    private BeginOutcome ReopenFailed(SqliteConnection connection, string operationId)
+    /// <summary>
+    /// Retry of a failed request. The content hash is rewritten too: the failed row may have been
+    /// closed by the owner (verification of an interrupt) and must then accept the new attempt's
+    /// details - the only safe content change, because nothing of the old attempt was ever written.
+    /// </summary>
+    private BeginOutcome ReopenFailed(SqliteConnection connection, string operationId, string hash, string? note)
     {
         _db.Execute(connection,
-            "UPDATE operation_identity SET status = 'pending', finished_at = NULL WHERE operation_id = @id AND status = 'failed';",
-            new { id = operationId });
+            "UPDATE operation_identity SET content_hash = @hash, note = @note, status = 'pending', finished_at = NULL WHERE operation_id = @id AND status = 'failed';",
+            new { hash, note = TrimNote(note), id = operationId });
         return BeginOutcome.Proceed();
     }
 
