@@ -26,6 +26,14 @@ public sealed class SaleService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
+
+    /// <summary>
+    /// The identity of the bill THIS call is writing. It is a field rather than a parameter so the
+    /// pinned transaction shape of <see cref="Create"/> stays exactly as the older gates demand -
+    /// a caller's bill is written by one call on one thread, never two bills at once.
+    /// </summary>
+    private string? _pendingSaleOperationId;
 
     public SaleService(
         Database db,
@@ -33,7 +41,8 @@ public sealed class SaleService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -41,6 +50,7 @@ public sealed class SaleService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     /// <summary>
@@ -192,9 +202,60 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
     internal User RequirePostingReader(SqliteConnection connection, User? user) =>
         SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Pos);
 
-    public ServiceResult<SaleResult> Create(SaleInput input, User user)
+    /// <summary>
+    /// The counter bill (portion 3). An optional <paramref name="operationId"/> gives this one bill a
+    /// durable identity, so a lost answer, a closed app or a second press can never charge the
+    /// customer twice: the same id replays the saved bill instead of writing a second one.
+    ///
+    /// What is bound to the identity is the CONTENT of the bill (customer, lines, quantities, rates,
+    /// discounts, payments) - never the tender handed over, because the change owed is a
+    /// consequence of the bill, not part of who it is.
+    /// </summary>
+    public ServiceResult<SaleResult> Create(SaleInput input, User user, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSaleCreate,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    customerId = input.CustomerId,
+                    doctorId = input.DoctorId,
+                    paymentMethod = input.PaymentMethod,
+                    discountBasis = input.DiscountBasis,
+                    discountPercent = input.DiscountPercent,
+                    extraDiscountPaisa = input.ExtraDiscountPaisa,
+                    redeemPoints = input.RedeemPoints,
+                    useSpecialRate = input.UseSpecialRate,
+                    lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
+                    {
+                        line.ProductId,
+                        line.Unit,
+                        line.Quantity,
+                        line.UnitPricePaisa,
+                        line.PricingMode,
+                        line.DiscountBasis,
+                        line.LineDiscountPercent
+                    }),
+                    payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
+                    {
+                        part.Method,
+                        part.AmountPaisa
+                    })
+                }, Json.WriterOptions),
+                TrimSaleIdentityNote("Bill for customer " + input.CustomerId));
+
+            var replay = ReplayCommittedSale(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return RefusedSale(identity);
+            }
+        }
         // No bill before the drawer is counted (v0.35.0, D-92). The owner's rule, in his words:
         // "no work happens while the galla is closed". A bill made outside a drawer is money that
         // nobody counted at the end of the day, and the difference looks like theft. There is no
@@ -207,28 +268,90 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
 
         try
         {
-            var result = _db.Tx(connection =>
+            _pendingSaleOperationId = useIdentity ? operationId : null;
+            ServiceResult<SaleResult> result;
+            try
             {
-                var reader = RequirePostingReader(connection, user);
+                result = _db.Tx(connection =>
+                {
+                    var reader = RequirePostingReader(connection, user);
                 // A preflight read is not authority to post after the drawer changes.
                 if (!HasOpenDrawer(connection))
                     throw new ValidationException("The drawer is closed. Open the shift, then make the bill.");
-                return Save(connection, input, reader);
-            }, outcome);
+                    return Save(connection, input, reader);
+                }, outcome);
+            }
+            finally
+            {
+                _pendingSaleOperationId = null;
+            }
             return result;
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The bill could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
                 ? "The bill was not saved; its transaction did not commit."
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    // ---------------------------- portion 3: the durable identity of one bill ----------------------------
+
+    private static string TrimSaleIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationSaleCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>
+    /// The saved bill of an earlier committed request, if this identity already won. The cashier
+    /// reads "already saved earlier" - never a second bill, and never a silent nothing.
+    /// </summary>
+    private static ServiceResult<SaleResult>? ReplayCommittedSale(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        SaleResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<SaleResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This bill was already saved earlier; it was not charged again.";
+        return ServiceResult<SaleResult>.Success(value ?? new SaleResult(), new[] { message });
+    }
+
+    /// <summary>
+    /// The three states where nothing may be written: another save of the same identity is still
+    /// running, the identity was interrupted and its answer is unconfirmed, or it was already
+    /// resolved by the owner. Each names the next step instead of pretending success.
+    /// </summary>
+    private static ServiceResult<SaleResult> RefusedSale(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<SaleResult>
+                {
+                    Error = "An earlier attempt of this bill was interrupted, so it cannot be retried blindly. "
+                          + "Verify the bill list first; the owner answers the startup question.",
+                    NoCommitConfirmed = false
+                },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<SaleResult>
+                {
+                    Error = "The owner already verified this bill attempt. Make a new bill instead of repeating it.",
+                    NoCommitConfirmed = false
+                },
+            _ => new ServiceResult<SaleResult>
+            {
+                Error = "This bill is being saved right now. Wait for the first answer before trying again.",
+                NoCommitConfirmed = false
+            }
+        };
 
     /// <summary>
     /// Unknown drawer state must not authorize a bill. Preflight denies read errors; the owning
@@ -466,7 +589,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
                     returnPolicy = "original-item-value-then-remaining-bill-cap"
                 }));
 
-        return ServiceResult<SaleResult>.Success(new SaleResult
+        var savedBill = new SaleResult
         {
             SaleId = saleId,
             Code = code,
@@ -486,7 +609,19 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
             ChangePaisa = change,
             SaleItemIds = saleItemIds,
             Warnings = computed.Warnings
-        }, computed.Warnings.ToArray());
+        };
+
+        var saved = ServiceResult<SaleResult>.Success(savedBill, computed.Warnings.ToArray());
+
+        if (_pendingSaleOperationId is not null && _identity is not null)
+        {
+            // Same transaction as the bill rows: either the bill and its identity both commit, or
+            // neither does. A replay can then hand THIS bill number back to the cashier.
+            _identity.Complete(connection, _pendingSaleOperationId,
+                System.Text.Json.JsonSerializer.Serialize(savedBill, Json.WriterOptions));
+        }
+
+        return saved;
     }
 
     /// <summary>The single calculation used by quote and save (Spec 11.4, 12.2).</summary>

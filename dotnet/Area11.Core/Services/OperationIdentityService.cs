@@ -38,6 +38,13 @@ public sealed class OperationIdentityService
     public const string OperationDrawingCreate = "drawing.create";
 
     /// <summary>
+    /// Portion 3, third routed write: the counter bill. A bill is the one write where a lost answer
+    /// costs the shop twice - once in stock, once in money - so it carries the same durable identity
+    /// as the money routes above.
+    /// </summary>
+    public const string OperationSaleCreate = "sale.create";
+
+    /// <summary>
     /// The one question the startup verification shows for an interrupted operation, in the
     /// shop's own words. The owner answers yes/no per interrupted request; an unknown kind
     /// keeps the generic wording so a new route can never masquerade as an old one.
@@ -50,6 +57,7 @@ public sealed class OperationIdentityService
         OperationSupplierPaymentCreate => "کیا یہ ادائیگی سپلائر کے کھاتے میں درج ہے؟",
         OperationExpenseCreate => "کیا یہ خرچ خرچوں کی لسٹ میں درج ہے؟",
         OperationDrawingCreate => "کیا یہ مال نکلنا ریکارڈ میں درج ہے؟",
+        OperationSaleCreate => "کیا یہ بل بلوں کی تاریخ میں درج ہے؟",
         _ => "کیا یہ عمل ریکارڈ میں مکمل درج ہے؟"
     };
 

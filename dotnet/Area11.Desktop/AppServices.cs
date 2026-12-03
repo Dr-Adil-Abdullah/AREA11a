@@ -49,7 +49,7 @@ public sealed class AppServices
         Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Pricing = new PricingAllowanceService(Database, Audit, Log);
-        Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log);
         Holds = new HoldCartService(Database, Audit, Numbering, Permissions, Sales, Log);
         Drafts = new DraftService(Database, Audit, Sales, Purchases, Permissions, Log);

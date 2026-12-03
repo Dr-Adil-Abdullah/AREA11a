@@ -1,0 +1,157 @@
+using Area11.Core.Models;
+using Area11.Core.Services;
+using Xunit;
+
+namespace Area11.Tests;
+
+/// <summary>
+/// Portion 3 (حصہ ۳) on the counter bill: one logical bill - one durable identity.
+///
+/// The owner's rule behind it: a lost answer must never charge the customer twice. The bill is the
+/// one write where a repeat costs the shop both stock and money, so these facts pin:
+///   1. the same identity twice saves ONE bill and hands the first one back;
+///   2. a content change under the same identity is refused, never silently written;
+///   3. a bill without an identity still works exactly as before (the import/tests path);
+///   4. an interrupted identity is refused until the owner verifies it;
+///   5. the identity row and the bill commit together - never a committed bill with a pending id.
+/// </summary>
+public sealed class SaleIdentityTests
+{
+    [Fact]
+    public void TheSameIdentitySavesOneBillAndReplaysIt()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+        var id = Guid.NewGuid().ToString("N");
+
+        var first = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        var second = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+
+        Assert.True(first.Ok, first.Error);
+        Assert.True(second.Ok, second.Error);
+
+        // The second call is a replay of the SAME bill, not a new one.
+        Assert.Equal(first.Value!.SaleId, second.Value!.SaleId);
+        Assert.Equal(first.Value.Code, second.Value.Code);
+        Assert.Contains(second.Warnings, warning => warning.Contains("already saved earlier", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sale_items;"));
+    }
+
+    [Fact]
+    public void ChangedContentUnderTheSameIdentityIsRefused()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+        var id = Guid.NewGuid().ToString("N");
+
+        Assert.True(fixture.Sales.Create(One(fixture.Product, qty: 1), TestData.Owner, id).Ok);
+
+        // Same identity, different content: this is a different bill pretending to be the old one.
+        var changed = fixture.Sales.Create(One(fixture.Product, qty: 2), TestData.Owner, id);
+
+        Assert.False(changed.Ok);
+        Assert.False(changed.NoCommitConfirmed); // nothing was written, and Core says so
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
+    }
+
+    [Fact]
+    public void ABillWithoutAnIdentityStillSaves()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+
+        var plain = fixture.Sales.Create(One(fixture.Product), TestData.Owner);
+
+        Assert.True(plain.Ok, plain.Error);
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
+        Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM operation_identity;"));
+    }
+
+    [Fact]
+    public void AnInterruptedIdentityIsRefusedUntilTheOwnerVerifies()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+        var id = Guid.NewGuid().ToString("N");
+
+        // A pending row, then an app start marks it unknown - exactly what a crash leaves behind.
+        var begin = fixture.Identity.BeginComposed(id, OperationIdentityService.OperationSaleCreate,
+            "{\"shop\":\"synthetic\"}", "interrupted bill");
+        Assert.Equal(OperationIdentityBeginKind.Proceed, begin.Kind);
+        Assert.Equal(1, fixture.Identity.MarkInterrupted());
+
+        var refused = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+
+        Assert.False(refused.Ok);
+        Assert.False(refused.NoCommitConfirmed);
+        Assert.Contains("interrupted", refused.Error);
+        Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM sales;"));
+
+        // The owner verifies (the bill is not there) and the row is closed; it is never retried.
+        var resolved = fixture.Identity.ResolveVerified(TestData.Owner, id, present: false);
+        Assert.True(resolved.Ok, resolved.Error);
+
+        var after = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        Assert.False(after.Ok);
+        Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM sales;"));
+    }
+
+    [Fact]
+    public void TheIdentityAndTheBillCommitTogether()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+        var id = Guid.NewGuid().ToString("N");
+
+        var saved = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal("committed", Scalar(test,
+            "SELECT status FROM operation_identity WHERE operation_id = @id;", id));
+        Assert.Contains(saved.Value!.Code, Scalar(test,
+            "SELECT result_json FROM operation_identity WHERE operation_id = @id;", id));
+
+        // A refusal must not leave a committed or silent row behind.
+        var other = Guid.NewGuid().ToString("N");
+        var refused = fixture.Sales.Create(One(fixture.Product, qty: 99), TestData.Owner, other);
+        Assert.False(refused.Ok);
+        Assert.Equal("failed", Scalar(test,
+            "SELECT status FROM operation_identity WHERE operation_id = @id;", other));
+    }
+
+    // ------------------------------ helpers ------------------------------
+
+    private static SaleInput One(int productId, int qty = 1) => new()
+    {
+        RetailDiscountConfirmed = true,
+        PaymentMethod = "cash",
+        Lines = new List<SaleLineInput>
+        {
+            new() { ProductId = productId, Unit = "base", Quantity = qty }
+        }
+    };
+
+    private static (SaleService Sales, OperationIdentityService Identity, int Product) Fixture(TestDatabase test)
+    {
+        TestData.EnsureDrawerOpen(test);
+        var permissions = new PermissionService(test.Database, test.Log, test.Audit);
+        var identity = new OperationIdentityService(test.Database, test.Audit, test.Log);
+        var sales = new SaleService(test.Database, test.Audit, new NumberingService(test.Settings),
+            test.Settings, permissions, test.Log, identity);
+        return (sales, identity, TestData.AddProduct(test, costPaisa: 20000, retailPaisa: 30000));
+    }
+
+    private static long Count(TestDatabase test, string sql)
+    {
+        using var connection = test.Database.Open();
+        return Convert.ToInt64(test.Database.Scalar(connection, sql) ?? 0);
+    }
+
+    private static string? Scalar(TestDatabase test, string sql, string id)
+    {
+        using var connection = test.Database.Open();
+        return test.Database.Scalar(connection, sql, new { id })?.ToString();
+    }
+}

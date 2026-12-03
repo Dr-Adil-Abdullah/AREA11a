@@ -11411,6 +11411,76 @@ def check_no_element_percent_length() -> None:
 
 
 
+def check_sale_identity_portion3() -> None:
+    """Portion 3 on the counter bill: one logical bill, one durable identity.
+
+    Why a source gate on top of the C# facts: the tests prove the service behaves; they cannot see
+    that the identity is completed INSIDE the bill's own transaction (a completed id beside a
+    rolled-back bill would be a lie), that the drawer/counter gates the older checks pin are still
+    in their exact order, or that the counter still posts through the draft (never a direct
+    creator that would bypass the save-link-post order).
+    """
+    sales = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    draft = (DOTNET / "Area11.Core/Services/DraftService.cs").read_text(encoding="utf-8-sig")
+    identity = (DOTNET / "Area11.Core/Services/OperationIdentityService.cs").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/SaleIdentityTests.cs").read_text(encoding="utf-8-sig")
+
+    for needle, why in (
+        ('public const string OperationSaleCreate = "sale.create";', "the bill's operation kind is gone"),
+        ("OperationSaleCreate => ", "the owner is never asked the bill's verification question"),
+        ("public ServiceResult<SaleResult> Create(SaleInput input, User user, string? operationId = null)",
+         "the counter bill lost its durable identity parameter"),
+        ("private string? _pendingSaleOperationId;", "the identity hand-off to Save is gone"),
+    ):
+        if needle not in sales + identity:
+            fail("P3 bill identity: " + why)
+
+    # The identity must be completed inside Save's own transaction, after the bill result exists.
+    save = sales.split("private ServiceResult<SaleResult> Save(", 1)[-1]
+    complete = save.find("_identity.Complete(connection, _pendingSaleOperationId")
+    if complete < 0:
+        fail("P3 bill identity: the identity is no longer completed inside the bill transaction")
+    if save.find("INSERT INTO sales") > complete:
+        fail("P3 bill identity: the identity is completed before the bill is written")
+
+    # A refusal that proves nothing was written closes the row as failed; a lost answer never does.
+    for needle, why in (
+        ("if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);",
+         "a rolled-back bill no longer closes its identity"),
+        ("_pendingSaleOperationId = useIdentity ? operationId : null;", "the hand-off is never set"),
+        ("_pendingSaleOperationId = null;", "the hand-off is never cleared (a later bill would inherit it)"),
+    ):
+        if needle not in sales:
+            fail("P3 bill identity: " + why)
+
+    # The draft route: one draft = one bill id, and the pinned call text stays untouched.
+    if '"sale.post." + draftId' not in draft:
+        fail("P3 bill identity: the draft no longer names its bill's identity")
+    if "_sales.Create(payload, user!, operationId)" not in draft:
+        fail("P3 bill identity: the draft post no longer passes the identity")
+    if "_services.Drafts.PostSale(_user, _openDraftId, input, _openDraftVersion);" not in pos:
+        fail("P3 bill identity: the counter's save-link-post call text changed")
+    if "_services.Sales.Create(" in pos:
+        fail("P3 bill identity: the counter page posts a bill directly again (bypasses the draft)")
+
+    # The five promises, pinned by name so a later edit cannot quietly delete them.
+    for fact in ("TheSameIdentitySavesOneBillAndReplaysIt", "ChangedContentUnderTheSameIdentityIsRefused",
+                 "ABillWithoutAnIdentityStillSaves", "AnInterruptedIdentityIsRefusedUntilTheOwnerVerifies",
+                 "TheIdentityAndTheBillCommitTogether"):
+        if fact not in tests:
+            fail("P3 bill identity: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part P3 - the counter bill has a durable identity: same id replays the saved bill, "
+                  "changed content is refused, an interrupted id waits for the owner, the identity "
+                  "commits inside the bill's own transaction, and the draft route names it "
+                  "(sale.post.<draft>); 5 Core facts, Windows proof is CI")
+
+
+def check_sale_identity_portion3_placeholder() -> None:
+    pass
+
+
 def check_company_multi_reps_b3() -> None:
     """The owner's B3: two reps of one company, each with his own day and his own week.
 
@@ -11933,6 +12003,7 @@ def main() -> int:
     check_pos_original_price_part_a()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
+    check_sale_identity_portion3()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()
