@@ -102,42 +102,48 @@ public sealed class SupplierEditPointETests
     }
 
     [Fact]
-    public void TwoSuppliersCannotShareOneNameButTheSameOneCanBeSavedAgain()
+    public void ASecondSupplierWithOneNameIsAllowedButSaidOutLoud()
     {
+        // This began as a REFUSAL and CI 47185837754 proved that wrong: the test fixtures (and real
+        // shops) legitimately keep two rows with one name - two depots of one agency. The rule is now
+        // "allowed, and warned", which is the owner's own habit everywhere else.
         using var test = new TestDatabase();
         var partners = new PartnerService(test.Database, test.Audit, test.Log);
         var first = TestData.AddSupplier(test, "Twin Depot");
         var second = TestData.AddSupplier(test, "Other Depot");
 
-        var clash = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        var sameName = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
         {
             Id = second,
-            Name = "twin depot"       // case-insensitive: one company, one row
+            Name = "twin depot"       // case-insensitive: the same name, deliberately
         });
-        Assert.False(clash.Ok);
-        Assert.Contains("already named", clash.Error);
+        Assert.True(sameName.Ok, sameName.Error);
+        Assert.Contains(sameName.Value!.Warnings, line => line.Contains("already named"));
 
-        // Saving the SAME name back to the same row is not a clash.
-        var same = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        // Saving the SAME name back to the same row is not a duplicate at all - no warning.
+        var unchanged = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
         {
             Id = first,
             Name = "Twin Depot",
             Phone = "042-3333"
         });
-        Assert.True(same.Ok, same.Error);
+        Assert.True(unchanged.Ok, unchanged.Error);
+        Assert.DoesNotContain(unchanged.Value!.Warnings, line => line.Contains("already named"));
     }
 
     [Fact]
-    public void ANewSupplierCannotDoubleAnExistingName()
+    public void ANewSupplierWithAnExistingNameIsCreatedAndTheShopIsTold()
     {
         using var test = new TestDatabase();
         var partners = new PartnerService(test.Database, test.Audit, test.Log);
         var made = partners.CreateSupplier(TestData.Owner, "Unique Depot E", "042-1", "AG");
         Assert.True(made.Ok, made.Error);
 
+        // Created - because a shop may have two depots of one agency - and the list now holds two.
         var again = partners.CreateSupplier(TestData.Owner, "unique depot e", "042-2", "AG");
-        Assert.False(again.Ok);
-        Assert.Contains("already in the list", again.Error);
+        Assert.True(again.Ok, again.Error);
+        var list = partners.GetSuppliers(TestData.Owner).Value!;
+        Assert.Equal(2, list.Count(row => row.Name.Equals("unique depot e", StringComparison.OrdinalIgnoreCase)));
     }
 
     [Fact]

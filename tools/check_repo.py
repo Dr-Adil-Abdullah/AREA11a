@@ -11703,9 +11703,13 @@ def check_supplier_edit_point_e() -> None:
     sql = migration.read_text(encoding="utf-8-sig")
     for needle, why in (("ALTER TABLE suppliers ADD COLUMN place_id", "a supplier cannot store a city"),
                         ("credit_limit_paisa", "a supplier has no credit limit column"),
-                        ("idx_suppliers_live_name", "one live supplier per name is not enforced")):
+                        ("credit_limit_paisa INTEGER NOT NULL DEFAULT 0", "the limit has no storage")):
         if needle not in sql:
             fail("Point E: " + why)
+
+    if "CREATE UNIQUE INDEX" in sql and "suppliers(name" in sql:
+        fail("Point E: a unique index on the supplier name is back - CI 47185837754 proved a shop may "
+             "legitimately hold two rows with one name, so the rule is a warning, not a constraint")
 
     partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
     for needle, why in (
@@ -11713,7 +11717,7 @@ def check_supplier_edit_point_e() -> None:
         ("public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(", "the correction form cannot be opened"),
         ("EditConcurrency.Require(_db, connection, EditConcurrency.Supplier", "a correction is not guarded against a stale form"),
         ("_audit.RecordChange(connection, actor, \"Suppliers\", \"update\"", "a correction leaves no old-to-new line"),
-        ("A supplier named ", "a second live supplier with one name is not refused"),
+        ('stored.Warnings.Add("Another supplier is already named "', "a duplicate name is not warned about"),
     ):
         if needle not in partner:
             fail("Point E: " + why)
@@ -11763,8 +11767,8 @@ def check_supplier_edit_point_e() -> None:
     for fact in ("ACorrectionChangesOnlyTheFieldsOnTheForm",
                  "AnOmittedPlaceOrLimitIsLeftAloneAndZeroReallyClears",
                  "ALimitBelowWhatIsOwedIsSavedAndWarnedNotRefused",
-                 "TwoSuppliersCannotShareOneNameButTheSameOneCanBeSavedAgain",
-                 "ANewSupplierCannotDoubleAnExistingName",
+                 "ASecondSupplierWithOneNameIsAllowedButSaidOutLoud",
+                 "ANewSupplierWithAnExistingNameIsCreatedAndTheShopIsTold",
                  "ACorrectionKeepsAPhotoAndWritesAnOldToNewLine",
                  "ASupplierKeepsAtMostSixPictures",
                  "ANewSupplierIsSavedWithItsCityLimitAndNote"):

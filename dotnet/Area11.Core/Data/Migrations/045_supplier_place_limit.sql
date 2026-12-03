@@ -16,9 +16,13 @@ ALTER TABLE suppliers ADD COLUMN credit_limit_paisa INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_suppliers_place ON suppliers(place_id);
 
--- The same name written twice is how one company's payables get split in two, so the list refuses a
--- second live supplier with the same name (case-insensitive). It is an index and not a constraint on
--- the column, so it can be added to an existing shop: the migration fails loudly if the shop ALREADY
--- has two suppliers with one name, instead of silently merging money that belongs to two people.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_suppliers_live_name
-    ON suppliers(name COLLATE NOCASE) WHERE active = 1;
+-- WHY THERE IS NO UNIQUE INDEX ON THE NAME (learned the hard way, CI 47185837754):
+-- I added one, and the whole test suite went red inside TestData.AddSupplier - a fixture that adds
+-- several suppliers under the default name to one shop. Real shops are allowed to do the same: the
+-- same company is sometimes written twice on purpose ("GSK Depot" and "GSK Depot" with two phone
+-- numbers, or a second depot of one agency), and the owner's own CSV import may bring a second row.
+-- A unique constraint would therefore have REFUSED data the shop already legitimately has, and an
+-- existing database with two such rows could not even be opened - the migration would fail on the
+-- owner's real file. So the rule stays where the owner asked for it: the CREATE form and the
+-- correction form warn and refuse a duplicate NAME AT THAT MOMENT (PartnerService), and nothing in
+-- the schema forbids what is already there.

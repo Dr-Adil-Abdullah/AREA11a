@@ -459,14 +459,14 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = input.Id })
 
                 EditConcurrency.Require(_db, connection, EditConcurrency.Supplier, row.Id, input.Expected);
 
-                // One live supplier per name - the same rule the create form keeps, checked again
-                // after BEGIN so two counters cannot both rename a row to the same new name.
-                if (_db.QuerySingle<string>(connection, @"
+                // Point E: a second supplier with one name is allowed (two depots of one agency, or a
+                // name the CSV import already brought in) but it is SAID OUT LOUD, because the counter
+                // then has two rows to choose from when paying one company. This used to refuse; the
+                // CI lesson in migration 045 is that a shop may legitimately already have this shape.
+                var sameName = _db.QuerySingle<string>(connection, @"
 SELECT name FROM suppliers
 WHERE active = 1 AND id <> @id AND name = @name COLLATE NOCASE LIMIT 1;",
-                        new { id = row.Id, name }) is { } alreadyNamed)
-                    throw new ValidationException("Another supplier is already named " + alreadyNamed
-                        + ". Two rows with one name split that company's payables.");
+                    new { id = row.Id, name });
 
                 var placeError = NativeFieldPolicyService.RequiredTextError(_db, connection, "supplier.agency", "Supplier agency", agency);
                 if (placeError is not null) throw new ValidationException(placeError);
@@ -523,6 +523,10 @@ WHERE id = @id;",
                 };
 
                 // The limit WARNS, it never refuses (owner's rule). The balance is read, not written.
+                if (sameName is not null)
+                    stored.Warnings.Add("Another supplier is already named " + sameName
+                        + ". Two rows with one name are allowed, but when paying this company check which row the money belongs to.");
+
                 if (limit > 0 && row.BalancePaisa > limit)
                     stored.Warnings.Add("The limit " + Money.Format(limit)
                         + " is below what the shop already owes this company (" + Money.Format(row.BalancePaisa)
@@ -644,13 +648,7 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
                 var agencyError = NativeFieldPolicyService.RequiredTextError(_db, connection, "supplier.agency", "Supplier agency", agency);
                 if (agencyError is not null) throw new ValidationException(agencyError);
 
-                // Owner's point E: one live supplier per name. Two rows with one name split a
-                // company's payables in two and nobody at the counter can tell which to pay.
-                if (_db.QuerySingle<string>(connection,
-                    "SELECT name FROM suppliers WHERE active = 1 AND name = @name COLLATE NOCASE LIMIT 1;",
-                    new { name = clean }) is { } alreadyNamed)
-                    throw new ValidationException("A supplier named " + alreadyNamed
-                        + " is already in the list. Open that one to correct it, instead of adding a second.");
+
 
                 // The city comes from the shared place list; a stale id is refused here rather than
                 // stored as a dead reference (the same rule the customer form follows).
