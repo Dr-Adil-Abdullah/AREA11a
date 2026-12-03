@@ -59,8 +59,7 @@ public sealed class ShelfPriceSaveTests
 
         // Same audit trail the Products page leaves, so the change is never invisible.
         Assert.Equal(2L, Count(test,
-            "SELECT COUNT(1) FROM audit_logs WHERE action IN ('product_edit','price_change') AND entity_id = @id;",
-            productId.ToString()));
+            $"SELECT COUNT(1) FROM audit_logs WHERE action IN ('product_edit','price_change') AND entity_id = '{productId}';"));
 
         // The price BEFORE the change is still readable in the trail (300 -> 250, never wiped).
         Assert.Equal(1L, Count(test,
@@ -141,15 +140,10 @@ public sealed class ShelfPriceSaveTests
             $"SELECT {column} FROM products WHERE id = @id;", new { id = productId }) ?? 0L);
     }
 
+    /// <summary>Row count for a statement that needs no parameters (all literals are test constants).</summary>
     private static long Count(TestDatabase test, string sql)
     {
         using var connection = test.Database.Open();
         return Convert.ToInt64(test.Database.Scalar(connection, sql) ?? 0L);
-    }
-
-    private static long Count(TestDatabase test, string sql, object parameters)
-    {
-        using var connection = test.Database.Open();
-        return Convert.ToInt64(test.Database.Scalar(connection, sql, parameters) ?? 0L);
     }
 }
