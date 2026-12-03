@@ -82,6 +82,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private string _newName = string.Empty;
     private string _newPhone = string.Empty;
     private string _newCategory = "Normal";
+    private Place? _newPlace;
+    private string _newPlaceText = string.Empty;
+    private string _newLimitText = string.Empty;
+    private string _newNoteText = string.Empty;
+    private string _newNoteMoreText = string.Empty;
+    private bool _newNoteExpanded;
 
     private bool _isEditing;
     private int _editingCustomerId;
@@ -123,6 +129,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         AddNewCommand = new RelayCommand(BeginAdd);
         SaveNewCommand = new RelayCommand(SaveNew);
         CancelNewCommand = new RelayCommand(CancelAdd);
+        AddPlaceCommand = new RelayCommand(AddNewPlace);
+        MoreNoteCommand = new RelayCommand(ToggleNoteMore);
 
         Load();
     }
@@ -314,6 +322,48 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         }
     }
 
+    public RelayCommand AddPlaceCommand { get; }
+
+    public RelayCommand MoreNoteCommand { get; }
+
+    /// <summary>
+    /// Owner's point D: the name typed beside the place dropdown becomes a real line in the list and
+    /// is chosen immediately - "add a name on the spot, no second window". A name that already exists
+    /// is reused (the service returns the existing row), so "lahore" never becomes a second Lahore.
+    /// </summary>
+    private void AddNewPlace()
+    {
+        if (!UpdateAccess()) return;
+        var result = _services.Places.Ensure(_user, PlaceKind.Customer, NewPlaceText);
+        if (!result.Ok || result.Value is null)
+        {
+            NewPlaceStatus = result.Error ?? "That place could not be saved.";
+            return;
+        }
+
+        var place = result.Value;
+        // Reload so the list is the database's answer, not a local guess, then keep the same line
+        // chosen (Ensure may have returned a row that was already there).
+        ReloadNewPlaces();
+        NewPlace = NewPlaces.FirstOrDefault(row => row.Id == place.Id) ?? NewPlaces.FirstOrDefault();
+        NewPlaceText = string.Empty;
+        NewPlaceStatus = "Saved: " + place.Name + ". It is chosen below.";
+    }
+
+    private void ReloadNewPlaces()
+    {
+        NewPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Customer);
+        if (!list.Ok || list.Value is null) return;
+        foreach (var place in list.Value) NewPlaces.Add(place);
+        // Keep "no place" reachable: a person may genuinely not know the area.
+        var chosen = NewPlace?.Id;
+        if (chosen is > 0) NewPlace = NewPlaces.FirstOrDefault(row => row.Id == chosen);
+    }
+
+    /// <summary>"مزید" opens the long box; the short line above it is never hidden.</summary>
+    private void ToggleNoteMore() => NewNoteExpanded = !NewNoteExpanded;
+
     /// <summary>The "+ New" button is dead while a card is already open - one card at a time.</summary>
     public bool CanOpenAddForm => !_isAdding && !_isEditing;
 
@@ -489,6 +539,99 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     {
         get => _newCategory;
         set => SetProperty(ref _newCategory, value);
+    }
+
+    // ---------------- owner's point D: place, limit, note on the new-customer card ----------------
+
+    /// <summary>The towns/areas offered by the list - customers only, never a supplier city.</summary>
+    public ObservableCollection<Place> NewPlaces { get; } = new();
+
+    /// <summary>The line chosen in the dropdown; null means "place not set".</summary>
+    public Place? NewPlace
+    {
+        get => _newPlace;
+        set
+        {
+            if (SetProperty(ref _newPlace, value)) OnPropertyChanged(nameof(NewPlaceChosen));
+        }
+    }
+
+    /// <summary>A name typed beside the dropdown, added to the list without leaving the form.</summary>
+    public string NewPlaceText
+    {
+        get => _newPlaceText;
+        set => SetProperty(ref _newPlaceText, value);
+    }
+
+    private string _newPlaceStatus = string.Empty;
+
+    /// <summary>What the Add button said, good or bad - never silent.</summary>
+    public string NewPlaceStatus
+    {
+        get => _newPlaceStatus;
+        private set => SetProperty(ref _newPlaceStatus, value);
+    }
+
+    public bool NewPlaceChosen => NewPlace is not null;
+
+    /// <summary>
+    /// The credit limit typed on the new card, in rupees as text. Saved as typed; a limit below what
+    /// the customer already owes produces a WARNING, never a refusal (owner's point D).
+    /// </summary>
+    public string NewLimitText
+    {
+        get => _newLimitText;
+        set => SetProperty(ref _newLimitText, value);
+    }
+
+    /// <summary>The owner's "note + مزید": a short line now, the rest behind More.</summary>
+    public string NewNoteText
+    {
+        get => _newNoteText;
+        set => SetProperty(ref _newNoteText, value);
+    }
+
+    public string NewNoteMoreText
+    {
+        get => _newNoteMoreText;
+        set => SetProperty(ref _newNoteMoreText, value);
+    }
+
+    /// <summary>True when the long note box is open; the short line stays visible above it.</summary>
+    public bool NewNoteExpanded
+    {
+        get => _newNoteExpanded;
+        private set
+        {
+            if (SetProperty(ref _newNoteExpanded, value)) OnPropertyChanged(nameof(NewNoteMoreLabel));
+        }
+    }
+
+    public string NewNoteMoreLabel => NewNoteExpanded ? "کم کریں" : "مزید";
+
+    // ------------------------- the same place line on the editor -------------------------
+
+    public ObservableCollection<Place> EditPlaces { get; } = new();
+
+    public Place? EditPlace
+    {
+        get => _editPlace;
+        set
+        {
+            if (SetProperty(ref _editPlace, value)) _editPlaceTouched = true;
+        }
+    }
+
+    private Place? _editPlace;
+    private bool _editPlaceTouched;
+    private int _editPlaceId;
+
+    private void ReloadEditPlaces()
+    {
+        EditPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Customer);
+        if (!list.Ok || list.Value is null) return;
+        foreach (var place in list.Value) EditPlaces.Add(place);
     }
 
     public void Load()
@@ -828,6 +971,15 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         NewName = string.Empty;
         NewPhone = string.Empty;
         NewCategory = "Normal";
+        // Point D: the card opens on a clean place, no limit and no note - never the previous person's.
+        ReloadNewPlaces();
+        NewPlace = null;
+        NewPlaceText = string.Empty;
+        NewPlaceStatus = string.Empty;
+        NewLimitText = string.Empty;
+        NewNoteText = string.Empty;
+        NewNoteMoreText = string.Empty;
+        NewNoteExpanded = false;
         IsEditing = false;
         IsAdding = true;
 
@@ -864,9 +1016,31 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             SetStatus("Verify the previous customer creation before reopening this page. Do not add it again.", true);
             return;
         }
+        // Point D: the limit is money, so only the owner/manager may set it - the same rule the
+        // editor follows (F-11). A cashier's form still creates the customer, without the limit.
+        long? limit = null;
+        if (CanEditLimit && !string.IsNullOrWhiteSpace(NewLimitText))
+        {
+            if (!Money.TryParse(NewLimitText, out var rupees) || rupees < 0)
+            {
+                SetStatus("The credit limit must be a number, for example 5000. Use 0 for no limit.", true);
+                return;
+            }
+            limit = Money.ToPaisa(rupees);
+        }
+
         try
         {
-            var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory, NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave());
+            // The note is one text: the short line, then the long box when it was opened. Joined with
+            // a blank line so the two read as two paragraphs, never as one run-on sentence.
+            var note = string.Join("\n\n", new[] { NewNoteText, NewNoteExpanded ? NewNoteMoreText : string.Empty }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()));
+
+            var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory,
+                NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave(),
+                placeId: NewPlace?.Id, creditLimitPaisa: limit,
+                notes: string.IsNullOrWhiteSpace(note) ? null : note);
             if (!result.Ok)
             {
                 _newRecordSave.ObserveFailure(result);
@@ -878,6 +1052,13 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             IsAdding = false;
             NewName = NewPhone = string.Empty;
             NewCategory = "Normal";
+            NewPlace = null;
+            NewPlaceText = string.Empty;
+            NewPlaceStatus = string.Empty;
+            NewLimitText = string.Empty;
+            NewNoteText = string.Empty;
+            NewNoteMoreText = string.Empty;
+            NewNoteExpanded = false;
             NewEditor.LoadNew();
             SearchText = string.Empty;
             OnlyCredit = false;
@@ -890,7 +1071,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             }
             ShowCustomer();
             _onChanged?.Invoke();
-            SetStatus("Added: " + NameText + ". The khata starts at zero.", false);
+            // Owner's point D: the limit is a warning, never a refusal. A new customer has no udhaar
+            // yet, so this answers "will the very first credit bill be refused?" - and says so plainly.
+            var limitWarning = limit is > 0
+                ? " The limit " + Money.Format(limit.Value) + " is saved and the counter will enforce it on credit bills."
+                : string.Empty;
+            SetStatus("Added: " + NameText + ". The khata starts at zero." + limitWarning, false);
             _newRecordSave.CompleteReset();
         }
         catch (Exception exception)
@@ -943,6 +1129,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         EditPhone = current.Phone ?? string.Empty;
         EditCategory = current.Category?.Trim().ToLowerInvariant() switch { "vip" => "VIP", "doctor" => "Doctor", _ => "Normal" };
         EditLimitText = Money.Edit(current.CreditLimitPaisa);
+        // Point D: the editor opens on the customer's own area; an unset place stays unset and is
+        // SENT as 0 only when the person actually chooses "no place", so a phone fix cannot wipe it.
+        ReloadEditPlaces();
+        EditPlace = EditPlaces.FirstOrDefault(row => row.Id == current.PlaceId);
+        _editPlaceTouched = false;
+        _editPlaceId = current.PlaceId;
         IsEditing = true;
 
         SetStatus("Correct the name, phone, category or limit, then press Save.", false);
@@ -984,7 +1176,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Name = EditName,
             Phone = EditPhone,
             Category = EditCategory,
-            CreditLimitPaisa = limit
+            CreditLimitPaisa = limit,
+            // null keeps the stored place - only a real choice (or "no place") sends a value.
+            PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId
         };
 
         if (!EditEditor.LoadedSuccessfully)

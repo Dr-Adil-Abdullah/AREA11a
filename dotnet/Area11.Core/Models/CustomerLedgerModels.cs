@@ -71,6 +71,22 @@ public sealed class CustomerSummary
 
     public int Stars { get; set; } = 1;
 
+    /// <summary>
+    /// The customer's area, already turned into words (owner's point D, 2026-12-03): the name, or
+    /// the name plus "put away", or "Place not set" for every record saved before the list existed.
+    /// It is a string here on purpose - the page must not run a query per row.
+    /// </summary>
+    public string? PlaceText { get; set; }
+
+    /// <summary>The place id, so the editor opens on the right line. 0 when nothing is set.</summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>Raw name from the join - turned into <see cref="PlaceText"/> before the page sees it.</summary>
+    public string? PlaceName { get; set; }
+
+    /// <summary>1 when the joined place is still offered in the dropdown.</summary>
+    public int PlaceActive { get; set; } = 1;
+
     public int BillsCount { get; set; }
 
     public long LifetimePaisa { get; set; }

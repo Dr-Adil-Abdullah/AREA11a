@@ -87,6 +87,11 @@
                                                    Foreground="{StaticResource MutedBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
+                                    <!-- Point D: the area, or "Place not set" - never a blank line. -->
+                                    <TextBlock Text="{Binding PlaceText}" FontSize="10.5"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="The customer's area, from the place list." />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -325,6 +330,13 @@
                                 <TextBox Text="{Binding EditLimitText, UpdateSourceTrigger=PropertyChanged}"
                                          IsEnabled="{Binding CanEditLimit}" />
                             </StackPanel>
+                            <StackPanel Width="200" Margin="12,0,0,0">
+                                <TextBlock Text="Place (area)" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding EditPlaces}"
+                                          SelectedItem="{Binding EditPlace, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          ToolTip="Leave it empty for 'place not set'." />
+                            </StackPanel>
                         </StackPanel>
                         <TextBlock Text="0 = no limit. Only the owner or a manager can change this line."
                                    Style="{StaticResource FieldHint}" />
@@ -362,6 +374,48 @@
                         <TextBlock Text="Category" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <ComboBox ItemsSource="{Binding Categories}" Width="200" HorizontalAlignment="Left"
                                   SelectedItem="{Binding NewCategory, Mode=TwoWay}" />
+
+                        <!-- ===== owner's point D: where they live, chosen from a list ===== -->
+                        <TextBlock Text="Place (area)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox Width="220" HorizontalAlignment="Left"
+                                      ItemsSource="{Binding NewPlaces}"
+                                      SelectedItem="{Binding NewPlace, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      ToolTip="The area this customer lives in. Never a supplier's city." />
+                            <TextBox Width="170" Margin="8,0,0,0"
+                                     Text="{Binding NewPlaceText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Not in the list? Type the name here and press Add." />
+                            <Button Content="Add" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                    Command="{Binding AddPlaceCommand}"
+                                    ToolTip="Add the typed name to the list and choose it." />
+                        </StackPanel>
+                        <TextBlock Text="Pick from the list, or type a new name and press Add. A name already in the list is reused, never doubled."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding NewPlaceStatus}" TextWrapping="Wrap" FontSize="11.5"
+                                   Foreground="{StaticResource BrandEmphasisBrush}" />
+
+                        <!-- ===== the limit is saved as typed; the counter enforces it ===== -->
+                        <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Width="160" HorizontalAlignment="Left"
+                                 Text="{Binding NewLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{Binding CanEditLimit}"
+                                 ToolTip="0 or empty = no limit. Only the owner or a manager can set this." />
+                        <TextBlock Text="0 or empty = no limit. A limit below what they already owe is saved and warned about, never refused."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                        <!-- ===== the owner's note, with «مزید» for the long part ===== -->
+                        <TextBlock Text="Note" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding NewNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="A short line about this customer - who they are, who sent them." />
+                        <Button Content="{Binding NewNoteMoreLabel}" HorizontalAlignment="Left" Padding="10,3"
+                                Margin="0,4,0,0" Style="{StaticResource GhostButton}"
+                                Command="{Binding MoreNoteCommand}"
+                                ToolTip="مزید - a longer note, kept as the same note." />
+                        <TextBox Text="{Binding NewNoteMoreText, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                 Visibility="{Binding NewNoteExpanded, Converter={StaticResource BoolToVis}}"
+                                 ToolTip="The rest of the note." />
 
                         <views:CustomFieldsEditorView DataContext="{Binding NewEditor}" />
                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">

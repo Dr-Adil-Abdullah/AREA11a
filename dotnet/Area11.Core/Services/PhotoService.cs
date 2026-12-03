@@ -37,6 +37,16 @@ public sealed class PhotoService
     /// <summary>The owner asked for two or three; six is room to spare and still a short list.</summary>
     public const int MaxPerRecord = 6;
 
+    /// <summary>
+    /// The owner's point D (2026-12-03): a **customer** keeps at most three pictures, while the
+    /// medicine list stays at six and the four-to-six pictures already stored are NOT deleted. The
+    /// limit only decides whether a NEW picture may be added - nothing here removes a photo, so a
+    /// customer who already has five keeps all five and is simply told to put one away first.
+    /// </summary>
+    public static int LimitFor(string entity) => PhotoEntity.Clean(entity) == PhotoEntity.Customer
+        ? 3
+        : MaxPerRecord;
+
     // No .webp: Windows' own picture reader (WPF) cannot decode it without an extra codec pack, and
     // a photo the shop can add but not look at is worse than one it cannot add at all.
     private static readonly string[] Allowed =
@@ -465,11 +475,14 @@ SELECT COUNT(1) FROM photos
 WHERE entity = @entity AND entity_id = @entityId AND IFNULL(active, 1) = 1;",
             new { entity = key, entityId }) ?? 0);
 
-        if (activeCount >= MaxPerRecord)
+        var limit = LimitFor(key);
+        if (activeCount >= limit)
         {
+            // Existing pictures are left alone on purpose (point D): over the limit is a reason to
+            // stop ADDING, never a reason to delete what the shop already has.
             return new ServiceResult<PhotoItem> { Error =
                 "This " + PhotoEntity.LabelFor(key).ToLowerInvariant() + " already has "
-                + MaxPerRecord + " photos. Put one away first.", NoCommitConfirmed = true };
+                + limit + " photos. Put one away first.", NoCommitConfirmed = true };
         }
 
         var nextOrder = Convert.ToInt32(_db.Scalar(connection, @"

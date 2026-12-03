@@ -45,6 +45,7 @@ public sealed class AppServices
         Numbering = new NumberingService(Settings);
         Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
         Dashboard = new DashboardService(Database, Settings, Permissions, Log);
+        Places = new PlaceService(Database, Audit, Log);
         Partners = new PartnerService(Database, Audit, Log);
         Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
@@ -137,6 +138,8 @@ public sealed class AppServices
     public ProductService Products { get; }
 
     public DashboardService Dashboard { get; }
+
+    public PlaceService Places { get; }
 
     public PartnerService Partners { get; }
 

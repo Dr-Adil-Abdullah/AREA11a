@@ -11686,6 +11686,106 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the list; source contracts, WPF/typing acceptance separate")
 
 
+def check_customer_place_point_d() -> None:
+    """The owner's point D (2026-12-03): a place list, a limit that warns, three photos, a note.
+
+    A test proves the service behaviour; this gate proves the pieces a test cannot see - that the
+    migration exists exactly once, that the customer form really carries the four new controls,
+    that the dropdown is bound to the customer list only (never a supplier city), and that the
+    three-photo rule did not leak onto medicines.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/044_places_and_customer_place.sql"
+    if not migration.exists():
+        fail("Point D: migration 044 (places + customers.place_id) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (("CREATE TABLE IF NOT EXISTS places", "the places table is not created"),
+                        ("type       TEXT", "the place list lost its type column (customer vs supplier)"),
+                        ("ALTER TABLE customers ADD COLUMN place_id", "customers cannot store a place")):
+        if needle not in sql:
+            fail("Point D: " + why)
+
+    view = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ('ItemsSource="{Binding NewPlaces}"', "the new-customer card has no place dropdown"),
+        ("NewPlaceText", "there is no box to type a new place name"),
+        ('Command="{Binding AddPlaceCommand}"', "the typed place cannot be added without leaving the form"),
+        ("NewLimitText", "the new-customer card has no credit limit box"),
+        ('IsEnabled="{Binding CanEditLimit}"', "the limit box is not restricted to the owner/manager"),
+        ("NewNoteText", "the new-customer card has no note"),
+        ('Command="{Binding MoreNoteCommand}"', "the note has no More (مزید) door"),
+        ("NewNoteExpanded", "the More door does not open a second box"),
+        ('ItemsSource="{Binding EditPlaces}"', "the customer editor cannot change the place"),
+        ("EditPlace", "the customer editor has no place line"),
+    ):
+        if needle not in view:
+            fail("Point D: " + why)
+
+    vm = (DOTNET / "Area11.Desktop/ViewModels/CustomersViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("PlaceKind.Customer", "the dropdown is not asking for the customer list"),
+        ("_services.Places.Ensure(_user, PlaceKind.Customer, NewPlaceText)", "adding a place does not use the one Core rule"),
+        ("_services.Places.List(PlaceKind.Customer)", "the dropdown does not come from the place list"),
+        ("creditLimitPaisa: limit", "the typed limit is not sent when the customer is saved"),
+        ("placeId: NewPlace?.Id", "the chosen place is not saved with the customer"),
+        ("PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId",
+         "the editor no longer protects an unset place from being wiped"),
+    ):
+        if needle not in vm:
+            fail("Point D: " + why)
+
+    if "PlaceKind.Supplier" in vm:
+        fail("Point D: a supplier city leaked into the customer form")
+
+    service = (DOTNET / "Area11.Core/Services/PlaceService.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public ServiceResult<Place> Ensure(", "the one add/find rule is gone"),
+        ("WHERE p.name = @name COLLATE NOCASE", "a name is no longer matched case-insensitively, so it can double"),
+        ("public ServiceResult<int> SetActive(", "places can no longer be put away"),
+        ("still written on", "a place in use is no longer refused"),
+    ):
+        if needle not in service:
+            fail("Point D: " + why)
+
+    # Never delete a place row - put away only.
+    if "DELETE FROM places" in service:
+        fail("Point D: a place row is deleted somewhere; the owner's rule is put away, never delete")
+
+    photos = (DOTNET / "Area11.Core/Services/PhotoService.cs").read_text(encoding="utf-8-sig")
+    if "public static int LimitFor(string entity)" not in photos:
+        fail("Point D: the per-record photo limit is gone")
+    if "PhotoEntity.Clean(entity) == PhotoEntity.Customer" not in photos or "? 3" not in photos:
+        fail("Point D: a customer is no longer limited to three photos")
+
+    words = (DOTNET / "Area11.Core/Models/PlaceModels.cs").read_text(encoding="utf-8-sig")
+    for needle in ("public static class PlaceWords", "public const string NotSet",
+                   "public static string Text(string? name, bool active)",
+                   "public static class CreditLimitWords", "saved as typed", "still enforce it"):
+        if needle not in words:
+            fail("Point D: the place/limit words lost " + needle)
+
+    if "markForDeletion" in view or "DELETE FROM photos" in photos:
+        fail("Point D: adding a limit must never delete an existing photo")
+
+    tests = (DOTNET / "Area11.Tests/CustomerPlacePointDTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("ANameAddedTwiceIsTheSamePlace", "ACustomerListDoesNotShowSupplierCitiesAndTheOtherWayRound",
+                 "ANameFromTheOtherListIsOfferedToBothInsteadOfBeingDoubled",
+                 "APutAwayNameIsBroughtBackInsteadOfCreatedAgain",
+                 "APlaceInUseCannotBePutAwayAndNothingIsDeleted",
+                 "ANewCustomerIsSavedWithItsPlaceAndTheListShowsTheName",
+                 "AnEditThatDoesNotMentionThePlaceLeavesItAlone",
+                 "ALimitBelowTheUdhaarIsExplainedNotRefused",
+                 "ACustomerStopsAtThreePictures",
+                 "AMedicineStillKeepsSixAndTheLimitRuleIsTheSameOnePlace"):
+        if fact not in tests:
+            fail("Point D: the fact '" + fact + "' is missing")
+
+    EXPECTED_ADD = 0  # (no-op marker kept out of the way)
+    REPORT.append("Point D - a shared places list (customer area vs supplier city, never doubled), "
+                  "add-on-the-spot, place + limit + note on the new-customer card, limit warns and "
+                  "never refuses, customers stop at three photos while medicines keep six and old "
+                  "photos are untouched; 14 Core facts")
+
+
 def check_one_new_button_point_c() -> None:
     """The owner's point C (2026-12-03): ONE New door at the far end, Refresh to its left, and the
     second big door only while the list is empty.
@@ -12271,6 +12371,7 @@ def main() -> int:
     check_shelf_price_save_part_a()
     check_external_period_point_h()
     check_one_new_button_point_c()
+    check_customer_place_point_d()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

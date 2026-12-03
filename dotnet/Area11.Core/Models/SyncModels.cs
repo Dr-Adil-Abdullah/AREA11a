@@ -13,7 +13,9 @@ public static class SyncTables
     public static readonly string[] Order =
     {
         "units", "form_field_definitions", "categories", "companies", "generic_formulas", "brands",
-        "suppliers", "customers", "products", "batches",
+        // Point D: `places` travels BEFORE its users, or a customer restored from the cloud would
+        // point at a place id the other machine never received.
+        "places", "suppliers", "customers", "products", "batches",
         "sales", "sale_items", "purchases", "purchase_items",
         "provisional_returns", "provisional_items", "provisional_return_allocations",
         "payments", "expenses"
@@ -45,6 +47,7 @@ public static class SyncTables
         "products" => "Medicines",
         "batches" => "Batches",
         "customers" => "Customers",
+        "places" => "Places",
         "suppliers" => "Suppliers",
         "categories" => "Categories",
         "companies" => "Companies",

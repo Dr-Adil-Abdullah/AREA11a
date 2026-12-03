@@ -96,8 +96,10 @@ SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
                WHERE es.customer_id = c.id AND es.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
        CAST(IFNULL((SELECT SUM(r.refund_paisa) FROM sale_returns r
                JOIN sales rs ON rs.id = r.sale_id WHERE rs.customer_id = c.id), 0) AS INTEGER) AS returnsPaisa,
-       (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate
+       (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate,
+       IFNULL(c.place_id, 0) AS placeId, p.name AS placeName, IFNULL(p.active, 1) AS placeActive
 FROM customers c
+LEFT JOIN places p ON p.id = c.place_id
 WHERE c.active = 1
   AND (@term = '' OR c.name LIKE @pattern OR IFNULL(c.phone, '') LIKE @pattern)
   AND (@onlyCredit = 0 OR c.balance_paisa > 0)
@@ -107,6 +109,7 @@ ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, _settings, reader);
             foreach (var row in rows)
             {
+                row.PlaceText = PlaceWords.Text(row.PlaceName, row.PlaceActive != 0);
                 row.Stars = StarsFor(row.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
                 row.ProfitKnown = canSeeProfit;
                 if (!canSeeProfit) row.ProfitPaisa = 0;

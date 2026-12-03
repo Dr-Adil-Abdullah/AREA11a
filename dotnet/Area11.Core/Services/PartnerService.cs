@@ -61,7 +61,8 @@ ORDER BY name COLLATE NOCASE;",
     /// confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> CreateCustomer(User actor, string name, string? phone, string category,
-        IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null)
+        IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null,
+        int? placeId = null, long? creditLimitPaisa = null, string? notes = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
@@ -123,15 +124,30 @@ LIMIT 1;",
                     throw new ValidationException("That phone number already belongs to " + existingPhoneOwner + ". Open that customer or leave the phone empty.");
                 if (cleanPhone is null && NativeFieldPolicyService.IsRequired(_db, connection, "customer.phone"))
                     throw new ValidationException("Customer phone is required by the owner's field settings.");
+                // Owner's point D: the server decides whether the place id is real. A stale id from a
+                // list that was changed on another counter is refused here, not stored as a dead
+                // reference - the same "ask the database, not the screen" rule as everywhere else.
+                if (placeId is int wantedPlace && wantedPlace > 0)
+                {
+                    var placeExists = Convert.ToInt32(_db.Scalar(connection,
+                        "SELECT COUNT(1) FROM places WHERE id = @id AND IFNULL(active, 1) = 1;",
+                        new { id = wantedPlace }) ?? 0);
+                    if (placeExists == 0)
+                        throw new ValidationException("That place is no longer in the list. Pick it again.");
+                }
+
                 _db.Execute(connection, @"
-INSERT INTO customers(name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, stars, active, created_at)
-VALUES(@name, @phone, @category, 0, 0, 0, 1, 1, @at);",
+INSERT INTO customers(name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, stars, active, created_at, place_id, notes)
+VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
                     new
                     {
                         name = clean,
                         phone = cleanPhone,
                         category = type,
-                        at = Clock.Now()
+                        limit = creditLimitPaisa is > 0 ? creditLimitPaisa.Value : 0,
+                        at = Clock.Now(),
+                        place = placeId is > 0 ? placeId : null,
+                        notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
                     });
 
                 var newId = (int)_db.NextId(connection);
@@ -336,18 +352,49 @@ ORDER BY name COLLATE NOCASE;",
             }
         }
 
-        _db.Execute(connection, @"
+        // Point D: a null PlaceId means "leave the place alone" - an older caller (a phone fix from
+        // another page) must not silently wipe the area. 0 is a real instruction: the place is cleared.
+        if (input.PlaceId is int wantedPlace)
+        {
+            if (wantedPlace > 0)
+            {
+                var placeExists = Convert.ToInt32(_db.Scalar(connection,
+                    "SELECT COUNT(1) FROM places WHERE id = @id AND IFNULL(active, 1) = 1;",
+                    new { id = wantedPlace }) ?? 0);
+                if (placeExists == 0)
+                    throw new ValidationException("That place is no longer in the list. Pick it again.");
+            }
+
+            _db.Execute(connection, @"
+UPDATE customers
+SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit,
+    place_id = @place
+WHERE id = @id;",
+                new
+                {
+                    name,
+                    phone,
+                    category,
+                    limit = result.CreditLimitPaisa,
+                    place = wantedPlace > 0 ? wantedPlace : (int?)null,
+                    id = row.Id
+                });
+        }
+        else
+        {
+            _db.Execute(connection, @"
 UPDATE customers
 SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit
 WHERE id = @id;",
-            new
-            {
-                name,
-                phone,
-                category,
-                limit = result.CreditLimitPaisa,
-                id = row.Id
-            });
+                new
+                {
+                    name,
+                    phone,
+                    category,
+                    limit = result.CreditLimitPaisa,
+                    id = row.Id
+                });
+        }
 
         // Old → new, only the fields that moved, in the same transaction (Spec 22.4).
         _audit.RecordChange(connection, actor, "Customers", "update", "customers", row.Id.ToString(),

@@ -21,6 +21,13 @@ public sealed class CustomerEditInput
     /// money. 0 means "no limit" (the same rule the bill uses in EnforceCreditLimit).
     /// </summary>
     public long? CreditLimitPaisa { get; set; }
+
+    /// <summary>
+    /// The customer's area (owner's point D, 2026-12-03). A **null** place means "leave it alone" -
+    /// the same meaning as the limit above, so an older caller that knows nothing about places
+    /// cannot wipe one by saving a phone number. 0 is a real instruction: clear the place.
+    /// </summary>
+    public int? PlaceId { get; set; }
 }
 
 /// <summary>What was stored, and anything the owner should read before he walks away.</summary>
