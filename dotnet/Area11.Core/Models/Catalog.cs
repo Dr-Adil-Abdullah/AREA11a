@@ -123,6 +123,12 @@ public sealed class Customer
 
     public bool Active { get; set; } = true;
 
+    /// <summary>
+    /// The customer's area (owner's point D, 2026-12-03). 0 when nothing is set - which is the
+    /// honest value for every customer saved before the list existed.
+    /// </summary>
+    public int PlaceId { get; set; }
+
     public override string ToString() => Name;
 }
 

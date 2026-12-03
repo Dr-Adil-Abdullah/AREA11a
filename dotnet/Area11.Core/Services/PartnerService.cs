@@ -39,7 +39,8 @@ public sealed class PartnerService
 
             using var connection = _db.Open();
             var rows = _db.Query<Customer>(connection, @"
-SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, photo, active
+SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, photo, active,
+       IFNULL(place_id, 0) AS placeId
 FROM customers
 WHERE active = 1
   AND (@term = '' OR name LIKE @like OR IFNULL(phone, '') LIKE @like)
@@ -265,7 +266,7 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
                 var permissions = new PermissionService(_db, _log, _audit);
                 SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Customers);
                 var record = _db.QuerySingle<Customer>(connection,
-                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active FROM customers WHERE id=@id AND active=1;", new { id });
+                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active,IFNULL(place_id,0) AS placeId FROM customers WHERE id=@id AND active=1;", new { id });
                 if (record is null) return ServiceResult<RecordEditForm<Customer>>.Fail("That customer is no longer active. Refresh the list.");
                 var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(actor, CustomFieldEntity.Customer, id);
                 if (!extra.Ok || extra.Value is null) return ServiceResult<RecordEditForm<Customer>>.Fail(extra.Error ?? "Extra fields could not be loaded.");

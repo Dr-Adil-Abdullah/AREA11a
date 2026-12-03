@@ -11736,6 +11736,18 @@ def check_customer_place_point_d() -> None:
     if "PlaceKind.Supplier" in vm:
         fail("Point D: a supplier city leaked into the customer form")
 
+    # The model the editor reads must really carry the place, and every query that builds it must
+    # fill it - a missing property here was a real CI failure (CS1061 'Customer' has no 'PlaceId'),
+    # and a query that forgets the column would silently show 0 and then wipe the area on save.
+    catalog = (DOTNET / "Area11.Core/Models/Catalog.cs").read_text(encoding="utf-8-sig")
+    customer_block = catalog.split("public sealed class Customer", 1)[-1].split("public sealed class Supplier", 1)[0]
+    if "public int PlaceId { get; set; }" not in customer_block:
+        fail("Point D: the Customer model has no PlaceId (the editor reads it)")
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    # Spacing differs between the two queries ("place_id, 0" / "place_id,0"), so count the shape.
+    if len(re.findall(r"IFNULL\(place_id,\s*0\)\s+AS\s+placeId", partner, re.I)) < 2:
+        fail("Point D: a query that builds a Customer does not fill placeId, so the editor would clear the area")
+
     service = (DOTNET / "Area11.Core/Services/PlaceService.cs").read_text(encoding="utf-8-sig")
     for needle, why in (
         ("public ServiceResult<Place> Ensure(", "the one add/find rule is gone"),
