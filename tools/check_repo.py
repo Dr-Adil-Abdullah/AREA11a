@@ -2760,6 +2760,16 @@ def check_tests() -> None:
                  "the owner would read a correct run as a stale pull")
         else:
             REPORT.append(f"Test runner: the printed expectation ({cases}) matches the suite")
+
+        # Printing the number is not enough - the script must still ACT on it. On 2026-11-30 the
+        # owner pasted a clean "Passed: 4507" while this build has 4523 cases: a real, correct run
+        # of an old folder. The script already had the sentence that says so, and that sentence is
+        # now the only thing standing between a stale pull and a false "all green".
+        for required in ('if %TOTALN% LSS %EXPECTED% goto :testsstale', ':testsstale',
+                         'GREEN, BUT THIS IS AN OLD FOLDER'):
+            if required not in runner:
+                fail("tools/RUN-TESTS.cmd no longer refuses to call a short run green "
+                     "(missing: " + required + ")")
     else:
         fail("tools/RUN-TESTS.cmd is missing - the owner cannot run the tests by double-click")
 

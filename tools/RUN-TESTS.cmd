@@ -32,6 +32,10 @@ echo.
 echo    If the total below is SMALLER than %EXPECTED%, this folder was not
 echo    pulled (an older build), and a green run proves nothing about this one.
 echo.
+echo    The verdict at the bottom is the one that counts: it compares the real total
+echo    with %EXPECTED% and says "GREEN, BUT THIS IS AN OLD FOLDER" when the total is
+echo    short. A summary copied from the middle of a log is not that verdict.
+echo.
 
 if not exist "Area11.sln" (
     echo  [X] Area11.sln not found here: %CD%
