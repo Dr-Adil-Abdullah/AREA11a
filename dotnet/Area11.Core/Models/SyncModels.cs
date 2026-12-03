@@ -32,7 +32,11 @@ public static class SyncTables
     /// </summary>
     public static readonly string[] Seeds =
     {
-        "units", "categories", "form_field_definitions"
+        "units", "categories", "form_field_definitions",
+        // Point F: the owner's starter cities are seed data in exactly this sense - a shop that has
+        // done no work yet should not push them on their own. They still TRAVEL with the first real
+        // push (every table in Order is written), they simply do not count as "work to send".
+        "places"
     };
 
     public static readonly string[] Recent =

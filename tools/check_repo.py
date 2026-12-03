@@ -11734,6 +11734,14 @@ def check_supplier_city_point_f() -> None:
         if "PlaceKind.Customer" in vm:
             fail("Point F: a customer area leaked into " + vm_path)
 
+    # The starter cities must not make an untouched shop look busy: `places` is seed data for the
+    # cloud planner (CI 47192496662 caught exactly this - "nothing to send yet" stopped being true
+    # for a brand-new shop). It still travels with the first real push.
+    sync = (DOTNET / "Area11.Core/Models/SyncModels.cs").read_text(encoding="utf-8-sig")
+    seeds = sync.split("public static readonly string[] Seeds", 1)[-1].split("};", 1)[0]
+    if '"places"' not in seeds:
+        fail("Point F: places left the sync seed list; a new shop would start pushing the starter cities")
+
     # The purchase page must actually SEND the city it collected.
     purchases = (DOTNET / "Area11.Desktop/ViewModels/PurchasesViewModel.cs").read_text(encoding="utf-8-sig")
     if "placeId: NewSupplierPlace?.Id" not in purchases:
