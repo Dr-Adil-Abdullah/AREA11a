@@ -11682,6 +11682,85 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the list; source contracts, WPF/typing acceptance separate")
 
 
+def check_shelf_price_save_part_a() -> None:
+    """The owner's part A, last piece: "Save this price permanently?" - OFF every time.
+
+    Why a source gate as well as C# facts: the arithmetic (a per-strip rate back to a per-tablet
+    shelf price) is pure and tested, but it only protects the shop if the dialog starts unticked,
+    the box is hidden from a cashier, and the cart is edited only after a successful shelf save.
+    A tidy-up could keep the tests green while flipping the default.
+    """
+    dialog = (DOTNET / "Area11.Desktop/ViewModels/LinePricingViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/LinePricingWindow.xaml").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    products = (DOTNET / "Area11.Core/Services/ProductService.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/ShelfPriceSaveTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1) OFF by default: the field is bool and nothing sets it true before the user does.
+    if "private bool _savePermanently;" not in dialog:
+        fail("Part A shelf price: the dialog no longer keeps the tick (and its default)")
+    if "private bool _savePermanently = true" in dialog or "SavePermanently = true;" in dialog:
+        fail("Part A shelf price: the permanent tick must START OFF")
+    if 'Content="Save this price permanently?"' not in view:
+        fail("Part A shelf price: the checkbox label is gone from the item dialog")
+    if "IsChecked=\"{Binding SavePermanently, Mode=TwoWay}\"" not in view:
+        fail("Part A shelf price: the checkbox is no longer bound to the tick")
+
+    # 2) A master price is written from the line's unit, and only when the pack is known.
+    for needle, why in (
+        ("public static long ShelfPriceFromUnitRate(long unitRatePaisa, double perUnit)", "the unit-to-shelf conversion is gone"),
+        ("public static long MasterFromUnitPrice(long unitRatePaisa, double perUnit)", "the dialog no longer exposes the conversion it applies"),
+        ("MasterPriceAfterPaisa", "the dialog no longer computes the shelf price it would write"),
+        ("PerUnit = Packs.PerUnit(", "the cart no longer passes the pack size"),
+    ):
+        if needle not in dialog + pos + (DOTNET / "Area11.Core/Utils/LineMoneyDisplay.cs").read_text(encoding="utf-8-sig"):
+            fail("Part A shelf price: " + why)
+
+    # 3) The four numbers, each on its own labelled line, and Original still from the saved rate.
+    for label in ("Original price: ", "Discount: ", "Discount %: ", "Final price: "):
+        if label not in dialog:
+            fail("Part A shelf price: the dialog lost one of the four labelled numbers (" + label + ")")
+    if "LineMoneyDisplay.OriginalPaisa(Quantity, SavedRatePaisa)" not in dialog:
+        fail("Part A shelf price: Original is no longer the SAVED rate")
+
+    # 4) Only the owner/manager may rewrite the shelf; the cart changes only after that succeeds.
+    if "var canSaveShelf = _user.CanManage && CurrentAllowance.EditRate;" not in pos:
+        fail("Part A shelf price: the shelf-save permission gate is gone")
+    if "_services.Products.SetRetailPrice(_user, line.ProductId, editor.MasterPriceAfterPaisa)" not in pos:
+        fail("Part A shelf price: the permanent save no longer reaches the product writer")
+    save_at = pos.find("_services.Products.SetRetailPrice(")
+    edit_at = pos.find("line.PricingMode = editor.Mode;")
+    if not 0 <= save_at < edit_at:
+        fail("Part A shelf price: the cart is edited before the shelf save is confirmed")
+
+    # 5) The service writes ONE number, through the product writer, with the usual audit trail.
+    for needle, why in (
+        ("public ServiceResult SetRetailPrice(User actor, int productId, long retailPaisa)", "the narrow shelf-price writer is gone"),
+        ("UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;", "the shelf write changed shape"),
+        ('"price_change"', "the shelf change is no longer audited as a price change"),
+        ("RequireProductWriter(connection, actor)", "the shelf write no longer re-checks the writer inside the transaction"),
+    ):
+        if needle not in products:
+            fail("Part A shelf price: " + why)
+    if "UPDATE products SET cost_paisa" in products.split("public ServiceResult SetRetailPrice", 1)[-1].split("public ", 1)[0]:
+        fail("Part A shelf price: a shelf save must never touch cost")
+
+    for fact in ("TheTicksRewrittenPriceIsTheTypedRateConvertedBackToItsUnit",
+                 "AnUnknownPackOrAStupidRateNeverProducesAShelfPrice",
+                 "TheSavedShelfPriceIsWrittenAuditedAndKeepsCostAndHistory",
+                 "AShelfPriceOfZeroOrLessIsRefused",
+                 "ACashierCanBillAtANewRateButCannotRewriteTheShelf",
+                 "SavingTheSamePriceAgainWritesNothingAndInventsNoAudit",
+                 "TheOwnerExampleReadsFourSeparateNumbersOnTheBillLine"):
+        if fact not in tests:
+            fail("Part A shelf price: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part A shelf price - the item dialog offers 'Save this price permanently?' OFF by "
+                  "default; ticked, the typed per-unit rate is converted back to one base unit and "
+                  "written through the product writer with product_edit/price_change audit; a cashier "
+                  "bills at the new rate but cannot rewrite the shelf; 7 Core facts")
+
+
 def check_pos_original_price_part_a() -> None:
     """The owner's part A: "Original Rs" is the SAVED rate × quantity, never the typed one.
 
@@ -12033,6 +12112,7 @@ def main() -> int:
     check_guide_approved_part2()
     check_alert_point2_corrections()
     check_pos_original_price_part_a()
+    check_shelf_price_save_part_a()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

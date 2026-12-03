@@ -387,6 +387,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (IsBlocked || _isCompletingSale) return;
         var index = Cart.IndexOf(line);
         if (index < 0) return;
+        var product = _catalog.FirstOrDefault(item => item.Id == line.ProductId);
+        // The shelf price belongs to the owner/manager; a cashier may change THIS bill's rate but
+        // must not rewrite the medicine. The reason is shown, never guessed at the counter.
+        var canSaveShelf = _user.CanManage && CurrentAllowance.EditRate;
         var editor = new LinePricingViewModel(_services.Settings.GetString("brand.appName"), line.Name + " · " + line.UnitLabel + " · Qty " + line.QuantityText,
             "Reference rate per selected unit: " + Money.Format(line.GuideRatePaisa),
             line.PricingMode, line.LineDiscountBasis, line.RateText, line.LineDiscountPercent,
@@ -402,7 +406,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return quote.Ok && quote.Value is not null
                     ? ServiceResult<SaleLinePricing>.Success(quote.Value.Lines[index])
                     : ServiceResult<SaleLinePricing>.Fail(quote.Error ?? "Cannot quote this change.");
-            }, line.SavedRatePaisa, line.Quantity);
+            }, line.SavedRatePaisa, line.Quantity,
+            line.MasterRetailPaisa,
+            canSaveShelf,
+            canSaveShelf ? null : "Only the owner or a manager can change a medicine's saved shelf price. This bill can still use the new rate.")
+        {
+            // The dialog's conversion needs the pack size to turn a per-strip rate back into a
+            // per-tablet shelf price; without it, the permanent tick is refused rather than guessed.
+            PerUnit = Packs.PerUnit(product?.BoxStrips ?? 0, product?.StripTablets ?? 0, line.Unit)
+        };
         var window = new Area11.Desktop.Views.LinePricingWindow(editor)
         {
             Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
@@ -412,6 +424,24 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         };
         window.ShowDialog();
         if (!editor.Accepted) return;
+
+        // The counter's change always lands on THIS bill. The shelf price is a separate, deliberate
+        // decision (checkbox OFF by default) and it is taken BEFORE the cart is touched, so a refused
+        // shelf save never leaves the bill half-edited.
+        if (editor.SavePermanentlyAccepted)
+        {
+            var saved = _services.Products.SetRetailPrice(_user, line.ProductId, editor.MasterPriceAfterPaisa);
+            if (!saved.Ok)
+            {
+                SetStatus("The shelf price was not saved; this bill was not changed either. " + (saved.Error ?? string.Empty), true);
+                return;
+            }
+
+            // Same value the Products page would show now: the next bill reads the new shelf price.
+            line.MasterRetailPaisa = editor.MasterPriceAfterPaisa;
+            SetStatus("Shelf price saved permanently: " + Money.Format(editor.MasterPriceAfterPaisa) + " per unit.", false);
+        }
+
         line.PricingMode = editor.Mode;
         line.LineDiscountBasis = editor.Basis;
         line.LineDiscountPercent = editor.DiscountPercent;
@@ -1147,6 +1177,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             // A restored parked line whose product has since left the catalogue keeps the rate the
             // parking itself stored, so Original is never a misleading zero.
             SavedRatePaisa = guideRate > 0 ? guideRate : savedRate,
+            // The medicine's own stored retail rate, unit multipliers excluded: the number the
+            // Products page would show, and the only one a permanent save may write.
+            MasterRetailPaisa = product?.RetailPaisa ?? 0,
             PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
             LineDiscountBasis = basis,
             LineDiscountPercent = percent,
@@ -2470,6 +2503,15 @@ public sealed class PosCartLine : ObservableObject
     /// later cannot rewrite it.
     /// </summary>
     public long SavedRatePaisa { get; init; }
+
+    /// <summary>
+    /// The product's own **master** retail rate in paisa, as stored on the products row (one base
+    /// unit). This is what "save this price permanently" would change, and what the counter reads
+    /// to warn when the item's saved rate is already lower than the typed one. Kept separately
+    /// from <see cref="SavedRatePaisa"/> because the guide rate is per the selected unit/loyalty
+    /// tier while the master price is one number per medicine.
+    /// </summary>
+    public long MasterRetailPaisa { get; set; }
 
     /// <summary>Editable rupees per selected unit; SaleService converts and verifies the final rate.</summary>
     public string RateText

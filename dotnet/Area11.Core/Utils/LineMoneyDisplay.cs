@@ -14,6 +14,25 @@ namespace Area11.Core.Utils;
 /// </summary>
 public static class LineMoneyDisplay
 {
+    /// <summary>
+    /// The shelf price a counter edit may save permanently. The cashier types a rate **per the
+    /// line's selected unit** (a strip of 10 costs Rs 250); the medicine's own saved price is for
+    /// **one base unit** (one tablet), so the typed rate is divided back by the pack size.
+    ///
+    /// Returns 0 when it cannot be known - no pack information, or a nonsense rate. Callers must
+    /// treat 0 as "refuse the permanent tick", never as "write zero": a wrong shelf price would
+    /// silently re-price every future bill of that medicine.
+    /// </summary>
+    public static long ShelfPriceFromUnitRate(long unitRatePaisa, double perUnit)
+    {
+        if (unitRatePaisa <= 0 || !double.IsFinite(perUnit) || perUnit <= 0)
+        {
+            return 0;
+        }
+
+        return Calc.Round(unitRatePaisa / perUnit);
+    }
+
     /// <summary>Original amount in paisa: quantity × the SAVED rate of one unit, rounded exactly.</summary>
     public static long OriginalPaisa(double quantity, long savedRatePaisa)
     {

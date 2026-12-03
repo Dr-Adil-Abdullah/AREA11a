@@ -586,6 +586,57 @@ VALUES
     }
 
     /// <summary>
+    /// The counter's "save this price permanently?" tick (owner's part A). It writes ONE number -
+    /// the product's own retail rate - through the product writer's permission, with the same
+    /// `product_edit`/`price_change` audit trail the Products page leaves. Nothing else is touched:
+    /// cost, pack formula, rack, categories and history all stay as they were, and the bill that
+    /// prompted it is a separate record written by <see cref="SaleService"/>.
+    ///
+    /// It is deliberately narrow: a negative price is refused, a zero is refused (a free shelf is
+    /// never what the cashier meant), and the row must still exist.
+    /// </summary>
+    public ServiceResult SetRetailPrice(User actor, int productId, long retailPaisa)
+    {
+        var outcome = new TransactionOutcome();
+        ServiceResult Refuse(string error) => new() { Error = error, NoCommitConfirmed = outcome.NoCommitConfirmed };
+        if (retailPaisa <= 0)
+        {
+            return new ServiceResult { Error = "A saved shelf price must be above zero. Nothing was changed.", NoCommitConfirmed = true };
+        }
+
+        try
+        {
+            _db.Tx<object?>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                var before = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id = productId });
+                if (before is null) throw new ValidationException("That medicine no longer exists - refresh the counter.");
+                if (before.RetailPaisa == retailPaisa) return null; // nothing to write, no invented audit
+
+                _db.Execute(connection,
+                    "UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;",
+                    new { retail = retailPaisa, at = Clock.Now(), id = productId });
+
+                var after = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id = productId });
+                _audit.RecordChange(connection, writer, "Inventory", "product_edit", "products", productId.ToString(), before, after);
+                _audit.Record(connection, writer, "Inventory", "price_change", "products", productId.ToString(),
+                    oldValue: $"{{\"cost\":{before.CostPaisa},\"retail\":{before.RetailPaisa}}}",
+                    newValue: $"{{\"cost\":{after?.CostPaisa ?? before.CostPaisa},\"retail\":{after?.RetailPaisa ?? retailPaisa}}}");
+                return null;
+            }, outcome);
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return Refuse(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("A counter price could not be saved permanently.", exception);
+            return Refuse(outcome.NoCommitConfirmed
+                ? "The shelf price was not saved."
+                : "The shelf price save could not be confirmed. Check the medicine's price before retrying.");
+        }
+    }
+
+    /// <summary>
     /// Partial update (Spec 8.1.4.1): only non-null fields are written, so changing the retail
     /// rate can never wipe the cost, the pack formula, the rack or the reorder level.
     /// </summary>
