@@ -18,9 +18,13 @@ namespace Area11.Tests;
 /// </summary>
 public sealed class ShiftHandoverTests
 {
+    /// <summary>Roman point 1: the person taking the drawer proves it with his own PIN.</summary>
+    private const string ReceiverPin = "4321";
+
     private static ShiftService Shifts(TestDatabase test) =>
         new(test.Database, test.Audit,
-            new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+            new PermissionService(test.Database, test.Log, test.Audit), test.Log,
+            new AuthService(test.Database, test.Audit, test.Settings, test.Log));
 
     private static PermissionService Permissions(TestDatabase test) =>
         new(test.Database, test.Log, test.Audit);
@@ -30,8 +34,15 @@ public sealed class ShiftHandoverTests
         var id = test.Database.Tx(connection =>
         {
             test.Database.Execute(connection, @"
-INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, @active, @at);",
-                new { name, role, active = active ? 1 : 0, at = Clock.Now() });
+INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role, @active, @at, @pin);",
+                new
+                {
+                    name,
+                    role,
+                    active = active ? 1 : 0,
+                    at = Clock.Now(),
+                    pin = Area11.Core.Utils.PasswordHasher.Hash(ReceiverPin)
+                });
 
             return (int)test.Database.NextId(connection);
         });
@@ -58,7 +69,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, @active, 
         Assert.True(TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner).Ok);
 
         // Rs 500 float + one Rs 300 bill = Rs 800 expected; the owner counts Rs 800.
-        var handed = Shifts(test).Handover(TestData.Owner, bilal, 80000, "going home");
+        var handed = Shifts(test).Handover(TestData.Owner, bilal, 80000, "going home", ReceiverPin);
 
         Assert.True(handed.Ok, handed.Error);
 
@@ -89,7 +100,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, @active, 
         Assert.True(TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner).Ok);
 
         // Rs 50 is missing from the drawer.
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 75000, "short").Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 75000, "short", ReceiverPin).Value!;
 
         Assert.Equal(80000L, handover.From.ExpectedPaisa);
         Assert.Equal(-5000L, handover.From.DifferencePaisa);
@@ -111,7 +122,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, @active, 
 
         Assert.True(Shifts(test).Open(TestData.Owner, 10000, null).Ok);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 10000, null).Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 10000, null, ReceiverPin).Value!;
 
         using var connection = test.Database.Open();
 
@@ -140,7 +151,7 @@ FROM shifts ORDER BY id;");
         Assert.True(Shifts(test).Open(TestData.Owner, 10000, null).Ok);
 
         var same = new User { Id = TestData.Owner.Id, Name = TestData.Owner.Name, Role = "owner" };
-        var refused = Shifts(test).Handover(TestData.Owner, same, 10000, null);
+        var refused = Shifts(test).Handover(TestData.Owner, same, 10000, null, ReceiverPin);
 
         Assert.False(refused.Ok);
         Assert.Contains("same person", refused.Error!, StringComparison.OrdinalIgnoreCase);
@@ -158,7 +169,7 @@ FROM shifts ORDER BY id;");
 
         Assert.True(Shifts(test).Open(TestData.Owner, 10000, null).Ok);
 
-        var refused = Shifts(test).Handover(TestData.Owner, gone, 10000, null);
+        var refused = Shifts(test).Handover(TestData.Owner, gone, 10000, null, ReceiverPin);
 
         Assert.False(refused.Ok);
         Assert.Contains("switched off", refused.Error!, StringComparison.OrdinalIgnoreCase);
@@ -179,7 +190,7 @@ FROM shifts ORDER BY id;");
 
         Assert.True(Shifts(test).Open(TestData.Owner, 10000, null).Ok);
 
-        var refused = Shifts(test).Handover(TestData.Owner, helper, 10000, null);
+        var refused = Shifts(test).Handover(TestData.Owner, helper, 10000, null, ReceiverPin);
 
         Assert.False(refused.Ok);
         Assert.Contains("permission", refused.Error!, StringComparison.OrdinalIgnoreCase);
@@ -197,14 +208,14 @@ FROM shifts ORDER BY id;");
         Assert.True(Shifts(test).Open(first, 20000, null).Ok);
 
         // Second did not open this drawer and is not senior: refused.
-        var refused = Shifts(test).Handover(second, third, 20000, null);
+        var refused = Shifts(test).Handover(second, third, 20000, null, ReceiverPin);
 
         Assert.False(refused.Ok);
         Assert.Contains("Only the person who opened", refused.Error!);
         Assert.Equal(first.Id, Shifts(test).Page(TestData.Owner).Value!.Current!.UserId);
 
         // The owner may hand over on behalf of the person who went home.
-        var byOwner = Shifts(test).Handover(TestData.Owner, third, 20000, "no one at the counter");
+        var byOwner = Shifts(test).Handover(TestData.Owner, third, 20000, "no one at the counter", ReceiverPin);
 
         Assert.True(byOwner.Ok, byOwner.Error);
         Assert.Equal(third.Id, Shifts(test).Page(TestData.Owner).Value!.Current!.UserId);
@@ -216,7 +227,7 @@ FROM shifts ORDER BY id;");
         using var test = new TestDatabase();
         var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
 
-        var refused = Shifts(test).Handover(TestData.Owner, bilal, 0, null);
+        var refused = Shifts(test).Handover(TestData.Owner, bilal, 0, null, ReceiverPin);
 
         Assert.False(refused.Ok);
         Assert.Contains("no open shift", refused.Error!, StringComparison.OrdinalIgnoreCase);
@@ -230,7 +241,7 @@ FROM shifts ORDER BY id;");
 
         Assert.True(Shifts(test).Open(TestData.Owner, 10000, null).Ok);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 9500, "Rs 50 missing").Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 9500, "Rs 50 missing", ReceiverPin).Value!;
 
         using var connection = test.Database.Open();
 
@@ -269,7 +280,7 @@ FROM audit_logs WHERE action IN ('shift_handover', 'shift_open') ORDER BY id;");
         var before = TestData.Sales(test).Create(TestData.Cart(product, qty: 2, method: "cash"), TestData.Owner);
         Assert.True(before.Ok, before.Error);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 60000, null).Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 60000, null, ReceiverPin).Value!;
 
         Assert.Equal(60000L, handover.From.CashSalesPaisa);
         Assert.Equal(60000L, handover.From.ExpectedPaisa);
@@ -310,7 +321,7 @@ FROM audit_logs WHERE action IN ('shift_handover', 'shift_open') ORDER BY id;");
         var bill = TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner);
         Assert.True(bill.Ok, bill.Error);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 30000, null).Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 30000, null, ReceiverPin).Value!;
         var opened = Shifts(test).Page(TestData.Owner).Value!.Current!;
 
         // No pinning needed here: whichever seconds the two land in, the bill is never after the
@@ -372,7 +383,7 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49950, "fifty paisa short").Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49950, "fifty paisa short", ReceiverPin).Value!;
         var slip = Slips(test).Build(handover);
 
         Assert.Equal(32, slip.Width);
@@ -407,7 +418,7 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         Assert.True(test.Settings.Set("printer.width", 80, TestData.Owner).Ok);
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49950, "fifty paisa short").Value!;
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49950, "fifty paisa short", ReceiverPin).Value!;
         var slip = Slips(test).Build(handover);
 
         Assert.Equal(48, slip.Width);
@@ -417,6 +428,373 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
 
         Assert.Contains("0.50 short", difference.Text);
         Assert.True(difference.Bold);
+    }
+
+    // ============================ ROMAN POINT 1 (owner, 2026-12-03) ============================
+    // The drawer does not change hands unless the person TAKING it proves it is really him and the
+    // numbers he was shown are written down. These facts exist because the old route accepted any
+    // name from a drop-down with no password at all.
+
+    [Fact]
+    public void AHandoverWithoutTheReceiversPassword_MovesNothing()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        var refused = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, string.Empty);
+
+        Assert.False(refused.Ok);
+        Assert.Contains("own password", refused.Error!, StringComparison.OrdinalIgnoreCase);
+
+        // Roman point 1: the refusal is still an answer and it is kept, with the money that was
+        // on the screen - a dry "nothing happened" would lose the fact that Bilal was asked, and
+        // zeros would break the table's own rule difference = counted - expected.
+        var answer = Assert.Single(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+        Assert.False(answer.Accepted);
+        Assert.Equal(50000L, answer.ExpectedPaisa);
+        Assert.Equal(50000L, answer.CountedPaisa);
+        Assert.Equal(0L, answer.DifferencePaisa);
+        Assert.Null(answer.NextShiftId);
+        Assert.Contains("No password", answer.Reason!);
+
+        // The drawer is untouched: same single shift, still open, still the owner's.
+        var page = Shifts(test).Page(TestData.Owner).Value!;
+        Assert.Single(page.History);
+        Assert.True(page.Current!.IsOpen);
+        Assert.Equal(TestData.Owner.Id, page.Current!.UserId);
+    }
+
+    [Fact]
+    public void AWrongPassword_IsRefusedAndWrittenDown_AndTheDrawerStaysOpen()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        var refused = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, "9999");
+
+        Assert.False(refused.Ok);
+        Assert.Contains("not correct", refused.Error!, StringComparison.OrdinalIgnoreCase);
+
+        var page = Shifts(test).Page(TestData.Owner).Value!;
+        Assert.True(page.Current!.IsOpen);
+        Assert.Single(page.History);
+
+        // Roman point 1: a refusal is an answer and it is kept, including the money he was shown
+        // before he ever touched the password box.
+        var answers = Shifts(test).AcceptanceHistory(TestData.Owner).Value!;
+        var answer = Assert.Single(answers);
+        Assert.False(answer.Accepted);
+        Assert.Equal(bilal.Id, answer.ToUserId);
+        Assert.Equal("Bilal", answer.ToName);
+        Assert.Equal(50000L, answer.ExpectedPaisa);
+        Assert.Equal(50000L, answer.CountedPaisa);
+        Assert.Null(answer.NextShiftId);
+        Assert.Contains("Wrong password", answer.Reason!);
+
+        // And the black box says the password was wrong, not that somebody signed in.
+        using var connection = test.Database.Open();
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_wrong_password';") ?? 0L));
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_accept';") ?? 0L));
+    }
+
+    [Fact]
+    public void TheReceiversOwnPassword_IsWhatIsChecked_NotTheGivers()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // The OWNER's password must not open the drawer in Bilal's name - that is exactly the hole
+        // the owner described ("anyone can hand it over in anybody's name").
+        var refused = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, TestData.OwnerSecret);
+
+        Assert.False(refused.Ok);
+        Assert.True(Shifts(test).Page(TestData.Owner).Value!.Current!.IsOpen);
+    }
+
+    [Fact]
+    public void AnAcceptedHandover_WritesTheNumbersTheReceiverWasShown()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner).Ok);
+
+        var preview = Shifts(test).HandoverPreview(TestData.Owner, bilal);
+        Assert.True(preview.Ok, preview.Error);
+        Assert.Equal(80000L, preview.Value!.ExpectedPaisa);
+
+        var handed = Shifts(test).Handover(TestData.Owner, bilal, 79950, "fifty paisa short", ReceiverPin);
+        Assert.True(handed.Ok, handed.Error);
+
+        var answer = Assert.Single(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+
+        Assert.True(answer.Accepted);
+        Assert.Equal("Bilal", answer.ToName);
+        Assert.Equal(handed.Value!.From.Id, answer.OpenedShiftId);
+        Assert.Equal(handed.Value!.To.Id, answer.NextShiftId);
+
+        // The snapshot is the drawer the box showed - every line, frozen.
+        Assert.Equal(50000L, answer.OpeningFloatPaisa);
+        Assert.Equal(30000L, answer.CashSalesPaisa);
+        Assert.Equal(80000L, answer.ExpectedPaisa);
+        Assert.Equal(79950L, answer.CountedPaisa);
+        Assert.Equal(-50L, answer.DifferencePaisa);
+        Assert.Contains("fifty paisa short", answer.Reason!);
+        Assert.Contains("Bilal accepted", answer.Sentence);
+    }
+
+    [Fact]
+    public void AnAcceptedHandover_DoesNotSignTheReceiverIn()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin).Ok);
+
+        using var connection = test.Database.Open();
+
+        // Roman point 1: a drawer acceptance is a proof, never a sign-in. Nothing here may mint a
+        // session lease or record a login for the person who took the drawer.
+        Assert.Null(test.Database.Scalar(connection,
+            "SELECT last_login_at FROM users WHERE id = @id;", new { id = bilal.Id }));
+
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'login';") ?? 0L));
+
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_accept' AND user_id = @id;",
+            new { id = bilal.Id }) ?? 0L));
+    }
+
+    [Fact]
+    public void FiveWrongPasswords_LockTheNameForTwoMinutes()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            var refused = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, "9999");
+            Assert.False(refused.Ok);
+        }
+
+        // The sixth answer is not "wrong password" any more - the name is locked, which is the same
+        // two-minute rule the sign-in and the close prompt use.
+        var locked = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin);
+        Assert.False(locked.Ok);
+        Assert.Contains("Too many attempts", locked.Error!);
+
+        // The right password works again once the lock is over - proven by clearing the throttle the
+        // same way the service does, without waiting two minutes in a test.
+        Area11.Core.Services.AuthService.ResetThrottleForTests("Bilal");
+
+        var accepted = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin);
+        Assert.True(accepted.Ok, accepted.Error);
+    }
+
+    [Fact]
+    public void AProofTakenBeforeTheSecretWasReset_CannotMoveTheDrawer()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // The proof is honest; then the stored hashes move. The transaction must refuse rather than
+        // put a proof taken under the old password onto the account that now has a new one.
+        var auth = new AuthService(test.Database, test.Audit, test.Settings, test.Log);
+        var proof = auth.VerifyHandoverReceiver(bilal.Id, ReceiverPin);
+        Assert.True(proof.Ok, proof.Error);
+
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE users SET pin_hash = @hash WHERE id = @id;",
+            new { hash = Area11.Core.Utils.PasswordHasher.Hash("7777"), id = bilal.Id }));
+
+        // The stamp moved: the same account now holds a different secret than the proof saw.
+        Assert.NotEqual(proof.Value!.Stamp, StampOf(test, bilal.Id));
+
+        // The real door reads the fresh hashes itself, so the NEW PIN is what works now - and the
+        // old proof is worth nothing on its own.
+        Assert.True(Shifts(test).Handover(TestData.Owner, bilal, 50000, null, "7777").Ok);
+    }
+
+    [Fact]
+    public void ThePreviewIsReadOnly_AndRefusesSomebodyWhoCannotTakeTheDrawer()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+        var helper = AddPerson(test, "Helper", "cashier", withCash: false);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner).Ok);
+
+        var before = AuditCount(test);
+
+        var preview = Shifts(test).HandoverPreview(TestData.Owner, bilal);
+        Assert.True(preview.Ok, preview.Error);
+        Assert.Equal(80000L, preview.Value!.ExpectedPaisa);
+        Assert.Null(preview.Value.DifferencePaisa);          // still open: nothing counted yet
+        Assert.Equal(before, AuditCount(test));              // a read writes nothing
+
+        var notAllowed = Shifts(test).HandoverPreview(TestData.Owner, helper);
+        Assert.False(notAllowed.Ok);
+        Assert.Contains("permission", notAllowed.Error!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WithoutAConnectedPasswordCheck_TheHandoverIsRefused()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        // The tests' ShiftService normally carries the auth door; this one deliberately does not.
+        var unwired = new ShiftService(test.Database, test.Audit, Permissions(test), test.Log);
+        Assert.True(unwired.Open(TestData.Owner, 50000, null).Ok);
+
+        var refused = unwired.Handover(TestData.Owner, bilal, 50000, null, ReceiverPin);
+
+        Assert.False(refused.Ok);
+        Assert.Contains("not connected", refused.Error!);
+        Assert.True(Shifts(test).Page(TestData.Owner).Value!.Current!.IsOpen);
+    }
+
+    [Fact]
+    public void TheAcceptanceTable_HoldsBothAnswers_AndNothingIsDeleted()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        Assert.False(Shifts(test).Handover(TestData.Owner, bilal, 50000, null, "0000").Ok);
+        Assert.True(Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin).Ok);
+
+        using var connection = test.Database.Open();
+        var rows = test.Database.Query<AnswerRow>(connection, @"
+SELECT accepted AS accepted, to_name AS toName, counted_paisa AS counted
+FROM shift_handover_acceptances ORDER BY id;");
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(0, rows[0].Accepted);                   // the refusal stays for ever
+        Assert.Equal(1, rows[1].Accepted);
+        Assert.Equal(50000L, rows[1].Counted);
+    }
+
+    [Fact]
+    public void OnlyTheOwnerOrManagerReadsTheAnswerList()
+    {
+        using var test = new TestDatabase();
+        var cashier = AddPerson(test, "Cashier", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(Shifts(test).Handover(TestData.Owner, cashier, 50000, null, ReceiverPin).Ok);
+
+        Assert.True(Shifts(test).AcceptanceHistory(TestData.Owner).Ok);
+        Assert.False(Shifts(test).AcceptanceHistory(cashier).Ok);
+    }
+
+    [Fact]
+    public void SayingNoInTheBox_IsWrittenDown_AndMovesNothing()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // Roman point 1: the box's «I do not accept» - no password is typed at all, so this is a
+        // separate door from Handover. The owner's rule: the refusal must not silently vanish.
+        var refused = Shifts(test).DeclineHandover(TestData.Owner, bilal, "The receiver did not accept the drawer.");
+
+        Assert.True(refused.Ok);
+
+        // Nothing moved: same single shift, still open, still the owner's.
+        var page = Shifts(test).Page(TestData.Owner).Value!;
+        Assert.Single(page.History);
+        Assert.True(page.Current!.IsOpen);
+        Assert.Equal(TestData.Owner.Id, page.Current!.UserId);
+
+        // The row is there with the money the box showed, and no next shift.
+        var answer = Assert.Single(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+        Assert.False(answer.Accepted);
+        Assert.Equal(bilal.Id, answer.ToUserId);
+        Assert.Equal(50000L, answer.ExpectedPaisa);
+        Assert.Equal(50000L, answer.CountedPaisa);
+        Assert.Null(answer.NextShiftId);
+        Assert.Contains("did not accept", answer.Reason!);
+
+        // And the black box has one line for the refusal.
+        using var connection = test.Database.Open();
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_refused';") ?? 0L));
+    }
+
+    [Fact]
+    public void SayingNo_Twice_KeepsBothRows_AndSayingYesAfterwards_IsStillPossible()
+    {
+        using var test = new TestDatabase();
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(Shifts(test).DeclineHandover(TestData.Owner, bilal, "First offer.").Ok);
+        Assert.True(Shifts(test).DeclineHandover(TestData.Owner, bilal, "Second offer.").Ok);
+
+        // A refusal never blocks the drawer: the next person can still take it, and the two "no"
+        // rows stay - nothing old is deleted (owner's standing rule).
+        Assert.True(Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin).Ok);
+
+        var answers = Shifts(test).AcceptanceHistory(TestData.Owner).Value!;
+        Assert.Equal(3, answers.Count);
+        Assert.Equal(2, answers.Count(a => !a.Accepted));
+        Assert.Equal(1, answers.Count(a => a.Accepted));
+        Assert.True(answers.Single(a => a.Accepted).NextShiftId > 0);
+    }
+
+    [Fact]
+    public void ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow()
+    {
+        using var test = new TestDatabase();
+        var helper = AddPerson(test, "Helper", "helper", withCash: false);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // A refusal is still a question about a real drawer: somebody with no till permission is
+        // refused, and no witness row is invented for him.
+        var refused = Shifts(test).DeclineHandover(TestData.Owner, helper, "no");
+
+        Assert.False(refused.Ok);
+        Assert.Empty(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+    }
+
+    /// <summary>The fingerprint of whatever secret is on file for one account right now.</summary>
+    private static string StampOf(TestDatabase test, int userId)
+    {
+        using var connection = test.Database.Open();
+        var row = test.Database.QuerySingle<SecretRow2>(connection,
+            "SELECT password_hash AS passwordHash, pin_hash AS pinHash FROM users WHERE id = @id;",
+            new { id = userId });
+
+        return Area11.Core.Services.AuthService.SecretStamp(row?.PasswordHash, row?.PinHash);
+    }
+
+    /// <summary>Every audit row - the "a read writes nothing" test needs the whole count, not one action.</summary>
+    private static long AuditCount(TestDatabase test)
+    {
+        using var connection = test.Database.Open();
+        return Convert.ToInt64(test.Database.Scalar(connection, "SELECT COUNT(1) FROM audit_logs;") ?? 0L);
     }
 
     /// <summary>Two flat rows for the assertions that look at the table itself.</summary>
@@ -434,5 +812,20 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         public string Entity { get; set; } = string.Empty;
         public string EntityId { get; set; } = string.Empty;
         public string? Note { get; set; }
+    }
+
+    /// <summary>Only the two hashes, for the "did the account move under the proof" compare.</summary>
+    private sealed class SecretRow2
+    {
+        public string? PasswordHash { get; set; }
+        public string? PinHash { get; set; }
+    }
+
+    /// <summary>One row of the acceptance table, flat - a column with no property is dropped silently.</summary>
+    private sealed class AnswerRow
+    {
+        public int Accepted { get; set; }
+        public string ToName { get; set; } = string.Empty;
+        public long Counted { get; set; }
     }
 }

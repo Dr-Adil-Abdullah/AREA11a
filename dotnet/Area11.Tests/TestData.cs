@@ -54,6 +54,13 @@ internal static class TestData
     /// </summary>
     public const string SeedOwnerName = "admin";
 
+    /// <summary>
+    /// Roman point 1: the seeded owner's own password. The drawer proof checks the RECEIVER's
+    /// secret, so a test that hands the drawer to the owner as well as to staff needs this one -
+    /// and a test that must fail with "not the giver's password" uses it deliberately.
+    /// </summary>
+    public const string OwnerSecret = "area11";
+
     /// <summary>Adds a medicine that has stock sitting on one batch (expiry far away).</summary>
     public static int AddProduct(
         TestDatabase test,
@@ -196,7 +203,8 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
 
     /// <summary>The drawer (galla), one constructor in one place (v0.35.0, D-92).</summary>
     public static ShiftService Shifts(TestDatabase test) =>
-        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log,
+            new AuthService(test.Database, test.Audit, test.Settings, test.Log));
 
     /// <summary>
     /// A shop that is allowed to make a bill. Since v0.35.0 a bill needs an **open drawer** - the

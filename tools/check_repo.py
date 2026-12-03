@@ -8644,7 +8644,10 @@ def check_shift_current_boundaries():
                         'throw new ValidationException("The next shift could not be opened.'], 'Handover result/rollback')
         if 'CostPolicy' in part or 'ProfitPolicy' in part or '_permissions.Can(user' in part:
             FAILURES.append('Ordinary Cash operation must use current Cash only, not financial or cached-role shortcut')
-    cash = core.split('private User RequireCash(', 1)[1].split('private static bool HasDifferenceReason', 1)[0]
+    # Roman point 1 put new private methods between RequireCash and the old marker. The slice now
+    # ends at the next method that is NOT part of the same-connection reader, so the rule keeps
+    # measuring exactly the reader and nothing else.
+    cash = core.split('private User RequireCash(', 1)[1].split('private void RequireProvenSecret(', 1)[0]
     need(cash, ['actor is not { Active: true } || actor.Id <= 0', 'current.Kind != actor.Kind',
                 'if (current.IsOwner) return current;', 'SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;',
                 'new { userId = current.Id, module = Modules.Cash }', 'PermissionService.RoleDefault(current.Kind, Modules.Cash)'], 'Same-connection Cash reader')
@@ -11623,6 +11626,136 @@ def check_company_multi_reps_b3() -> None:
                   "every rep of the picked company with his own schedule; 6 Core facts, WPF acceptance separate")
 
 
+# ---------------------------------------------------------------------------
+def check_roman_point1_handover_acceptance() -> None:
+    """Roman point 1 (owner, 2026-12-03): the drawer cannot change hands without the receiver.
+
+    What was measured missing before this point: Handover(user, next, counted, note) took the
+    receiver as a bare user object from a drop-down - no password, no money shown, no record of
+    consent - so anyone could put a drawer in anybody's name. This gate holds the four promises the
+    owner asked for: a password door that mints nothing, a refusal that is written down, an
+    acceptance written inside the money transaction, and migration 048 as the only place the
+    witness statement lives.
+    """
+    core = (DOTNET / 'Area11.Core/Services/ShiftService.cs').read_text(encoding='utf-8')
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text(encoding='utf-8')
+    model = (DOTNET / 'Area11.Core/Models/ShiftHandoverAcceptance.cs').read_text(encoding='utf-8')
+    sql = (DOTNET / 'Area11.Core/Data/Migrations/048_shift_handover_acceptance.sql').read_text(encoding='utf-8')
+    window = (DOTNET / 'Area11.Desktop/Views/HandoverAcceptWindow.xaml.cs').read_text(encoding='utf-8')
+    view = (DOTNET / 'Area11.Desktop/Views/HandoverAcceptWindow.xaml').read_text(encoding='utf-8')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text(encoding='utf-8')
+    tests = (DOTNET / 'Area11.Tests/ShiftHandoverTests.cs').read_text(encoding='utf-8')
+    services = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text(encoding='utf-8')
+
+    def need(text: str, tokens: list[str], label: str) -> None:
+        for token in tokens:
+            if token not in text:
+                FAILURES.append('Roman point 1 ' + label + ': ' + token)
+
+    # 1. The door: the handover signature demands a secret and there is no way around it.
+    start = core.index('public ServiceResult<ShiftHandover> Handover(')
+    body = core[start:core.index('/// Roman point 1: the drawer as the receiving person', start)]
+
+    need(core, ['long countedPaisa, string? note, string receiverSecret)'], 'signature')
+    need(body, ['_auth.VerifyHandoverReceiver(next.Id, receiverSecret)',
+                'RequireProvenSecret(connection, proof.Value)',
+                'RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false'],
+         'proof before money and refusal written')
+    need(body, ['WriteAcceptance(connection, reader, recipient, closedShift, nextShiftId, countedPaisa'],
+         'acceptance inside the money transaction')
+
+    if body.index('VerifyHandoverReceiver(') > body.index('return _db.Tx(connection =>'):
+        FAILURES.append('Roman point 1: the password must be proved BEFORE the money transaction opens')
+
+    # 1b. The explicit «I do not accept» has its own door and it keeps the offer snapshot.
+    decline_start = core.index('public ServiceResult<bool> DeclineHandover(')
+    decline = core[decline_start:core.index('private void WriteAcceptance(', decline_start)]
+
+    need(decline, ['ReadDrawerForHandover(user, next)', 'snapshot.Value.ExpectedPaisa, false, clean',
+                   '"handover_refused"'], 'refusal door')
+
+    if 'accepted ? countedPaisa : 0L' in core:
+        FAILURES.append('Roman point 1: a refusal must keep the offer snapshot, never zero the money')
+
+    if '_db.Tx(' not in decline:
+        FAILURES.append('Roman point 1: the refusal row must be committed in a transaction with its audit line')
+
+    if 'if (_auth is null)' not in body or 'not connected' not in body:
+        FAILURES.append('Roman point 1: a missing password check must refuse, never fall back to the old route')
+
+    # The old "name from a drop-down is proof" entry point must be gone for good.
+    if 'Handover(User user, User next, long countedPaisa, string? note)' in core:
+        FAILURES.append('Roman point 1: the password-less Handover overload must not exist')
+
+    # 2. The proof mints nothing.
+    need(auth, ['public ServiceResult<HandoverProof> VerifyHandoverReceiver(int userId, string secret)',
+                '"handover_wrong_password"', '"handover_accept"', 'No session lease and no last_login'],
+         'proof door')
+    open_at = auth.index('private ServiceResult<HandoverProof> VerifyHandoverCore(')
+    proof_body = auth[open_at:auth.index('/// <summary>The stored name of an account', open_at)]
+
+    for forbidden in ('_db.Sessions.Issue', 'last_login_at'):
+        if forbidden in proof_body:
+            FAILURES.append('Roman point 1: the drawer proof must not sign anybody in: ' + forbidden)
+
+    if 'WHERE lower(name) = lower(@name)' in proof_body:
+        FAILURES.append('Roman point 1: the proof must be looked up by account id, never by name')
+
+    # 3. The table, its checks and its two reasons to exist.
+    need(sql, ['CREATE TABLE IF NOT EXISTS shift_handover_acceptances',
+               'accepted             INTEGER NOT NULL',
+               'CHECK (accepted IN (0, 1))',
+               'CHECK (difference_paisa = counted_paisa - expected_paisa)',
+               'idx_shift_acceptances_to'], 'migration 048')
+
+    need(model, ['public bool Accepted', 'public long ExpectedPaisa', 'public long CountedPaisa',
+                 'public long DifferencePaisa', 'LinesSummary'], 'witness model')
+
+    # 4. The screen shows the money BEFORE the box that takes the password.
+    need(view, ['x:Name="MoneyPanel"', 'x:Name="SecretBox"', 'I accept this drawer', 'I do not accept'], 'box')
+    need(window, ['public bool Accepted', 'public string Secret', 'FillMoney()',
+                  'VerifyNotClosing'], 'box code')
+
+    if view.index('MoneyPanel') > view.index('SecretBox'):
+        FAILURES.append('Roman point 1: the money panel must sit above the password box')
+
+    # 5. The page: preview first, then the box, then the service - never a bare call.
+    need(vm, ['_services.Shifts.HandoverPreview(_user, SelectedPerson)',
+              'new HandoverAcceptWindow(_services, preview.Value, SelectedPerson.Name)',
+              '_services.Shifts.DeclineHandover(_user, SelectedPerson',
+              'did not accept the drawer'], 'page')
+
+    if vm.index('HandoverPreview(_user, SelectedPerson)') > vm.index('_services.Shifts.Handover(_user'):
+        FAILURES.append('Roman point 1: the numbers must be shown before the handover is called')
+
+    # 6. The wiring, the tests and the count.
+    need(services, ['new ShiftService(Database, Audit, Permissions, Log, Auth)'], 'wiring')
+
+    for name in ('AHandoverWithoutTheReceiversPassword_MovesNothing',
+                 'AWrongPassword_IsRefusedAndWrittenDown_AndTheDrawerStaysOpen',
+                 'TheReceiversOwnPassword_IsWhatIsChecked_NotTheGivers',
+                 'AnAcceptedHandover_WritesTheNumbersTheReceiverWasShown',
+                 'AnAcceptedHandover_DoesNotSignTheReceiverIn',
+                 'FiveWrongPasswords_LockTheNameForTwoMinutes',
+                 'AProofTakenBeforeTheSecretWasReset_CannotMoveTheDrawer',
+                 'ThePreviewIsReadOnly_AndRefusesSomebodyWhoCannotTakeTheDrawer',
+                 'WithoutAConnectedPasswordCheck_TheHandoverIsRefused',
+                 'TheAcceptanceTable_HoldsBothAnswers_AndNothingIsDeleted',
+                 'OnlyTheOwnerOrManagerReadsTheAnswerList',
+                 'SayingNoInTheBox_IsWrittenDown_AndMovesNothing',
+                 'SayingNo_Twice_KeepsBothRows_AndSayingYesAfterwards_IsStillPossible',
+                 'ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow'):
+        if 'void ' + name + '(' not in tests:
+            FAILURES.append('Roman point 1 regression missing ' + name)
+
+    if tests.count('[Fact]') != 27:
+        FAILURES.append('Roman point 1: 13 existing + 14 new handover facts expected')
+
+    REPORT.append('Roman point 1 - the drawer does not change hands without the receiver: money '
+                  'shown first, own password/PIN proved through a door that mints no session, five '
+                  'wrong answers lock the name for two minutes, refusals and acceptances both kept '
+                  'in migration 048 inside the money transaction, and the password-less route gone')
+
 def check_company_sheet_point_b() -> None:
     """The owner's point B (2026-12-03, last of his order): the companies tab inside the catalogs
     window carries its own reps section AND its own doctors section; the Doctors page did not change.
@@ -12842,6 +12975,7 @@ def main() -> int:
     check_supplier_city_point_f()
     check_multi_photo_and_edit_point_g()
     check_company_sheet_point_b()
+    check_roman_point1_handover_acceptance()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

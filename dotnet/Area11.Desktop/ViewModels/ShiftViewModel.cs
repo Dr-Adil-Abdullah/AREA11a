@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
+using Area11.Desktop.Views;
 
 namespace Area11.Desktop.ViewModels;
 
@@ -439,7 +440,44 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Shifts.Handover(_user, SelectedPerson, Money.ToPaisa(rupees), NoteText);
+        // Roman point 1 (owner, 2026-12-03): the numbers first, then the receiver's own password.
+        // The snapshot comes from the service, not from this page, so the box shows the same money
+        // the handover will move. A read failure never opens the box at all.
+        var preview = _services.Shifts.HandoverPreview(_user, SelectedPerson);
+
+        if (!preview.Ok || preview.Value is null)
+        {
+            SetStatus(preview.Error ?? "The drawer could not be read. Refresh before handing it over.", true);
+            return;
+        }
+
+        var accept = new HandoverAcceptWindow(_services, preview.Value, SelectedPerson.Name)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+
+        string secret;
+
+        if (accept.ShowDialog() == true && accept.Accepted)
+        {
+            secret = accept.Secret;
+        }
+        else
+        {
+            // A refusal is an answer, so it is written down - never silently dropped (owner's rule).
+            // Nothing has moved: no shift closed, no drawer opened, no password asked for. If the row
+            // itself cannot be written the sentence says so instead of pretending it was kept.
+            var refusal = _services.Shifts.DeclineHandover(_user, SelectedPerson, "The receiver did not accept the drawer.");
+
+            SetStatus(refusal.Ok
+                    ? SelectedPerson.Name + " did not accept the drawer. Nothing changed; the refusal is recorded."
+                    : SelectedPerson.Name + " did not accept the drawer. Nothing changed, but the refusal could not be recorded: "
+                      + (refusal.Error ?? "unknown reason."),
+                true);
+            return;
+        }
+
+        var result = _services.Shifts.Handover(_user, SelectedPerson, Money.ToPaisa(rupees), NoteText, secret);
 
         if (!result.Ok || result.Value is null)
         {

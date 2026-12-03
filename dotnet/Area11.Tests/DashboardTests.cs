@@ -505,7 +505,7 @@ INSERT INTO user_permissions(user_id, module_key, allowed) VALUES(@id, 'pos', 0)
 
         Assert.False(Snapshot(test).ShiftOpen);
 
-        var shifts = new ShiftService(test.Database, test.Audit, TestData.Permissions(test), test.Log);
+        var shifts = TestData.Shifts(test);
         var opened = shifts.Open(TestData.Owner, 100000, "morning");
         Assert.True(opened.Ok, opened.Error);
 
@@ -521,7 +521,7 @@ INSERT INTO user_permissions(user_id, module_key, allowed) VALUES(@id, 'pos', 0)
     {
         using var test = new TestDatabase();
 
-        var shifts = new ShiftService(test.Database, test.Audit, TestData.Permissions(test), test.Log);
+        var shifts = TestData.Shifts(test);
         Assert.True(shifts.Open(TestData.Owner, 100000, "morning").Ok);
         Assert.True(Snapshot(test).ShiftOpen);
 

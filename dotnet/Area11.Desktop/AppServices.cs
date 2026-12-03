@@ -63,7 +63,7 @@ public sealed class AppServices
         Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
-        Shifts = new ShiftService(Database, Audit, Permissions, Log);
+        Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth);
         CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         ExpenseCategories = new ExpenseCategoryService(Database, Audit, Permissions, Log);
         Recovery = new RecoveryService(Database, Audit, Settings, Permissions, Log);

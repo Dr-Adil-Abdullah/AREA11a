@@ -26,12 +26,22 @@ public sealed class ShiftService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
 
-    public ShiftService(Database db, AuditService audit, PermissionService permissions, LogService log)
+    /// <summary>
+    /// Roman point 1 (owner, 2026-12-03): the drawer cannot change hands without the receiver's own
+    /// password. It is optional in the constructor only so the older internal callers that never
+    /// hand over keep compiling; <see cref="Handover"/> **refuses** when it is absent rather than
+    /// quietly falling back to the old "trust the drop-down" behaviour. The desktop always passes it.
+    /// </summary>
+    private readonly AuthService? _auth;
+
+    public ShiftService(Database db, AuditService audit, PermissionService permissions, LogService log,
+        AuthService? auth = null)
     {
         _db = db;
         _audit = audit;
         _permissions = permissions;
         _log = log;
+        _auth = auth;
     }
 
     /// <summary>Current Cash reader and current senior flag; not an authorization token.</summary>
@@ -278,20 +288,37 @@ WHERE id = @id;",
     /// The new person must be on the staff list, active, and allowed to work the till - handing a
     /// drawer to somebody who cannot open it leaves the money in nobody's name.
     /// </summary>
-    public ServiceResult<ShiftHandover> Handover(User user, User next, long countedPaisa, string? note)
+    public ServiceResult<ShiftHandover> Handover(
+        User user, User next, long countedPaisa, string? note, string receiverSecret)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(next);
+
+        if (_auth is null)
+        {
+            // Never fall back to the old drop-down-is-proof behaviour. A caller that cannot prove
+            // the receiver is a wiring mistake, and it must fail loudly instead of moving money.
+            return ServiceResult<ShiftHandover>.Fail(
+                "The drawer cannot be handed over because the password check is not connected. Nothing was changed.");
+        }
+
+        // Roman point 1, in the owner's order: the numbers first, then the receiver's own password.
+        // The snapshot below is exactly what the dialog showed (HandoverPreview uses this same
+        // reader), so a refusal is written down against the money the person actually saw.
+        var snapshot = ReadDrawerForHandover(user, next);
+
+        if (!snapshot.Ok || snapshot.Value is null)
+        {
+            return ServiceResult<ShiftHandover>.Fail(
+                snapshot.Error ?? "There is no open shift to hand over.");
+        }
+
+        var shiftAtPreview = snapshot.Value;
 
         if (next.Id == user.Id)
         {
             return ServiceResult<ShiftHandover>.Fail(
                 "That is the same person. Choose who is taking the drawer.");
-        }
-
-        if (next.Id <= 0 || string.IsNullOrWhiteSpace(next.Name))
-        {
-            return ServiceResult<ShiftHandover>.Fail("Choose the person who is taking the drawer.");
         }
 
         if (!next.Active)
@@ -306,6 +333,41 @@ WHERE id = @id;",
 
         var cleanNote = string.IsNullOrWhiteSpace(note) ? null : note!.Trim();
 
+        // The open/close rule, checked here as well so a manager who lost the till permission is
+        // refused BEFORE anybody is asked for a password.
+        if (shiftAtPreview.UserId != user.Id)
+        {
+            var senior = CheckAccess(user);
+            if (!senior.Ok || senior.Value != true)
+            {
+                return ServiceResult<ShiftHandover>.Fail(
+                    "Only the person who opened this shift, or the owner or a manager, can hand it over.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(receiverSecret))
+        {
+            RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false,
+                reason: "No password was typed.");
+            return ServiceResult<ShiftHandover>.Fail(
+                next.Name.Trim() + " must type his own password or PIN before the drawer can be handed over.");
+        }
+
+        // Checked BEFORE any money moves: a wrong password must leave the drawer exactly as it was,
+        // never close the shift and then refuse. The check opens its own connection (it is the
+        // sign-in path), so it cannot live inside Database.Tx below; the transaction therefore
+        // re-reads the receiver's hashes, so a password changed in the same second cannot slip a
+        // proven name onto a different account.
+        var proof = _auth.VerifyHandoverReceiver(next.Id, receiverSecret);
+
+        if (!proof.Ok || proof.Value is null)
+        {
+            RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false,
+                reason: "Wrong password or PIN.");
+            return ServiceResult<ShiftHandover>.Fail(
+                proof.Error ?? "The password or PIN is not correct.");
+        }
+
         try
         {
             return _db.Tx(connection =>
@@ -313,6 +375,9 @@ WHERE id = @id;",
                 var reader = RequireCash(connection, user);
                 var recipient = RequireCashTarget(connection, next);
                 var shift = ReadOpen(connection);
+
+                // The proof is only good for the account whose hashes were read at that second.
+                RequireProvenSecret(connection, proof.Value);
 
                 if (shift is null)
                 {
@@ -381,9 +446,14 @@ VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
                         Expected = shift.ExpectedPaisa,
                         Actual = countedPaisa,
                         Difference = shift.DifferencePaisa,
-                        GivenTo = recipient.Name.Trim()
+                        GivenTo = recipient.Name.Trim(),
+                        AcceptedBy = recipient.Name.Trim(),
+                        Proof = "own password/PIN"
                     },
                     cleanNote);
+
+                _audit.Record(connection, recipient, "Cash", "handover_accept", "shifts", shift.Id.ToString(),
+                    newValue: Money.Format(countedPaisa) + " accepted by " + recipient.Name.Trim());
 
                 _audit.Record(connection, reader, "Cash", "shift_open", "shifts", nextShiftId.ToString(),
                     newValue: Money.Format(countedPaisa) + " from drawer " + shift.Id);
@@ -416,6 +486,12 @@ VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
 
                 FillDrawer(connection, openedShift, openedShift.OpenedAt, at);
 
+                // Roman point 1: the acceptance is written in the same transaction as the money,
+                // with the seven lines the receiver was shown. A witness statement that could fail
+                // on its own would let a drawer change hands with no record of consent.
+                WriteAcceptance(connection, reader, recipient, closedShift, nextShiftId, countedPaisa,
+                    accepted: true, reason: cleanNote, at);
+
                 return ServiceResult<ShiftHandover>.Success(new ShiftHandover
                 {
                     From = closedShift,
@@ -431,6 +507,58 @@ VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
         {
             _log.Error("The shift could not be handed over.", exception);
             return ServiceResult<ShiftHandover>.Fail("The shift could not be handed over. Nothing was changed.");
+        }
+    }
+
+    /// <summary>
+    /// Roman point 1: the drawer as the receiving person must see it **before** typing anything.
+    /// Same reader, same arithmetic and the same authorization as the handover itself, so the box on
+    /// the screen and the money that later moves can never be two different stories. Read-only.
+    /// </summary>
+    public ServiceResult<ShiftMoney> HandoverPreview(User? user, User next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+
+        if (user is null)
+        {
+            return ServiceResult<ShiftMoney>.Fail("Sign in with an active account to work the drawer.");
+        }
+
+        return ReadDrawerForHandover(user, next);
+    }
+
+    private ServiceResult<ShiftMoney> ReadDrawerForHandover(User user, User next)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = RequireCash(connection, user);
+            RequireCashTarget(connection, next);
+            var shift = ReadOpen(connection);
+
+            if (shift is null)
+            {
+                return ServiceResult<ShiftMoney>.Fail("There is no open shift to hand over.");
+            }
+
+            if (shift.UserId != reader.Id && !reader.CanManage)
+            {
+                return ServiceResult<ShiftMoney>.Fail(
+                    "Only the person who opened this shift, or the owner or a manager, can hand it over.");
+            }
+
+            FillDrawer(connection, shift, shift.OpenedAt, Clock.Now());
+            return ServiceResult<ShiftMoney>.Success(shift);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<ShiftMoney>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The drawer could not be read for a handover.", exception);
+            return ServiceResult<ShiftMoney>.Fail(
+                "The drawer could not be read. Refresh the page before handing it over.");
         }
     }
 
@@ -583,6 +711,227 @@ LIMIT @limit;", new { limit });
         if (!(grant is int saved ? saved != 0 : PermissionService.RoleDefault(current.Kind, Modules.Cash)))
             throw new ValidationException("You do not have permission to work the drawer.");
         return current;
+    }
+
+    /// <summary>
+    /// Roman point 1: the receiver's own password must still belong to the same stored hashes
+    /// inside the money transaction. The answer checked before was read on another connection, so
+    /// this compares the two hashes again - a password changed in between refuses the handover
+    /// instead of putting one account's proof on another account's drawer.
+    /// </summary>
+    private void RequireProvenSecret(Microsoft.Data.Sqlite.SqliteConnection connection, HandoverProof proof)
+    {
+        var current = _db.QuerySingle<SecretRow>(connection,
+            "SELECT password_hash AS passwordHash, pin_hash AS pinHash FROM users WHERE id = @id;",
+            new { id = proof.User.Id });
+
+        if (current is null
+            || !string.Equals(AuthService.SecretStamp(current.PasswordHash, current.PinHash),
+                              proof.Stamp, StringComparison.Ordinal))
+        {
+            throw new ValidationException(
+                "The account or password changed while the drawer was being handed over. Sign in again.");
+        }
+    }
+
+    /// <summary>
+    /// The refusal side of the same rule. A refusal must be written down for the same reason the
+    /// acceptance is: the shop asks later who was offered the drawer and said no. This is a separate
+    /// short transaction and it never throws - a witness line that cannot be written must not turn
+    /// a wrong password into a successful handover.
+    /// </summary>
+    private void RecordAcceptance(
+        User giver, User next, ShiftMoney drawer, long countedPaisa, bool accepted, string? reason)
+    {
+        try
+        {
+            _db.Tx(connection =>
+            {
+                // A refusal never opened a drawer, so there is no next shift to point at. The
+                // money stays exactly as it was offered: "what was this person shown when he said
+                // no" is the whole point of keeping the row. Only `accepted`/`next_shift_id` say
+                // that nothing moved.
+                WriteAcceptance(connection, giver, next, drawer, null, countedPaisa,
+                    accepted, reason, Clock.Now());
+                return true;
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The refused handover could not be written down.", exception);
+        }
+    }
+
+    /// <summary>
+    /// Roman point 1: the receiver looked at the money and pressed «I do not accept». The service
+    /// writes that down - the owner's rule is that a refusal must never silently vanish - and
+    /// touches nothing else: no shift is closed, no drawer is opened, no password is asked for.
+    ///
+    /// This is deliberately a separate entry point from <see cref="Handover"/>: a refusal is not a
+    /// failed handover, and it must be recordable even though no secret exists to check. The row
+    /// carries the same offer snapshot the box showed (`accepted = 0`, `next_shift_id` NULL), so the
+    /// shop can answer "who was offered this drawer and said no" months later.
+    /// </summary>
+    public ServiceResult<bool> DeclineHandover(User? user, User? next, string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+
+        if (user is null)
+        {
+            return ServiceResult<bool>.Fail("Sign in with an active account to work the drawer.");
+        }
+
+        if (next.Id == user.Id)
+        {
+            return ServiceResult<bool>.Fail("That is the same person.");
+        }
+
+        var snapshot = ReadDrawerForHandover(user, next);
+
+        if (!snapshot.Ok || snapshot.Value is null)
+        {
+            return ServiceResult<bool>.Fail(
+                snapshot.Error ?? "There is no open shift to hand over.");
+        }
+
+        // The giver's own count is not known here (nobody counted for a refusal), so the offer is
+        // recorded at the figure the box itself printed as "Expected in the drawer" - the only
+        // number both people saw.
+        var clean = string.IsNullOrWhiteSpace(reason) ? "The receiver did not accept the drawer." : reason!.Trim();
+
+        try
+        {
+            _db.Tx(connection =>
+            {
+                WriteAcceptance(connection, user, next, snapshot.Value, null,
+                    snapshot.Value.ExpectedPaisa, false, clean, Clock.Now());
+
+                // The same black box line as an acceptance, so "who was asked" is one search away
+                // whether the answer was yes or no.
+                _audit.RecordChange(connection, user, "Cash", "handover_refused", "shifts",
+                    snapshot.Value.Id.ToString(), null, new { To = next.Name.Trim(), Refused = true }, clean);
+
+                return true;
+            });
+
+            return ServiceResult<bool>.Success(true);
+        }
+        catch (ValidationException exception) { return ServiceResult<bool>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The refused handover could not be written down.", exception);
+            return ServiceResult<bool>.Fail("The refusal could not be written down. Nothing was changed.");
+        }
+    }
+
+    /// <summary>
+    /// One INSERT, used by both sides, so an acceptance and a refusal can never disagree about
+    /// which columns exist or what they mean. The money columns are the SAME on both sides - the
+    /// offer as it stood on the screen. What tells them apart is `accepted` and `next_shift_id`:
+    /// a refusal has no next shift because none was opened, not because no money was shown. Writing
+    /// zeros on a refusal would also break 048's own rule (difference = counted - expected) and the
+    /// row would be lost in the catch below - silently, which is the one thing the owner forbade.
+    /// </summary>
+    private void WriteAcceptance(
+        Microsoft.Data.Sqlite.SqliteConnection connection, User giver, User recipient,
+        ShiftMoney? drawer, int? nextShiftId, long countedPaisa, bool accepted, string? reason, string at)
+    {
+        var expected = drawer?.ExpectedPaisa ?? 0L;
+        var counted = countedPaisa;
+        var difference = counted - expected;
+
+        _db.Execute(connection, @"
+INSERT INTO shift_handover_acceptances(
+    taken_at, from_user_id, from_name, to_user_id, to_name, accepted,
+    opening_float_paisa, cash_sales_paisa, cash_collections_paisa, supplier_cash_in_paisa,
+    supplier_cash_out_paisa, cash_refunds_paisa, expenses_paisa, drawings_paisa,
+    expected_paisa, counted_paisa, difference_paisa, reason, opened_shift_id, next_shift_id)
+VALUES(@at, @fromId, @fromName, @toId, @toName, @accepted,
+    @float, @sales, @collections, @supplierIn, @supplierOut, @refunds, @expenses, @drawings,
+    @expected, @counted, @difference, @reason, @shiftId, @nextShiftId);",
+            new
+            {
+                at,
+                fromId = giver.Id,
+                fromName = (giver.Name ?? string.Empty).Trim(),
+                toId = recipient.Id,
+                toName = (recipient.Name ?? string.Empty).Trim(),
+                accepted = accepted ? 1 : 0,
+                @float = drawer?.OpeningFloatPaisa ?? 0L,
+                sales = drawer?.CashSalesPaisa ?? 0L,
+                collections = drawer?.CashCollectionsPaisa ?? 0L,
+                supplierIn = drawer?.SupplierCashInPaisa ?? 0L,
+                supplierOut = drawer?.SupplierCashOutPaisa ?? 0L,
+                refunds = drawer?.CashRefundsPaisa ?? 0L,
+                expenses = drawer?.ExpensesPaisa ?? 0L,
+                drawings = drawer?.DrawingsPaisa ?? 0L,
+                expected,
+                counted,
+                difference,
+                reason = string.IsNullOrWhiteSpace(reason) ? null : reason!.Trim(),
+                shiftId = drawer?.Id,
+                nextShiftId
+            });
+    }
+
+    /// <summary>The last answers for one person, newest first - for the Shift page and the tests.</summary>
+    public ServiceResult<List<ShiftHandoverAcceptance>> AcceptanceHistory(User? user, int days = 30, int limit = 20)
+    {
+        if (days < 1 || days > 3650)
+        {
+            return ServiceResult<List<ShiftHandoverAcceptance>>.Fail("Choose a window between 1 and 3650 days.");
+        }
+
+        if (limit < 1 || limit > 200)
+        {
+            return ServiceResult<List<ShiftHandoverAcceptance>>.Fail("Choose between 1 and 200 rows.");
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+            var reader = RequireCash(connection, user);
+            if (!reader.CanManage)
+            {
+                return ServiceResult<List<ShiftHandoverAcceptance>>.Fail(
+                    "Only the owner or a manager can see who accepted the drawer.");
+            }
+
+            var rows = _db.Query<ShiftHandoverAcceptance>(connection, @"
+SELECT taken_at AS takenAt, from_user_id AS fromUserId, from_name AS fromName,
+       to_user_id AS toUserId, to_name AS toName, accepted AS accepted,
+       opening_float_paisa AS openingFloatPaisa, cash_sales_paisa AS cashSalesPaisa,
+       cash_collections_paisa AS cashCollectionsPaisa, supplier_cash_in_paisa AS supplierCashInPaisa,
+       supplier_cash_out_paisa AS supplierCashOutPaisa, cash_refunds_paisa AS cashRefundsPaisa,
+       expenses_paisa AS expensesPaisa, drawings_paisa AS drawingsPaisa,
+       expected_paisa AS expectedPaisa, counted_paisa AS countedPaisa,
+       difference_paisa AS differencePaisa, reason AS reason,
+       opened_shift_id AS openedShiftId, next_shift_id AS nextShiftId
+FROM shift_handover_acceptances
+WHERE taken_at >= @from
+ORDER BY id DESC
+LIMIT @limit;", new { from = Clock.DateDaysAgo(days), limit });
+
+            return ServiceResult<List<ShiftHandoverAcceptance>>.Success(rows);
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<List<ShiftHandoverAcceptance>>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The handover answers could not be read.", exception);
+            return ServiceResult<List<ShiftHandoverAcceptance>>.Fail(
+                "The handover answers could not be read. Refresh or sign in again.");
+        }
+    }
+
+    /// <summary>Only the two hashes, for the "did the account change under us" compare.</summary>
+    internal sealed class SecretRow
+    {
+        public string? PasswordHash { get; set; }
+
+        public string? PinHash { get; set; }
     }
 
     private static bool HasDifferenceReason(string? note) =>

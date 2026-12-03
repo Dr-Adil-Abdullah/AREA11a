@@ -48,7 +48,7 @@ public sealed class MigrationTests
                      "provisional_returns", "provisional_return_allocations", "supplier_returns", "stock_takes", "audit_logs",
                      "alert_dismissals", "user_permissions", "photos", "units", "product_category_tags",
                      "form_field_definitions", "document_drafts", "generic_formulas", "brands", "shift_discrepancies",
-                     "_migrations"
+                     "shift_handover_acceptances", "_migrations"
                  })
         {
             var exists = Convert.ToInt64(test.Database.Scalar(connection,
