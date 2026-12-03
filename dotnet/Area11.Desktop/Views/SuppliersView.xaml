@@ -18,8 +18,18 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
-            <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- B1: the owner's words - "entering the suppliers page, an add-new-supplier button
+                     must be there". Big, first in reading order, and hidden (not disabled) for a
+                     cashier, because only the owner/manager may create one. -->
+                <Button Content="+  Add supplier" FontSize="15" FontWeight="SemiBold" Padding="18,8"
+                        Style="{StaticResource PrimaryButton}"
+                        Command="{Binding BeginAddSupplierCommand}"
+                        Visibility="{Binding CanAddSupplier, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Create a new supplier - name, agency and phone. Nothing is owed until the first purchase." />
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                        VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
+            </StackPanel>
         </DockPanel>
 
         <Grid Grid.Row="1">
@@ -43,10 +53,16 @@
                     <TextBox Grid.Row="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="Name, agency or phone" />
 
-                    <DockPanel Grid.Row="1" Margin="0,8,0,8">
+                    <StackPanel Grid.Row="1" Margin="0,8,0,8">
+                        <Button Content="+  Add supplier" FontSize="14" FontWeight="SemiBold" Padding="0,7"
+                                HorizontalContentAlignment="Center"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
+                                Command="{Binding BeginAddSupplierCommand}"
+                                Visibility="{Binding CanAddSupplier, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Not in the list yet? Create the supplier here." />
                         <CheckBox Content="Only with money to pay" IsChecked="{Binding OnlyOwing, Mode=TwoWay}"
                                   VerticalAlignment="Center" />
-                    </DockPanel>
+                    </StackPanel>
 
                     <ListBox x:Name="SuppliersList" Grid.Row="2" ItemsSource="{Binding Suppliers}"
                              SelectedItem="{Binding Selected, Mode=TwoWay}" SelectionMode="Extended"
@@ -72,7 +88,65 @@
 
             <!-- ================================ one supplier ================================ -->
             <Grid Grid.Column="2">
-                <Grid Visibility="{Binding HasSupplier, Converter={StaticResource BoolToVis}}">
+                <!-- B1: the new-supplier card. Shown while the big button is open; the account panel
+                     below steps aside so the two forms can never be read as one. Every rule stays in
+                     PartnerService.CreateSupplier - this card only collects the three fields. -->
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        Visibility="{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="New supplier" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Text="Nothing is owed until the first purchase. The same form the Purchases page uses."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                        <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+                        <TextBox Text="{Binding NewSupplierName, UpdateSourceTrigger=PropertyChanged}" FontSize="14" />
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Phone" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding NewSupplierPhone, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Agency (optional)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding NewSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <views:CustomFieldsEditorView DataContext="{Binding NewSupplierEditor}" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                            <Button Content="Add supplier" FontSize="14" Padding="16,7"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding SaveNewSupplierCommand}" />
+                            <Button Content="Cancel" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Command="{Binding CancelAddSupplierCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- The account is shown only with a picked supplier AND no creation in progress:
+                     both panels share this cell, and a save form must never be painted under an
+                     account that still lists the previous supplier's money. -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasSupplier}" Value="True" />
+                                        <Condition Binding="{Binding IsAddingSupplier}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -225,16 +299,30 @@
                                 <DataTrigger Binding="{Binding HasSupplier}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding IsAddingSupplier}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <TextBlock Text="Pick a supplier on the left to see the account."
-                               TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="Pick a supplier on the left to see the account." />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAddingSupplier}" Value="True">
+                                        <Setter Property="Text" Value="Filling the new supplier on the left? The account appears once it is added." />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Border>
             </Grid>
 
             <!-- ============================== send goods back ============================== -->
-            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding CanWorkOnSupplier, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
                         <StackPanel>

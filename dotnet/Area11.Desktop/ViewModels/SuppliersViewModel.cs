@@ -47,6 +47,11 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _lineNote = string.Empty;
     private string _srNote = string.Empty;
     private bool _onlyOwing;
+    private bool _isAddingSupplier;
+    private string _newSupplierName = string.Empty;
+    private string _newSupplierPhone = string.Empty;
+    private string _newSupplierAgency = string.Empty;
+    private readonly PostingAttemptGuard _newSupplierSave = new();
     private bool _cashReceived;
     private bool _hasSupplier;
     private bool _booksMatch = true;
@@ -98,6 +103,14 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         ClearTrayCommand = new RelayCommand(ClearTray);
         PostReturnCommand = new RelayCommand(PostReturn);
         AddExpiredCommand = new RelayCommand(AddExpired);
+
+        // B1 (owner, 2026-12-02): creating a supplier lived only inside the dense Purchase row, so a
+        // person entering the Suppliers page found no "add" at all. The same form now lives here, and
+        // the rule stays where it already was: PartnerService.CreateSupplier decides who may create.
+        BeginAddSupplierCommand = new RelayCommand(BeginAddSupplier);
+        SaveNewSupplierCommand = new RelayCommand(SaveNewSupplier);
+        CancelAddSupplierCommand = new RelayCommand(CancelAddSupplier);
+        NewSupplierEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
 
         Load();
     }
@@ -155,6 +168,16 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     public RelayCommand PostReturnCommand { get; }
 
     public RelayCommand AddExpiredCommand { get; }
+
+    /// <summary>The big "+ Add supplier" door on the suppliers page (B1).</summary>
+    public RelayCommand BeginAddSupplierCommand { get; }
+
+    public RelayCommand SaveNewSupplierCommand { get; }
+
+    public RelayCommand CancelAddSupplierCommand { get; }
+
+    /// <summary>Owner-made extra questions for the new supplier; the same editor Purchases uses.</summary>
+    public CustomFieldsEditorViewModel NewSupplierEditor { get; }
 
     public bool CanWork => _accessAllowed;
 
@@ -296,6 +319,51 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     {
         get => _selectedTrayRow;
         set => SetProperty(ref _selectedTrayRow, value);
+    }
+
+    /// <summary>
+    /// A supplier can only be created by the owner or a manager (PartnerService.CreateSupplier says
+    /// so in one place). The button is therefore hidden - not merely disabled - for everyone else,
+    /// so no cashier is told "no" by a form that was never theirs to use.
+    /// </summary>
+    public bool CanAddSupplier => _user.CanManage && CanWork;
+
+    /// <summary>True while the new-supplier card is on the page; the account panel steps aside.</summary>
+    public bool IsAddingSupplier
+    {
+        get => _isAddingSupplier;
+        private set
+        {
+            if (SetProperty(ref _isAddingSupplier, value))
+            {
+                OnPropertyChanged(nameof(CanOpenAddForm));
+                OnPropertyChanged(nameof(CanWorkOnSupplier));
+            }
+        }
+    }
+
+    /// <summary>The list can open the form only when it is not already open.</summary>
+    public bool CanOpenAddForm => CanAddSupplier && !IsAddingSupplier;
+
+    /// <summary>Pay/return/statement all sit on a supplier - never on the empty add-form page.</summary>
+    public bool CanWorkOnSupplier => CanWork && !IsAddingSupplier;
+
+    public string NewSupplierName
+    {
+        get => _newSupplierName;
+        set => SetProperty(ref _newSupplierName, value);
+    }
+
+    public string NewSupplierPhone
+    {
+        get => _newSupplierPhone;
+        set => SetProperty(ref _newSupplierPhone, value);
+    }
+
+    public string NewSupplierAgency
+    {
+        get => _newSupplierAgency;
+        set => SetProperty(ref _newSupplierAgency, value);
     }
 
     public bool HasSupplier
@@ -988,6 +1056,106 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         if (!wasAllowed) Load();
     }
 
+    // ---------------------------- adding a supplier (B1) ----------------------------
+
+    private void BeginAddSupplier()
+    {
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("Verify the previous supplier creation before reopening this form. Do not add it again.", true);
+            return;
+        }
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+
+        NewSupplierEditor.LoadNew();
+        NewSupplierName = string.Empty;
+        NewSupplierPhone = string.Empty;
+        NewSupplierAgency = string.Empty;
+        IsAddingSupplier = true;
+        SetStatus("Type the name (agency and phone if they give them) and press Add supplier.", false);
+    }
+
+    private void CancelAddSupplier()
+    {
+        IsAddingSupplier = false;
+        SetStatus(_newSupplierSave.Ready
+            ? "No supplier was added."
+            : "The previous supplier save needs verification. Cancel did not undo it; do not add it again.",
+            !_newSupplierSave.Ready);
+    }
+
+    private void SaveNewSupplier()
+    {
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+        if (!IsAddingSupplier)
+        {
+            SetStatus("Open the new supplier form first.", true);
+            return;
+        }
+        if (!NewSupplierEditor.LoadedSuccessfully)
+        {
+            SetStatus("Supplier extra fields could not be loaded. Reopen the form.", true);
+            return;
+        }
+        if (!_newSupplierSave.TryBegin())
+        {
+            SetStatus("Verify the previous supplier creation before reopening this page. Do not add it again.", true);
+            return;
+        }
+
+        try
+        {
+            var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
+                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave());
+            if (!result.Ok)
+            {
+                _newSupplierSave.ObserveFailure(result);
+                SetStatus(result.Error ?? "The supplier save outcome is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+
+            _newSupplierSave.AcknowledgeCommit();
+            var newId = result.Value;
+            IsAddingSupplier = false;
+            NewSupplierName = NewSupplierPhone = NewSupplierAgency = string.Empty;
+            NewSupplierEditor.LoadNew();
+
+            // The new supplier must be visible even if a filter was on, or the owner reads success and
+            // cannot find them. The search is cleared on purpose; "only owing" is left as he set it.
+            SearchText = string.Empty;
+            Load();
+            Selected = Suppliers.FirstOrDefault(row => row.Id == newId);
+
+            if (Selected?.Id != newId)
+            {
+                SetStatus("SAVED. Supplier #" + newId + " was created, but could not be selected. Verify the list before reopening this page; do not add it again.", true);
+                return;
+            }
+
+            _onChanged?.Invoke();
+            SetStatus("Added: " + NameText + ". Nothing is owed yet.", false);
+            _newSupplierSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _newSupplierSave.ObserveException();
+            _services.Log.Error("Supplier creation from the Suppliers page did not finish its UI flow.", exception);
+            SetStatus(_newSupplierSave.WasAcknowledged
+                ? "SAVED. The supplier was created, but the page did not finish. Verify the list before reopening this page; do not add it again."
+                : "Supplier save outcome is unconfirmed. Verify records and gallery before reopening this page; do not add it again.", true);
+        }
+    }
+
     private bool UpdateAccess()
     {
         var access = _services.SupplierLedger.CheckReadAccess(_user);
@@ -1012,7 +1180,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private void SetAccessAllowed(bool allowed)
     {
         if (SetProperty(ref _accessAllowed, allowed, nameof(CanWork)))
+        {
             OnPropertyChanged(nameof(IsNotAllowed));
+            OnPropertyChanged(nameof(CanAddSupplier));
+            OnPropertyChanged(nameof(CanOpenAddForm));
+            OnPropertyChanged(nameof(CanWorkOnSupplier));
+        }
     }
 
     private void MaskDirectCosts()

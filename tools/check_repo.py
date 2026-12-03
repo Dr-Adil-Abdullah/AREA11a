@@ -11411,6 +11411,75 @@ def check_no_element_percent_length() -> None:
 
 
 
+def check_add_supplier_and_customer_buttons() -> None:
+    """The owner's B1/B2, pinned so a later tidy-up cannot hide the two doors again.
+
+    Why source contracts: the first failure was not a broken save - it was that a person entering
+    Suppliers saw no "add" at all, because the only creation form lived inside a dense Purchase row.
+    A test cannot see a button that is missing, so the gate insists on the button, the form it
+    opens, the permission that hides it, and the service that decides the rule.
+    """
+    svm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    sview = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    cview = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+
+    # B1 - the button, on the suppliers page, big and bound to its own command.
+    for needle, why in (
+        ('Content="+  Add supplier"', "the suppliers page has no big Add supplier button"),
+        ("Command=\"{Binding BeginAddSupplierCommand}\"", "the Add supplier button is not wired"),
+    ):
+        if needle not in sview:
+            fail("B1: " + why)
+
+    if sview.count('Content="+  Add supplier"') < 2:
+        fail("B1: the suppliers page should offer the door at the top AND above the list")
+
+    # The form collects exactly the three fields the service takes, and can be cancelled.
+    for needle, why in (
+        ("NewSupplierName", "the form has no name field"),
+        ("NewSupplierPhone", "the form has no phone field"),
+        ("NewSupplierAgency", "the form has no agency field"),
+        ('Command="{Binding SaveNewSupplierCommand}"', "the form cannot be saved"),
+        ('Command="{Binding CancelAddSupplierCommand}"', "the form cannot be cancelled"),
+        ("IsAddingSupplier", "the form has no open/closed state"),
+    ):
+        if needle not in sview:
+            fail("B1: " + why)
+
+    # The rule stays in Core; the page only asks.
+    for needle, why in (
+        ("_services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency",
+         "the save no longer calls the one supplier-creation rule"),
+        ("public bool CanAddSupplier => _user.CanManage && CanWork;",
+         "the add door is no longer restricted to the owner/manager (and current access)"),
+    ):
+        if needle not in svm:
+            fail("B1: " + why)
+
+    if "if (!actor.CanManage)" not in partner.split("CreateSupplier", 1)[-1][:400]:
+        fail("B1: PartnerService.CreateSupplier no longer refuses non-managers itself")
+
+    # A creation must never be attempted twice by one click (the same guard the other forms use).
+    for needle in ("_newSupplierSave.TryBegin()", "_newSupplierSave.ObserveFailure(result)",
+                   "_newSupplierSave.AcknowledgeCommit()", "_newSupplierSave.CompleteReset()"):
+        if needle not in svm:
+            fail("B1: the new-supplier save lost its posting guard (" + needle + ")")
+
+    # B2 - the customer door must be visibly larger, at the heading as well as in the list.
+    if 'Content="+  New customer" FontSize="15"' not in cview:
+        fail("B2: the khata heading lost its large New customer button")
+    if cview.count('Content="+  New customer"') < 2:
+        fail("B2: the small list button was not enlarged alongside the heading door")
+    if 'Content="+ New" FontSize="11"' in cview:
+        fail("B2: the old tiny '+ New' is back")
+
+    REPORT.append("Part B1/B2 - supplier and customer doors: big Add supplier at the top and above "
+                  "the supplier list (owner/manager only, posting guard, the one Core rule), a form "
+                  "for name/phone/agency, and a large New customer at the khata heading as well as in "
+                  "the list; source contracts, WPF/typing acceptance separate")
+
+
 def check_pos_original_price_part_a() -> None:
     """The owner's part A: "Original Rs" is the SAVED rate × quantity, never the typed one.
 
@@ -11762,6 +11831,7 @@ def main() -> int:
     check_guide_approved_part2()
     check_alert_point2_corrections()
     check_pos_original_price_part_a()
+    check_add_supplier_and_customer_buttons()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()

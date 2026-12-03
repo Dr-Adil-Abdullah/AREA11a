@@ -18,8 +18,17 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
-            <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- B2: the owner's words - "the New is usable but make it bigger, at the khata
+                     heading, so a newcomer sees it at once". Primary, large, first in reading order. -->
+                <Button Content="+  New customer" FontSize="15" FontWeight="SemiBold" Padding="18,8"
+                        Style="{StaticResource PrimaryButton}"
+                        Command="{Binding AddNewCommand}"
+                        IsEnabled="{Binding CanOpenAddForm}"
+                        ToolTip="Add a customer who is not in the book yet" />
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                        VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
+            </StackPanel>
         </DockPanel>
 
         <Grid Grid.Row="1">
@@ -44,7 +53,8 @@
                     <DockPanel Grid.Row="1" Margin="0,8,0,8">
                         <!-- The form the owner asked for (D-50): adding a customer needed one button
                              and one card, and every rule stays in PartnerService. -->
-                        <Button DockPanel.Dock="Right" Content="+ New" FontSize="11" Padding="9,4"
+                        <Button DockPanel.Dock="Right" Content="+  New customer" FontSize="14"
+                                FontWeight="SemiBold" Padding="14,6"
                                 Style="{StaticResource PrimaryButton}"
                                 Command="{Binding AddNewCommand}"
                                 IsEnabled="{Binding CanOpenAddForm}"
