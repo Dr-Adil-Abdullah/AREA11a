@@ -40,7 +40,7 @@ public sealed class CatalogWindowViewModel : ObservableObject
 
     // ---------------- point B: this company's own reps and doctors, inside its tab ----------------
     private CompanyRepRow? _selectedCompanySheetRep;
-    private CompanyRepRow? _selectedCompanySheetDoctor;
+    private CompanyDoctorRow? _selectedCompanySheetDoctor;
     private string _newCompanyRepName = string.Empty;
     private string _newCompanyRepPhone = string.Empty;
     private VisitDayOption? _newCompanyRepDay;
@@ -641,6 +641,7 @@ public sealed class CatalogWindowViewModel : ObservableObject
     /// </summary>
     private void LoadCompanySheet()
     {
+        var previousRepId = _selectedCompanySheetRep?.Id;
         CompanySheetReps.Clear();
         CompanySheetDoctors.Clear();
         DoctorOptions.Clear();
@@ -705,6 +706,13 @@ public sealed class CatalogWindowViewModel : ObservableObject
         }
 
         _doctorsLoaded = true;
+        // A save or a take-off reloads the same company; the owner's row stays picked where it can.
+        if (previousRepId is int keepId)
+        {
+            _selectedCompanySheetRep = CompanySheetReps.FirstOrDefault(row => row.Id == keepId);
+            OnPropertyChanged(nameof(SelectedCompanySheetRep));
+        }
+
         _selectedDoctorToAdd = DoctorOptions.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedDoctorToAdd));
         OnPropertyChanged(nameof(HasNoDoctorOptions));
