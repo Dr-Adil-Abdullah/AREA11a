@@ -56,10 +56,33 @@
                 <Button Grid.Column="5" Content="Add supplier" Style="{StaticResource GhostButton}"
                         VerticalAlignment="Bottom" Margin="8,0,0,0" Command="{Binding AddSupplierCommand}" />
             </Grid>
-            <Expander Header="New supplier agency and extra fields" Margin="0,8,0,0">
+            <Expander Header="New supplier agency, city and extra fields" Margin="0,8,0,0">
                 <StackPanel>
                     <TextBlock Text="Agency" Style="{StaticResource FieldLabel}" />
                     <TextBox Text="{Binding NewSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <!-- ===== owner's point F: the city comes from the same list as the Suppliers page ===== -->
+                    <TextBlock Text="City (place)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" ItemsSource="{Binding SupplierPlaces}"
+                                  SelectedItem="{Binding NewSupplierPlace, Mode=TwoWay}"
+                                  DisplayMemberPath="Name"
+                                  ToolTip="A city already in the list is picked here - never typed a second time." />
+                        <TextBox Grid.Column="1" Width="150" Margin="8,0,0,0"
+                                 Text="{Binding NewSupplierPlaceText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Not in the list? Type it here and press Add." />
+                        <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                Command="{Binding AddSupplierPlaceCommand}"
+                                ToolTip="Reuse the old name if it exists, otherwise add it." />
+                    </Grid>
+                    <TextBlock Text="{Binding NewSupplierPlaceStatus}" TextWrapping="Wrap" FontSize="11.5"
+                               Foreground="{StaticResource BrandEmphasisBrush}" Margin="0,2,0,0" />
+
                     <views:CustomFieldsEditorView DataContext="{Binding NewSupplierEditor}" />
                 </StackPanel>
             </Expander>

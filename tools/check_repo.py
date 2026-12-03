@@ -11689,6 +11689,77 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the list; source contracts, WPF/typing acceptance separate")
 
 
+def check_supplier_city_point_f() -> None:
+    """The owner's point F (2026-12-03): the supplier city list is populated, shared by both pages,
+    and an old name is picked, never retyped.
+
+    A test proves the data behaviour; this gate proves the wiring that no test can see - that BOTH
+    pages that create a supplier offer the city, that they use the one Core rule, and that the
+    starter rows cannot resurrect a city the owner put away.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/046_starter_cities.sql"
+    if not migration.exists():
+        fail("Point F: migration 046 (the owner's own starter cities) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for city in ("Sargodha", "Faisalabad", "Lahore", "Kot Momin"):
+        if city not in sql:
+            fail("Point F: the owner's city '" + city + "' is not in the starter list")
+    # Look at STATEMENTS, not prose: the file's comments explain why INSERT OR IGNORE was avoided,
+    # so a plain substring search would fail on its own documentation.
+    statements = [line.strip().upper() for line in sql.splitlines()
+                  if line.strip().upper().startswith("INSERT")]
+    if any(line.startswith(("INSERT OR IGNORE", "INSERT OR REPLACE")) for line in statements):
+        fail("Point F: the starter rows must use WHERE NOT EXISTS, or they would bring a put-away city back")
+    if sql.count("WHERE NOT EXISTS") < 4:
+        fail("Point F: a starter city is not guarded against re-running the migration")
+
+    # Both pages that create a supplier must offer the city and use the one place rule.
+    pages = (
+        ("Area11.Desktop/ViewModels/SuppliersViewModel.cs",
+         "Area11.Desktop/Views/SuppliersView.xaml", "NewSupplierPlaces", "AddSupplierPlaceCommand"),
+        ("Area11.Desktop/ViewModels/PurchasesViewModel.cs",
+         "Area11.Desktop/Views/PurchasesView.xaml", "SupplierPlaces", "AddSupplierPlaceCommand"),
+    )
+    for vm_path, view_path, collection, command in pages:
+        vm = (DOTNET / vm_path).read_text(encoding="utf-8-sig")
+        view = (DOTNET / view_path).read_text(encoding="utf-8-sig")
+        if "_services.Places.Ensure(_user, PlaceKind.Supplier," not in vm:
+            fail("Point F: " + vm_path + " adds a city without the one Core rule")
+        if "_services.Places.List(PlaceKind.Supplier)" not in vm:
+            fail("Point F: " + vm_path + " does not fill its cities from the shared list")
+        if collection not in view:
+            fail("Point F: " + view_path + " has no city dropdown")
+        if command not in view:
+            fail("Point F: " + view_path + " cannot add a city on the spot")
+        if "PlaceKind.Customer" in vm:
+            fail("Point F: a customer area leaked into " + vm_path)
+
+    # The purchase page must actually SEND the city it collected.
+    purchases = (DOTNET / "Area11.Desktop/ViewModels/PurchasesViewModel.cs").read_text(encoding="utf-8-sig")
+    if "placeId: NewSupplierPlace?.Id" not in purchases:
+        fail("Point F: the purchase page collects a city and never saves it")
+
+    # «پرانا نام منتخب»: the purchase page says so in the owner's words when it reuses a name.
+    if "پرانا نام منتخب" not in purchases:
+        fail("Point F: a reused city name is not announced in the owner's own words")
+
+    tests = (DOTNET / "Area11.Tests/SupplierCityPointFTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("TheOwnersOwnCitiesAreAlreadyInTheList",
+                 "TheStarterCitiesAreSupplierCitiesOnlyAndNeverCustomerAreas",
+                 "PickingAnOldNameReusesThatRowInsteadOfAddingASecondOne",
+                 "ASupplierCreatedOnThePurchasePageCarriesTheCityItWasGiven",
+                 "APutAwayStarterCityIsNeverBroughtBackByTheDatabase",
+                 "TheCityListIsAlphabeticalSoALongListStaysReadable"):
+        if fact not in tests:
+            fail("Point F: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point F - the owner's own cities (Sargodha, Faisalabad, Lahore, Kot Momin and the "
+                  "shop's town) are seeded once and never resurrect a put-away name; supplier cities "
+                  "are supplier-only; both the Suppliers page AND the purchase page create a supplier "
+                  "with a city, reuse an old name («پرانا نام منتخب») instead of retyping it, and "
+                  "never offer a customer area; 6 Core facts")
+
+
 def check_supplier_edit_point_e() -> None:
     """The owner's point E (2026-12-03): a supplier has a city, a limit, a note - and can be fixed.
 
@@ -12480,6 +12551,7 @@ def main() -> int:
     check_one_new_button_point_c()
     check_customer_place_point_d()
     check_supplier_edit_point_e()
+    check_supplier_city_point_f()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

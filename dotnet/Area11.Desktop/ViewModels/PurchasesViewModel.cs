@@ -30,6 +30,9 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _newSupplierName = string.Empty;
     private string _newSupplierPhone = string.Empty;
     private string _newSupplierAgency = string.Empty;
+    private string _newSupplierPlaceText = string.Empty;
+    private string _newSupplierPlaceStatus = string.Empty;
+    private Place? _newSupplierPlace;
     private string _productSearch = string.Empty;
     private Product? _selectedProduct;
     private string _unit = "box";
@@ -67,6 +70,7 @@ public sealed class PurchasesViewModel : ObservableObject
         PrintWindowsCommand = new RelayCommand(PrintWindows);
         WhatsAppCommand = new RelayCommand(SendLastOnWhatsApp);
         AddSupplierCommand = new RelayCommand(AddSupplier);
+        AddSupplierPlaceCommand = new RelayCommand(AddNewSupplierPlace);
         RefreshCommand = new RelayCommand(LoadLookups);
 
         foreach (var month in Area11.Core.Utils.Expiry.MonthOptions()) ExpiryMonths.Add(month);
@@ -110,6 +114,72 @@ public sealed class PurchasesViewModel : ObservableObject
     public bool CanSendLastOnWhatsApp => _lastPurchaseId > 0;
 
     public RelayCommand AddSupplierCommand { get; }
+
+    public RelayCommand AddSupplierPlaceCommand { get; }
+
+    // ------------- owner's point F: the supplier's city on the purchase page too -------------
+
+    /// <summary>
+    /// The cities offered here. This page creates suppliers as well (the counter cannot always wait
+    /// for the Suppliers page), so a supplier born here must be able to carry a city - otherwise the
+    /// owner's "the city comes from a list" would be true on one page and false on the other.
+    /// </summary>
+    public ObservableCollection<Place> SupplierPlaces { get; } = new();
+
+    public Place? NewSupplierPlace
+    {
+        get => _newSupplierPlace;
+        set => SetProperty(ref _newSupplierPlace, value);
+    }
+
+    public string NewSupplierPlaceText
+    {
+        get => _newSupplierPlaceText;
+        set => SetProperty(ref _newSupplierPlaceText, value);
+    }
+
+    /// <summary>What the Add button said - the owner's «پرانا نام منتخب» answer, never silent.</summary>
+    public string NewSupplierPlaceStatus
+    {
+        get => _newSupplierPlaceStatus;
+        private set => SetProperty(ref _newSupplierPlaceStatus, value);
+    }
+
+    /// <summary>
+    /// Adds the typed city to the shared list and chooses it. A name that already exists - as a
+    /// supplier city or as a customer area - is REUSED; the message says which, because the owner's
+    /// whole point was "pick the old name instead of typing a second spelling".
+    /// </summary>
+    private void AddNewSupplierPlace()
+    {
+        var typed = NewSupplierPlaceText;
+        var existing = SupplierPlaces.FirstOrDefault(row =>
+            string.Equals(PlaceService.CleanName(row.Name), PlaceService.CleanName(typed), StringComparison.OrdinalIgnoreCase));
+
+        var result = _services.Places.Ensure(_user, PlaceKind.Supplier, typed);
+        if (!result.Ok || result.Value is null)
+        {
+            NewSupplierPlaceStatus = result.Error ?? "That city could not be saved.";
+            return;
+        }
+
+        ReloadSupplierPlaces();
+        NewSupplierPlace = SupplierPlaces.FirstOrDefault(row => row.Id == result.Value.Id);
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = existing is not null
+            ? "پرانا نام منتخب: " + result.Value.Name + " - chosen for this supplier."
+            : "Saved: " + result.Value.Name + " - chosen for this supplier.";
+    }
+
+    private void ReloadSupplierPlaces()
+    {
+        var keep = NewSupplierPlace?.Id;
+        SupplierPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Supplier);
+        if (list.Ok && list.Value is not null)
+            foreach (var place in list.Value) SupplierPlaces.Add(place);
+        if (keep is > 0) NewSupplierPlace = SupplierPlaces.FirstOrDefault(row => row.Id == keep);
+    }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -396,6 +466,8 @@ public sealed class PurchasesViewModel : ObservableObject
     {
         _lastLookupsSucceeded = false;
         if (!RefreshEntryAccess()) return;
+        // Point F: the city dropdown is filled from the shared list beside the suppliers.
+        ReloadSupplierPlaces();
         var suppliers = _services.Partners.GetSuppliers(_user);
         Suppliers.Clear();
         if (!suppliers.Ok || suppliers.Value is null)
@@ -478,7 +550,8 @@ public sealed class PurchasesViewModel : ObservableObject
         try
         {
             var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
-                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave());
+                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
+                placeId: NewSupplierPlace?.Id);
             if (!result.Ok)
             {
                 _newSupplierSave.ObserveFailure(result);
@@ -489,6 +562,9 @@ public sealed class PurchasesViewModel : ObservableObject
             NewSupplierName = string.Empty;
             NewSupplierPhone = string.Empty;
             NewSupplierAgency = string.Empty;
+            NewSupplierPlace = null;
+            NewSupplierPlaceText = string.Empty;
+            NewSupplierPlaceStatus = string.Empty;
             NewSupplierEditor.LoadNew();
             LoadLookups();
             SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
