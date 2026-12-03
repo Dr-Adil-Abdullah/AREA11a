@@ -30,6 +30,14 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         "Customers",
         searched: SearchText.Trim().Length > 0);
 
+    /// <summary>
+    /// Point C (owner, 2026-12-03): the second New door - the one inside the list box - is shown
+    /// only while the list is genuinely empty. A search that finds nothing is NOT an empty shop,
+    /// so it does not bring the door back. Recomputed from the list, never a stored flag.
+    /// </summary>
+    public bool ShowEmptyListDoor =>
+        OneNewButton.OnlyWhenNothingMatches(Customers.Count, SearchText.Trim().Length > 0 || OnlyCredit);
+
     private readonly PostingAttemptGuard _newRecordSave = new();
     private readonly PostingAttemptGuard _editRecordSave = new();
     private readonly AppServices _services;
@@ -184,7 +192,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public string SearchText
     {
         get => _searchText;
-        set => SetProperty(ref _searchText, value);
+        set
+        {
+            // Point C: typing narrows the list, so an empty answer is "nothing matches" and the
+            // second New door must not appear as if the shop were new.
+            if (SetProperty(ref _searchText, value)) OnPropertyChanged(nameof(ShowEmptyListDoor));
+        }
     }
 
     public bool OnlyCredit
@@ -502,6 +515,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
         _lastCustomerLoadSucceeded = true;
         Selected = Customers.FirstOrDefault(row => row.Id == keep) ?? Customers.FirstOrDefault();
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
 
         if (Customers.Count == 0)
         {

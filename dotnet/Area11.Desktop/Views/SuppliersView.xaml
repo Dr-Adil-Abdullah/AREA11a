@@ -18,17 +18,19 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
+            <!-- Point C (owner, 2026-12-03): ONE Add door, at the far end of the row, Refresh
+                 immediately on its left. Written last here because this horizontal row is laid out
+                 right-to-left, so the last child is the rightmost button. Still hidden (not
+                 disabled) for a cashier, because only the owner/manager may create one. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- B1: the owner's words - "entering the suppliers page, an add-new-supplier button
-                     must be there". Big, first in reading order, and hidden (not disabled) for a
-                     cashier, because only the owner/manager may create one. -->
-                <Button Content="+  Add supplier" FontSize="15" FontWeight="SemiBold" Padding="18,8"
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                        Command="{Binding RefreshCommand}" />
+                <Button x:Name="AddSupplierButton" Content="+  Add supplier" FontSize="15" FontWeight="SemiBold"
+                        Padding="18,8" Margin="8,0,0,0"
                         Style="{StaticResource PrimaryButton}"
                         Command="{Binding BeginAddSupplierCommand}"
                         Visibility="{Binding CanAddSupplier, Converter={StaticResource BoolToVis}}"
                         ToolTip="Create a new supplier - name, agency and phone. Nothing is owed until the first purchase." />
-                <Button Content="Refresh" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                        VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
             </StackPanel>
         </DockPanel>
 
@@ -54,11 +56,13 @@
                              ToolTip="Name, agency or phone" />
 
                     <StackPanel Grid.Row="1" Margin="0,8,0,8">
+                        <!-- Point C: the second door is for an EMPTY list only, where a newcomer has
+                             nothing else to press; it goes away as soon as one row loads. -->
                         <Button Content="+  Add supplier" FontSize="14" FontWeight="SemiBold" Padding="0,7"
                                 HorizontalContentAlignment="Center"
                                 Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
                                 Command="{Binding BeginAddSupplierCommand}"
-                                Visibility="{Binding CanAddSupplier, Converter={StaticResource BoolToVis}}"
+                                Visibility="{Binding ShowEmptyListDoor, Converter={StaticResource BoolToVis}}"
                                 ToolTip="Not in the list yet? Create the supplier here." />
                         <CheckBox Content="Only with money to pay" IsChecked="{Binding OnlyOwing, Mode=TwoWay}"
                                   VerticalAlignment="Center" />

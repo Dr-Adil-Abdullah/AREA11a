@@ -18,16 +18,18 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
+            <!-- Point C (owner, 2026-12-03): ONE New door, at the far end of the row, with Refresh
+                 immediately on its left. In this right-to-left window the last child of a horizontal
+                 row is the rightmost button, so New is written last on purpose. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- B2: the owner's words - "the New is usable but make it bigger, at the khata
-                     heading, so a newcomer sees it at once". Primary, large, first in reading order. -->
-                <Button Content="+  New customer" FontSize="15" FontWeight="SemiBold" Padding="18,8"
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                        Command="{Binding RefreshCommand}" />
+                <Button x:Name="NewCustomerButton" Content="+  New customer" FontSize="15" FontWeight="SemiBold"
+                        Padding="18,8" Margin="8,0,0,0"
                         Style="{StaticResource PrimaryButton}"
                         Command="{Binding AddNewCommand}"
                         IsEnabled="{Binding CanOpenAddForm}"
                         ToolTip="Add a customer who is not in the book yet" />
-                <Button Content="Refresh" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                        VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
             </StackPanel>
         </DockPanel>
 
@@ -53,11 +55,14 @@
                     <DockPanel Grid.Row="1" Margin="0,8,0,8">
                         <!-- The form the owner asked for (D-50): adding a customer needed one button
                              and one card, and every rule stays in PartnerService. -->
+                        <!-- Point C: the second door lives only on an empty list, where a newcomer
+                             has nothing else to press. It vanishes as soon as one row loads. -->
                         <Button DockPanel.Dock="Right" Content="+  New customer" FontSize="14"
                                 FontWeight="SemiBold" Padding="14,6"
                                 Style="{StaticResource PrimaryButton}"
                                 Command="{Binding AddNewCommand}"
                                 IsEnabled="{Binding CanOpenAddForm}"
+                                Visibility="{Binding ShowEmptyListDoor, Converter={StaticResource BoolToVis}}"
                                 ToolTip="Add a customer who is not in the book yet" />
                         <CheckBox Content="Only with udhaar" IsChecked="{Binding OnlyCredit, Mode=TwoWay}"
                                   VerticalAlignment="Center" />

@@ -24,6 +24,14 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(Suppliers.Count == 0, "Suppliers");
 
+    /// <summary>
+    /// Point C (owner, 2026-12-03): the second Add door - the one above the list - appears only
+    /// while the list is genuinely empty. A search that finds nothing is not an empty shop, so it
+    /// does not bring the door back. Recomputed from the list, never a stored flag.
+    /// </summary>
+    public bool ShowEmptyListDoor =>
+        OneNewButton.OnlyWhenNothingMatches(Suppliers.Count, SearchText.Trim().Length > 0 || OnlyOwing);
+
 
     private readonly AppServices _services;
     private readonly User _user;
@@ -186,7 +194,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     public string SearchText
     {
         get => _searchText;
-        set => SetProperty(ref _searchText, value);
+        set
+        {
+            // Point C: typing narrows the list; an empty answer is "nothing matches" and must not
+            // make the second Add door reappear as if the shop had no suppliers.
+            if (SetProperty(ref _searchText, value)) OnPropertyChanged(nameof(ShowEmptyListDoor));
+        }
     }
 
     public bool OnlyOwing
@@ -509,6 +522,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == keep) ?? Suppliers.FirstOrDefault();
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
 
         if (Suppliers.Count == 0)
         {

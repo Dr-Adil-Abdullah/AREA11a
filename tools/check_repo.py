@@ -11668,11 +11668,15 @@ def check_add_supplier_and_customer_buttons() -> None:
         if needle not in svm:
             fail("B1: the new-supplier save lost its posting guard (" + needle + ")")
 
-    # B2 - the customer door must be visibly larger, at the heading as well as in the list.
+    # B2 - the customer door must be visibly larger, at the heading. Point C (2026-12-03) changed
+    # the count rule: the heading door is now the ONLY permanent one, and the second (list) door is
+    # allowed only while the list is empty - see check_one_new_button_point_c.
     if 'Content="+  New customer" FontSize="15"' not in cview:
         fail("B2: the khata heading lost its large New customer button")
-    if cview.count('Content="+  New customer"') < 2:
-        fail("B2: the small list button was not enlarged alongside the heading door")
+    if 'x:Name="NewCustomerButton"' not in cview:
+        fail("B2/C: the heading New customer button lost its name (the point-C check anchors on it)")
+    if 'x:Name="AddSupplierButton"' not in sview:
+        fail("B1/C: the heading Add supplier button lost its name (the point-C check anchors on it)")
     if 'Content="+ New" FontSize="11"' in cview:
         fail("B2: the old tiny '+ New' is back")
 
@@ -11680,6 +11684,89 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the supplier list (owner/manager only, posting guard, the one Core rule), a form "
                   "for name/phone/agency, and a large New customer at the khata heading as well as in "
                   "the list; source contracts, WPF/typing acceptance separate")
+
+
+def check_one_new_button_point_c() -> None:
+    """The owner's point C (2026-12-03): ONE New door at the far end, Refresh to its left, and the
+    second big door only while the list is empty.
+
+    A test cannot see a duplicated button, so this gate reads the two pages by source:
+      * in this right-to-left window a horizontal row lays its children out right to left, so the
+        header row must have Refresh FIRST and New LAST (New then sits at the true right edge);
+      * the list-box door must be tied to ShowEmptyListDoor, which Core computes as "no rows AND
+        nothing narrowing the list" - so a search that finds nothing never resurrects it;
+      * the page must announce the change, or a list that fills up would keep the door.
+    """
+    checks = (
+        ("Area11.Desktop/Views/CustomersView.xaml",
+         (('x:Name="NewCustomerButton"', "the khata New button lost its name"),
+          ("Refresh", "the khata Refresh button is gone")),
+         "+  New customer"),
+        ("Area11.Desktop/Views/SuppliersView.xaml",
+         (('x:Name="AddSupplierButton"', "the suppliers Add button lost its name"),
+          ("Refresh", "the suppliers Refresh button is gone")),
+         "+  Add supplier"),
+    )
+
+    for path, needles, new_text in checks:
+        view = (DOTNET / path).read_text(encoding="utf-8-sig")
+        for needle, why in needles:
+            if needle not in view:
+                fail("Point C: " + why)
+
+        # The header row: Refresh before New, New last. Find the DockPanel.Dock="Right" StackPanel
+        # that holds the named New button and read its children in order.
+        block_start = view.rfind('<StackPanel', 0, view.index('x:Name="NewCustomerButton"' if new_text == "+  New customer"
+                                                                else 'x:Name="AddSupplierButton"'))
+        block_end = view.index('</StackPanel>', block_start)
+        block = view[block_start:block_end]
+        refresh_at = block.find('Content="Refresh"')
+        new_at = block.find('Content="' + new_text + '"')
+        if refresh_at < 0:
+            fail("Point C: " + path + " - the header row has no Refresh beside New")
+        if new_at < 0:
+            fail("Point C: " + path + " - the header row has no New button")
+        if not refresh_at < new_at:
+            fail("Point C: " + path + " - Refresh must come BEFORE New in the row so New sits at the far edge")
+        if block.count('Content="' + new_text + '"') != 1:
+            fail("Point C: " + path + " - the header row shows more than one New button")
+
+        # The only other New door must be conditional on the empty list.
+        doors = view.count('Content="' + new_text + '"')
+        if doors > 2:
+            fail("Point C: " + path + " - more than two New doors (" + str(doors) + ")")
+        if doors == 2 and "Visibility=\"{Binding ShowEmptyListDoor," not in view:
+            fail("Point C: " + path + " - the second New door is not tied to ShowEmptyListDoor")
+
+    for vm in ("Area11.Desktop/ViewModels/CustomersViewModel.cs",
+               "Area11.Desktop/ViewModels/SuppliersViewModel.cs"):
+        text = (DOTNET / vm).read_text(encoding="utf-8-sig")
+        if "public bool ShowEmptyListDoor =>" not in text:
+            fail("Point C: " + vm + " no longer computes ShowEmptyListDoor")
+        if "OneNewButton.OnlyWhenNothingMatches(" not in text:
+            fail("Point C: " + vm + " reinvented the rule instead of using OneNewButton in Core")
+        # The notification must sit in Load() right after the rows are filled - a notify only in the
+        # search setter would leave a list that fills up still showing the empty-state door.
+        load_at = text.index("public void Load()")
+        load_body = text[load_at:load_at + 2600]
+        if "OnPropertyChanged(nameof(ShowEmptyListDoor));" not in load_body:
+            fail("Point C: " + vm + " never tells the page that the list changed size (Load() must notify)")
+
+    core = (DOTNET / "Area11.Core/Utils/EmptyPage.cs").read_text(encoding="utf-8-sig")
+    for needle in ("public static class OneNewButton", "public static bool ShowsBottomDoor(int rowCount)",
+                   "public static bool OnlyWhenNothingMatches(int rowCount, bool narrowed)"):
+        if needle not in core:
+            fail("Point C: the Core rule lost " + needle)
+
+    tests = (DOTNET / "Area11.Tests/OneNewButtonTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("AnEmptyListShowsTheBottomDoor", "OneRowIsEnoughToRemoveTheSecondDoor",
+                 "ASearchThatFindsNothingIsNotAnEmptyShop", "TheSecondDoorNeverAppearsBesideRows"):
+        if fact not in tests:
+            fail("Point C: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point C - one New door at the far edge with Refresh to its left on Customers and "
+                  "Suppliers; the second big door survives only on a genuinely empty list (a search "
+                  "that finds nothing does not bring it back); 4 Core facts")
 
 
 def check_external_period_point_h() -> None:
@@ -12183,6 +12270,7 @@ def main() -> int:
     check_pos_original_price_part_a()
     check_shelf_price_save_part_a()
     check_external_period_point_h()
+    check_one_new_button_point_c()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()
