@@ -46,7 +46,7 @@ public sealed class CatalogWindowViewModel : ObservableObject
     private VisitDayOption? _newCompanyRepDay;
     private RepWeekOption? _newCompanyRepWeeks;
     private string _newCompanyRepNote = string.Empty;
-    private CompanyDoctorRow? _selectedDoctorToAdd;
+    private CompanyDoctorOption? _selectedDoctorToAdd;
     private VisitDayOption? _newCompanyDoctorDay;
     private string _newCompanyDoctorNote = string.Empty;
     private string _repsSectionHint = "Pick a company to see its reps.";
