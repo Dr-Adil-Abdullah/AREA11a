@@ -82,8 +82,17 @@ public sealed class CompanySheetPointBTests
         Assert.Contains("Tuesday", sentence);
         Assert.StartsWith("Same day as another doctor:", sentence);
 
-        // A doctor alone on his day says nothing - no empty warning, no invented twin.
-        Assert.Equal(string.Empty, RepService.SameDayWarningForDoctor(sheet, sheet.Single(row => row.Name == "Dr Aslam")));
+        // The sentence is true both ways round: the first doctor names the second, because they
+        // really do share the day. Neither of them is ever alone-but-warned.
+        var aslamSaid = RepService.SameDayWarningForDoctor(sheet, sheet.Single(row => row.Name == "Dr Aslam"));
+
+        Assert.Contains("Dr Baig", aslamSaid);
+        Assert.Contains("Tuesday", aslamSaid);
+        Assert.DoesNotContain("Dr Aslam", aslamSaid);
+
+        // A doctor who IS alone on his day says nothing - no empty warning, no invented twin.
+        var alone = new[] { sheet[0] };
+        Assert.Equal(string.Empty, RepService.SameDayWarningForDoctor(alone, alone[0]));
     }
 
     [Fact]
