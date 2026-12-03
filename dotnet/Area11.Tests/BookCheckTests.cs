@@ -369,7 +369,7 @@ VALUES(@at, 'cash', 7500, 'no owner');", new { at = Clock.Now() }));
         // part of the contract, not an implementation detail.
         Assert.Equal("Rule,Document,Says,Rows say,Gap,Gap in words", lines[0]);
         Assert.Equal(5, lines.Length); // header + lines/header/settlement/snapshot findings
-        Assert.Single(lines.Where(line => line.StartsWith("No bill carries impossible money,", StringComparison.Ordinal)));
+        Assert.Single(lines, line => line.StartsWith("No bill carries impossible money,", StringComparison.Ordinal));
 
         var bill = lines.First(line => line.StartsWith("A bill's lines add up to the bill", StringComparison.Ordinal));
 

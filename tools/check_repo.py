@@ -11751,6 +11751,42 @@ def check_roman_point1_handover_acceptance() -> None:
     if tests.count('[Fact]') != 27:
         FAILURES.append('Roman point 1: 13 existing + 14 new handover facts expected')
 
+    # 7. Every handover call in the whole tree must pass the receiver's secret. The Windows build
+    # found four 4-argument calls in test files this gate had never looked at, so the rule is now
+    # tree-wide and counts arguments instead of trusting a hand-kept list.
+    for path in sorted(DOTNET.rglob('*.cs')):
+        if path.name == 'ShiftService.cs':
+            continue
+
+        source = path.read_text(encoding='utf-8')
+        relative = path.relative_to(DOTNET.parent).as_posix()
+
+        for match in re.finditer(r'\.Handover\s*\(', source):
+            depth = 0
+            commas = 0
+            index = match.end() - 1
+
+            while index < len(source):
+                char = source[index]
+
+                if char in '([{':
+                    depth += 1
+                elif char in ')]}':
+                    depth -= 1
+
+                    if depth == 0:
+                        break
+                elif char == ',' and depth == 1:
+                    commas += 1
+
+                index += 1
+
+            # Four commas means five arguments. A nested call adds commas of its own, so count only
+            # at depth 1 - that is exactly the top-level argument separator.
+            if commas != 4:
+                FAILURES.append('Roman point 1: handover call without the receiver secret at '
+                                + relative + ' (arguments: ' + str(commas + 1) + ')')
+
     REPORT.append('Roman point 1 - the drawer does not change hands without the receiver: money '
                   'shown first, own password/PIN proved through a door that mints no session, five '
                   'wrong answers lock the name for two minutes, refusals and acceptances both kept '

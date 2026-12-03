@@ -20,16 +20,21 @@ namespace Area11.Tests;
 /// </summary>
 public sealed class ShiftSummaryTests
 {
+    // Roman point 1 (owner, 2026-12-03): the receiver types his own password, so the service carries
+    // the proof door here too and every person below has a PIN.
+    private const string ReceiverPin = "4321";
+
     private static ShiftService Shifts(TestDatabase test) =>
-        new(test.Database, test.Audit, TestData.Permissions(test), test.Log);
+        new(test.Database, test.Audit, TestData.Permissions(test), test.Log,
+            new AuthService(test.Database, test.Audit, test.Settings, test.Log));
 
     private static User AddPerson(TestDatabase test, string name, string role)
     {
         var id = test.Database.Tx(connection =>
         {
             test.Database.Execute(connection, @"
-INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);",
-                new { name, role, at = Clock.Now() });
+INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role, 1, @at, @pin);",
+                new { name, role, at = Clock.Now(), pin = Area11.Core.Utils.PasswordHasher.Hash(ReceiverPin) });
 
             return (int)test.Database.NextId(connection);
         });
@@ -227,7 +232,7 @@ VALUES(@userId, datetime('now','localtime',@from), datetime('now','localtime',@a
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
-        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49500, "intentional short fixture");
+        var handover = Shifts(test).Handover(TestData.Owner, bilal, 49500, "intentional short fixture", ReceiverPin);
         Assert.True(handover.Ok, handover.Error);
 
         var report = Report(test);
