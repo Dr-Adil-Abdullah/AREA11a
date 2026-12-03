@@ -47,6 +47,21 @@ public sealed class PhotoService
         ? 3
         : MaxPerRecord;
 
+    /// <summary>
+    /// Point G: the exact sentence <see cref="Add"/> returns when the record is full, built here so
+    /// the multi-picture run can recognise it without a second copy of the number or the wording.
+    /// One builder, two readers - the window and <c>MultiPhotoAdd</c>.
+    /// </summary>
+    public static string LimitMessage(string? entity, int limit) =>
+        "This " + PhotoEntity.LabelFor(entity).ToLowerInvariant() + " already has "
+        + limit + " photos. Put one away first.";
+
+    /// <summary>True for the one refusal that means "nothing more fits" (see <see cref="LimitMessage"/>).</summary>
+    public static bool IsLimitMessage(string? message) =>
+        !string.IsNullOrWhiteSpace(message)
+        && message.Contains("already has", StringComparison.OrdinalIgnoreCase)
+        && message.EndsWith("Put one away first.", StringComparison.OrdinalIgnoreCase);
+
     // No .webp: Windows' own picture reader (WPF) cannot decode it without an extra codec pack, and
     // a photo the shop can add but not look at is worse than one it cannot add at all.
     private static readonly string[] Allowed =
@@ -479,10 +494,9 @@ WHERE entity = @entity AND entity_id = @entityId AND IFNULL(active, 1) = 1;",
         if (activeCount >= limit)
         {
             // Existing pictures are left alone on purpose (point D): over the limit is a reason to
-            // stop ADDING, never a reason to delete what the shop already has.
-            return new ServiceResult<PhotoItem> { Error =
-                "This " + PhotoEntity.LabelFor(key).ToLowerInvariant() + " already has "
-                + limit + " photos. Put one away first.", NoCommitConfirmed = true };
+            // stop ADDING, never a reason to delete what the shop already has. The sentence is built
+            // once (point G) so the multi-picture run can recognise it.
+            return new ServiceResult<PhotoItem> { Error = LimitMessage(key, limit), NoCommitConfirmed = true };
         }
 
         var nextOrder = Convert.ToInt32(_db.Scalar(connection, @"

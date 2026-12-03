@@ -25,6 +25,9 @@ public sealed class SupplierEditInput
     /// <summary>The note the owner keeps about this company. Null = leave the stored note alone.</summary>
     public string? Notes { get; set; }
 
+    /// <summary>The street address. Null = leave it, "" = clear it (point G; same rule as the note).</summary>
+    public string? Address { get; set; }
+
     /// <summary>null = leave the place alone; 0 = clear it; a positive id must exist and be live.</summary>
     public int? PlaceId { get; set; }
 
@@ -47,6 +50,8 @@ public sealed class SupplierEditResult
     public string? Agency { get; set; }
 
     public string? Notes { get; set; }
+
+    public string? Address { get; set; }
 
     public int PlaceId { get; set; }
 

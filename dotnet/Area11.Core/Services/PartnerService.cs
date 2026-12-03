@@ -40,7 +40,7 @@ public sealed class PartnerService
             using var connection = _db.Open();
             var rows = _db.Query<Customer>(connection, @"
 SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, photo, active,
-       IFNULL(place_id, 0) AS placeId
+       IFNULL(place_id, 0) AS placeId, notes
 FROM customers
 WHERE active = 1
   AND (@term = '' OR name LIKE @like OR IFNULL(phone, '') LIKE @like)
@@ -266,7 +266,7 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
                 var permissions = new PermissionService(_db, _log, _audit);
                 SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Customers);
                 var record = _db.QuerySingle<Customer>(connection,
-                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active,IFNULL(place_id,0) AS placeId FROM customers WHERE id=@id AND active=1;", new { id });
+                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active,IFNULL(place_id,0) AS placeId, notes FROM customers WHERE id=@id AND active=1;", new { id });
                 if (record is null) return ServiceResult<RecordEditForm<Customer>>.Fail("That customer is no longer active. Refresh the list.");
                 var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(actor, CustomFieldEntity.Customer, id);
                 if (!extra.Ok || extra.Value is null) return ServiceResult<RecordEditForm<Customer>>.Fail(extra.Error ?? "Extra fields could not be loaded.");
@@ -295,7 +295,7 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
         // there is no second row class to keep in step with the schema.
         var row = _db.QuerySingle<Customer>(connection, @"
 SELECT id AS id, name AS name, phone AS phone, category AS category,
-       credit_limit_paisa AS creditLimitPaisa, balance_paisa AS balancePaisa
+       credit_limit_paisa AS creditLimitPaisa, balance_paisa AS balancePaisa, notes AS notes
 FROM customers
 WHERE id = @id AND active = 1;",
             new { id = input.Id });
@@ -366,10 +366,16 @@ ORDER BY name COLLATE NOCASE;",
                     throw new ValidationException("That place is no longer in the list. Pick it again.");
             }
 
+            // Point G: the note follows the same rule as the place - null leaves it, "" clears it.
+            // The two flags only choose which UPDATE runs; the money and the text are always the
+            // same values that were just validated, never re-read.
+            var noteMoves = input.Notes is not null;
+            var storedNote = noteMoves ? (string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim()) : row.Notes;
+
             _db.Execute(connection, @"
 UPDATE customers
 SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit,
-    place_id = @place
+    place_id = @place, notes = @notes
 WHERE id = @id;",
                 new
                 {
@@ -378,14 +384,24 @@ WHERE id = @id;",
                     category,
                     limit = result.CreditLimitPaisa,
                     place = wantedPlace > 0 ? wantedPlace : (int?)null,
+                    notes = storedNote,
                     id = row.Id
                 });
+
+            result.Notes = storedNote;
+            result.NoteChanged = noteMoves && !string.Equals(row.Notes, storedNote, StringComparison.Ordinal);
         }
         else
         {
+            // Point G: same note rule on the no-place branch - writing it here too keeps ONE shape
+            // of customer row no matter which combination of fields the form happened to send.
+            var noteMoves = input.Notes is not null;
+            var storedNote = noteMoves ? (string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim()) : row.Notes;
+
             _db.Execute(connection, @"
 UPDATE customers
-SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit
+SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit,
+    notes = @notes
 WHERE id = @id;",
                 new
                 {
@@ -393,14 +409,18 @@ WHERE id = @id;",
                     phone,
                     category,
                     limit = result.CreditLimitPaisa,
+                    notes = storedNote,
                     id = row.Id
                 });
+
+            result.Notes = storedNote;
+            result.NoteChanged = noteMoves && !string.Equals(row.Notes, storedNote, StringComparison.Ordinal);
         }
 
         // Old → new, only the fields that moved, in the same transaction (Spec 22.4).
         _audit.RecordChange(connection, actor, "Customers", "update", "customers", row.Id.ToString(),
-            new { row.Name, row.Phone, row.Category, row.CreditLimitPaisa },
-            new { Name = name, Phone = phone, Category = category, CreditLimitPaisa = result.CreditLimitPaisa });
+            new { row.Name, row.Phone, row.Category, row.CreditLimitPaisa, row.Notes },
+            new { Name = name, Phone = phone, Category = category, CreditLimitPaisa = result.CreditLimitPaisa, result.Notes });
 
         return ServiceResult<CustomerEditResult>.Success(result);
     }
@@ -452,7 +472,7 @@ WHERE id = @id;",
 
                 var row = _db.QuerySingle<Supplier>(connection, @"
 SELECT id AS id, name AS name, phone AS phone, agency AS agency, balance_paisa AS balancePaisa,
-       notes AS notes, IFNULL(place_id, 0) AS placeId,
+       notes AS notes, address AS address, IFNULL(place_id, 0) AS placeId,
        IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa, active AS active
 FROM suppliers WHERE id = @id AND active = 1;", new { id = input.Id })
                     ?? throw new ValidationException("That supplier is no longer active. Refresh the list.");
@@ -483,9 +503,14 @@ WHERE active = 1 AND id <> @id AND name = @name COLLATE NOCASE LIMIT 1;",
 
                 var limit = input.CreditLimitPaisa ?? row.CreditLimitPaisa;
 
+                // Point G: the address follows the note's rule - null leaves it, "" clears it.
+                var address = input.Address is null
+                    ? row.Address
+                    : (string.IsNullOrWhiteSpace(input.Address) ? null : input.Address.Trim());
+
                 _db.Execute(connection, @"
 UPDATE suppliers
-SET name = @name, phone = @phone, agency = @agency, notes = @notes,
+SET name = @name, phone = @phone, agency = @agency, notes = @notes, address = @address,
     place_id = @place, credit_limit_paisa = @limit
 WHERE id = @id;",
                     new
@@ -494,6 +519,7 @@ WHERE id = @id;",
                         phone,
                         agency,
                         notes,
+                        address,
                         place = placeId > 0 ? placeId : (int?)null,
                         limit,
                         id = row.Id
@@ -501,8 +527,8 @@ WHERE id = @id;",
 
                 // Old → new, only what moved, in the same transaction (Spec 22.4).
                 _audit.RecordChange(connection, actor, "Suppliers", "update", "suppliers", row.Id.ToString(),
-                    new { row.Name, row.Phone, row.Agency, row.Notes, row.PlaceId, row.CreditLimitPaisa },
-                    new { Name = name, Phone = phone, Agency = agency, Notes = notes, PlaceId = placeId, CreditLimitPaisa = limit });
+                    new { row.Name, row.Phone, row.Agency, row.Notes, row.Address, row.PlaceId, row.CreditLimitPaisa },
+                    new { Name = name, Phone = phone, Agency = agency, Notes = notes, Address = address, PlaceId = placeId, CreditLimitPaisa = limit });
 
                 if (customValues is not null)
                 {
@@ -518,6 +544,7 @@ WHERE id = @id;",
                     Phone = phone,
                     Agency = agency,
                     Notes = notes,
+                    Address = address,
                     PlaceId = placeId,
                     CreditLimitPaisa = limit
                 };
@@ -558,7 +585,7 @@ WHERE id = @id;",
                 var permissions = new PermissionService(_db, _log, _audit);
                 SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Suppliers);
                 var record = _db.QuerySingle<Supplier>(connection, @"
-SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, active,
+SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, address, active,
        IFNULL(place_id, 0) AS placeId, IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
 FROM suppliers WHERE id = @id AND active = 1;", new { id });
                 if (record is null)
@@ -593,7 +620,7 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id });
             }
             using var connection = _db.Open();
             var rows = _db.Query<Supplier>(connection, @"
-SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, active,
+SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, address, active,
        IFNULL(place_id, 0) AS placeId, IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
 FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
 
@@ -613,7 +640,7 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
     /// </summary>
     public ServiceResult<int> CreateSupplier(User actor, string name, string? phone, string? agency,
         IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null,
-        int? placeId = null, long? creditLimitPaisa = null, string? notes = null)
+        int? placeId = null, long? creditLimitPaisa = null, string? notes = null, string? address = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
@@ -662,8 +689,8 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
                 }
 
                 _db.Execute(connection, @"
-INSERT INTO suppliers(name, agency, phone, balance_paisa, active, created_at, place_id, credit_limit_paisa, notes)
-VALUES(@name, @agency, @phone, 0, 1, @at, @place, @limit, @notes);",
+INSERT INTO suppliers(name, agency, phone, balance_paisa, active, created_at, place_id, credit_limit_paisa, notes, address)
+VALUES(@name, @agency, @phone, 0, 1, @at, @place, @limit, @notes, @address);",
                     new
                     {
                         name = clean,
@@ -672,7 +699,8 @@ VALUES(@name, @agency, @phone, 0, 1, @at, @place, @limit, @notes);",
                         at = Clock.Now(),
                         place = placeId is > 0 ? placeId : null,
                         limit = creditLimitPaisa is > 0 ? creditLimitPaisa.Value : 0,
-                        notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
+                        notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
+                        address = string.IsNullOrWhiteSpace(address) ? null : address.Trim()
                     });
 
                 var newId = (int)_db.NextId(connection);

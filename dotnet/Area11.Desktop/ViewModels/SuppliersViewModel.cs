@@ -73,6 +73,9 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _editSupplierName = string.Empty;
     private string _editSupplierPhone = string.Empty;
     private string _editSupplierAgency = string.Empty;
+    // Point G: the address column existed from the first migration and no screen ever showed it.
+    private string _editSupplierAddress = string.Empty;
+    private string _newSupplierAddress = string.Empty;
     private Place? _editSupplierPlace;
     private bool _editSupplierPlaceTouched;
     private int _editSupplierStoredPlaceId;
@@ -407,6 +410,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _newSupplierAgency, value);
     }
 
+    /// <summary>Point G: the street address on the new-supplier card too (optional).</summary>
+    public string NewSupplierAddress
+    {
+        get => _newSupplierAddress;
+        set => SetProperty(ref _newSupplierAddress, value);
+    }
+
     // ------------- owner's point E: city, limit and note on the new-supplier card --------------
 
     /// <summary>The cities offered for a supplier - never a customer's area.</summary>
@@ -543,6 +553,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _editSupplierAgency, value);
     }
 
+    /// <summary>Point G: the street address, correctable like every other line on this card.</summary>
+    public string EditSupplierAddress
+    {
+        get => _editSupplierAddress;
+        set => SetProperty(ref _editSupplierAddress, value);
+    }
+
     public ObservableCollection<Place> EditSupplierPlaces { get; } = new();
 
     public Place? EditSupplierPlace
@@ -623,6 +640,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         EditSupplierName = record.Name;
         EditSupplierPhone = record.Phone ?? string.Empty;
         EditSupplierAgency = record.Agency ?? string.Empty;
+        EditSupplierAddress = record.Address ?? string.Empty;
         EditSupplierLimitText = Money.Edit(record.CreditLimitPaisa);
         // The note is split back into "one line" and "the rest" the same way it was joined.
         var parts = (record.Notes ?? string.Empty).Split("\n\n", StringSplitOptions.None);
@@ -687,6 +705,8 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Phone = EditSupplierPhone,
             Agency = EditSupplierAgency,
             Notes = note,
+            // Point G: the address goes with the same null-leaves / ""-clears rule.
+            Address = EditSupplierAddress,
             // null keeps the stored city; only a real choice sends a value (0 = clear it).
             PlaceId = _editSupplierPlaceTouched ? (EditSupplierPlace?.Id ?? 0) : _editSupplierStoredPlaceId,
             CreditLimitPaisa = Money.ToPaisa(limitRupees),
@@ -1458,6 +1478,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         NewSupplierName = string.Empty;
         NewSupplierPhone = string.Empty;
         NewSupplierAgency = string.Empty;
+        NewSupplierAddress = string.Empty;
         // Point E: a clean card each time - no previous company's city, limit or note.
         ReloadNewSupplierPlaces();
         NewSupplierPlace = null;
@@ -1530,7 +1551,8 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
                 NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
                 placeId: NewSupplierPlace?.Id, creditLimitPaisa: limit,
-                notes: string.IsNullOrWhiteSpace(note) ? null : note);
+                notes: string.IsNullOrWhiteSpace(note) ? null : note,
+                address: NewSupplierAddress);
             if (!result.Ok)
             {
                 _newSupplierSave.ObserveFailure(result);
@@ -1541,7 +1563,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             _newSupplierSave.AcknowledgeCommit();
             var newId = result.Value;
             IsAddingSupplier = false;
-            NewSupplierName = NewSupplierPhone = NewSupplierAgency = string.Empty;
+            NewSupplierName = NewSupplierPhone = NewSupplierAgency = NewSupplierAddress = string.Empty;
             NewSupplierPlace = null;
             NewSupplierPlaceText = string.Empty;
             NewSupplierPlaceStatus = string.Empty;

@@ -6163,7 +6163,17 @@ def check_photo_file_fault_boundaries() -> None:
         need(addvm, token)
     if not (addvm.find('_addNeedsVerification = true;') < addvm.find('_services.Photos.Add(') < addvm.find('acknowledged = true;') < addvm.find('Load();') < addvm.rfind('_addNeedsVerification = false;')):
         FAILURES.append('P41 Add latch must surround service/ack/refresh')
-    if vm.count('_addNeedsVerification = false;') != 2: FAILURES.append('P41 Refresh/regrant must not release Add latch')
+    # Point G added a SECOND door (several pictures at once). The latch rule is per door: each
+    # add path releases it exactly twice (the proven no-commit answer, and the finished refresh),
+    # and no refresh/access path may release it at all.
+    for door in ('public void AddFiles(IReadOnlyList<string> paths)', 'private bool CanBeginAdd()'):
+        body = vm.split(door, 1)[-1].split('\n    public ', 1)[0].split('\n    private ', 1)[0]
+        if door.startswith('public void AddFiles') and body.count('_addNeedsVerification = false;') != 2:
+            FAILURES.append('P41/PG multi-photo door must release the Add latch exactly twice')
+        if door.startswith('private bool CanBeginAdd') and '_addNeedsVerification = false;' in body:
+            FAILURES.append('P41/PG Refresh/regrant must not release Add latch')
+    if addvm.count('_addNeedsVerification = false;') != 2:
+        FAILURES.append('P41 Add door must release the Add latch exactly twice')
     for token in ('CleanupRequiresPositiveNoCommitEvidence', 'CollisionNeverClaimsOrOverwritesExistingFile',
                   'CopyFaultTracksPartialOwnedOutputForConfirmedRollbackCleanup', 'CleanupIoFailureIsLoggedNotThrown',
                   'AuditFaultRollsBackRowsAndOnlyNewOwnedCopy', 'Assert.Equal(before, Counts(t));',
@@ -11768,6 +11778,144 @@ def check_supplier_city_point_f() -> None:
                   "never offer a customer area; 6 Core facts")
 
 
+def check_multi_photo_and_edit_point_g() -> None:
+    """The owner's point G (2026-12-03): several pictures in one pick, and every part of a customer,
+    a supplier and a medicine correctable afterwards - with no old record ever lost.
+
+    What was measured missing when the point started (each one pinned below so it cannot silently
+    come back): the gallery opened ONE file per press; a customer's note could be typed and never
+    read back or corrected; a supplier's address column existed and no screen showed it; a
+    medicine's expiry flag was writable in the patch and no form set it.
+
+    A test proves the data behaviour; this gate proves the wiring a Core test cannot see - the
+    window's multi-select, the three cards' fields, and that nothing in this point deletes.
+    """
+    # 1. Several pictures at once, and the count is honest.
+    models = DOTNET / "Area11.Core/Models/MultiPhotoSaveModels.cs"
+    if not models.exists():
+        fail("Point G: the multi-picture plan (Core) is missing")
+    plan = models.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public static PhotoSavePlan Run(", "the one multi-picture rule is gone"),
+        ("plan.SavedCount >= plan.Limit", "the run no longer stops at the limit"),
+        ("Full = true", "the files that never opened are not marked as the full record"),
+        ("public string Summary(string entityLabel)", "no honest sentence for what was stored"),
+        ("(RefusedCount == 1 ? \" was\" : \" were\")", "the refused count does not read as English"),
+    ):
+        if needle not in plan:
+            fail("Point G: " + why)
+
+    photos = (DOTNET / "Area11.Core/Services/PhotoService.cs").read_text(encoding="utf-8-sig")
+    if "public static string LimitMessage(string? entity, int limit)" not in photos:
+        fail("Point G: the one limit sentence is not built in Core any more")
+    if 'Error = LimitMessage(key, limit)' not in photos:
+        fail("Point G: the service and the multi-picture run no longer share one limit sentence")
+
+    gallery = (DOTNET / "Area11.Desktop/ViewModels/PhotoGalleryViewModel.cs").read_text(encoding="utf-8-sig")
+    window = (DOTNET / "Area11.Desktop/Views/PhotoGalleryWindow.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public RelayCommand AddManyCommand", "the gallery has no multi-picture door"),
+        ("Multiselect = true", "the multi-picture picker still takes one file"),
+        ("public void AddFiles(IReadOnlyList<string> paths)", "no test could drive the multi add without a window"),
+        ("MultiPhotoAdd.Run(", "the window does not use the one Core rule"),
+        ("_addNeedsVerification = true;", "the multi add has no verification latch"),
+    ):
+        if needle not in gallery:
+            fail("Point G: " + why)
+    if 'Command="{Binding AddManyCommand}"' not in window:
+        fail("Point G: the window has no Add several button")
+    if "markForDeletion" in window:
+        fail("Point G: a delete marker came back into the gallery")
+
+    # 2. The customer's note can be corrected (it could only be typed once, on the new card).
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    customers_vm = (DOTNET / "Area11.Desktop/ViewModels/CustomersViewModel.cs").read_text(encoding="utf-8-sig")
+    customers_view = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    catalog = (DOTNET / "Area11.Core/Models/Catalog.cs").read_text(encoding="utf-8-sig")
+    edit_input = (DOTNET / "Area11.Core/Models/CustomerEditModels.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public string? Notes { get; set; }", "the customer row lost its note"),
+        ("place_id, notes", "the customer list stopped reading the note"),
+    ):
+        if needle not in catalog and needle not in partner:
+            fail("Point G: " + why)
+    if "public string? Notes { get; set; }" not in edit_input:
+        fail("Point G: the customer correction cannot carry a note")
+    if "IFNULL(place_id,0) AS placeId, notes FROM customers" not in partner:
+        fail("Point G: the customer edit form still does not read the note back")
+    if 'SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit,\n    place_id = @place, notes = @notes' not in partner:
+        fail("Point G: the customer save does not write the note on the place branch")
+    for needle, why in (
+        ("EditNoteText", "the correction card has no note box"),
+        ("EditNoteMoreCommand", "the note has no «مزید» on the correction card"),
+        ("Notes = string.Join(", "the note is not sent with the customer save"),
+    ):
+        if needle not in customers_vm:
+            fail("Point G: " + why)
+    if "{Binding EditNoteText" not in customers_view:
+        fail("Point G: the correction card's note box is not drawn")
+
+    # 3. The supplier's address - a column since migration 001 that no screen ever showed.
+    supplier_input = (DOTNET / "Area11.Core/Models/SupplierEditModels.cs").read_text(encoding="utf-8-sig")
+    suppliers_vm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    suppliers_view = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    if "public string? Address { get; set; }" not in supplier_input:
+        fail("Point G: the supplier correction cannot carry an address")
+    for needle, why in (
+        ("notes, address, active", "the supplier edit form does not read the address"),
+        ("address = @address", "the supplier save does not write the address"),
+        ("row.Address", "the address is not audited old-to-new"),
+    ):
+        if needle not in partner:
+            fail("Point G: " + why)
+    for needle, why in (
+        ("EditSupplierAddress", "the correction card has no address box"),
+        ("NewSupplierAddress", "the new-supplier card has no address box"),
+    ):
+        if needle not in suppliers_vm:
+            fail("Point G: " + why)
+    for needle in ("{Binding EditSupplierAddress", "{Binding NewSupplierAddress"):
+        if needle not in suppliers_view:
+            fail("Point G: " + needle + " is not drawn")
+
+    # 4. The medicine's expiry flag - writable in the patch, unreachable from every form.
+    products_vm = (DOTNET / "Area11.Desktop/ViewModels/ProductsViewModel.cs").read_text(encoding="utf-8-sig")
+    editor = (DOTNET / "Area11.Desktop/Views/ProductEditorWindow.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public bool TrackExpiry", "the editor has no expiry flag"),
+        ("TrackExpiry = product.TrackExpiry;", "editing a product does not show its stored flag"),
+        ("TrackExpiry = TrackExpiry", "the flag is not sent with the save"),
+    ):
+        if needle not in products_vm:
+            fail("Point G: " + why)
+    if "{Binding TrackExpiry" not in editor:
+        fail("Point G: the expiry tick is not on the product form")
+
+    # 5. Nothing old is ever removed by this point.
+    if "DELETE FROM photos" in photos:
+        fail("Point G: a photo is deleted somewhere; the owner's rule is put away, never delete")
+    if "DELETE FROM customers" in partner or "DELETE FROM suppliers" in partner:
+        fail("Point G: a customer or supplier row is deleted; old records must never be lost")
+
+    tests = (DOTNET / "Area11.Tests/MultiPhotoAndEditPointGTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("FiveChosenOnACustomerWithTwoStoredKeepsTheOneThatFitsAndSaysFourDidNot",
+                 "PicturesThatAllFitAreAllSavedInTheOrderTheyWereChosen",
+                 "ABadFileInTheMiddleDoesNotStopThePicturesAfterIt",
+                 "TheCountedOutTailOfTheListIsNeverSilentlyDropped",
+                 "ACustomersNoteCanBeCorrectedLaterAndAnOmittedNoteIsLeftAlone",
+                 "ASuppliersAddressCanBeWrittenAndCorrectedAndAnOmittedOneIsLeftAlone",
+                 "AMedicineCanTurnExpiryTrackingOffAfterwardsAndNothingElseMoves",
+                 "OldPhotosRecordsAndNotesSurviveEveryCorrectionInThisPoint",
+                 "TheSummarySentenceNeverClaimsMoreThanWasStored"):
+        if fact not in tests:
+            fail("Point G: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point G - several pictures per pick with an honest stored/not-stored count (Core rule "
+                  "shared by the service and the window); a customer's note, a supplier's address and a "
+                  "medicine's expiry flag are correctable afterwards; null leaves a field, an empty value "
+                  "clears it; nothing old is deleted; 9 Core facts")
+
+
 def check_supplier_edit_point_e() -> None:
     """The owner's point E (2026-12-03): a supplier has a city, a limit, a note - and can be fixed.
 
@@ -12560,6 +12708,7 @@ def main() -> int:
     check_customer_place_point_d()
     check_supplier_edit_point_e()
     check_supplier_city_point_f()
+    check_multi_photo_and_edit_point_g()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

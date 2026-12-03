@@ -126,6 +126,11 @@
                             </StackPanel>
                         </Grid>
 
+                        <!-- Point G: the address on the card that creates the supplier. -->
+                        <TextBlock Text="Address (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding NewSupplierAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Street address as the company gives it. Can be corrected later." />
+
                         <!-- ===== owner's point E: the city, from the shared place list ===== -->
                         <TextBlock Text="City (place)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <StackPanel Orientation="Horizontal">
@@ -182,7 +187,7 @@
                         Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock Text="Correct supplier" Style="{StaticResource SectionTitle}" />
-                        <TextBlock Text="Nothing owed moves: only the name, phone, agency, city, limit and note below are changed."
+                        <TextBlock Text="Nothing owed moves: only the name, phone, agency, address, city, limit and note below are changed."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                         <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
@@ -203,6 +208,11 @@
                                 <TextBox Text="{Binding EditSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </Grid>
+
+                        <!-- Point G: the street address, which only the CSV import could ever fill. -->
+                        <TextBlock Text="Address (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding EditSupplierAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Street address as the company gives it. Leave it empty to clear it." />
 
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>

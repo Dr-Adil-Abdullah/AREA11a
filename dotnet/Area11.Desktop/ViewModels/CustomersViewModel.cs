@@ -101,6 +101,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private string _editPhone = string.Empty;
     private string _editCategory = "Normal";
     private string _editLimitText = string.Empty;
+    // Point G: the note can be corrected too - it was typed on the new-customer card and there was
+    // no way back to it. Split into "one line" + "the rest" exactly like the supplier's note.
+    private string _editNoteText = string.Empty;
+    private string _editNoteMoreText = string.Empty;
+    private bool _editNoteExpanded;
 
     public CustomersViewModel(AppServices services, User user, Action? onChanged = null)
     {
@@ -126,6 +131,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         EditCommand = new RelayCommand(BeginEdit);
         SaveEditCommand = new RelayCommand(SaveEdit);
         CancelEditCommand = new RelayCommand(CancelEdit);
+        EditNoteMoreCommand = new RelayCommand(() => EditNoteExpanded = !EditNoteExpanded);
         AddNewCommand = new RelayCommand(BeginAdd);
         SaveNewCommand = new RelayCommand(SaveNew);
         CancelNewCommand = new RelayCommand(CancelAdd);
@@ -179,6 +185,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public RelayCommand SaveEditCommand { get; }
 
     public RelayCommand CancelEditCommand { get; }
+
+    /// <summary>«مزید» on the edit card: the rest of the note, kept as the same note.</summary>
+    public RelayCommand EditNoteMoreCommand { get; }
 
     /// <summary>Opens the "new customer" card - the form the owner asked for (D-50).</summary>
     public RelayCommand AddNewCommand { get; }
@@ -409,6 +418,29 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         get => _editLimitText;
         set => SetProperty(ref _editLimitText, value);
     }
+
+    public string EditNoteText
+    {
+        get => _editNoteText;
+        set => SetProperty(ref _editNoteText, value);
+    }
+
+    public string EditNoteMoreText
+    {
+        get => _editNoteMoreText;
+        set => SetProperty(ref _editNoteMoreText, value);
+    }
+
+    public bool EditNoteExpanded
+    {
+        get => _editNoteExpanded;
+        set
+        {
+            if (SetProperty(ref _editNoteExpanded, value)) OnPropertyChanged(nameof(EditNoteMoreLabel));
+        }
+    }
+
+    public string EditNoteMoreLabel => EditNoteExpanded ? "کم کریں" : "مزید";
 
     public bool BooksMatch
     {
@@ -1129,6 +1161,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         EditPhone = current.Phone ?? string.Empty;
         EditCategory = current.Category?.Trim().ToLowerInvariant() switch { "vip" => "VIP", "doctor" => "Doctor", _ => "Normal" };
         EditLimitText = Money.Edit(current.CreditLimitPaisa);
+        // Point G: the note the owner typed on the card is now on the correction card too.
+        var noteParts = (current.Notes ?? string.Empty).Split("\n\n", StringSplitOptions.None);
+        EditNoteText = noteParts.Length > 0 ? noteParts[0].Trim() : string.Empty;
+        EditNoteMoreText = noteParts.Length > 1 ? string.Join("\n\n", noteParts.Skip(1)).Trim() : string.Empty;
+        EditNoteExpanded = EditNoteMoreText.Length > 0;
         // Point D: the editor opens on the customer's own area; an unset place stays unset and is
         // SENT as 0 only when the person actually chooses "no place", so a phone fix cannot wipe it.
         ReloadEditPlaces();
@@ -1178,7 +1215,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Category = EditCategory,
             CreditLimitPaisa = limit,
             // null keeps the stored place - only a real choice (or "no place") sends a value.
-            PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId
+            PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId,
+            // Point G: the note is sent only because the card shows it; Core writes nothing else.
+            Notes = string.Join("\n\n", new[] { EditNoteText, EditNoteExpanded ? EditNoteMoreText : string.Empty }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()))
         };
 
         if (!EditEditor.LoadedSuccessfully)
@@ -1303,6 +1344,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _editingCustomerId = 0;
         _editVersion = null;
         EditName = EditPhone = EditLimitText = string.Empty;
+        EditNoteText = EditNoteMoreText = string.Empty;
+        EditNoteExpanded = false;
         EditCategory = "Normal";
         EditEditor.Load(0);
     }

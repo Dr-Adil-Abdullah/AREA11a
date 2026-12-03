@@ -95,6 +95,11 @@
                             </StackPanel>
                         </Grid>
 
+                        <!-- Point G: the one saved setting no screen could change. -->
+                        <CheckBox Content="This medicine has an expiry date" IsChecked="{Binding TrackExpiry, Mode=TwoWay}"
+                                  Margin="0,8,0,0"
+                                  ToolTip="On for a medicine. Turn it off for an item that never expires (a bottle, a tool); batches then save without an expiry." />
+
                         <TextBlock Text="Primary category" Style="{StaticResource FieldLabel}" />
                         <ComboBox ItemsSource="{Binding Categories}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding SelectedCategory, Mode=TwoWay}" />

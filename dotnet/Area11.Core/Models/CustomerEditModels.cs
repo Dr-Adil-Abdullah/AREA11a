@@ -28,6 +28,13 @@ public sealed class CustomerEditInput
     /// cannot wipe one by saving a phone number. 0 is a real instruction: clear the place.
     /// </summary>
     public int? PlaceId { get; set; }
+
+    /// <summary>
+    /// The note (point G, 2026-12-03). null means **leave the stored note alone** - the same rule the
+    /// place and the limit follow, so a page that only fixes a phone cannot wipe a note. An empty
+    /// string is a real instruction: the note is cleared.
+    /// </summary>
+    public string? Notes { get; set; }
 }
 
 /// <summary>What was stored, and anything the owner should read before he walks away.</summary>
@@ -42,6 +49,12 @@ public sealed class CustomerEditResult
     public bool LimitChanged { get; set; }
 
     public long OldLimitPaisa { get; set; }
+
+    /// <summary>The note as it is stored after the save (point G; null means no note).</summary>
+    public string? Notes { get; set; }
+
+    /// <summary>True only when this save really changed the note - the audit and the message use it.</summary>
+    public bool NoteChanged { get; set; }
 
     /// <summary>Things that are allowed but must be said out loud (a shared phone, a limit under the udhaar).</summary>
     public List<string> Warnings { get; } = new();

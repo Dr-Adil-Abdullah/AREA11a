@@ -50,6 +50,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private int? _companyFilter;
     private int? _supplierFilter;
     private bool _lowStockOnly;
+    // Point G: expiry tracking is now on the form - it was readable and writable in the database
+    // and the patch, but no screen ever set it, so the owner could not turn it off.
+    private bool _trackExpiry = true;
     private string _boxStripsText = "0";
     private string _stripTabletsText = "0";
     private string _costText = "0";
@@ -300,6 +303,13 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     {
         get => _room;
         set => SetProperty(ref _room, value);
+    }
+
+    /// <summary>Point G: on by default, like a medicine; off for an item that has no expiry.</summary>
+    public bool TrackExpiry
+    {
+        get => _trackExpiry;
+        set => SetProperty(ref _trackExpiry, value);
     }
 
     /// <summary>Optional descriptive pack/variant text; never a stock quantity or conversion.</summary>
@@ -833,6 +843,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Barcode = string.Empty;
         RackNo = string.Empty;
         Room = string.Empty;
+        TrackExpiry = true;
         PackSizeLabel = string.Empty;
         BaseUnit = BaseUnits.Contains("tablet") ? "tablet" : BaseUnits.FirstOrDefault() ?? "tablet";
         StrengthText = string.Empty;
@@ -885,6 +896,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Barcode = product.Barcode ?? string.Empty;
         RackNo = product.RackNo ?? string.Empty;
         Room = product.Room ?? string.Empty;
+        TrackExpiry = product.TrackExpiry;
         PackSizeLabel = product.PackSizeLabel ?? string.Empty;
         BaseUnit = product.BaseUnit;
         StrengthText = product.StrengthValue > 0 ? Qty.Edit(product.StrengthValue) : string.Empty;
@@ -997,7 +1009,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                 RetailPaisa = Money.ToPaisa(retail),
                 VipPaisa = Money.ToPaisa(vip),
                 DoctorPaisa = Money.ToPaisa(doctor),
-                ReorderLevel = reorder
+                ReorderLevel = reorder,
+                TrackExpiry = TrackExpiry
             };
 
             if (!Editor.LoadedSuccessfully)

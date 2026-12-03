@@ -129,6 +129,13 @@ public sealed class Customer
     /// </summary>
     public int PlaceId { get; set; }
 
+    /// <summary>
+    /// The owner's own note about this customer (point G, 2026-12-03): typed on the new-customer
+    /// card, now visible on the correction card as well. NULL is a real value - "no note" - and is
+    /// never turned into an empty string on the way in or out.
+    /// </summary>
+    public string? Notes { get; set; }
+
     public override string ToString() => Name;
 }
 
@@ -145,6 +152,13 @@ public sealed class Supplier
     public long BalancePaisa { get; set; }
 
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// The company's street address (point G, 2026-12-03). The column existed since the first
+    /// migration and the CSV import could fill it, but no screen ever showed it - so a typo the
+    /// import brought in could not be corrected. NULL means "not written", not "empty".
+    /// </summary>
+    public string? Address { get; set; }
 
     public bool Active { get; set; } = true;
 

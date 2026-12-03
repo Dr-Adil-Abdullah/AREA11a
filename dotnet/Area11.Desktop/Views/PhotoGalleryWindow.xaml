@@ -23,6 +23,9 @@
                         VerticalAlignment="Center">
                 <Button Content="Add a photo…" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
                         Command="{Binding AddCommand}" IsEnabled="{Binding CanEdit}" />
+                <Button Content="Add several…" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                        Command="{Binding AddManyCommand}" IsEnabled="{Binding CanEdit}"
+                        ToolTip="Choose several pictures at once (hold Ctrl). The ones that fit are kept; the rest are counted and the message says why - nothing already here is removed." />
                 <Button Content="Take a photo (camera)" Style="{StaticResource GhostButton}"
                         Command="{Binding TakePhotoCommand}" IsEnabled="{Binding CanEdit}"
                         ToolTip="Opens the Windows Camera app. Then press Add a photo and pick the picture it saved." />
