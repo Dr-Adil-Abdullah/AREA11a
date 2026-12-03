@@ -11411,6 +11411,106 @@ def check_no_element_percent_length() -> None:
 
 
 
+def check_company_multi_reps_b3() -> None:
+    """The owner's B3: two reps of one company, each with his own day and his own week.
+
+    Why a source gate on top of the C# tests: the tests can prove the service holds two rows with
+    two schedules; they cannot see that the page still shows only ONE rep form (the thing the owner
+    complained about), or that the new table/migration went missing while the code still compiled.
+    """
+    migration = (DOTNET / "Area11.Core/Data/Migrations/043_company_reps.sql")
+    if not migration.exists():
+        fail("B3: migration 043_company_reps.sql is missing - several reps cannot be stored")
+        return
+
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("CREATE TABLE IF NOT EXISTS company_reps", "the per-rep table is gone"),
+        ("company_id  INTEGER NOT NULL REFERENCES companies(id)", "a rep is no longer tied to a company"),
+        ("visit_weeks INTEGER", "the frequency column is gone"),
+        ("note        TEXT", "the note column is gone"),
+        ("active      INTEGER NOT NULL DEFAULT 1", "reps can no longer be deactivated instead of deleted"),
+    ):
+        if needle not in sql:
+            fail("B3: " + why)
+
+    service = (DOTNET / "Area11.Core/Services/RepService.cs").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/RepModels.cs").read_text(encoding="utf-8-sig")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/DoctorsViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/RepTests.cs").read_text(encoding="utf-8-sig")
+
+    # The three operations exist and the old single-rep API was NOT removed (imports/pages use it).
+    for needle, why in (
+        ("public ServiceResult<List<CompanyRepRow>> ListCompanyReps(User? user)",
+         "the multi-rep list is gone"),
+        ("public ServiceResult<int> SaveCompanyRep(User? user, int companyId, string? name, string? phone,",
+         "a rep can no longer be saved"),
+        ("public ServiceResult RemoveCompanyRep(User? user, int repId)", "a rep can no longer be removed"),
+        ("public ServiceResult SaveRep(User? user, int companyId, string? repName, string? repPhone, int? visitDay)",
+         "the old single-rep rule was removed - the import and the products page still read it"),
+    ):
+        if needle not in service:
+            fail("B3: " + why)
+
+    # Deactivation, not deletion; and every write is explainable.
+    if "UPDATE company_reps SET active = 0" not in service:
+        fail("B3: removing a rep no longer deactivates him")
+    if "DELETE FROM company_reps" in service:
+        fail("B3: a rep is being deleted - the black box would lose the line (D-00b)")
+    for action in ("company_rep_update", "company_rep_remove"):
+        if action not in service:
+            fail("B3: the audit action " + action + " is gone")
+
+    # The rules live in Core, not in the screen.
+    for needle, why in (
+        ("if (!VisitDays.IsKnown(day))", "the visit day is no longer validated"),
+        ("if (!RepWeeks.IsKnown(weeks))", "the frequency is no longer validated"),
+        ('if (cleanName.Length == 0 && (cleanPhone.Length > 0 || day is not null || weeks is not null))',
+         "a schedule without a person is no longer refused"),
+    ):
+        if needle not in service:
+            fail("B3: " + why)
+
+    # The vocabulary the owner hears: every week / 2nd / 3rd, and an honest "not set".
+    for needle, why in (
+        ("public static class RepWeeks", "the frequency vocabulary is gone"),
+        ('EverySecondWeek => \"every 2nd week\"', 'the second-week wording changed'),
+        ('EveryThirdWeek => \"every 3rd week\"', 'the third-week wording changed'),
+        ('_ => \"not set\"', 'an unset schedule no longer says so'),
+    ):
+        if needle not in models:
+            fail("B3: " + why)
+
+    # The page: a list of the company's reps, a second small form with BOTH pickers, a remove door.
+    for needle, why in (
+        ("ItemsSource=\"{Binding RepsOfCompany}\"", "the page no longer lists all reps of the company"),
+        ("{Binding NewRepDay, Mode=TwoWay}", "the second rep has no visit day picker"),
+        ("{Binding NewRepWeeks, Mode=TwoWay}", "the second rep has no week picker"),
+        ('Command="{Binding SaveCompanyRepCommand}"', "the second rep cannot be added"),
+        ('Command="{Binding RemoveCompanyRepCommand}"', "the picked rep cannot be removed"),
+        ('Content="+  Add this rep"', "the add door is not visible"),
+    ):
+        if needle not in view:
+            fail("B3: " + why)
+
+    for needle in ("LoadCompanyReps()", "RefreshCompanyReps()", "RepsOfCompany.Clear()"):
+        if needle not in vm:
+            fail("B3: the page no longer refreshes the per-company list (" + needle + ")")
+
+    # The owner's exact example is pinned in the tests, both schedules at once.
+    for needle in ("OneCompanyCanHaveTwoRepsWithDifferentSchedules",
+                   'Assert.Equal("Monday · every week", both.Single(row => row.Name == "Imran").ScheduleLabel)',
+                   'Assert.Equal("Thursday · every 2nd week", both.Single(row => row.Name == "Zubair").ScheduleLabel)'):
+        if needle not in tests:
+            fail("B3: the owner's two-rep example is no longer asserted (" + needle + ")")
+
+    REPORT.append("Part B3 - several reps of one company: new company_reps table (day + every week/"
+                  "2nd/3rd + note + deactivate-not-delete), List/Save/Remove in Core with the old "
+                  "single-rep rule kept for import and the products page, and the Doctors page lists "
+                  "every rep of the picked company with his own schedule; 6 Core facts, WPF acceptance separate")
+
+
 def check_add_supplier_and_customer_buttons() -> None:
     """The owner's B1/B2, pinned so a later tidy-up cannot hide the two doors again.
 
@@ -11832,6 +11932,7 @@ def main() -> int:
     check_alert_point2_corrections()
     check_pos_original_price_part_a()
     check_add_supplier_and_customer_buttons()
+    check_company_multi_reps_b3()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()
