@@ -120,7 +120,10 @@ public sealed class SupplierEditPointETests
         Assert.True(sameName.Ok, sameName.Error);
         Assert.Contains(sameName.Value!.Warnings, line => line.Contains("already named"));
 
-        // Saving the SAME name back to the same row is not a duplicate at all - no warning.
+        // Both rows now legitimately carry that one name. Saving a row's OWN name back to itself is
+        // therefore not a duplicate - the warning names the OTHER row, never this one. This is the
+        // assertion CI 47187231878 corrected: my first version expected no warning at all here, but
+        // the second row really does share the name, so a warning is right.
         var unchanged = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
         {
             Id = first,
@@ -128,7 +131,19 @@ public sealed class SupplierEditPointETests
             Phone = "042-3333"
         });
         Assert.True(unchanged.Ok, unchanged.Error);
-        Assert.DoesNotContain(unchanged.Value!.Warnings, line => line.Contains("already named"));
+        Assert.Contains(unchanged.Value!.Warnings, line => line.Contains("already named"));
+        Assert.DoesNotContain(unchanged.Value!.Warnings, line => line.Contains("named Twin Depot."));
+
+        // ... while a row with a name of its own gets no duplicate warning at all.
+        var alone = TestData.AddSupplier(test, "Lonely Depot");
+        var clean = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = alone,
+            Name = "Lonely Depot",
+            Phone = "042-4444"
+        });
+        Assert.True(clean.Ok, clean.Error);
+        Assert.DoesNotContain(clean.Value!.Warnings, line => line.Contains("already named"));
     }
 
     [Fact]
