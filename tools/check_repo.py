@@ -11682,6 +11682,73 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the list; source contracts, WPF/typing acceptance separate")
 
 
+def check_external_period_point_h() -> None:
+    """The owner's part H: three sentences, three defaults, and the stale-box bug stays fixed.
+
+    The arithmetic and the words are Core, so the tests hold them; this gate holds the parts a test
+    cannot see - that the dialog asks Core instead of re-inventing the messages, that the start box
+    is rewritten for day/week rather than left as a disabled stale value, that the month door exists
+    and starts on the 1st, and that an empty statement says "no purchase"/"no sale".
+    """
+    window = (DOTNET / "Area11.Desktop/Views/ExternalPeriodWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    xaml = (DOTNET / "Area11.Desktop/Views/ExternalPeriodWindow.xaml").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/ExternalDocumentModels.cs").read_text(encoding="utf-8-sig")
+    service = (DOTNET / "Area11.Core/Services/ExternalDocumentService.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/ExternalPeriodTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1) One home for the three sentences, and they are three different sentences.
+    for needle in ("public const string ChooseBothDates", "public const string LastBeforeFirst",
+                   "public const string AfterToday", "public const string NoPurchases",
+                   "public const string NoSales", "public static string NothingInPeriod(bool supplier)"):
+        if needle not in models:
+            fail("Part H: the period sentences lost " + needle)
+    if "MonthDefaults(DateOnly today)" not in models:
+        fail("Part H: the month default (1st of this month to today) is gone")
+    if "public static ServiceResult<ExternalDocumentPeriod> FromBoxes(" not in models:
+        fail("Part H: the single date decision (FromBoxes) is gone")
+
+    # 2) The dialog must ASK Core, never keep its own copy of the words.
+    for needle, why in (
+        ("ExternalPeriodWords.ChooseBothDates", "the empty-box sentence is no longer taken from Core"),
+        ("ExternalDocumentPeriod.FromBoxes(", "the dialog no longer asks Core to validate the dates"),
+        ("ExternalDocumentPeriod.MonthDefaults(", "the month door no longer uses the Core default"),
+    ):
+        if needle not in window:
+            fail("Part H: " + why)
+    for stale in ('"دونوں درست تاریخیں منتخب کریں۔"',):
+        if stale in window:
+            fail("Part H: the window still keeps its own copy of a date sentence")
+
+    # 3) The stale-box bug cannot come back: the start box is filled for day/week and not disabled.
+    if "StartPicker.IsEnabled" in window or "StartPicker.IsEnabled" in xaml:
+        fail("Part H: the start box is disabled again (a disabled box was the stale-text bug)")
+    if "StartPicker.SelectedDate = start;" not in window:
+        fail("Part H: the start box is no longer rewritten from the end date")
+    if 'x:Name="MonthButton"' not in xaml:
+        fail("Part H: the month door is gone from the dialog")
+    if 'SelectedDateChanged="StartChanged"' not in xaml:
+        fail("Part H: the start box lost its change handler")
+
+    # 4) An empty statement is not a date error.
+    if "ExternalPeriodWords.NothingInPeriod(data.IsSupplier)" not in service:
+        fail("Part H: the empty statement no longer says no purchase / no sale")
+
+    for fact in ("ADayDefaultIsTodayAndAWeekDefaultIsTheLastSevenDaysEndingToday",
+                 "AMonthDefaultIsTheFirstOfThisMonthThroughToday",
+                 "AnEmptyBoxSaysChooseBothDatesAndNothingElse",
+                 "AReversedRangeSaysTheLastDateCannotComeFirst",
+                 "ADateAfterTodayIsItsOwnSentenceToo",
+                 "AValidRangeWithNoRecordsIsNotADateError",
+                 "TheOldCustomToDaySwitchNoLongerNeedsAStaleStartDate"):
+        if fact not in tests:
+            fail("Part H: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part H - statements: day=today, week=last 7 ending today, month=1st..today; an "
+                  "empty box, a reversed range and an after-today date each have their own sentence, "
+                  "and a valid empty period says 'no purchase'/'no sale' instead of a date error; the "
+                  "disabled stale start box that caused the false 'choose both dates' is gone; 7 Core facts")
+
+
 def check_shelf_price_save_part_a() -> None:
     """The owner's part A, last piece: "Save this price permanently?" - OFF every time.
 
@@ -12113,6 +12180,7 @@ def main() -> int:
     check_alert_point2_corrections()
     check_pos_original_price_part_a()
     check_shelf_price_save_part_a()
+    check_external_period_point_h()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

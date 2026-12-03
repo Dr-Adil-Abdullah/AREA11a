@@ -15,11 +15,17 @@
                 <ComboBoxItem Content="منتخب تاریخ تک سات دن" />
                 <ComboBoxItem Content="اپنی مدت" />
             </ComboBox>
+            <!-- The owner's third default (part H): the 1st of this month to today. It fills both
+                 boxes and leaves the choice on "custom", so either date can still be changed. -->
+            <Button x:Name="MonthButton" Content="اس مہینے کی ۱ تاریخ سے آج تک" HorizontalAlignment="Left"
+                    Style="{StaticResource GhostButton}" Padding="12,6" Margin="0,6,0,0" Click="MonthClick" />
             <Grid Margin="0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Margin="0,0,0,8">
                     <TextBlock Text="شروع — شامل" />
-                    <DatePicker x:Name="StartPicker" FlowDirection="LeftToRight" />
+                    <DatePicker x:Name="StartPicker" FlowDirection="LeftToRight" SelectedDateChanged="StartChanged" />
+                    <TextBlock x:Name="StartHint" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                               Text="ایک دن اور ہفتہ میں یہ تاریخ خود بخود بنتی ہے۔" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                     <TextBlock Text="اختتام — شامل" />
