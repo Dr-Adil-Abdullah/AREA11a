@@ -114,8 +114,6 @@ public sealed class AuthService
             if (user is not { Active: true })
             {
                 RegisterFailure(throttleKey);
-                _audit.Record(connection, null, "Auth", "handover_wrong_password", "users", userId.ToString(),
-                    details: "no such active account");
                 return ServiceResult<HandoverProof>.Fail("No such user, or the account is switched off.");
             }
 
@@ -128,15 +126,20 @@ public sealed class AuthService
             if (!valid)
             {
                 RegisterFailure(throttleKey);
-                _audit.Record(connection, user, "Auth", "handover_wrong_password", "users", user.Id.ToString(),
-                    details: "wrong password/PIN at a drawer handover");
+
+                // No audit row here: a wrong secret is a REFUSAL, and ShiftService writes refusals
+                // together with the witness row in one transaction, so the black box and the answer
+                // table can never disagree about whether Bilal was asked.
                 return ServiceResult<HandoverProof>.Fail("The password or PIN is not correct.");
             }
 
             ClearFailures(throttleKey);
 
-            _audit.Record(connection, user, "Auth", "handover_accept", "users", user.Id.ToString(),
-                details: "proved himself for a drawer handover");
+            // Nothing is written here at all - no audit row, no session lease, no last_login. A
+            // proof is a question asked of the stored hashes, and it happens BEFORE the money
+            // transaction: if it wrote a row and the handover then failed (a broken trigger, a
+            // refusal), the shop would be left with an "accepted" line for a drawer that never
+            // moved. The successful path writes its own line inside the transaction.
 
             // No session lease and no last_login: a drawer acceptance is a proof, not a sign-in.
             return ServiceResult<HandoverProof>.Success(new HandoverProof

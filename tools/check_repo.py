@@ -11689,8 +11689,7 @@ def check_roman_point1_handover_acceptance() -> None:
 
     # 2. The proof mints nothing.
     need(auth, ['public ServiceResult<HandoverProof> VerifyHandoverReceiver(int userId, string secret)',
-                '"handover_wrong_password"', '"handover_accept"', 'No session lease and no last_login'],
-         'proof door')
+                'No session lease and no last_login'], 'proof door')
     open_at = auth.index('private ServiceResult<HandoverProof> VerifyHandoverCore(')
     proof_body = auth[open_at:auth.index('/// <summary>The stored name of an account', open_at)]
 
@@ -11700,6 +11699,13 @@ def check_roman_point1_handover_acceptance() -> None:
 
     if 'WHERE lower(name) = lower(@name)' in proof_body:
         FAILURES.append('Roman point 1: the proof must be looked up by account id, never by name')
+
+    # A proof is a question, not a record. The Windows run proved why: an audit line written inside
+    # the check outlived a handover that rolled back, so the shop kept "accepted" for money that
+    # never moved. Nothing may be written in this method.
+    for forbidden in ('_audit.Record', 'INSERT INTO', 'UPDATE users', '_db.Execute', 'last_login_at'):
+        if forbidden in proof_body:
+            FAILURES.append('Roman point 1: the drawer proof must write nothing: ' + forbidden)
 
     # 3. The table, its checks and its two reasons to exist.
     need(sql, ['CREATE TABLE IF NOT EXISTS shift_handover_acceptances',

@@ -495,12 +495,17 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         Assert.Null(answer.NextShiftId);
         Assert.Contains("Wrong password", answer.Reason!);
 
-        // And the black box says the password was wrong, not that somebody signed in.
+        // And the black box says the password was wrong, not that somebody signed in. The line is
+        // written with the witness row, in one transaction - never by the password check itself,
+        // because a check that writes could leave a line behind for a handover that rolled back.
         using var connection = test.Database.Open();
         Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
             "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_wrong_password';") ?? 0L));
         Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
             "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_accept';") ?? 0L));
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'handover_wrong_password' AND user_id = "
+            + TestData.Owner.Id + ";") ?? 0L));
     }
 
     [Fact]
@@ -597,6 +602,11 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         Assert.False(locked.Ok);
         Assert.Contains("Too many attempts", locked.Error!);
 
+        // A locked door is a refusal that never reached the hashes: no fifth witness row, and the
+        // money still exactly where it was.
+        Assert.Equal(5, Shifts(test).AcceptanceHistory(TestData.Owner).Value!.Count);
+        Assert.True(Shifts(test).Page(TestData.Owner).Value!.Current!.IsOpen);
+
         // The right password works again once the lock is over - proven by clearing the throttle the
         // same way the service does, without waiting two minutes in a test.
         Area11.Core.Services.AuthService.ResetThrottleForTests("Bilal");
@@ -616,8 +626,14 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         // The proof is honest; then the stored hashes move. The transaction must refuse rather than
         // put a proof taken under the old password onto the account that now has a new one.
         var auth = new AuthService(test.Database, test.Audit, test.Settings, test.Log);
+        var rowsBefore = AuditCount(test);
         var proof = auth.VerifyHandoverReceiver(bilal.Id, ReceiverPin);
         Assert.True(proof.Ok, proof.Error);
+
+        // A proof is a question, not a record: taking one writes not a single row. (If it did, a
+        // handover that rolled back afterwards would leave "accepted" behind for money that never
+        // moved - the exact hole the Windows build caught.)
+        Assert.Equal(rowsBefore, AuditCount(test));
 
         test.Database.Tx(connection => test.Database.Execute(connection,
             "UPDATE users SET pin_hash = @hash WHERE id = @id;",

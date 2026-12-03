@@ -348,7 +348,7 @@ WHERE id = @id;",
         if (string.IsNullOrWhiteSpace(receiverSecret))
         {
             RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false,
-                reason: "No password was typed.");
+                reason: "No password was typed.", audit: "handover_no_password");
             return ServiceResult<ShiftHandover>.Fail(
                 next.Name.Trim() + " must type his own password or PIN before the drawer can be handed over.");
         }
@@ -363,7 +363,7 @@ WHERE id = @id;",
         if (!proof.Ok || proof.Value is null)
         {
             RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false,
-                reason: "Wrong password or PIN.");
+                reason: "Wrong password or PIN.", audit: "handover_wrong_password");
             return ServiceResult<ShiftHandover>.Fail(
                 proof.Error ?? "The password or PIN is not correct.");
         }
@@ -452,6 +452,9 @@ VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
                     },
                     cleanNote);
 
+                // Roman point 1: the ONE audit line for a yes, written inside the money transaction
+                // and never in the password check, so a handover that rolls back leaves no line that
+                // says somebody accepted a drawer that did not move.
                 _audit.Record(connection, recipient, "Cash", "handover_accept", "shifts", shift.Id.ToString(),
                     newValue: Money.Format(countedPaisa) + " accepted by " + recipient.Name.Trim());
 
@@ -741,7 +744,8 @@ LIMIT @limit;", new { limit });
     /// a wrong password into a successful handover.
     /// </summary>
     private void RecordAcceptance(
-        User giver, User next, ShiftMoney drawer, long countedPaisa, bool accepted, string? reason)
+        User giver, User next, ShiftMoney drawer, long countedPaisa, bool accepted, string? reason,
+        string audit)
     {
         try
         {
@@ -753,6 +757,15 @@ LIMIT @limit;", new { limit });
                 // that nothing moved.
                 WriteAcceptance(connection, giver, next, drawer, null, countedPaisa,
                     accepted, reason, Clock.Now());
+
+                // The black box line lives in the SAME transaction as the witness row, so a refusal
+                // can never appear in one and vanish from the other. A failed handover writes
+                // nothing at all unless this row is written.
+                _audit.Record(connection, giver, "Cash", audit, "shifts", drawer.Id.ToString(),
+                    oldValue: null, newValue: null,
+                    details: next.Name.Trim() + " was offered the drawer and the answer was no: "
+                             + (reason ?? string.Empty));
+
                 return true;
             });
         }
