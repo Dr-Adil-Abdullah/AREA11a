@@ -11623,6 +11623,138 @@ def check_company_multi_reps_b3() -> None:
                   "every rep of the picked company with his own schedule; 6 Core facts, WPF acceptance separate")
 
 
+def check_company_sheet_point_b() -> None:
+    """The owner's point B (2026-12-03, last of his order): the companies tab inside the catalogs
+    window carries its own reps section AND its own doctors section; the Doctors page did not change.
+
+    What was measured missing when the point started: the Companies tab showed a name, an order
+    and a Put away button - no rep, no doctor, and a hint that claimed phone, notes and visit day
+    "stay on this row" that nothing on the screen could write. A doctor was only a customer with
+    category Doctor; there was no company link at all.
+
+    The C# tests prove the data behaviour (company_doctors, the same line twice, the same-day
+    warning, deactivate-not-delete). This gate proves the wiring a Core test cannot see: the
+    migration shipped, the two sections are drawn in the COMPANIES tab (not a new window), the
+    warning is non-blocking, and nothing in the point deletes.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/047_company_doctors.sql"
+    if not migration.exists():
+        fail("Point B: migration 047_company_doctors.sql is missing - a company cannot hold doctors")
+        return
+
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("CREATE TABLE IF NOT EXISTS company_doctors", "the per-company doctors table is gone"),
+        ("company_id INTEGER NOT NULL REFERENCES companies(id)", "a sheet line lost its company"),
+        ("doctor_id  INTEGER NOT NULL REFERENCES customers(id)", "the doctor is no longer a real customer"),
+        ("visit_day  INTEGER", "the doctor's visit day column is gone"),
+        ("active     INTEGER NOT NULL DEFAULT 1", "a doctor can no longer be taken off without being deleted"),
+    ):
+        if needle not in sql:
+            fail("Point B: " + why)
+    if "CREATE UNIQUE INDEX" in sql:
+        fail("Point B: a UNIQUE index came back - the owner's imported file may hold a doctor twice")
+
+    service = (DOTNET / "Area11.Core/Services/RepService.cs").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/CompanyDoctorModels.cs").read_text(encoding="utf-8-sig")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/CatalogWindowViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/CatalogWindow.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/CompanySheetPointBTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1. The three doctor operations exist beside the rep ones, all under the Products gate.
+    for needle, why in (
+        ("public ServiceResult<List<CompanyDoctorRow>> ListCompanyDoctors(User? user, int companyId)",
+         "the company's doctors list is gone"),
+        ("public ServiceResult<int> SaveCompanyDoctor(User? user, int companyId, int doctorId, int? visitDay, string? note)",
+         "a doctor can no longer be put on a sheet"),
+        ("public ServiceResult RemoveCompanyDoctor(User? user, int lineId)",
+         "a doctor can no longer be taken off a sheet"),
+        ("public static string SameDayWarningForRep(", "the rep same-day warning is gone"),
+        ("public static string SameDayWarningForDoctor(", "the doctor same-day warning is gone"),
+        ('"company_doctor_update"', "the sheet write is not in the black box"),
+        ('"company_doctor_remove"', "taking a doctor off is not in the black box"),
+    ):
+        if needle not in service:
+            fail("Point B: " + why)
+
+    # 2. Deactivate, never delete - and the customer row is never touched.
+    if "DELETE FROM company_doctors" in service:
+        fail("Point B: the sheet deletes a line instead of putting it away")
+    if "UPDATE customers" in service or "DELETE FROM customers" in service:
+        fail("Point B: a sheet write touches the customer row - the doctor himself must not change")
+
+    # 3. The warning is a sentence with the day and the other person, never a refusal.
+    for needle, why in (
+        ("public static string ForRep(int? day, IEnumerable<string?> others)", "the rep sentence is gone"),
+        ("public static string ForDoctor(int? day, IEnumerable<string?> others)", "the doctor sentence is gone"),
+        ('". Both come on "', "the rep sentence no longer names the day"),
+        ('". Both are visited on "', "the doctor sentence no longer names the day"),
+    ):
+        if needle not in models:
+            fail("Point B: " + why)
+    save_doctor = service.split("public ServiceResult<int> SaveCompanyDoctor(", 1)[1]
+    save_doctor = save_doctor.split("public ServiceResult RemoveCompanyDoctor(", 1)[0]
+    if "SameDay" in save_doctor:
+        fail("Point B: the same-day warning became a refusal inside the save")
+
+    # 4. The two sections are drawn inside the Companies tab of the SAME window.
+    companies_tab = view.split('Header="Companies"', 1)
+    if len(companies_tab) != 2:
+        fail("Point B: the Companies tab is gone")
+        return
+    companies_tab = companies_tab[1].split("Header=\"Salts\"", 1)[0]
+    for needle, why in (
+        ("{Binding CompanySheetReps}", "the rep list is not drawn in the Companies tab"),
+        ("{Binding CompanySheetDoctors}", "the doctor list is not drawn in the Companies tab"),
+        ("{Binding SaveCompanySheetRepCommand}", "the rep add button is not in the Companies tab"),
+        ("{Binding RemoveCompanySheetRepCommand}", "the rep remove button is not in the Companies tab"),
+        ("{Binding SaveCompanySheetDoctorCommand}", "the doctor add button is not in the Companies tab"),
+        ("{Binding RemoveCompanySheetDoctorCommand}", "the doctor take-off button is not in the Companies tab"),
+        ("{Binding DoctorOptions}", "the doctor picker is not in the Companies tab"),
+        ("{Binding SameDayRepText}", "the rep same-day sentence is not shown"),
+        ("{Binding SameDayDoctorText}", "the doctor same-day sentence is not shown"),
+    ):
+        if needle not in companies_tab:
+            fail("Point B: " + why)
+    if "Binding Delete" in companies_tab or "DELETE FROM" in companies_tab:
+        fail("Point B: a delete door came back into the companies tab")
+    if "Nothing here is ever deleted" not in companies_tab:
+        fail("Point B: the companies tab no longer promises that nothing is deleted")
+
+    # 5. The view-model reads and writes only through RepService, and never invents a doctor.
+    for needle, why in (
+        ("_services.Reps.ListCompanyReps(_user)", "the rep list does not come from Core"),
+        ("_services.Reps.ListCompanyDoctors(_user, company.Id)", "the doctor list does not come from Core"),
+        ("_services.Reps.SaveCompanyRep(", "the rep save bypasses Core"),
+        ("_services.Reps.RemoveCompanyRep(", "the rep removal bypasses Core"),
+        ("_services.Reps.SaveCompanyDoctor(", "the doctor save bypasses Core"),
+        ("_services.Reps.RemoveCompanyDoctor(", "the doctor take-off bypasses Core"),
+        ("RepService.SameDayWarningForRep(CompanySheetReps, value)", "the rep warning does not use the Core sentence"),
+        ("RepService.SameDayWarningForDoctor(CompanySheetDoctors, value)", "the doctor warning does not use the Core sentence"),
+        ('string.Equals(row.Category, "doctor", StringComparison.OrdinalIgnoreCase)',
+         "the doctor picker no longer filters on the Doctor category"),
+    ):
+        if needle not in vm:
+            fail("Point B: " + why)
+
+    # 6. The doctors page itself is untouched by this point (the owner: "the Doctors page stays").
+    doctors_vm = (DOTNET / "Area11.Desktop/ViewModels/DoctorsViewModel.cs").read_text(encoding="utf-8-sig")
+    if "CompanyDoctorRow" in doctors_vm:
+        fail("Point B: the Doctors page was changed instead of the companies tab")
+
+    # 7. The facts exist.
+    for fact in ("ADoctorGoesOnACompanysSheetWithHisVisitDayAndNote",
+                 "TwoDoctorsOnTheSameDayAreAllowed_AndTheSheetNamesTheOtherOne",
+                 "TakingADoctorOffTheSheetKeepsHisCustomerRowHisPhoneAndHisBills"):
+        if fact not in tests:
+            fail("Point B: the fact is missing from CompanySheetPointBTests: " + fact)
+
+    REPORT.append("Point B - a company's own sheet inside the Companies tab: reps and doctors each "
+                  "with a visit day, the same doctor twice is one line, two people on one day are "
+                  "allowed and named in a sentence (never a refusal), taking a line off only puts it "
+                  "away and the doctor stays a customer; 10 Core facts, WPF acceptance separate")
+
+
 def check_add_supplier_and_customer_buttons() -> None:
     """The owner's B1/B2, pinned so a later tidy-up cannot hide the two doors again.
 
@@ -12709,6 +12841,7 @@ def main() -> int:
     check_supplier_edit_point_e()
     check_supplier_city_point_f()
     check_multi_photo_and_edit_point_g()
+    check_company_sheet_point_b()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()
