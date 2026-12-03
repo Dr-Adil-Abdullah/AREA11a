@@ -305,6 +305,15 @@ VALUES(@companyId, @name, @phone, @day, @weeks, @note, 1);",
 
                     id = Convert.ToInt32(_db.Scalar(connection,
                         "SELECT id FROM company_reps WHERE rowid = last_insert_rowid();") ?? 0);
+
+                    // The old single-rep form wrote one line whether the rep was new or replaced,
+                    // so the black box could always answer "who was written and when". A created rep
+                    // keeps that promise: one line, old value "no rep yet".
+                    _audit.Record(connection, reader, Modules.Products, "company_rep_update",
+                        "company_reps", id.ToString(),
+                        oldValue: "no rep yet",
+                        newValue: company + " · " + cleanName + " (" + VisitDays.Label(day) + " · " + RepWeeks.Label(weeks) + ")",
+                        details: company);
                 }
                 else
                 {
