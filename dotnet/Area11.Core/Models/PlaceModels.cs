@@ -61,6 +61,28 @@ public static class PlaceWords
     /// <summary>What the dropdown's hint says; the same sentence for both lists.</summary>
     public const string ChooseOrAdd = "Pick from the list, or type a new name and press Add.";
 
+    /// <summary>
+    /// The honest "nothing chosen" line for a NEW record's dropdown (point G, 2026-12-03). Without it
+    /// a combo box with no selection is blank, and the page's loader - which used to pick the first
+    /// line - would quietly give the next customer the previous customer's area. An id of 0 is never
+    /// a place, so the save stores "no place" exactly as it should.
+    /// </summary>
+    public const string NoPlaceChoice = "— no place —";
+
+    /// <summary>The first line of a new-record dropdown: the explicit "no place" choice, always first.</summary>
+    public static Place NoPlace(IList<Place> options)
+    {
+        var line = options.OfType<Place>().FirstOrDefault(place => place.Id == 0);
+
+        if (line is null)
+        {
+            line = new Place { Id = 0, Name = NoPlaceChoice, Type = PlaceKind.Any, Active = true };
+            options.Insert(0, line);
+        }
+
+        return line;
+    }
+
     public static string Text(string? name, bool active)
     {
         if (string.IsNullOrWhiteSpace(name)) return NotSet;

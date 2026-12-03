@@ -365,9 +365,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         var list = _services.Places.List(PlaceKind.Customer);
         if (!list.Ok || list.Value is null) return;
         foreach (var place in list.Value) NewPlaces.Add(place);
-        // Keep "no place" reachable: a person may genuinely not know the area.
-        var chosen = NewPlace?.Id;
-        if (chosen is > 0) NewPlace = NewPlaces.FirstOrDefault(row => row.Id == chosen);
+        // Keep "no place" reachable AND visible: a person may genuinely not know the area, and a
+        // blank box with nothing chosen is what handed the previous customer's area to the next one.
+        PlaceWords.NoPlace(NewPlaces);
+        var chosen = NewPlace?.Id ?? 0;
+        NewPlace = NewPlaces.FirstOrDefault(row => row.Id == chosen) ?? NewPlaces[0];
     }
 
     /// <summary>"مزید" opens the long box; the short line above it is never hidden.</summary>
@@ -1005,7 +1007,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         NewCategory = "Normal";
         // Point D: the card opens on a clean place, no limit and no note - never the previous person's.
         ReloadNewPlaces();
-        NewPlace = null;
+        // Point G: the dropdown needs a real "nothing chosen" line, or the next customer silently
+        // inherits the previous customer's area (found while testing this point).
+        NewPlace = PlaceWords.NoPlace(NewPlaces);
         NewPlaceText = string.Empty;
         NewPlaceStatus = string.Empty;
         NewLimitText = string.Empty;
@@ -1084,7 +1088,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             IsAdding = false;
             NewName = NewPhone = string.Empty;
             NewCategory = "Normal";
-            NewPlace = null;
+            NewPlace = PlaceWords.NoPlace(NewPlaces);
             NewPlaceText = string.Empty;
             NewPlaceStatus = string.Empty;
             NewLimitText = string.Empty;
