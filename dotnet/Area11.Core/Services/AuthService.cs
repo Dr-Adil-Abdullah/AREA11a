@@ -80,6 +80,25 @@ public sealed class AuthService
     /// password changed between the two reads refuses the handover, so one person's proof can never
     /// end up on another person's drawer.
     /// </summary>
+    /// <summary>
+    /// Roman point 1, the door's own question asked on its own: how many seconds a receiver is
+    /// still locked out for. Zero means open. ShiftService asks this BEFORE it enters a password,
+    /// because a locked door is not an answer to the offer - the five wrong answers are already
+    /// five witness rows, and a sixth "wait two minutes" row would say somebody was asked again
+    /// when nobody was.
+    /// </summary>
+    public int HandoverLockSeconds(int userId)
+    {
+        if (userId <= 0)
+        {
+            return 0;
+        }
+
+        return IsLocked(ThrottleKey(userId), out var remaining)
+            ? (int)Math.Ceiling(remaining.TotalSeconds)
+            : 0;
+    }
+
     private ServiceResult<HandoverProof> VerifyHandoverCore(int userId, string secret)
     {
         if (userId <= 0)

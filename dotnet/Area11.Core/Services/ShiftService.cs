@@ -358,6 +358,17 @@ WHERE id = @id;",
                 next.Name.Trim() + " must type his own password or PIN before the drawer can be handed over.");
         }
 
+        // A locked name is told to wait before a password is even asked for - and no witness row is
+        // written for it, because nobody was asked anything (Windows run 47228079485: the locked
+        // sixth attempt was adding a sixth row to five real ones).
+        var lockSeconds = _auth.HandoverLockSeconds(next.Id);
+
+        if (lockSeconds > 0)
+        {
+            return ServiceResult<ShiftHandover>.Fail(
+                "Too many attempts. Try again in " + lockSeconds + " seconds.");
+        }
+
         // Checked BEFORE any money moves: a wrong password must leave the drawer exactly as it was,
         // never close the shift and then refuse. The check opens its own connection (it is the
         // sign-in path), so it cannot live inside Database.Tx below; the transaction therefore

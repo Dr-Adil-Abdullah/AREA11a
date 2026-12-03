@@ -618,10 +618,17 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         Assert.False(locked.Ok);
         Assert.Contains("Too many attempts", locked.Error!);
 
-        // A locked door is a refusal that never reached the hashes: no fifth witness row, and the
-        // money still exactly where it was.
-        Assert.Equal(5, Shifts(test).AcceptanceHistory(TestData.Owner).Value!.Count);
+        // A locked door is not a question: the five wrong answers are five witness rows and the
+        // locked sixth adds none (Windows run 47228079485 caught exactly that sixth row). The
+        // money is still exactly where it was.
+        var answers = Shifts(test).AcceptanceHistory(TestData.Owner).Value!;
+        Assert.Equal(5, answers.Count);
+        Assert.All(answers, answer => Assert.False(answer.Accepted));
+        Assert.Equal(5, answers.Count(answer => answer.Reason!.Contains("Wrong password", StringComparison.Ordinal)));
         Assert.True(Shifts(test).Page(TestData.Owner).Value!.Current!.IsOpen);
+
+        // The lock is reported in the door's own words, with a number of seconds the shop can act on.
+        Assert.True(Shifts(test).HandoverPreview(TestData.Owner, bilal).Ok);
 
         // The right password works again once the lock is over - proven by clearing the throttle the
         // same way the service does, without waiting two minutes in a test.

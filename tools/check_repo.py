@@ -11657,7 +11657,8 @@ def check_roman_point1_handover_acceptance() -> None:
     body = core[start:core.index('/// Roman point 1: the drawer as the receiving person', start)]
 
     need(core, ['long countedPaisa, string? note, string receiverSecret)'], 'signature')
-    need(body, ['_auth.VerifyHandoverReceiver(next.Id, receiverSecret)',
+    need(body, ['_auth.HandoverLockSeconds(next.Id)',
+                '_auth.VerifyHandoverReceiver(next.Id, receiverSecret)',
                 'RequireProvenSecret(connection, proof.Value)',
                 'RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false'],
          'proof before money and refusal written')
@@ -11666,6 +11667,14 @@ def check_roman_point1_handover_acceptance() -> None:
 
     if body.index('VerifyHandoverReceiver(') > body.index('return _db.Tx(connection =>'):
         FAILURES.append('Roman point 1: the password must be proved BEFORE the money transaction opens')
+
+    # A locked door must be answered before a password is asked for, or (Windows 47228079485) the
+    # "wait two minutes" answer records a witness row for a question nobody was asked.
+    if body.index('if (lockSeconds > 0)') > body.index('VerifyHandoverReceiver('):
+        FAILURES.append('Roman point 1: the lock must be answered before the password is checked')
+
+    if 'HandoverLockSeconds(next.Id)' not in body or 'if (lockSeconds' not in body:
+        FAILURES.append('Roman point 1: the lock answer must come from the door, not a constant')
 
     # A precise refusal must never sit behind a generic one. Windows run 47225899635 lost the
     # "is switched off" sentence because the preview's own guard answered first with "sign in with
