@@ -148,5 +148,17 @@ public sealed class Supplier
 
     public bool Active { get; set; } = true;
 
+    /// <summary>
+    /// The city this supplier delivers from (owner's point E, 2026-12-03), from the shared place
+    /// list. 0 when nothing is set - never a guess.
+    /// </summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>
+    /// The owner's ceiling on this company's payable. 0 = no limit, the same meaning it has on a
+    /// customer; it warns, it never refuses a delivery.
+    /// </summary>
+    public long CreditLimitPaisa { get; set; }
+
     public override string ToString() => Name;
 }

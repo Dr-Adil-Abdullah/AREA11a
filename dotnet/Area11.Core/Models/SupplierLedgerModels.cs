@@ -64,6 +64,24 @@ public sealed class SupplierSummary
 
     public string PhoneLabel => string.IsNullOrWhiteSpace(Phone) ? "-" : Phone!;
 
+    /// <summary>
+    /// The city, read on the list row (owner's point E, 2026-12-03). "Place not set" is shown
+    /// instead of a blank: a supplier saved before the list existed is not an error, it is unknown.
+    /// </summary>
+    public string? PlaceText { get; set; }
+
+    /// <summary>The place id, so the correction form can open on the right city. 0 = not set.</summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>Raw name from the join, turned into <see cref="PlaceText"/> before the page sees it.</summary>
+    public string? PlaceName { get; set; }
+
+    /// <summary>1 while the joined place is still offered in the dropdown.</summary>
+    public int PlaceActive { get; set; } = 1;
+
+    /// <summary>0 = no limit (the same meaning as a customer's).</summary>
+    public long CreditLimitPaisa { get; set; }
+
     public string LastPurchaseLabel => string.IsNullOrWhiteSpace(LastPurchaseDate)
         ? "never bought"
         : LastPurchaseDate!.Length >= 10 ? LastPurchaseDate![..10] : LastPurchaseDate!;

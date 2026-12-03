@@ -89,6 +89,9 @@ WHERE s.active = 1
 ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
                 new { term, like = "%" + term + "%", onlyOwing = onlyOwing ? 1 : 0 });
 
+            foreach (var row in rows)
+                row.PlaceText = PlaceWords.Text(row.PlaceName, row.PlaceActive != 0);
+
             return ServiceResult<List<SupplierSummary>>.Success(rows);
         }
         catch (ValidationException exception)
@@ -113,6 +116,8 @@ ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
 
             var summary = _db.QuerySingle<SupplierSummary>(connection, SummarySql + @"
 WHERE s.id = @id;", new { id = supplierId });
+            if (summary is not null)
+                summary.PlaceText = PlaceWords.Text(summary.PlaceName, summary.PlaceActive != 0);
 
             if (summary is null)
             {
@@ -857,8 +862,11 @@ SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone,
                WHERE r.supplier_id = s.id AND r.settled = 1), 0) AS refundedPaisa,
        (SELECT COUNT(1) FROM purchases p WHERE p.supplier_id = s.id) AS purchasesCount,
        (SELECT COUNT(1) FROM supplier_returns r WHERE r.supplier_id = s.id) AS returnsCount,
-       (SELECT MAX(p.date) FROM purchases p WHERE p.supplier_id = s.id) AS lastPurchaseDate
+       (SELECT MAX(p.date) FROM purchases p WHERE p.supplier_id = s.id) AS lastPurchaseDate,
+       IFNULL(s.place_id, 0) AS placeId, pl.name AS placeName, IFNULL(pl.active, 1) AS placeActive,
+       IFNULL(s.credit_limit_paisa, 0) AS creditLimitPaisa
 FROM suppliers s
+LEFT JOIN places pl ON pl.id = s.place_id
 ";
 
     private static string ReasonLabel(string reason) => reason switch

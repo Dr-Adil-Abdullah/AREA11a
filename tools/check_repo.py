@@ -11659,7 +11659,10 @@ def check_add_supplier_and_customer_buttons() -> None:
         if needle not in svm:
             fail("B1: " + why)
 
-    if "if (!actor.CanManage)" not in partner.split("CreateSupplier", 1)[-1][:400]:
+    # The window is generous on purpose: point E added optional parameters to this signature, and a
+    # gate that only survives today's parameter list would fail on the next harmless one. What it
+    # really asserts is "the create method itself refuses a non-manager", not a character count.
+    if "if (!actor.CanManage)" not in partner.split("CreateSupplier", 1)[-1][:900]:
         fail("B1: PartnerService.CreateSupplier no longer refuses non-managers itself")
 
     # A creation must never be attempted twice by one click (the same guard the other forms use).
@@ -11684,6 +11687,94 @@ def check_add_supplier_and_customer_buttons() -> None:
                   "the supplier list (owner/manager only, posting guard, the one Core rule), a form "
                   "for name/phone/agency, and a large New customer at the khata heading as well as in "
                   "the list; source contracts, WPF/typing acceptance separate")
+
+
+def check_supplier_edit_point_e() -> None:
+    """The owner's point E (2026-12-03): a supplier has a city, a limit, a note - and can be fixed.
+
+    The whole point of this part is that `UpdateSupplier` now EXISTS; before today a supplier could be
+    created and never corrected. A test proves what it does, so this gate proves the pieces a test
+    cannot see: the migration columns, the correction card in the window, the one-name rule, and that
+    the balance is never written by an edit.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/045_supplier_place_limit.sql"
+    if not migration.exists():
+        fail("Point E: migration 045 (supplier place + limit) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (("ALTER TABLE suppliers ADD COLUMN place_id", "a supplier cannot store a city"),
+                        ("credit_limit_paisa", "a supplier has no credit limit column"),
+                        ("idx_suppliers_live_name", "one live supplier per name is not enforced")):
+        if needle not in sql:
+            fail("Point E: " + why)
+
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public ServiceResult<SupplierEditResult> UpdateSupplier(", "the correction door still does not exist"),
+        ("public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(", "the correction form cannot be opened"),
+        ("EditConcurrency.Require(_db, connection, EditConcurrency.Supplier", "a correction is not guarded against a stale form"),
+        ("_audit.RecordChange(connection, actor, \"Suppliers\", \"update\"", "a correction leaves no old-to-new line"),
+        ("A supplier named ", "a second live supplier with one name is not refused"),
+    ):
+        if needle not in partner:
+            fail("Point E: " + why)
+
+    # The correction must never write money.
+    update_slice = partner.split("public ServiceResult<SupplierEditResult> UpdateSupplier(", 1)[-1]
+    update_slice = update_slice.split("public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(", 1)[0]
+    if "balance_paisa =" in update_slice or "opening_balance_paisa" in update_slice.replace("opening_balance_paisa", "", 0) and "SET" in update_slice and "balance_paisa =" in update_slice:
+        fail("Point E: a correction writes a balance; money must never move on an edit")
+    if "SET name = @name, phone = @phone, agency = @agency, notes = @notes" not in update_slice:
+        fail("Point E: the supplier UPDATE no longer writes the corrected fields")
+
+    vm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public bool IsEditingSupplier", "the page has no correction state"),
+        ("_services.Partners.UpdateSupplier(_user, edit, EditSupplierEditor.AnswerValues())", "the screen does not call the correction door"),
+        ("_services.Partners.LoadSupplierEditForm(_user, Selected.Id)", "the correction form is filled from somewhere else"),
+        ("PlaceId = _editSupplierPlaceTouched ? (EditSupplierPlace?.Id ?? 0) : _editSupplierStoredPlaceId",
+         "an untouched city would be wiped by a phone fix"),
+        ("_services.Places.Ensure(_user, PlaceKind.Supplier, NewSupplierPlaceText)", "adding a city does not use the one Core rule"),
+        ("PlaceKind.Customer", "a customer area leaked into the supplier form"),
+    ):
+        if needle in vm and why.endswith("leaked into the supplier form"):
+            fail("Point E: " + why)
+        if needle not in vm and not why.endswith("leaked into the supplier form"):
+            fail("Point E: " + why)
+
+    view = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ('Command="{Binding EditSupplierCommand}"', "there is no Edit button on a supplier"),
+        ('Command="{Binding SaveSupplierEditCommand}"', "the correction cannot be saved from the page"),
+        ('Command="{Binding CancelSupplierEditCommand}"', "the correction cannot be cancelled"),
+        ('ItemsSource="{Binding NewSupplierPlaces}"', "the new-supplier card has no city dropdown"),
+        ('Command="{Binding AddSupplierPlaceCommand}"', "a new city cannot be added on the spot"),
+        ("NewSupplierLimitText", "the new-supplier card has no limit box"),
+        ("NewSupplierNoteText", "the new-supplier card has no note"),
+        ('Command="{Binding MoreSupplierNoteCommand}"', "the note has no More (مزید) door"),
+        ('ItemsSource="{Binding EditSupplierPlaces}"', "the correction card has no city line"),
+        ("EditSupplierLimitText", "the correction card has no limit line"),
+        ('Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}"',
+         "the correction card is never shown"),
+    ):
+        if needle not in view:
+            fail("Point E: " + why)
+
+    tests = (DOTNET / "Area11.Tests/SupplierEditPointETests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("ACorrectionChangesOnlyTheFieldsOnTheForm",
+                 "AnOmittedPlaceOrLimitIsLeftAloneAndZeroReallyClears",
+                 "ALimitBelowWhatIsOwedIsSavedAndWarnedNotRefused",
+                 "TwoSuppliersCannotShareOneNameButTheSameOneCanBeSavedAgain",
+                 "ANewSupplierCannotDoubleAnExistingName",
+                 "ACorrectionKeepsAPhotoAndWritesAnOldToNewLine",
+                 "ASupplierKeepsAtMostSixPictures",
+                 "ANewSupplierIsSavedWithItsCityLimitAndNote"):
+        if fact not in tests:
+            fail("Point E: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point E - a supplier now has a city from the shared list, a limit that warns, a "
+                  "note and photos, an Edit door that was missing entirely (UpdateSupplier + guarded "
+                  "concurrency + old-to-new audit), one live name per supplier, and an edit that can "
+                  "never move money; 8 Core facts")
 
 
 def check_customer_place_point_d() -> None:
@@ -12384,6 +12475,7 @@ def main() -> int:
     check_external_period_point_h()
     check_one_new_button_point_c()
     check_customer_place_point_d()
+    check_supplier_edit_point_e()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()

@@ -405,6 +405,177 @@ WHERE id = @id;",
         return ServiceResult<CustomerEditResult>.Success(result);
     }
 
+    /// <summary>
+    /// Corrects a supplier (owner's point E, 2026-12-03): name, phone, agency, city, limit and note.
+    ///
+    /// Until today a supplier could be created and never corrected - a typo in a company's name or a
+    /// wrong phone number stayed forever. This is the one door that fixes it.
+    ///
+    /// The three promises, the same ones the customer editor keeps:
+    ///   • **nothing else moves.** `balance_paisa` and `opening_balance_paisa` are history; this
+    ///     method cannot reach them, so a correction can never change what the shop owes.
+    ///   • **null leaves a field alone, 0 clears it.** A cashier-page phone fix that knows nothing
+    ///     about cities or limits must not wipe them; an explicit 0 on the limit means "no limit".
+    ///   • **a refusal changes nothing** - permission, the name rule, the place check, the
+    ///     concurrency check and the update all sit in one transaction, and the old→new line lands
+    ///     in the black box in the same commit.
+    /// </summary>
+    public ServiceResult<SupplierEditResult> UpdateSupplier(User actor, SupplierEditInput input,
+        IReadOnlyDictionary<int, string?>? customValues = null)
+    {
+        var outcome = new TransactionOutcome();
+        ServiceResult<SupplierEditResult> Refuse(string error) => new()
+        {
+            Error = outcome.NoCommitConfirmed ? error
+                : "The supplier save outcome is unconfirmed. Verify the record before retrying.",
+            NoCommitConfirmed = outcome.NoCommitConfirmed
+        };
+        if (input is null) return Refuse("Nothing to save.");
+
+        var name = (input.Name ?? string.Empty).Trim();
+        if (name.Length < 2) return Refuse("Enter the supplier's name (at least two letters).");
+        if (name.Length > 120) return Refuse("That name is too long. Keep it under 120 letters.");
+        if (input.CreditLimitPaisa is < 0) return Refuse("The credit limit cannot be negative. Use 0 for no limit.");
+
+        var phone = string.IsNullOrWhiteSpace(input.Phone) ? null : input.Phone.Trim();
+        var agency = string.IsNullOrWhiteSpace(input.Agency) ? null : input.Agency.Trim();
+        var notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+
+        try
+        {
+            var result = _db.Tx(connection =>
+            {
+                var permissions = new PermissionService(_db, _log, _audit);
+                if (!permissions.Can(actor, Modules.Suppliers) || !actor.CanManage)
+                    throw new ValidationException("Only the owner or a manager can correct a supplier.");
+                if (_db.Sessions.Enabled) _db.Sessions.Require(actor);
+
+                var row = _db.QuerySingle<Supplier>(connection, @"
+SELECT id AS id, name AS name, phone AS phone, agency AS agency, balance_paisa AS balancePaisa,
+       notes AS notes, IFNULL(place_id, 0) AS placeId,
+       IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa, active AS active
+FROM suppliers WHERE id = @id AND active = 1;", new { id = input.Id })
+                    ?? throw new ValidationException("That supplier is no longer active. Refresh the list.");
+
+                EditConcurrency.Require(_db, connection, EditConcurrency.Supplier, row.Id, input.Expected);
+
+                // One live supplier per name - the same rule the create form keeps, checked again
+                // after BEGIN so two counters cannot both rename a row to the same new name.
+                if (_db.QuerySingle<string>(connection, @"
+SELECT name FROM suppliers
+WHERE active = 1 AND id <> @id AND name = @name COLLATE NOCASE LIMIT 1;",
+                        new { id = row.Id, name }) is { } alreadyNamed)
+                    throw new ValidationException("Another supplier is already named " + alreadyNamed
+                        + ". Two rows with one name split that company's payables.");
+
+                var placeError = NativeFieldPolicyService.RequiredTextError(_db, connection, "supplier.agency", "Supplier agency", agency);
+                if (placeError is not null) throw new ValidationException(placeError);
+
+                var placeId = input.PlaceId ?? row.PlaceId;
+                if (placeId > 0)
+                {
+                    var placeExists = Convert.ToInt32(_db.Scalar(connection,
+                        "SELECT COUNT(1) FROM places WHERE id = @id AND IFNULL(active, 1) = 1;",
+                        new { id = placeId }) ?? 0);
+                    if (placeExists == 0)
+                        throw new ValidationException("That place is no longer in the list. Pick it again.");
+                }
+
+                var limit = input.CreditLimitPaisa ?? row.CreditLimitPaisa;
+
+                _db.Execute(connection, @"
+UPDATE suppliers
+SET name = @name, phone = @phone, agency = @agency, notes = @notes,
+    place_id = @place, credit_limit_paisa = @limit
+WHERE id = @id;",
+                    new
+                    {
+                        name,
+                        phone,
+                        agency,
+                        notes,
+                        place = placeId > 0 ? placeId : (int?)null,
+                        limit,
+                        id = row.Id
+                    });
+
+                // Old → new, only what moved, in the same transaction (Spec 22.4).
+                _audit.RecordChange(connection, actor, "Suppliers", "update", "suppliers", row.Id.ToString(),
+                    new { row.Name, row.Phone, row.Agency, row.Notes, row.PlaceId, row.CreditLimitPaisa },
+                    new { Name = name, Phone = phone, Agency = agency, Notes = notes, PlaceId = placeId, CreditLimitPaisa = limit });
+
+                if (customValues is not null)
+                {
+                    var custom = new CustomFieldService(_db, _audit, permissions, _log);
+                    var answers = custom.SaveValuesInTransaction(connection, actor, CustomFieldEntity.Supplier, row.Id, customValues);
+                    if (!answers.Ok) throw new ValidationException(answers.Error ?? "Supplier extra fields could not be saved.");
+                }
+
+                var stored = new SupplierEditResult
+                {
+                    Id = row.Id,
+                    Name = name,
+                    Phone = phone,
+                    Agency = agency,
+                    Notes = notes,
+                    PlaceId = placeId,
+                    CreditLimitPaisa = limit
+                };
+
+                // The limit WARNS, it never refuses (owner's rule). The balance is read, not written.
+                if (limit > 0 && row.BalancePaisa > limit)
+                    stored.Warnings.Add("The limit " + Money.Format(limit)
+                        + " is below what the shop already owes this company (" + Money.Format(row.BalancePaisa)
+                        + "). It is saved as typed; the next purchase will show the same warning.");
+
+                return stored;
+            }, outcome);
+
+            return ServiceResult<SupplierEditResult>.Success(result);
+        }
+        catch (ValidationException exception)
+        {
+            return Refuse(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The supplier " + input.Id + " could not be updated.", exception);
+            return Refuse("The supplier could not be saved. Nothing was changed.");
+        }
+    }
+
+    /// <summary>What the editor must know before it opens: the stored row, its answers and a baseline.</summary>
+    public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(User actor, int id)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var permissions = new PermissionService(_db, _log, _audit);
+                SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Suppliers);
+                var record = _db.QuerySingle<Supplier>(connection, @"
+SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, active,
+       IFNULL(place_id, 0) AS placeId, IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
+FROM suppliers WHERE id = @id AND active = 1;", new { id });
+                if (record is null)
+                    return ServiceResult<RecordEditForm<Supplier>>.Fail("That supplier is no longer active. Refresh the list.");
+                var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(actor, CustomFieldEntity.Supplier, id);
+                if (!extra.Ok || extra.Value is null)
+                    return ServiceResult<RecordEditForm<Supplier>>.Fail(extra.Error ?? "Extra fields could not be loaded.");
+                return ServiceResult<RecordEditForm<Supplier>>.Success(new RecordEditForm<Supplier>
+                {
+                    Record = record, Extra = extra.Value,
+                    Version = EditConcurrency.Capture(_db, connection, EditConcurrency.Supplier, id)
+                });
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("Supplier editor snapshot failed.", exception);
+            return ServiceResult<RecordEditForm<Supplier>>.Fail("The supplier editor could not be loaded. Refresh before editing.");
+        }
+    }
+
     public ServiceResult<List<Supplier>> GetSuppliers(User? actor = null)
     {
         try
@@ -418,7 +589,8 @@ WHERE id = @id;",
             }
             using var connection = _db.Open();
             var rows = _db.Query<Supplier>(connection, @"
-SELECT id, name, agency, phone, balance_paisa, notes, active
+SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, active,
+       IFNULL(place_id, 0) AS placeId, IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
 FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
 
             return ServiceResult<List<Supplier>>.Success(rows);
@@ -436,7 +608,8 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
     /// confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> CreateSupplier(User actor, string name, string? phone, string? agency,
-        IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null)
+        IReadOnlyDictionary<int, string?>? customValues = null, string? stagedPhotoPath = null,
+        int? placeId = null, long? creditLimitPaisa = null, string? notes = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
@@ -470,15 +643,38 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
                     throw new ValidationException("Supplier phone is required by the owner's field settings.");
                 var agencyError = NativeFieldPolicyService.RequiredTextError(_db, connection, "supplier.agency", "Supplier agency", agency);
                 if (agencyError is not null) throw new ValidationException(agencyError);
+
+                // Owner's point E: one live supplier per name. Two rows with one name split a
+                // company's payables in two and nobody at the counter can tell which to pay.
+                if (_db.QuerySingle<string>(connection,
+                    "SELECT name FROM suppliers WHERE active = 1 AND name = @name COLLATE NOCASE LIMIT 1;",
+                    new { name = clean }) is { } alreadyNamed)
+                    throw new ValidationException("A supplier named " + alreadyNamed
+                        + " is already in the list. Open that one to correct it, instead of adding a second.");
+
+                // The city comes from the shared place list; a stale id is refused here rather than
+                // stored as a dead reference (the same rule the customer form follows).
+                if (placeId is int wantedPlace && wantedPlace > 0)
+                {
+                    var placeExists = Convert.ToInt32(_db.Scalar(connection,
+                        "SELECT COUNT(1) FROM places WHERE id = @id AND IFNULL(active, 1) = 1;",
+                        new { id = wantedPlace }) ?? 0);
+                    if (placeExists == 0)
+                        throw new ValidationException("That place is no longer in the list. Pick it again.");
+                }
+
                 _db.Execute(connection, @"
-INSERT INTO suppliers(name, agency, phone, balance_paisa, active, created_at)
-VALUES(@name, @agency, @phone, 0, 1, @at);",
+INSERT INTO suppliers(name, agency, phone, balance_paisa, active, created_at, place_id, credit_limit_paisa, notes)
+VALUES(@name, @agency, @phone, 0, 1, @at, @place, @limit, @notes);",
                     new
                     {
                         name = clean,
                         agency = string.IsNullOrWhiteSpace(agency) ? null : agency.Trim(),
                         phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(),
-                        at = Clock.Now()
+                        at = Clock.Now(),
+                        place = placeId is > 0 ? placeId : null,
+                        limit = creditLimitPaisa is > 0 ? creditLimitPaisa.Value : 0,
+                        notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
                     });
 
                 var newId = (int)_db.NextId(connection);

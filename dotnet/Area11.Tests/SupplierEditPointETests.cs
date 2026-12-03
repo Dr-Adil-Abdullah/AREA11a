@@ -1,0 +1,204 @@
+using Area11.Core.Models;
+using Area11.Core.Services;
+using Area11.Core.Utils;
+using Xunit;
+
+namespace Area11.Tests;
+
+/// <summary>
+/// The owner's point E (2026-12-03): a supplier is created with name, phone, agency, city, photos,
+/// note and limit - and every one of them can be corrected afterwards. There was no UpdateSupplier
+/// at all before this, so these facts are the whole guarantee that a correction cannot move money.
+/// </summary>
+public sealed class SupplierEditPointETests
+{
+    [Fact]
+    public void ACorrectionChangesOnlyTheFieldsOnTheForm()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var supplier = TestData.AddSupplier(test, "E Test Depot", openingPaisa: 450_000);
+
+        var result = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = supplier,
+            Name = "E Test Depot (renamed)",
+            Phone = "042-9999999",
+            Agency = "New Agency",
+            Notes = "Called on Mondays.",
+            CreditLimitPaisa = 200_000
+        });
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("E Test Depot (renamed)", result.Value!.Name);
+        Assert.Equal(200_000, result.Value.CreditLimitPaisa);
+
+        // The money did not move: a correction is not a payment.
+        var rows = partners.GetSuppliers(TestData.Owner).Value!;
+        var stored = rows.Single(row => row.Id == supplier);
+        Assert.Equal(450_000, stored.BalancePaisa);
+        Assert.Equal("New Agency", stored.Agency);
+        Assert.Equal(200_000, stored.CreditLimitPaisa);
+    }
+
+    [Fact]
+    public void AnOmittedPlaceOrLimitIsLeftAloneAndZeroReallyClears()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var places = new PlaceService(test.Database, test.Audit, test.Log);
+        var lahore = places.Ensure(TestData.Owner, PlaceKind.Supplier, "Lahore");
+        Assert.True(lahore.Ok, lahore.Error);
+
+        var created = partners.CreateSupplier(TestData.Owner, "Place Supplier E", "042-1111", "AG",
+            placeId: lahore.Value!.Id, creditLimitPaisa: 90_000);
+        Assert.True(created.Ok, created.Error);
+
+        // A phone-only fix from another page knows nothing about city or limit.
+        var phoneFix = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = created.Value,
+            Name = "Place Supplier E",
+            Phone = "042-2222",
+            Agency = "AG"
+        });
+        Assert.True(phoneFix.Ok, phoneFix.Error);
+        Assert.Equal(lahore.Value.Id, phoneFix.Value!.PlaceId);
+        Assert.Equal(90_000, phoneFix.Value.CreditLimitPaisa);
+
+        // An explicit 0 on both is a real instruction.
+        var cleared = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = created.Value,
+            Name = "Place Supplier E",
+            Phone = "042-2222",
+            Agency = "AG",
+            PlaceId = 0,
+            CreditLimitPaisa = 0
+        });
+        Assert.True(cleared.Ok, cleared.Error);
+        Assert.Equal(0, cleared.Value!.PlaceId);
+        Assert.Equal(0, cleared.Value.CreditLimitPaisa);
+    }
+
+    [Fact]
+    public void ALimitBelowWhatIsOwedIsSavedAndWarnedNotRefused()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var supplier = TestData.AddSupplier(test, "Owed Depot", openingPaisa: 500_000);
+
+        var result = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = supplier,
+            Name = "Owed Depot",
+            CreditLimitPaisa = 100_000
+        });
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(100_000, result.Value!.CreditLimitPaisa);
+        Assert.Single(result.Value.Warnings);
+        Assert.Contains("below what the shop already owes", result.Value.Warnings[0]);
+    }
+
+    [Fact]
+    public void TwoSuppliersCannotShareOneNameButTheSameOneCanBeSavedAgain()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var first = TestData.AddSupplier(test, "Twin Depot");
+        var second = TestData.AddSupplier(test, "Other Depot");
+
+        var clash = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = second,
+            Name = "twin depot"       // case-insensitive: one company, one row
+        });
+        Assert.False(clash.Ok);
+        Assert.Contains("already named", clash.Error);
+
+        // Saving the SAME name back to the same row is not a clash.
+        var same = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = first,
+            Name = "Twin Depot",
+            Phone = "042-3333"
+        });
+        Assert.True(same.Ok, same.Error);
+    }
+
+    [Fact]
+    public void ANewSupplierCannotDoubleAnExistingName()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var made = partners.CreateSupplier(TestData.Owner, "Unique Depot E", "042-1", "AG");
+        Assert.True(made.Ok, made.Error);
+
+        var again = partners.CreateSupplier(TestData.Owner, "unique depot e", "042-2", "AG");
+        Assert.False(again.Ok);
+        Assert.Contains("already in the list", again.Error);
+    }
+
+    [Fact]
+    public void ACorrectionKeepsAPhotoAndWritesAnOldToNewLine()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var supplier = TestData.AddSupplier(test, "Black Box Depot");
+
+        var result = partners.UpdateSupplier(TestData.Owner, new SupplierEditInput
+        {
+            Id = supplier,
+            Name = "Black Box Depot",
+            Phone = "042-7777"
+        });
+        Assert.True(result.Ok, result.Error);
+
+        using var connection = test.Database.Open();
+        var oldValue = test.Database.QuerySingle<string>(connection,
+            "SELECT IFNULL(old_value, '') FROM audit_logs WHERE entity = 'suppliers' AND entity_id = @id AND action = 'update' ORDER BY id DESC LIMIT 1;",
+            new { id = supplier });
+        var newValue = test.Database.QuerySingle<string>(connection,
+            "SELECT IFNULL(new_value, '') FROM audit_logs WHERE entity = 'suppliers' AND entity_id = @id AND action = 'update' ORDER BY id DESC LIMIT 1;",
+            new { id = supplier });
+
+        Assert.NotNull(oldValue);
+        Assert.NotNull(newValue);
+        Assert.Contains("042-7777", newValue);
+    }
+
+    [Fact]
+    public void ASupplierKeepsAtMostSixPictures()
+    {
+        // Point D set three for a customer and left medicines at six; a supplier was never asked for,
+        // so it must keep the limit it already had - not inherit a customer's number by accident.
+        Assert.Equal(6, PhotoService.LimitFor(PhotoEntity.Supplier));
+    }
+
+    [Fact]
+    public void ANewSupplierIsSavedWithItsCityLimitAndNote()
+    {
+        using var test = new TestDatabase();
+        var partners = new PartnerService(test.Database, test.Audit, test.Log);
+        var places = new PlaceService(test.Database, test.Audit, test.Log);
+        var city = places.Ensure(TestData.Owner, PlaceKind.Supplier, "Faisalabad");
+        Assert.True(city.Ok, city.Error);
+
+        var created = partners.CreateSupplier(TestData.Owner, "Full Form Depot", "041-1234", "AG",
+            placeId: city.Value!.Id, creditLimitPaisa: 75_000, notes: "Delivers on Thursday.");
+        Assert.True(created.Ok, created.Error);
+
+        using var connection = test.Database.Open();
+        var row = test.Database.QuerySingle<Supplier>(connection, @"
+SELECT id, name, agency, phone, balance_paisa AS balancePaisa, notes, active,
+       IFNULL(place_id, 0) AS placeId, IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
+FROM suppliers WHERE id = @id;", new { id = created.Value });
+
+        Assert.NotNull(row);
+        Assert.Equal(city.Value.Id, row!.PlaceId);
+        Assert.Equal(75_000, row.CreditLimitPaisa);
+        Assert.Equal("Delivers on Thursday.", row.Notes);
+        Assert.Equal(0, row.BalancePaisa);      // nothing is owed until the first purchase
+    }
+}

@@ -12,6 +12,7 @@ internal static class EditConcurrency
 {
     internal const string Product = "product";
     internal const string Customer = "customer";
+    internal const string Supplier = "supplier";
     internal const string CustomField = "custom_field";
     internal const string NativeField = "native_field";
 
@@ -19,7 +20,8 @@ internal static class EditConcurrency
     {
         var table = scope switch
         {
-            Product => "products", Customer => "customers", CustomField => "custom_fields",
+            Product => "products", Customer => "customers", Supplier => "suppliers",
+            CustomField => "custom_fields",
             NativeField => "form_field_definitions", "category" => "categories", "company" => "companies",
             "formula" => "generic_formulas", "brand" => "brands", "unit" => "units", "draft" => "document_drafts",
             "pricing" => null,
@@ -33,7 +35,14 @@ internal static class EditConcurrency
         var parts = new List<string>();
         if (table is not null && scope != CustomField)
         {
-            var columns = scope == Customer ? "id,name,phone,category,credit_limit_paisa,photo,active" : "*";
+            var columns = scope switch
+            {
+                Customer => "id,name,phone,category,credit_limit_paisa,photo,active",
+                // Point E: the supplier's baseline is its own visible fields, never the balance -
+                // a payment on the counter page must not make an open edit form stale.
+                Supplier => "id,name,phone,agency,notes,place_id,credit_limit_paisa,active",
+                _ => "*"
+            };
             parts.Add(db.Fingerprint(connection, $"SELECT {columns} FROM {table} WHERE id=@id;", id));
         }
         if (scope == "pricing")
@@ -55,7 +64,7 @@ internal static class EditConcurrency
         if (scope == Product)
             parts.Add(db.Fingerprint(connection,
                 "SELECT category_id FROM product_category_tags WHERE product_id=@id ORDER BY category_id;", id));
-        if (scope is Product or Customer || scope.StartsWith("answers:", StringComparison.Ordinal))
+        if (scope is Product or Customer or Supplier || scope.StartsWith("answers:", StringComparison.Ordinal))
         {
             var entity = scope.StartsWith("answers:", StringComparison.Ordinal) ? scope[8..] : scope;
             parts.Add(db.Fingerprint(connection,
