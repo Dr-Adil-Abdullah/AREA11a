@@ -11763,6 +11763,15 @@ def check_roman_point1_handover_acceptance() -> None:
     if '_db.FilePath' not in auth or 'private string ThrottleKey(int userId)' not in auth:
         FAILURES.append('Roman point 1: the attempt key must carry the shop, not just the name')
 
+    # The attempt table is process-wide, so any test class that can lock a name must clear it first.
+    # Windows run 47224858718 failed because one class's fifth wrong answer followed a name into the
+    # next class. Both classes that enter wrong secrets now register their names in a static ctor.
+    for name in ('ShiftHandoverTests', 'ShiftCurrentAccessTests'):
+        source = (DOTNET / 'Area11.Tests' / (name + '.cs')).read_text(encoding='utf-8')
+
+        if 'ResetThrottleForTests(' not in source:
+            FAILURES.append('Roman point 1: ' + name + ' can lock a name but never clears it')
+
     # 7. Every handover call in the whole tree must pass the receiver's secret. The Windows build
     # found four 4-argument calls in test files this gate had never looked at, so the rule is now
     # tree-wide and counts arguments instead of trusting a hand-kept list.

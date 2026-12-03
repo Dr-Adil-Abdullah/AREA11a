@@ -16,6 +16,11 @@ public sealed class ShiftCurrentAccessTests
     /// <summary>Roman point 1: every receiver now needs his own secret on file.</summary>
     internal const string StaffSecret = "4321";
 
+    // The attempt table is an in-memory static shared by the whole process, and one fact here
+    // deliberately enters five wrong passwords. Without this, that lock would follow "Synthetic
+    // worker" into whatever test runs next (Windows run 47224858718 proved the leak is real).
+    static ShiftCurrentAccessTests() => AuthService.ResetThrottleForTests("Synthetic worker", shop: null);
+
     private static User Staff(TestDatabase t, string name = "Synthetic worker", string role = "cashier")
     {
         var id = t.Database.Tx(c => { t.Database.Execute(c, "INSERT INTO users(name,role,active) VALUES(@name,@role,1);", new { name, role }); return (int)t.Database.NextId(c); });

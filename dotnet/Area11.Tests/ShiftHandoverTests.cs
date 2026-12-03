@@ -21,6 +21,18 @@ public sealed class ShiftHandoverTests
     /// <summary>Roman point 1: the person taking the drawer proves it with his own PIN.</summary>
     private const string ReceiverPin = "4321";
 
+    // The attempt table is an in-memory static shared by the whole test process, so every name a
+    // test can lock has to be forgotten before its class runs. Bilal alone was not enough: the
+    // switched-off and no-permission facts never reach the preview, so their names were never
+    // registered and the lock leaked into them (Windows run 47224858718, Expected 5, Actual 6).
+    static ShiftHandoverTests()
+    {
+        foreach (var temporary in new[] { "Bilal", "Cashier", "Gone", "Helper", "First", "Second", "Third" })
+        {
+            Area11.Core.Services.AuthService.ResetThrottleForTests(temporary, shop: null);
+        }
+    }
+
     private static ShiftService Shifts(TestDatabase test) =>
         new(test.Database, test.Audit,
             new PermissionService(test.Database, test.Log, test.Audit), test.Log,
@@ -589,6 +601,10 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
         var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // Start from a known-clean lock: this fact is about the fifth answer, not about anything
+        // another test may have left on the same name.
+        Area11.Core.Services.AuthService.ResetThrottleForTests("Bilal", test.Database.FilePath);
 
         for (var attempt = 1; attempt <= 5; attempt++)
         {
