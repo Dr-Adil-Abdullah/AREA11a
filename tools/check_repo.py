@@ -11454,6 +11454,33 @@ def check_sale_identity_portion3() -> None:
         if needle not in sales:
             fail("P3 bill identity: " + why)
 
+    # The identity binds the bill's CONTENT, and never the tender handed over: the change owed is
+    # a consequence of the bill, not part of who it is.
+    bill_id = sales.split("private static string BillIdentity(SaleInput input)", 1)
+    if len(bill_id) != 2:
+        fail("P3 bill identity: the bill content is no longer spelled out for its identity")
+    else:
+        bound = bill_id[1].split("private static string TrimSaleIdentityNote", 1)[0]
+        for part in ("customerId", "doctorId", "paymentMethod", "discountBasis", "discountPercent",
+                     "extraDiscountPaisa", "redeemPoints", "useSpecialRate", "lines", "payments"):
+            if part not in bound:
+                fail("P3 bill identity: the identity no longer binds " + part)
+        for tender in ("tendered", "Tendered", "change", "Change"):
+            if tender in bound:
+                fail("P3 bill identity: the tender leaked into the identity (" + tender + ")")
+
+    # Two bills at once must be refused, and the slot must be released on every path.
+    for needle, why in (
+        ("Interlocked.CompareExchange(ref _billInFlight, 1, 0)", "two bills at once are no longer refused"),
+        ("if (useIdentity) Interlocked.Exchange(ref _billInFlight, 0);", "the bill slot is no longer released"),
+    ):
+        if needle not in sales:
+            fail("P3 bill identity: " + why)
+
+    # A pending row with no live owner must never lock the shop's bills for ever.
+    if '"pending" => BeginOutcome.Proceed(),' not in identity:
+        fail("P3 bill identity: a stale pending identity locks every future bill again")
+
     # The draft route: one draft = one bill id, and the pinned call text stays untouched.
     if '"sale.post." + draftId' not in draft:
         fail("P3 bill identity: the draft no longer names its bill's identity")
@@ -11467,14 +11494,15 @@ def check_sale_identity_portion3() -> None:
     # The five promises, pinned by name so a later edit cannot quietly delete them.
     for fact in ("TheSameIdentitySavesOneBillAndReplaysIt", "ChangedContentUnderTheSameIdentityIsRefused",
                  "ABillWithoutAnIdentityStillSaves", "AnInterruptedIdentityIsRefusedUntilTheOwnerVerifies",
-                 "TheIdentityAndTheBillCommitTogether"):
+                 "TheIdentityAndTheBillCommitTogether", "AStalePendingIdentityDoesNotLockTheCounter"):
         if fact not in tests:
             fail("P3 bill identity: the fact '" + fact + "' is missing")
 
     REPORT.append("Part P3 - the counter bill has a durable identity: same id replays the saved bill, "
                   "changed content is refused, an interrupted id waits for the owner, the identity "
-                  "commits inside the bill's own transaction, and the draft route names it "
-                  "(sale.post.<draft>); 5 Core facts, Windows proof is CI")
+                  "commits inside the bill's own transaction, a second bill at once is refused, "
+                  "a stale pending id never locks the counter, and the draft route names it "
+                  "(sale.post.<draft>); 6 Core facts, Windows proof is CI")
 
 
 def check_sale_identity_portion3_placeholder() -> None:

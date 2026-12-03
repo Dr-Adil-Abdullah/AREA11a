@@ -30,10 +30,13 @@ public sealed class SaleService
 
     /// <summary>
     /// The identity of the bill THIS call is writing. It is a field rather than a parameter so the
-    /// pinned transaction shape of <see cref="Create"/> stays exactly as the older gates demand -
-    /// a caller's bill is written by one call on one thread, never two bills at once.
+    /// pinned transaction shape of <see cref="Create"/> stays exactly as the older gates demand.
+    /// One bill at a time is enforced below, never assumed.
     /// </summary>
     private string? _pendingSaleOperationId;
+
+    /// <summary>1 = a bill is being written; 0 = free. Guards the hand-off above from a second bill.</summary>
+    private int _billInFlight;
 
     public SaleService(
         Database db,
@@ -215,92 +218,129 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
     {
         var outcome = new TransactionOutcome();
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
-        if (useIdentity)
-        {
-            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSaleCreate,
-                System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    customerId = input.CustomerId,
-                    doctorId = input.DoctorId,
-                    paymentMethod = input.PaymentMethod,
-                    discountBasis = input.DiscountBasis,
-                    discountPercent = input.DiscountPercent,
-                    extraDiscountPaisa = input.ExtraDiscountPaisa,
-                    redeemPoints = input.RedeemPoints,
-                    useSpecialRate = input.UseSpecialRate,
-                    lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
-                    {
-                        line.ProductId,
-                        line.Unit,
-                        line.Quantity,
-                        line.UnitPricePaisa,
-                        line.PricingMode,
-                        line.DiscountBasis,
-                        line.LineDiscountPercent
-                    }),
-                    payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
-                    {
-                        part.Method,
-                        part.AmountPaisa
-                    })
-                }, Json.WriterOptions),
-                TrimSaleIdentityNote("Bill for customer " + input.CustomerId));
 
-            var replay = ReplayCommittedSale(identity);
-            if (replay is not null)
-            {
-                return replay;
-            }
-            if (identity.Kind != OperationIdentityBeginKind.Proceed)
-            {
-                return RefusedSale(identity);
-            }
-        }
-        // No bill before the drawer is counted (v0.35.0, D-92). The owner's rule, in his words:
-        // "no work happens while the galla is closed". A bill made outside a drawer is money that
-        // nobody counted at the end of the day, and the difference looks like theft. There is no
-        // switch for it: a rule with a switch is a rule the next person turns off.
-        if (!HasOpenDrawer())
+        // Two bills at once would share the hand-off field below. The counter has one page and one
+        // button, but "nobody will do that" is not a safety rule: the second bill is refused here,
+        // before anything is read or written, and nothing is lost.
+        if (useIdentity && Interlocked.CompareExchange(ref _billInFlight, 1, 0) != 0)
         {
             return new ServiceResult<SaleResult> { Error =
-                "The drawer (galla) is closed or could not be checked. Open or refresh the shift, then make the bill.", NoCommitConfirmed = true };
+                "Another bill is being saved right now. Wait for its answer, then make this one.",
+                NoCommitConfirmed = true };
         }
 
         try
         {
-            _pendingSaleOperationId = useIdentity ? operationId : null;
-            ServiceResult<SaleResult> result;
+            if (useIdentity)
+            {
+                OperationIdentityService.BeginOutcome identity;
+                try
+                {
+                    identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSaleCreate,
+                        BillIdentity(input), TrimSaleIdentityNote("Bill for customer " + input.CustomerId));
+                }
+                catch (Exception exception)
+                {
+                    // Tx A failed: nothing was written, and the identity stays untouched for a retry.
+                    _log.Error("The bill's identity could not be opened.", exception);
+                    return new ServiceResult<SaleResult> { Error =
+                        "The bill could not be started; nothing was saved. Try again.", NoCommitConfirmed = true };
+                }
+
+                var replay = ReplayCommittedSale(identity);
+                if (replay is not null)
+                {
+                    return replay;
+                }
+                if (identity.Kind != OperationIdentityBeginKind.Proceed)
+                {
+                    return RefusedSale(identity);
+                }
+            }
+            // No bill before the drawer is counted (v0.35.0, D-92). The owner's rule, in his words:
+            // "no work happens while the galla is closed". A bill made outside a drawer is money that
+            // nobody counted at the end of the day, and the difference looks like theft. There is no
+            // switch for it: a rule with a switch is a rule the next person turns off.
+            if (!HasOpenDrawer())
+            {
+                return new ServiceResult<SaleResult> { Error =
+                    "The drawer (galla) is closed or could not be checked. Open or refresh the shift, then make the bill.", NoCommitConfirmed = true };
+            }
+
             try
             {
-                result = _db.Tx(connection =>
+                _pendingSaleOperationId = useIdentity ? operationId : null;
+                ServiceResult<SaleResult> result;
+                try
                 {
-                    var reader = RequirePostingReader(connection, user);
-                // A preflight read is not authority to post after the drawer changes.
-                if (!HasOpenDrawer(connection))
-                    throw new ValidationException("The drawer is closed. Open the shift, then make the bill.");
-                    return Save(connection, input, reader);
-                }, outcome);
+                    result = _db.Tx(connection =>
+                    {
+                        var reader = RequirePostingReader(connection, user);
+                        // A preflight read is not authority to post after the drawer changes.
+                        if (!HasOpenDrawer(connection))
+                            throw new ValidationException("The drawer is closed. Open the shift, then make the bill.");
+                        return Save(connection, input, reader);
+                    }, outcome);
+                }
+                finally
+                {
+                    _pendingSaleOperationId = null;
+                }
+                return result;
             }
-            finally
+            catch (ValidationException exception)
             {
-                _pendingSaleOperationId = null;
+                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+                return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
             }
-            return result;
+            catch (Exception exception)
+            {
+                _log.Error("The bill could not be saved.", exception);
+                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+                return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
+                    ? "The bill was not saved; its transaction did not commit."
+                    : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
+            }
         }
-        catch (ValidationException exception)
+        finally
         {
-            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
-            return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
-        }
-        catch (Exception exception)
-        {
-            _log.Error("The bill could not be saved.", exception);
-            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
-            return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
-                ? "The bill was not saved; its transaction did not commit."
-                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
+            // Released on every path: a thrown or refused bill must never lock the next one.
+            if (useIdentity) Interlocked.Exchange(ref _billInFlight, 0);
         }
     }
+
+    /// <summary>
+    /// The exact content the identity stands for: customer, doctor, lines, rates, discounts, points
+    /// and payments. The tender is deliberately absent - the change owed is a consequence of the
+    /// bill, not part of who it is.
+    /// </summary>
+    private static string BillIdentity(SaleInput input) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            customerId = input.CustomerId,
+            doctorId = input.DoctorId,
+            paymentMethod = input.PaymentMethod,
+            discountBasis = input.DiscountBasis,
+            discountPercent = input.DiscountPercent,
+            extraDiscountPaisa = input.ExtraDiscountPaisa,
+            redeemPoints = input.RedeemPoints,
+            useSpecialRate = input.UseSpecialRate,
+            lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
+            {
+                line.ProductId,
+                line.Unit,
+                line.Quantity,
+                line.UnitPricePaisa,
+                line.PricingMode,
+                line.DiscountBasis,
+                line.LineDiscountPercent
+            }),
+            payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
+            {
+                part.Method,
+                part.AmountPaisa
+            })
+        }, Json.WriterOptions);
 
     // ---------------------------- portion 3: the durable identity of one bill ----------------------------
 
@@ -353,6 +393,10 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
             }
         };
 
+    /// <summary>
+    /// Unknown drawer state must not authorize a bill. Preflight denies read errors; the owning
+    /// transaction checks again before numbering, stock or money writes.
+    /// </summary>
     /// <summary>
     /// Unknown drawer state must not authorize a bill. Preflight denies read errors; the owning
     /// transaction checks again before numbering, stock or money writes.

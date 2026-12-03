@@ -190,7 +190,14 @@ VALUES (@operationId, @shopKey, @operation, @hash, 'pending', @note, @at);",
             "unknown" => BeginOutcome.VerificationRequired(),
             "resolved" => BeginOutcome.ResolvedAlready(),
             "failed" => ReopenFailed(connection, operationId),
-            _ => BeginOutcome.Proceed() // pending created in this run
+
+            // "pending" here is left over from an earlier run: a live request creates its row and
+            // commits in the same call, so once a new call arrives that row has no owner. The crash
+            // that left it also rolled its transaction back - only the row survived. Treating it as
+            // live would refuse this identity for ever (and on the counter, every future bill).
+            // Taking it over is safe precisely because nothing was ever written for it.
+            "pending" => BeginOutcome.Proceed(),
+            _ => BeginOutcome.Proceed()
         };
     }
 

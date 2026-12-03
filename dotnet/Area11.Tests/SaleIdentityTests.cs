@@ -89,13 +89,35 @@ public sealed class SaleIdentityTests
         Assert.Contains("interrupted", refused.Error);
         Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM sales;"));
 
-        // The owner verifies (the bill is not there) and the row is closed; it is never retried.
+        // The owner verifies and says the bill is NOT there. That closes the row as failed, and the
+        // SAME identity may then be used once more - the one safe retry the whole design keeps.
         var resolved = fixture.Identity.ResolveVerified(TestData.Owner, id, present: false);
         Assert.True(resolved.Ok, resolved.Error);
 
-        var after = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
-        Assert.False(after.Ok);
-        Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM sales;"));
+        var retried = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        Assert.True(retried.Ok, retried.Error);
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
+    }
+
+    [Fact]
+    public void AStalePendingIdentityDoesNotLockTheCounter()
+    {
+        using var test = new TestDatabase();
+        var fixture = Fixture(test);
+        var id = Guid.NewGuid().ToString("N");
+
+        // A crash so quick that the startup sweep never ran: only the pending row survived.
+        var begin = fixture.Identity.BeginComposed(id, OperationIdentityService.OperationSaleCreate,
+            "{\"stale\":true}", "left behind");
+        Assert.Equal(OperationIdentityBeginKind.Proceed, begin.Kind);
+
+        // The counter must still bill, and the same id is safe to use because nothing was written.
+        var bill = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+
+        Assert.True(bill.Ok, bill.Error);
+        Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
+        Assert.Equal("committed", Scalar(test,
+            "SELECT status FROM operation_identity WHERE operation_id = @id;", id));
     }
 
     [Fact]
