@@ -33,10 +33,10 @@ public sealed class PhotoSavePlan
 
         /// <summary>True when the record was already full - the one reason that stops the list.</summary>
         public bool Full { get; init; }
-
-        /// <summary>The refusal a picture gets when the list was already full and it was never opened.</summary>
-        public const string FullRefusal = "Limit reached.";
     }
+
+    /// <summary>The refusal a picture gets when the list was already full and it was never opened.</summary>
+    public const string FullRefusal = "Limit reached.";
 
     public List<Slot> Slots { get; } = new();
 
@@ -162,7 +162,7 @@ public static class MultiPhotoAdd
                 plan.Slots.Add(new PhotoSavePlan.Slot
                 {
                     SourcePath = source,
-                    Refusal = PhotoSavePlan.Slot.FullRefusal,
+                    Refusal = PhotoSavePlan.FullRefusal,
                     Full = true
                 });
                 continue;

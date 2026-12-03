@@ -458,7 +458,6 @@ public sealed class PhotoGalleryViewModel : ObservableObject
         var plan = MultiPhotoAdd.Run(
             paths,
             PhotoService.LimitFor(Entity),
-            PhotoEntity.LabelFor(Entity),
             path => _services.Photos.Add(_user, Entity, EntityId, path));
 
         if (!plan.AnySaved)

@@ -49,7 +49,6 @@ public sealed class MultiPhotoAndEditPointGTests
         var chosen = Enumerable.Range(1, 5).Select(index => folders.SourceFile("new-" + index + ".jpg")).ToList();
 
         var plan = MultiPhotoAdd.Run(chosen, PhotoService.LimitFor(PhotoEntity.Customer),
-            PhotoEntity.LabelFor(PhotoEntity.Customer),
             path => photos.Add(TestData.Owner, PhotoEntity.Customer, customer.Value, path));
 
         // The first chosen picture is the one that fits; the other four are counted, not dropped in silence.
@@ -80,7 +79,6 @@ public sealed class MultiPhotoAndEditPointGTests
         var chosen = Enumerable.Range(1, 3).Select(index => folders.SourceFile("order-" + index + ".jpg")).ToList();
 
         var plan = MultiPhotoAdd.Run(chosen, PhotoService.LimitFor(PhotoEntity.Supplier),
-            PhotoEntity.LabelFor(PhotoEntity.Supplier),
             path => photos.Add(TestData.Owner, PhotoEntity.Supplier, supplier, path));
 
         Assert.Equal(3, plan.SavedCount);
@@ -112,7 +110,6 @@ public sealed class MultiPhotoAndEditPointGTests
 
         var plan = MultiPhotoAdd.Run(new[] { first, broken, third },
             PhotoService.LimitFor(PhotoEntity.Supplier),
-            PhotoEntity.LabelFor(PhotoEntity.Supplier),
             path => photos.Add(TestData.Owner, PhotoEntity.Supplier, supplier, path));
 
         // The one wrong file is refused with its own reason; the others still go in.
@@ -133,7 +130,7 @@ public sealed class MultiPhotoAndEditPointGTests
         // The run must COUNT the files it never opened. A refusal that says "4 were not stored" while
         // the fourth was silently skipped is the exact dishonesty this point is about.
         var calls = new List<string>();
-        var plan = MultiPhotoAdd.Run(new[] { "a.jpg", "b.jpg", "c.jpg", "d.jpg" }, 2, "Customer",
+        var plan = MultiPhotoAdd.Run(new[] { "a.jpg", "b.jpg", "c.jpg", "d.jpg" }, 2,
             path =>
             {
                 calls.Add(path);
