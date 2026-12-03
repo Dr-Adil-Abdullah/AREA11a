@@ -841,6 +841,45 @@ FROM shift_handover_acceptances ORDER BY id;");
         Assert.True(otherShop.Ok, otherShop.Error);
     }
 
+    [Fact]
+    public void EveryRefusalBeforeThePassword_SaysItsOwnReason()
+    {
+        using var test = new TestDatabase();
+        var gone = AddPerson(test, "Gone", "cashier", withCash: true, active: false);
+        var helper = AddPerson(test, "Helper", "cashier", withCash: false);
+        var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
+
+        // The preview reads through the same guard, and its words are generic ("sign in with an
+        // active account"). The handover must answer with the exact reason, not inherit that
+        // sentence - Windows run 47225899635 failed here, and a shop reading "sign in" for a
+        // switched-off person would hunt the wrong problem.
+        var same = new User { Id = TestData.Owner.Id, Name = TestData.Owner.Name, Role = "owner" };
+        Assert.Contains("same person", Shifts(test).Handover(TestData.Owner, same, 50000, null, ReceiverPin).Error!,
+            StringComparison.OrdinalIgnoreCase);
+
+        Assert.Contains("switched off", Shifts(test).Handover(TestData.Owner, gone, 50000, null, ReceiverPin).Error!,
+            StringComparison.OrdinalIgnoreCase);
+
+        Assert.Contains("cannot be negative", Shifts(test).Handover(TestData.Owner, bilal, -1, null, ReceiverPin).Error!,
+            StringComparison.OrdinalIgnoreCase);
+
+        // The person who cannot work the till is refused by name too, before any password is asked.
+        if (Permissions(test).Can(helper, Modules.Cash))
+        {
+            Assert.True(Permissions(test).Set(TestData.Owner, helper.Id, Modules.Cash, false).Ok);
+        }
+
+        Assert.Contains("permission", Shifts(test).Handover(TestData.Owner, helper, 50000, null, ReceiverPin).Error!,
+            StringComparison.OrdinalIgnoreCase);
+
+        // None of those four refusals moved anything or wrote a witness row: they were refused
+        // before the offer existed.
+        Assert.True(Shifts(test).Page(TestData.Owner).Value!.Current!.IsOpen);
+        Assert.Empty(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+    }
+
     /// <summary>The fingerprint of whatever secret is on file for one account right now.</summary>
     private static string StampOf(TestDatabase test, int userId)
     {

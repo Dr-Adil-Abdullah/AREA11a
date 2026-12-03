@@ -11667,6 +11667,16 @@ def check_roman_point1_handover_acceptance() -> None:
     if body.index('VerifyHandoverReceiver(') > body.index('return _db.Tx(connection =>'):
         FAILURES.append('Roman point 1: the password must be proved BEFORE the money transaction opens')
 
+    # A precise refusal must never sit behind a generic one. Windows run 47225899635 lost the
+    # "is switched off" sentence because the preview's own guard answered first with "sign in with
+    # an active account". Same person, switched off and negative must all be refused before the read.
+    first_preview = body.index('ReadDrawerForHandover(user, next)')
+
+    for token in ('That is the same person', 'is switched off and cannot take the drawer',
+                  'counted cash cannot be negative'):
+        if body.index(token) > first_preview:
+            FAILURES.append('Roman point 1: the exact refusal must come before the preview read: ' + token)
+
     # 1b. The explicit «I do not accept» has its own door and it keeps the offer snapshot.
     decline_start = core.index('public ServiceResult<bool> DeclineHandover(')
     decline = core[decline_start:core.index('private void WriteAcceptance(', decline_start)]
@@ -11751,12 +11761,13 @@ def check_roman_point1_handover_acceptance() -> None:
                  'SayingNoInTheBox_IsWrittenDown_AndMovesNothing',
                  'SayingNo_Twice_KeepsBothRows_AndSayingYesAfterwards_IsStillPossible',
                  'ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow',
-                 'FiveWrongAnswers_InOneShop_DoNotLockTheSameNameInAnother'):
+                 'FiveWrongAnswers_InOneShop_DoNotLockTheSameNameInAnother',
+                 'EveryRefusalBeforeThePassword_SaysItsOwnReason'):
         if 'void ' + name + '(' not in tests:
             FAILURES.append('Roman point 1 regression missing ' + name)
 
-    if tests.count('[Fact]') != 28:
-        FAILURES.append('Roman point 1: 13 existing + 15 new handover facts expected')
+    if tests.count('[Fact]') != 29:
+        FAILURES.append('Roman point 1: 13 existing + 16 new handover facts expected')
 
     # The attempt table is a static shared by every service in the process, so its key must carry
     # the shop. Windows run 47223785758 failed three tests because it did not.

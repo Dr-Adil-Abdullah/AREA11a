@@ -302,19 +302,11 @@ WHERE id = @id;",
                 "The drawer cannot be handed over because the password check is not connected. Nothing was changed.");
         }
 
-        // Roman point 1, in the owner's order: the numbers first, then the receiver's own password.
-        // The snapshot below is exactly what the dialog showed (HandoverPreview uses this same
-        // reader), so a refusal is written down against the money the person actually saw.
-        var snapshot = ReadDrawerForHandover(user, next);
-
-        if (!snapshot.Ok || snapshot.Value is null)
-        {
-            return ServiceResult<ShiftHandover>.Fail(
-                snapshot.Error ?? "There is no open shift to hand over.");
-        }
-
-        var shiftAtPreview = snapshot.Value;
-
+        // The three refusals that need no database read and have their own words come first. The
+        // Windows run found why: the preview's own guard answers "sign in with an active account"
+        // for a switched-off person, which is true but not what the shop is told, and it buried the
+        // sentence that names the real reason. A precise refusal must never be hidden behind a
+        // generic one.
         if (next.Id == user.Id)
         {
             return ServiceResult<ShiftHandover>.Fail(
@@ -330,6 +322,19 @@ WHERE id = @id;",
         {
             return ServiceResult<ShiftHandover>.Fail("The counted cash cannot be negative.");
         }
+
+        // Roman point 1, in the owner's order: the numbers first, then the receiver's own password.
+        // The snapshot below is exactly what the dialog showed (HandoverPreview uses this same
+        // reader), so a refusal is written down against the money the person actually saw.
+        var snapshot = ReadDrawerForHandover(user, next);
+
+        if (!snapshot.Ok || snapshot.Value is null)
+        {
+            return ServiceResult<ShiftHandover>.Fail(
+                snapshot.Error ?? "There is no open shift to hand over.");
+        }
+
+        var shiftAtPreview = snapshot.Value;
 
         var cleanNote = string.IsNullOrWhiteSpace(note) ? null : note!.Trim();
 
