@@ -296,7 +296,7 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
             catch (Exception exception)
             {
                 _log.Error("The bill could not be saved.", exception);
-                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+                if (useIdentity) _identity!.ObserveRolledBack(operationId!);
                 return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
                     ? "The bill was not saved; its transaction did not commit."
                     : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -384,6 +384,15 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
                 new ServiceResult<SaleResult>
                 {
                     Error = "The owner already verified this bill attempt. Make a new bill instead of repeating it.",
+                    NoCommitConfirmed = false
+                },
+            OperationIdentityBeginKind.Conflict =>
+                new ServiceResult<SaleResult>
+                {
+                    // Never "being saved right now": a conflict means the identity belongs to
+                    // different details (or another shop/action) and will never be retried as this bill.
+                    Error = identity.Error ??
+                            "That identity was used for a different bill. Nothing was written; make the bill again.",
                     NoCommitConfirmed = false
                 },
             _ => new ServiceResult<SaleResult>

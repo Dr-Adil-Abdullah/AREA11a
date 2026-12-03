@@ -1,5 +1,6 @@
 using Area11.Core.Models;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 using Xunit;
 
 namespace Area11.Tests;
@@ -107,12 +108,14 @@ public sealed class SaleIdentityTests
         var id = Guid.NewGuid().ToString("N");
 
         // A crash so quick that the startup sweep never ran: only the pending row survived.
+        // Its content is the bill's own - exactly what the crashed attempt would have written.
+        var billInput = One(fixture.Product);
         var begin = fixture.Identity.BeginComposed(id, OperationIdentityService.OperationSaleCreate,
-            "{\"stale\":true}", "left behind");
+            Content(billInput), "left behind");
         Assert.Equal(OperationIdentityBeginKind.Proceed, begin.Kind);
 
         // The counter must still bill, and the same id is safe to use because nothing was written.
-        var bill = fixture.Sales.Create(One(fixture.Product), TestData.Owner, id);
+        var bill = fixture.Sales.Create(billInput, TestData.Owner, id);
 
         Assert.True(bill.Ok, bill.Error);
         Assert.Equal(1L, Count(test, "SELECT COUNT(1) FROM sales;"));
@@ -154,6 +157,38 @@ public sealed class SaleIdentityTests
             new() { ProductId = productId, Unit = "base", Quantity = qty }
         }
     };
+
+    /// <summary>
+    /// The same canonical content the bill service binds to an identity. Kept here rather than
+    /// shared so the test fails if either side is silently changed.
+    /// </summary>
+    private static string Content(SaleInput input) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            customerId = input.CustomerId,
+            doctorId = input.DoctorId,
+            paymentMethod = input.PaymentMethod,
+            discountBasis = input.DiscountBasis,
+            discountPercent = input.DiscountPercent,
+            extraDiscountPaisa = input.ExtraDiscountPaisa,
+            redeemPoints = input.RedeemPoints,
+            useSpecialRate = input.UseSpecialRate,
+            lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
+            {
+                line.ProductId,
+                line.Unit,
+                line.Quantity,
+                line.UnitPricePaisa,
+                line.PricingMode,
+                line.DiscountBasis,
+                line.LineDiscountPercent
+            }),
+            payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
+            {
+                part.Method,
+                part.AmountPaisa
+            })
+        }, Json.WriterOptions);
 
     private static (SaleService Sales, OperationIdentityService Identity, int Product) Fixture(TestDatabase test)
     {

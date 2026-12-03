@@ -11469,6 +11469,10 @@ def check_sale_identity_portion3() -> None:
             if tender in bound:
                 fail("P3 bill identity: the tender leaked into the identity (" + tender + ")")
 
+    # A conflict must never be reported as "being saved right now" - it will never become this bill.
+    if 'OperationIdentityBeginKind.Conflict =>' not in sales:
+        fail("P3 bill identity: a conflicting identity is described as if it were just busy")
+
     # Two bills at once must be refused, and the slot must be released on every path.
     for needle, why in (
         ("Interlocked.CompareExchange(ref _billInFlight, 1, 0)", "two bills at once are no longer refused"),
