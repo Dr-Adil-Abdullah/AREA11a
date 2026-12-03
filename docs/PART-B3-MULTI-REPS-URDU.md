@@ -72,7 +72,8 @@
 | **منفی probe ۱** | `UPDATE ... active = 0` کو `DELETE` کر دیا ⇒ گیٹ **سرخ** («a rep is being deleted») — بحال |
 | **منفی probe ۲** | دوسرے REP کا ہفتہ picker ہٹایا ⇒ گیٹ **سرخ** — بحال |
 | رپو کا اپنا چیکر | `repName` کالم پر پہلے **پکڑ لیا** («no property on CompanyRepRow») → `RepName` alias شامل کیا |
-| Windows CI | اسی پش پر — نتیجہ نیچے شامل کیا جائے گا |
+| Windows CI — پہلی کوشش | **47016724573** (`dc8a9d6`) — **سرخ**: Build ✔ و Repository checks ✔، مگر «Test synthetic databases» ✘ (میری نئی `SaveCompanyRep` نئے REP پر audit سطر نہیں لکھتی تھی جبکہ ٹیسٹ دو سطریں مانگتے ہیں) |
+| Windows CI — درست | **47017613381** (`50a2e86`) — **success**: Repository checks ✔ · Release build (Core+Tests+Desktop) ✔ · Test synthetic databases ✔ (4434 کیس) · WPF page-renderer smoke ✔ |
 
 ## ۶۔ فزیکل راستہ (مالک کے لیے)
 
