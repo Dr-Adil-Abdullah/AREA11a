@@ -92,9 +92,12 @@ public sealed class AuthService
             return ServiceResult<HandoverProof>.Fail("Enter the password or PIN.");
         }
 
-        // The throttle key is the account's CURRENT stored name, so a renamed person is locked by
-        // the name he signs in with - the same key the sign-in door uses for him.
-        var throttleKey = ThrottleName(userId);
+        // The throttle key is the drawer's own shop plus the account's CURRENT stored name. The shop
+        // half matters: the attempt table is an in-memory static, and the Windows run proved what a
+        // name-only key does across databases - three tests whose cashier is called Bilal shared one
+        // lock, so a stranger's five wrong answers locked the sixth. Two shops (or the live file and
+        // a restored copy) must never lock each other.
+        var throttleKey = ThrottleKey(userId);
 
         if (IsLocked(throttleKey, out var remaining))
         {
@@ -157,18 +160,22 @@ public sealed class AuthService
     }
 
     /// <summary>The stored name of an account, for the throttle key only - never for identity.</summary>
-    private string ThrottleName(int userId)
+    private string ThrottleKey(int userId)
     {
+        var shop = _db.FilePath ?? string.Empty;
+
         try
         {
             using var connection = _db.Open();
             var name = _db.Scalar(connection, "SELECT name FROM users WHERE id = @id;", new { id = userId });
             var text = (name?.ToString() ?? string.Empty).Trim();
-            return text.Length == 0 ? "user " + userId.ToString(CultureInfo.InvariantCulture) : text;
+            return text.Length == 0
+                ? shop + "|user " + userId.ToString(CultureInfo.InvariantCulture)
+                : shop + "|" + text;
         }
         catch (Exception)
         {
-            return "user " + userId.ToString(CultureInfo.InvariantCulture);
+            return shop + "|user " + userId.ToString(CultureInfo.InvariantCulture);
         }
     }
 
@@ -688,7 +695,8 @@ public sealed class AuthService
     /// Never called by the application, and it cannot unlock a real user in a real shop because the
     /// throttle lives in memory of one process.
     /// </summary>
-    internal static void ResetThrottleForTests(string name) => ClearFailures((name ?? string.Empty).Trim());
+    internal static void ResetThrottleForTests(string name, string? shop = null) =>
+        ClearFailures((shop ?? string.Empty) + "|" + (name ?? string.Empty).Trim());
 
     private static void ClearFailures(string key)
     {

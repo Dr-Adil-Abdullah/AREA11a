@@ -609,7 +609,7 @@ WHERE sale_id = (SELECT id FROM sales WHERE code = @code);", new { code = afterC
 
         // The right password works again once the lock is over - proven by clearing the throttle the
         // same way the service does, without waiting two minutes in a test.
-        Area11.Core.Services.AuthService.ResetThrottleForTests("Bilal");
+        Area11.Core.Services.AuthService.ResetThrottleForTests("Bilal", test.Database.FilePath);
 
         var accepted = Shifts(test).Handover(TestData.Owner, bilal, 50000, null, ReceiverPin);
         Assert.True(accepted.Ok, accepted.Error);
@@ -793,6 +793,36 @@ FROM shift_handover_acceptances ORDER BY id;");
 
         Assert.False(refused.Ok);
         Assert.Empty(Shifts(test).AcceptanceHistory(TestData.Owner).Value!);
+    }
+
+    [Fact]
+    public void FiveWrongAnswers_InOneShop_DoNotLockTheSameNameInAnother()
+    {
+        // The Windows run found this: the attempt table is an in-memory static, and a key of "Bilal"
+        // alone meant three separate test databases shared one lock. In a shop the same thing
+        // happens when the owner opens a restored copy next to the live file: a stranger's five
+        // wrong guesses in one database must not lock the real Bilal in the other.
+        using var first = new TestDatabase();
+        using var second = new TestDatabase();
+
+        var bilalOne = AddPerson(first, "Bilal", "cashier", withCash: true);
+        var bilalTwo = AddPerson(second, "Bilal", "cashier", withCash: true);
+
+        Assert.True(Shifts(first).Open(TestData.Owner, 50000, null).Ok);
+        Assert.True(Shifts(second).Open(TestData.Owner, 50000, null).Ok);
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            Assert.False(Shifts(first).Handover(TestData.Owner, bilalOne, 50000, null, "9999").Ok);
+        }
+
+        // Locked in the shop where the guessing happened...
+        Assert.Contains("Too many attempts",
+            Shifts(first).Handover(TestData.Owner, bilalOne, 50000, null, ReceiverPin).Error!);
+
+        // ...and wide open in the other shop, where nobody guessed anything.
+        var otherShop = Shifts(second).Handover(TestData.Owner, bilalTwo, 50000, null, ReceiverPin);
+        Assert.True(otherShop.Ok, otherShop.Error);
     }
 
     /// <summary>The fingerprint of whatever secret is on file for one account right now.</summary>

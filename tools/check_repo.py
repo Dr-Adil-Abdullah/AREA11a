@@ -11750,12 +11750,18 @@ def check_roman_point1_handover_acceptance() -> None:
                  'OnlyTheOwnerOrManagerReadsTheAnswerList',
                  'SayingNoInTheBox_IsWrittenDown_AndMovesNothing',
                  'SayingNo_Twice_KeepsBothRows_AndSayingYesAfterwards_IsStillPossible',
-                 'ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow'):
+                 'ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow',
+                 'FiveWrongAnswers_InOneShop_DoNotLockTheSameNameInAnother'):
         if 'void ' + name + '(' not in tests:
             FAILURES.append('Roman point 1 regression missing ' + name)
 
-    if tests.count('[Fact]') != 27:
-        FAILURES.append('Roman point 1: 13 existing + 14 new handover facts expected')
+    if tests.count('[Fact]') != 28:
+        FAILURES.append('Roman point 1: 13 existing + 15 new handover facts expected')
+
+    # The attempt table is a static shared by every service in the process, so its key must carry
+    # the shop. Windows run 47223785758 failed three tests because it did not.
+    if '_db.FilePath' not in auth or 'private string ThrottleKey(int userId)' not in auth:
+        FAILURES.append('Roman point 1: the attempt key must carry the shop, not just the name')
 
     # 7. Every handover call in the whole tree must pass the receiver's secret. The Windows build
     # found four 4-argument calls in test files this gate had never looked at, so the rule is now
