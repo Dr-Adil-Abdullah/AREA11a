@@ -11726,6 +11726,8 @@ def check_external_period_point_h() -> None:
         fail("Part H: the start box is no longer rewritten from the end date")
     if 'x:Name="MonthButton"' not in xaml:
         fail("Part H: the month door is gone from the dialog")
+    if "using System.Windows.Controls;" not in window:
+        fail("Part H: the window lost 'using System.Windows.Controls;' (DatePicker is in it - this is a real CI failure, not a style note)")
     if 'SelectedDateChanged="StartChanged"' not in xaml:
         fail("Part H: the start box lost its change handler")
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -136,7 +137,7 @@ public partial class ExternalPeriodWindow : Window
             return true;
         }
 
-        return DateTime.TryParse(picker.Text, picker.Language.GetSpecificCulture(), DateTimeStyles.AllowWhiteSpaces, out value);
+        return DateTime.TryParse(picker.Text, CultureInfo.CurrentCulture, DateTimeStyles.AllowWhiteSpaces, out value);
     }
 
     private void ConfirmClick(object sender, RoutedEventArgs e)
