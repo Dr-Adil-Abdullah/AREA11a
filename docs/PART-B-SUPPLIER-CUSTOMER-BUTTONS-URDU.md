@@ -43,7 +43,7 @@
 | گیٹ کیا پکڑتا ہے | بٹن کی موجودگی/دو جگہیں، فارم کے تین خانے و Save/Cancel، `IsAddingSupplier`، `CanAddSupplier => _user.CanManage && CanWork`، `PartnerService` کا اپنا انکار، پوسٹنگ گارڈ کے چاروں قدم، کسٹمر کے دونوں بٹن کی جسامت، اور پرانے چھوٹے «+ New» کی واپسی |
 | **منفی probe ۱** | بٹن کا متن بدلا ⇒ گیٹ **سرخ** (دو FAIL) — بحال |
 | **منفی probe ۲** | `CanAddSupplier` سے `_user.CanManage` ہٹایا ⇒ گیٹ **سرخ** — بحال |
-| Windows CI | اسی پش پر — نتیجہ نیچے شامل کیا جائے گا |
+| Windows CI | **47014631104 — success** (`c35f262`): Repository checks ✔ · Release build (Core+Tests+Desktop) ✔ · Test synthetic databases ✔ · WPF page-renderer smoke ✔ |
 | نئے C# کیس | **کوئی نہیں** — یہ WPF دکھاوٹ کا کام ہے اور ٹیسٹ پروجیکٹ صرف Core دیکھتا ہے؛ اس لیے اسٹیٹک گیٹ + مالک کی فزیکل جانچ ہی ثبوت ہیں (متوقع 4428 جوں کا توں) |
 
 ## ۵۔ فزیکل راستہ (مالک کے لیے)
