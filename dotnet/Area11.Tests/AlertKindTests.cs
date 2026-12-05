@@ -72,27 +72,85 @@ VALUES(@userId, @at, 0, 0, 0, 0, 'open');",
     }
 
     [Fact]
-    public void ShelvesBelowTheReorderLevel_BecomeOneFoldedLine()
+    public void ShelvesBelowTheReorderLevel_GetOneLineEach_KeyedByMedicine()
     {
         using var test = new TestDatabase();
-        LowShelf(test, "Panadol 500mg", 2);
-        LowShelf(test, "Augmentin 625mg", 1);
+        var panadol = LowShelf(test, "Panadol 500mg", 2);
+        var augmentin = LowShelf(test, "Augmentin 625mg", 1);
 
         var report = Alerts(test).Report();
 
-        // Two medicines, one line: the owner asked for a count, not a wall of names.
-        Assert.Equal(1, report.LowStockCount);
+        // Roman III (owner, Dec 2026): the fold is gone. One low shelf, one line, one key.
+        // The old key carried the COUNT of low shelves, so buying one medicine changed the key
+        // and its dismissal stopped applying - it looked like one alert had cleared them all.
+        Assert.Equal(2, report.LowStockCount);
 
-        var low = report.Live.Single(alert => alert.Type == "lowstock");
-        Assert.Equal(2, low.Count);
-        Assert.Equal("lowstock:2", low.Key);
-        Assert.Contains("2 medicines", low.Title);
-        Assert.Contains("reorder level", low.Title);
-        Assert.Contains("buy them", low.Detail);
+        var lines = report.Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(new[] { "lowstock:" + panadol, "lowstock:" + augmentin }.OrderBy(key => key, StringComparer.Ordinal),
+                     lines.Select(line => line.Key).OrderBy(key => key, StringComparer.Ordinal));
+        Assert.DoesNotContain("lowstock:2", lines.Select(line => line.Key));
+
+        // Each line names its own medicine and quotes its own two numbers.
+        var panadolLine = lines.Single(line => line.ProductId == panadol);
+        Assert.Contains("Panadol 500mg", panadolLine.Title);
+        Assert.Contains("reorder level", panadolLine.Title);
+        Assert.Contains("on the shelf:", panadolLine.Detail);
+        Assert.Contains("reorder level:", panadolLine.Detail);
+        Assert.Equal(1, panadolLine.Count);
+        Assert.Equal(new[] { panadol }, panadolLine.ProductIds);
 
         // Serious: a shelf that is nearly empty is a decision about money, not housekeeping.
-        Assert.True(low.IsSerious);
-        Assert.False(low.IsLight);
+        Assert.All(lines, line => Assert.True(line.IsSerious));
+        Assert.All(lines, line => Assert.False(line.IsLight));
+    }
+
+    /// <summary>
+    /// The exact fault the owner reported, in one test: two low shelves, buy enough of one of
+    /// them, and the other one must still be there with its own dismissal still meaningful.
+    /// </summary>
+    [Fact]
+    public void BuyingOneMedicine_LeavesTheOtherLowShelf_AndItsDismissalStillApplies()
+    {
+        using var test = new TestDatabase();
+        var panadol = LowShelf(test, "Panadol 500mg", 1);
+        var augmentin = LowShelf(test, "Augmentin 625mg", 1);
+        var before = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Equal(2, before.Count);
+
+        // The shop puts the Augmentin line away, with the reason the box demands. The key is the
+        // medicine's own, exactly as the board built it.
+        var ownKey = before.Single(line => line.ProductId == augmentin).Key;
+        Assert.Equal("lowstock:" + augmentin, ownKey);
+        var dismiss = Alerts(test).Dismiss(TestData.Owner, ownKey, "ordered from the company");
+        Assert.True(dismiss.Ok, dismiss.Message);
+
+        // One line is silenced; the Panadol line is untouched and still live.
+        var afterDismiss = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Single(afterDismiss);
+        Assert.Equal(panadol, afterDismiss[0].ProductId);
+
+        // Now the panadol shelf is filled. Its own line disappears because the shelf is healthy -
+        // not because a count changed - and the Augmentin dismissal is still exactly where it was.
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE batches SET qty_base = 50 WHERE product_id = @id;", new { id = panadol }));
+
+        var afterRestock = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Empty(afterRestock);
+
+        // Put one back on the shelf: the Augmentin line must NOT reappear behind its dismissal.
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE batches SET qty_base = 1 WHERE product_id = @id;", new { id = augmentin }));
+        var afterAgain = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Empty(afterAgain);
+
+        // ...and the Panadol line does come back, because nothing was ever said about it.
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE batches SET qty_base = 1 WHERE product_id = @id;", new { id = panadol }));
+        var final = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Single(final);
+        Assert.Equal(panadol, final[0].ProductId);
+        Assert.Equal("lowstock:" + panadol, final[0].Key);
     }
 
     [Fact]
@@ -392,17 +450,18 @@ ORDER BY id DESC LIMIT 1;",
     }
 
     [Fact]
-    public void AFoldedLowShelfLine_NamesItsWorstShelf()
+    public void LowShelfLines_AreOrderedLowestFirst()
     {
         using var test = new TestDatabase();
-        LowShelf(test, "Augmentin 625mg", 1);
+        var augmentin = LowShelf(test, "Augmentin 625mg", 1);
         var almostEmpty = LowShelf(test, "Panadol 500mg", 0);
 
-        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "lowstock");
+        var lines = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
 
-        // The query orders lowest first, so the medicine the operator most needs is the one opened.
-        Assert.Equal(almostEmpty, line.ProductId);
-        Assert.Equal(2, line.Count);
+        // The query orders lowest first, so the medicine the operator most needs opens the group.
+        Assert.Equal(almostEmpty, lines[0].ProductId);
+        Assert.Equal(augmentin, lines[1].ProductId);
+        Assert.All(lines, line => Assert.Equal(1, line.Count));
     }
 
     [Fact]
@@ -464,15 +523,16 @@ ORDER BY id DESC LIMIT 1;",
         LowShelf(test, "Brufen 400mg", 7);
         LowShelf(test, "Motilium 10mg", 9);
 
-        var line = Alerts(test).Report().Live.Single(alert => alert.Type == "lowstock");
+        var lines = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
 
-        // Every medicine, not one: the products page opens the whole group.
-        Assert.Equal(5, line.ProductIds.Count);
-        Assert.Equal(5, line.ProductIds.Distinct().Count());
+        // Roman III: five low shelves are five lines now, one medicine each. The products page
+        // still opens the group, but no line stands for anybody but itself.
+        Assert.Equal(5, lines.Count);
+        Assert.Equal(5, lines.Select(line => line.ProductId).Distinct().Count());
+        Assert.All(lines, line => Assert.Single(line.ProductIds));
 
-        // Worst first: the shelf with nothing on it leads, and the first id is the same one the
-        // screen selects.
-        Assert.Equal(almostEmpty, line.ProductIds[0]);
+        // Worst first: the shelf with nothing on it leads.
+        Assert.Equal(almostEmpty, lines[0].ProductId);
         Assert.Equal(almostEmpty, line.ProductId);
     }
 

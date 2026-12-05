@@ -148,12 +148,21 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;",
                     new { cutoff = cutoffDays, alert = alertDays }));
             }
 
-            // ---- a shelf running out: ONE line for all of them (serious) ----
-            // The folded line uses only the names and the number of medicines. Do not map an
-            // aggregate quantity that is never read: SQLite SUM may expose either Int64 or Double,
-            // while the quantity itself remains REAL and must never be truncated for this screen.
+            // ---- a shelf running out: one line per medicine (serious) ----
+            // Roman III (owner, Dec 2026). This used to be ONE folded line whose key carried the
+            // count of low shelves. Buying a single medicine changed that count, the key changed
+            // with it, and the old dismissal stopped matching - so putting one alert away looked
+            // as if it had put every low shelf away, and clearing one shelf silently retired the
+            // record of the others. One line per medicine fixes the cause rather than the symptom:
+            // the key is now the product's own id, exactly like expiry_soon uses the batch id.
+            //
+            // The shelf rows stay ordered worst-first, so the page still reads the same way. The
+            // aggregate quantity is deliberately not mapped: SQLite may expose it as Int64 or
+            // Double, and the shelf amount itself is REAL and must never be truncated here.
             var lowStock = _db.Query<ProblemRow>(connection, @"
-SELECT p.id AS entityId, p.id AS productId, p.name AS name
+SELECT p.id AS entityId, p.id AS productId, p.name AS name,
+       p.reorder_level AS reorderQty,
+       IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) AS qty
 FROM products p
 WHERE p.active = 1
   AND IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) >= 0
@@ -161,24 +170,21 @@ WHERE p.active = 1
 ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) ASC,
          p.name COLLATE NOCASE;");
 
-            if (lowStock.Count > 0)
+            foreach (var shelf in lowStock)
             {
-                // A review of 200 medicines below their level would be useless on a phone screen, so
-                // the line names the first three and counts the rest.
-                var names = string.Join(", ", lowStock.Take(3).Select(row => row.Name).Where(name => !string.IsNullOrWhiteSpace(name)));
-
+                // Qty is the shelf's own amount and ReorderQty its level - the two numbers the
+                // shop needs to decide whether to buy today. Neither is summed or truncated.
                 problems.Add(new ProblemRow
                 {
-                    EntityId = lowStock.Count,                 // the count IS the key, see below
-                    ProductId = lowStock[0].ProductId,         // worst shelf first, see ORDER BY
-                    ProductIds = Distinct(lowStock),
-                    Count = lowStock.Count,
+                    EntityId = shelf.ProductId,   // the product IS the key: one line, one medicine
+                    ProductId = shelf.ProductId,
+                    ProductIds = new List<int> { shelf.ProductId },
+                    Count = 1,
                     Type = TypeLowStock,
-                    Title = lowStock.Count + (lowStock.Count == 1 ? " medicine is" : " medicines are")
-                            + " below the reorder level",
-                    Detail = (names.Length > 0 ? "lowest first: " + names : string.Empty)
-                             + (lowStock.Count > 3 ? " and " + (lowStock.Count - 3) + " more" : string.Empty)
-                             + " - buy them before the shelf is empty"
+                    Title = (shelf.Name ?? "This medicine") + " is below its reorder level",
+                    Detail = "on the shelf: " + Qty.Format(shelf.Qty)
+                             + " - reorder level: " + Qty.Format(shelf.ReorderQty)
+                             + " - buy it before the shelf is empty"
                 });
             }
 
@@ -840,6 +846,9 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
         public string? Name { get; set; }
 
         public double Qty { get; set; }
+
+        /// <summary>The product's own reorder level, for the one-line-per-medicine low-stock row.</summary>
+        public double ReorderQty { get; set; }
 
         public string? LastChange { get; set; }
 

@@ -12994,10 +12994,13 @@ def check_alert_point2_corrections() -> None:
     audit_view = (DOTNET / "Area11.Desktop/Views/AuditView.xaml").read_text(encoding="utf-8-sig")
     tests = (DOTNET / "Area11.Tests/AlertKindTests.cs").read_text(encoding="utf-8-sig")
 
-    # Correction 1: every medicine of a folded line travels to the Products page, worst first.
+    # Correction 1: every medicine a line stands for travels to the Products page, worst first.
+    # Roman III (owner, Dec 2026) changed one thing here: a low shelf is no longer folded into a
+    # group line, so it carries its own single id instead of a list built from the whole group.
+    # Expiry keeps its folded lines and is unchanged - the correction still holds for those.
     for needle, why in (
         ("public List<int> ProductIds { get; set; } = new();", "the alert carries the whole group"),
-        ("ProductIds = Distinct(lowStock)", "the thin-shelf line lists every medicine"),
+        ("ProductIds = new List<int> { shelf.ProductId }", "the thin-shelf line carries its own medicine"),
         ("ProductIds = Distinct(expired)", "the expired line lists every medicine"),
         ("ProductIds = Distinct(nearingExpiry)", "the nearing-expiry line lists every medicine"),
     ):
