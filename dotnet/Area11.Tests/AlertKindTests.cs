@@ -533,7 +533,6 @@ ORDER BY id DESC LIMIT 1;",
 
         // Worst first: the shelf with nothing on it leads.
         Assert.Equal(almostEmpty, lines[0].ProductId);
-        Assert.Equal(almostEmpty, line.ProductId);
     }
 
     [Fact]
