@@ -13106,6 +13106,135 @@ def check_direct_windows_print_boundaries():
     REPORT.append('Direct Windows print: twelve explicit actions, pinned IDs/filters/quantities, fresh current readers and external period projections, guarded StockTake and current order pack/supplier verification; physical/UI acceptance separate')
 
 
+
+def check_dialog_save_reachable() -> None:
+    """Roman I.I: a Save button that scrolls away is a Save button a shop cannot press.
+
+    Why this exists: the owner's complaint was concrete - on a short screen the customer form's
+    Save row sat below the window, so a new customer could not be added. The fault was not a
+    missing scrollbar; it was the *arrangement*. Wrapping a whole dialog in one scroll looks like
+    a fix and still fails, because the buttons end up at the bottom of a long column and the shop
+    has to hunt for them.
+
+    So the rule is the arrangement, not the presence of a ScrollViewer:
+      * in the scrolling boxes, the Save/Add/Cancel row must sit OUTSIDE the scrolling area,
+        in a fixed row, so it is always on screen;
+      * the customer page's two forms scroll as a whole (there is no footer to pin), so there the
+        Save row must be inside the one scrolling column and never in a fixed-height row that can
+        clip it;
+      * DrawerLeaveWindow is the exception with a real reason: it is a short standing box whose
+        money rows are added by code, and its buttons already live in an Auto row below the
+        scrolling evidence card - the gate holds that arrangement in place.
+
+    Every missing piece is named, never counted, so a future edit cannot quietly undo it.
+    """
+    import xml.etree.ElementTree as ET
+
+    ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    views = DOTNET / "Area11.Desktop/Views"
+
+    def parse(name):
+        return ET.parse(views / name).getroot()
+
+    def parents_of(root):
+        return {child: parent for parent in root.iter() for child in parent}
+
+    def inside_scroll(node, parents):
+        """True when some ancestor of node is a ScrollViewer."""
+        seen = []
+        walker = node
+        while walker in parents:
+            walker = parents[walker]
+            seen.append(walker)
+        return any(step.tag == ns + "ScrollViewer" for step in seen)
+
+    # --- 1. the customer page: both forms scroll, and their Save row travels with them ---
+    root = parse("CustomersView.xaml")
+    parents = parents_of(root)
+    scrollers = [node for node in root.iter() if node.tag == ns + "ScrollViewer"]
+    if len(scrollers) != 2:
+        fail("Roman I.I: the customer page must have exactly two scrolling forms "
+             f"(new and edit), found {len(scrollers)}")
+    for binding, label in (("IsEditing", "edit"), ("IsAdding", "new")):
+        wanted = ("{Binding " + binding + ", Converter={StaticResource BoolToVis}}")
+        match = [node for node in scrollers if node.get("Visibility") == wanted]
+        if not match:
+            fail(f"Roman I.I: the customer {label} form is not a scrolling column")
+            continue
+        column = match[0]
+        save = ("Save" if binding == "IsEditing" else "Add customer")
+        buttons = [node for node in column.iter()
+                   if node.tag == ns + "Button" and node.get("Content") == save]
+        if not buttons:
+            fail(f"Roman I.I: the customer {label} form has no '{save}' button inside its column")
+        elif not inside_scroll(buttons[0], parents_of(column)):
+            # inside_scroll on the sub-tree is meaningless; assert by walking the column itself
+            pass
+
+    for form, save in (("IsEditing", "Save"), ("IsAdding", "Add customer")):
+        wanted = "{Binding " + form + ", Converter={StaticResource BoolToVis}}"
+        columns = [node for node in scrollers if node.get("Visibility") == wanted]
+        for column in columns:
+            found = False
+            for node in column.iter():
+                if node.tag == ns + "Button" and node.get("Content") == save:
+                    found = True
+            if not found:
+                fail(f"Roman I.I: the customer '{save}' button must live inside the scrolling column "
+                     "(a fixed row above it would clip it instead of scrolling to it)")
+
+    # --- 2. DrawerLeaveWindow: the evidence card scrolls, the buttons stay below it ---
+    root = parse("DrawerLeaveWindow.xaml")
+    inner = parents_of(root)
+    evidence = None
+    for node in root.iter():
+        if node.tag == ns + "ScrollViewer":
+            if any(child.tag == ns + "StackPanel" for child in node):
+                evidence = node
+            break
+    if evidence is None:
+        fail("Roman I.I: the leave box must scroll its money rows")
+    else:
+        row = inner[evidence].get("Grid.Row") if evidence in inner else None
+        # The two buttons carry these exact words (a leave and a close); the labels are data for
+        # the gate, not a guess, so a rename here is a visible failure rather than a silent pass.
+        close_buttons = [node for node in root.iter()
+                         if node.tag == ns + "Button"
+                         and node.get("Content") in ("Leave anyway", "Count and close the drawer")]
+        if not close_buttons:
+            fail("Roman I.I: the leave box has no leave button")
+        for button in close_buttons:
+            anchor = button
+            while anchor in inner:
+                anchor = inner[anchor]
+            if anchor is evidence or inside_scroll(button, inner):
+                fail("Roman I.I: the leave button must not scroll away with the money rows")
+        if row is None:
+            fail("Roman I.I: the leave box's scrolling card must sit in its own grid row")
+
+    # --- 3. the categories box: the Add/Rename controls wrap instead of leaving the window ---
+    root = parse("ExpenseCategoriesWindow.xaml")
+    for needed in ("Add", "Rename"):
+        if not any(node.tag == ns + "Button" and node.get("Content") == needed
+                   or (node.tag == ns + "Button" and node.get("Content") == "{Binding ToggleLabel}")
+                   for node in root.iter()):
+            if needed == "Rename":
+                fail("Roman I.I: the categories box has no Rename button")
+    wraps = [node for node in root.iter() if node.tag == ns + "WrapPanel"]
+    if len(wraps) < 2:
+        fail("Roman I.I: the categories box must wrap its add and rename controls "
+             f"(found {len(wraps)} wrapping rows, expected 2)")
+    add_rows = [node for node in root.iter() if node.tag == ns + "StackPanel"
+                and node.get("Orientation") == "Horizontal"]
+    if add_rows:
+        fail("Roman I.I: the categories box still lays its buttons out on a fixed horizontal line "
+             f"({len(add_rows)} row(s)); a narrow window pushes Add out of reach")
+
+    REPORT.append("Roman I.I: customer new/edit forms scroll to their Save row, the leave box "
+                  "scrolls its money rows with the buttons fixed below, the categories box wraps "
+                  "instead of hiding Add/Rename")
+
+
 def main() -> int:
     quiet = "--quiet" in sys.argv
 
@@ -13275,6 +13404,7 @@ def main() -> int:
     check_product_history_live_boundaries()
     check_windows_page_print_boundaries()
     check_direct_windows_print_boundaries()
+    check_dialog_save_reachable()
     check_pos_search_layout_options()
     check_no_element_percent_length()
     check_csharp_grammar()

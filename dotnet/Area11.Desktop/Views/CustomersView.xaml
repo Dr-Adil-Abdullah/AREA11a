@@ -301,10 +301,16 @@
                                TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                 </Border>
 
-                <!-- correction form (F-11): the book is hidden while this is open -->
-                <Border Style="{StaticResource Card}" Padding="18"
-                        VerticalAlignment="Top"
-                        Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
+                <!-- correction form (F-11): the book is hidden while this is open.
+                     Roman I.I (owner, Dec 2026): this page has no scrolling of its own, so on a
+                     short screen the Save and Cancel row at the bottom fell outside the window and
+                     a customer could not be corrected. The panel is now a scrolling column: the
+                     card is laid out at its natural height inside the scroll, so the Save row is
+                     reached by scrolling instead of being cut off. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False" Padding="0,0,2,0"
+                              Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top">
                     <StackPanel>
                         <TextBlock Text="Edit customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The udhaar itself is history and cannot be typed over — only these details change."
@@ -365,11 +371,14 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                </ScrollViewer>
 
-                <!-- new customer card (D-50) -->
-                <Border Style="{StaticResource Card}" Padding="18"
-                        VerticalAlignment="Top"
-                        Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                <!-- new customer card (D-50). Roman I.I: the same scrolling column as the edit
+                     form, so "Add customer" can always be reached on a short screen. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False" Padding="0,0,2,0"
+                              Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top">
                     <StackPanel>
                         <TextBlock Text="New customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The khata starts at zero. Nothing is owed until the first bill on credit."
@@ -439,6 +448,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                </ScrollViewer>
 
             </Grid>
         </Grid>
