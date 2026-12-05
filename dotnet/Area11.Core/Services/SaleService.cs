@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -267,6 +267,16 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
                     "The drawer (galla) is closed or could not be checked. Open or refresh the shift, then make the bill.", NoCommitConfirmed = true };
             }
 
+            // Roman point 1, second half (owner's answer 4A): a drawer somebody walked away from is
+            // NOT the next person's drawer. The bill is refused until that person counts it and takes
+            // it over - because a bill stamped on a drawer that nobody is standing behind is money in
+            // nobody's name. The sentence names the way out, so "the shop is stuck" never happens
+            // without a visible answer.
+            if (LeftOpenDrawerWords() is { } leftOpen)
+            {
+                return new ServiceResult<SaleResult> { Error = leftOpen, NoCommitConfirmed = true };
+            }
+
             try
             {
                 _pendingSaleOperationId = useIdentity ? operationId : null;
@@ -279,6 +289,10 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
                         // A preflight read is not authority to post after the drawer changes.
                         if (!HasOpenDrawer(connection))
                             throw new ValidationException("The drawer is closed. Open the shift, then make the bill.");
+                        // Same rule inside the transaction: the drawer must not be one that was walked
+                        // away from. Checked again here because the preflight read is not authority.
+                        if (LeftOpenDrawerWords(connection) is { } leftOpenInside)
+                            throw new ValidationException(leftOpenInside);
                         return Save(connection, input, reader);
                     }, outcome);
                 }
@@ -426,6 +440,52 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
 
     private bool HasOpenDrawer(SqliteConnection connection) =>
         Convert.ToInt64(_db.Scalar(connection, "SELECT COUNT(1) FROM shifts WHERE status = 'open';") ?? 0L) > 0;
+
+    /// <summary>
+    /// The refusal sentence when the open drawer carries a live leave record (answer 4A), or null when
+    /// it does not. This is the ONLY place the counter asks that question; both the preflight read and
+    /// the in-transaction read call it, so a rule change cannot land on one door and miss the other.
+    ///
+    /// A read failure answers null on purpose: <see cref="HasOpenDrawer"/> has already refused the
+    /// bill when the drawer cannot be read, and a second failure mode here would only hide the first
+    /// sentence behind a worse one.
+    /// </summary>
+    private string? LeftOpenDrawerWords()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            return LeftOpenDrawerWords(connection);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The leave record on the open drawer could not be read.", exception);
+            return null;
+        }
+    }
+
+    private string? LeftOpenDrawerWords(SqliteConnection connection)
+    {
+        var left = _db.QuerySingle<LeftOpenRow>(connection, @"
+SELECT l.user_name AS userName, l.expected_paisa AS expectedPaisa
+FROM shift_leave_records l
+JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
+WHERE l.taken_over_at IS NULL
+ORDER BY l.id DESC LIMIT 1;");
+
+        return left is null
+            ? null
+            : "This drawer was left open by " + left.UserName.Trim() + " (" +
+              Money.Format(left.ExpectedPaisa) + " expected). Count it and take it over on the Shift " +
+              "(galla) page first - then the bill can be made.";
+    }
+
+    private sealed class LeftOpenRow
+    {
+        public string UserName { get; set; } = string.Empty;
+
+        public long ExpectedPaisa { get; set; }
+    }
 
     private ServiceResult<SaleResult> Save(SqliteConnection connection, SaleInput input, User user)
     {

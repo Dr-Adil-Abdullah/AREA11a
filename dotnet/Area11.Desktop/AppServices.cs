@@ -293,6 +293,16 @@ public sealed class AppServices
         CurrentUser = user;
         _authenticationLost = false;
         NotifyHistoryAccessChanged();
+
+        // Roman point 1, second half (the spec's risk 2): the doors write the leave record, but a
+        // killed app, a power cut or a Windows shutdown passes no door at all. Without this line the
+        // next person could not take that drawer over (answer 4A needs evidence) and the shop would
+        // stay stopped until the leaver returned. So the FIRST signed-in person is the witness: an
+        // open drawer that is not his own and has no record gets one, marked 'crash'/'not_stated'.
+        // It claims nothing that was not seen. Never throws: a record that cannot be written must
+        // not stop a sign-in. Deliberately AFTER the history notice, which must never wait on a
+        // database write this screen does not need.
+        ShiftsLeave.RecordIfCrashed(user);
         Log.Info($"Signed in: {user.Name} ({user.RoleLabel}).");
     }
 

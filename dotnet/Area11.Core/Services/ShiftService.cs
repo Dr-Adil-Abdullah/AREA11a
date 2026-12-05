@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -757,6 +757,48 @@ WHERE id = @id;",
             _log.Error("The open drawer could not be read for the leave warning.", exception);
             return ServiceResult<ShiftLeaveView>.Fail(
                 "The open drawer could not be read. The drawer's state is not confirmed.");
+        }
+    }
+
+    /// <summary>
+    /// The open drawer as **anybody** may see it, with its owner's name (risk 2, answer 7A). Two
+    /// callers need exactly this and nothing more: the sign-in window's close (nobody is signed in, so
+    /// the box cannot be "yours" - it names the drawer's owner) and the counter's blocked message (a
+    /// drawer left open by somebody else is not this person's, and the sentence must say whose it is).
+    /// Returns null when no drawer is open.
+    ///
+    /// This is the one caller that sees somebody else's drawer in the warning, and that is on purpose:
+    /// the only other way out of the app is this window, and leaving a drawer open from here must be
+    /// written down like every other door. Nobody may CLOSE the drawer from here - there is no signed
+    /// in person to count it (answer 2A) - so the box shows only "leave anyway".
+    /// </summary>
+    public ShiftLeaveView? OpenDrawerForAnyone()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var shift = ReadOpen(connection);
+
+            if (shift is null)
+            {
+                return null;
+            }
+
+            FillDrawer(connection, shift, shift.OpenedAt, Clock.Now());
+
+            return new ShiftLeaveView
+            {
+                Open = shift,
+                LiveEvidence = ReadLiveLeave(connection, shift.Id),
+                OwnerName = shift.OpenedBy.Trim(),
+                IsMine = false
+            };
+        }
+        catch (Exception exception)
+        {
+            // Same rule as PendingLeave: the warning must never be the thing that traps a person.
+            _log.Error("The open drawer could not be read for the sign-in window warning.", exception);
+            return null;
         }
     }
 

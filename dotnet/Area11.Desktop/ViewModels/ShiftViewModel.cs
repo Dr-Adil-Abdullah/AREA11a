@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -44,6 +44,15 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     private string _actualText = string.Empty;
     private string _noteText = string.Empty;
     private string _handoverNote = string.Empty;
+
+    /// <summary>
+    /// The drawer that was walked away from and is still open (owner's answers 4A/6A). The Shift page
+    /// is where it is dealt with: the banner names the person and the money, and the takeover button
+    /// appears only for somebody who holds Cash and only while the evidence row exists.
+    /// </summary>
+    private ShiftLeaveRecord? _leftOpen;
+
+    private string _takeoverCountText = string.Empty;
     private string _statusText = "Open the drawer with the cash you start with.";
     private bool _isStatusError;
     private User? _selectedPerson;
@@ -59,6 +68,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         OpenCommand = new RelayCommand(OpenShift);
         CloseCommand = new RelayCommand(CloseShift);
         HandoverCommand = new RelayCommand(HandOver);
+        TakeOverCommand = new RelayCommand(TakeOverDrawer);
         PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintSlipCommand = new RelayCommand(PrintSlip);
         WhatsAppCommand = new RelayCommand(SendSlipOnWhatsApp);
@@ -87,6 +97,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     /// <summary>Count the drawer, choose the next person, and print the slip (F-55).</summary>
     public RelayCommand HandoverCommand { get; }
 
+    /// <summary>Takes over a drawer somebody walked away from (answer 4A) - Cash holders only.</summary>
+    public RelayCommand TakeOverCommand { get; }
+
     /// <summary>Print the last handover slip again - the paper gets lost, the record does not.</summary>
     public RelayCommand PrintSlipCommand { get; }
 
@@ -112,6 +125,38 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     }
 
     public bool HasHandoverNote => _handoverNote.Length > 0;
+
+    /// <summary>The drawer somebody walked away from, or null (answer 4A). Read on every load.</summary>
+    public ShiftLeaveRecord? LeftOpen
+    {
+        get => _leftOpen;
+        private set
+        {
+            if (SetProperty(ref _leftOpen, value))
+            {
+                OnPropertyChanged(nameof(HasLeftOpenDrawer));
+                OnPropertyChanged(nameof(LeftOpenText));
+                OnPropertyChanged(nameof(CanTakeOver));
+            }
+        }
+    }
+
+    public bool HasLeftOpenDrawer => _leftOpen is not null;
+
+    /// <summary>One sentence naming the person, the door and the money - the same words the bell uses.</summary>
+    public string LeftOpenText => _leftOpen?.SummaryLabel ?? string.Empty;
+
+    /// <summary>
+    /// Only a Cash holder who is not the leaving person sees the takeover controls (answer 4A: any
+    /// Cash holder). The service checks both again - the button is a door, not the rule.
+    /// </summary>
+    public bool CanTakeOver => _leftOpen is not null && _leftOpen.UserId != _user.Id && CanWork;
+
+    public string TakeoverCountText
+    {
+        get => _takeoverCountText;
+        set => SetProperty(ref _takeoverCountText, value);
+    }
 
     public bool HasShift
     {
@@ -268,6 +313,12 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         }
         SetAccess(true, page.Value.CanSeePeople);
         HandoverNote = SessionHandover.Read(_services.Settings);
+
+        // Answer 4A: the drawer somebody walked away from, read with the page so the banner and the
+        // takeover button appear in the same breath as the drawer's numbers.
+        LeftOpen = _services.Shifts.LiveLeaves(_user) is { Ok: true, Value: { } leaves }
+            ? leaves.FirstOrDefault()
+            : null;
         OnPropertyChanged(nameof(HasHandoverNote));
 
         var current = page.Value.Current;
@@ -571,6 +622,54 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
         SetStatus(_pageLoaded ? "Shift opened with " + result.Value.FloatLabel + "."
             : "Opening SAVED, but the drawer page could not refresh. Do not open again; refresh to check.", !_pageLoaded);
+    }
+
+    /// <summary>
+    /// Takes over the drawer somebody walked away from (owner's answer 4A). The count is mandatory
+    /// here for the same reason it is mandatory in the leave box: an empty box is not a count, and
+    /// <c>Money.TryParse("")</c> would quietly turn it into zero - "the drawer was empty" is a claim,
+    /// not a default.
+    /// </summary>
+    private void TakeOverDrawer()
+    {
+        if (!UpdateAccess()) return;
+
+        if (_leftOpen is null)
+        {
+            SetStatus("There is no drawer to take over.", true);
+            return;
+        }
+
+        var typed = (TakeoverCountText ?? string.Empty).Trim();
+
+        if (typed.Length == 0)
+        {
+            SetStatus("Write the count. If the drawer is empty write 0 - an empty box is not a count.", true);
+            return;
+        }
+
+        if (!Money.TryParse(typed, out var rupees) || rupees < 0)
+        {
+            SetStatus("Type the cash you counted, for example 500 or 0.", true);
+            return;
+        }
+
+        var result = _services.Shifts.TakeOver(_user, Money.ToPaisa(rupees), string.Empty);
+
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The drawer could not be taken over.", true);
+            return;
+        }
+
+        var taken = result.Value;
+        TakeoverCountText = string.Empty;
+        SessionHandover.Clear(_services.Settings);
+        Load();
+
+        SetStatus("Drawer " + taken.From.Id + " closed at " + taken.From.ActualLabel + " (" +
+                  taken.From.DifferenceLabel + ") and your own drawer " + taken.To.Id + " is open from " +
+                  taken.To.FloatLabel + ".", !taken.From.IsExact);
     }
 
     private void CloseShift()

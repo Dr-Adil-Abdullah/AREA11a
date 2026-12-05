@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -985,7 +985,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         ShiftClosed = !state.Ok || !state.Value;
         _handoverNote = SessionHandover.Read(_services.Settings);
 
+        // Roman point 1, second half (answer 4A): a drawer somebody walked away from is not this
+        // person's drawer. The sentence names the door - the Shift (galla) page - so the counter is
+        // never a dead end while the owner's rule keeps the shop honest.
+        var leftOpen = _services.Shifts.OpenDrawerForAnyone();
+
         BlockedText = !state.Ok ? (state.Error ?? "Drawer state is unknown. Refresh before making a bill.")
+            : leftOpen is not null && leftOpen.Open is { } drawer && drawer.UserId != _user.Id
+            ? "The drawer was left open by " + leftOpen.OwnerName + " (" + leftOpen.ExpectedLabel +
+              " expected). Count it and take it over on the Shift (galla) page - then the bill can be made."
             : _handoverNote.Length > 0
             ? _handoverNote
             : "The drawer (galla) is closed, so no bill can be made. Count the opening cash on the Shift " +

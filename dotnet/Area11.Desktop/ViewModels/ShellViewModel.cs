@@ -1403,6 +1403,16 @@ public sealed class ShellViewModel : ObservableObject
 
     private void Logout()
     {
+        // Roman point 1, second half (answers 1A/2A/3A/7A): signing out with your own drawer open is
+        // the first door, and it asks before anything is stopped. The box counts and closes the
+        // drawer, or writes the leave down; a failed write keeps the person signed in (answer 7A),
+        // so it runs BEFORE the timer stops and before the menu closes - nothing may have happened
+        // yet if he is told to stay.
+        if (!WarnAboutOpenDrawer())
+        {
+            return;
+        }
+
         UserMenuOpen = false;
         _sessionTimer.Stop();
         SessionWatch.Stop();
@@ -1410,6 +1420,32 @@ public sealed class ShellViewModel : ObservableObject
         _services.Auth.Logout(_user);
         _services.SignOut();
         LoggedOut?.Invoke();
+    }
+
+    /// <summary>
+    /// The leave box for this person's own drawer. Returns true when the sign-out may continue -
+    /// including when there was nothing to warn about.
+    ///
+    /// The window is the shell's own, so the box centres on the thing the person is looking at. A
+    /// drawer that cannot be read never traps anybody here (answer 1A: the shop never stops).
+    /// </summary>
+    private bool WarnAboutOpenDrawer()
+    {
+        var pending = _services.Shifts.PendingLeave(_user);
+
+        if (!pending.Ok || pending.Value is not { HasWarning: true } view)
+        {
+            return true;
+        }
+
+        var dialog = new Area11.Desktop.Views.DrawerLeaveWindow(_services, _user, view,
+            Area11.Core.Models.ShiftLeaveRecord.DoorLogout)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow,
+            WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner
+        };
+
+        return dialog.ShowDialog() == true;
     }
 
     /// <summary>One module's stable key and its permitted lazy page destinations.</summary>
