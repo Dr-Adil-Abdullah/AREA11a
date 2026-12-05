@@ -344,41 +344,60 @@ INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role,
 
     // ---- 12 ----
     [Fact]
-    public void TheAlertIsForTheOwnerAndTheManager_NotTheCashier_AndAManagerMayEndIt()
+    public void EndingAnAlert_FollowsTheGrantedPermission_NotTheRank()
     {
         using var test = new TestDatabase();
         var bilal = AddPerson(test, "Bilal", "cashier", withCash: true);
+
+        // A manager, a cashier, and one manager the owner has ticked "End alerts" for (D-150).
         var manager = AddPerson(test, "Sana", "manager", withCash: true);
         var cashier = AddPerson(test, "Cashier", "cashier", withCash: true);
+        var granted = AddPerson(test, "Gone", "manager", withCash: true);
+
+        Assert.True(Permissions(test).Set(TestData.Owner, granted.Id, Modules.AlertsDismiss, true).Ok);
 
         Assert.True(Shifts(test).Open(bilal, 40000, null).Ok);
         var left = Leaves(test).Record(bilal, ShiftLeaveRecord.DoorLogout, ShiftLeaveRecord.HowAnyway).Value!;
 
         var alerts = TestData.Alerts(test);
-
-        var ownerView = alerts.Report(TestData.Owner);
-        var managerView = alerts.Report(manager);
-        var cashierView = alerts.Report(cashier);
-
-        Assert.Equal(1, ownerView.ShiftLeftOpenCount);
-        Assert.Equal(1, managerView.ShiftLeftOpenCount);
-        Assert.Equal(0, cashierView.ShiftLeftOpenCount);
-
         var key = "shift_left_open:" + left.Id;
 
-        // The cashier can end nothing; the manager can end exactly this one.
-        Assert.False(alerts.Dismiss(cashier, key, "not mine to end").Ok);
-        Assert.False(alerts.Dismiss(manager, "negstock:1", "trying the other door").Ok);
+        // The manager's RANK grants nothing here - that is the owner's whole point.
+        Assert.False(Permissions(test).Can(manager, Modules.AlertsDismiss));
+        Assert.False(alerts.Dismiss(manager, key, "I am the manager").Ok);
 
-        var ended = alerts.Dismiss(manager, key, "counted it and took it over");
+        // And the cashier cannot either.
+        Assert.False(alerts.Dismiss(cashier, key, "not mine to end").Ok);
+
+        // The person the owner ticked can - which is the only door besides the owner himself.
+        var ended = alerts.Dismiss(granted, key, "counted it and took it over");
         Assert.True(ended.Ok, ended.Error);
 
-        // Audited in full - who, which alert, and why (the owner asked for exactly that).
+        // Audited in full: who, which alert, and why.
         using var connection = test.Database.Open();
-        Assert.Equal("Sana", test.Database.QuerySingle<string>(connection,
+        Assert.Equal("Gone", test.Database.QuerySingle<string>(connection,
             "SELECT user_name FROM alert_dismissals WHERE alert_key = @key;", new { key }));
-        Assert.Equal("Sana", test.Database.QuerySingle<string>(connection,
+        Assert.Equal("Gone", test.Database.QuerySingle<string>(connection,
             "SELECT user_name FROM audit_logs WHERE action = 'alert_dismiss' ORDER BY id DESC LIMIT 1;"));
+    }
+
+    // ---- 12b ----
+    [Fact]
+    public void TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 10000, batchQty: 1);
+
+        // A price/stock alert - the kind the owner said is the important one.
+        Assert.False(TestData.Sales(test).Create(TestData.Cart(product, qty: 5), TestData.Owner).Ok);
+
+        var alerts = TestData.Alerts(test);
+        var live = alerts.Report(TestData.Owner).Live.First(alert => alert.Type == "negstock");
+
+        // No tick exists for the owner, and the owner still ends it - locking himself out would be
+        // a trap, not a control (his answer on 2026-12-03).
+        var ended = alerts.Dismiss(TestData.Owner, live.Key, "counted the shelf, stock is fine");
+        Assert.True(ended.Ok, ended.Error);
     }
 
     // ---- 13 (the 7A guard) ----

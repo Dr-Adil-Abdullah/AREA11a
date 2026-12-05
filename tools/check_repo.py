@@ -12089,14 +12089,51 @@ def check_shift_leave_warning() -> None:
                 'this drawer was left open'.replace('this drawer', 'This drawer'), 'take it over on the Shift'],
          'counter refusal')
 
-    # 10. The alert: one type, role filter, never auto-expiring, manager dismissal audited.
+    # 10. The alert: one type, role filter, never auto-expiring.
     need(alert, ['public const string TypeShiftLeftOpen = "shift_left_open"',
-                 'if (kind == TypeShiftLeftOpen && viewer is not null && !viewer.CanManage)',
-                 'peekType == TypeShiftLeftOpen', 'managerLeaveDismissal && user.CanManage'],
+                 'if (kind == TypeShiftLeftOpen && viewer is not null && !viewer.CanManage)'],
          'alert rules')
-    need(alerts_view, ['CanManage, Converter={StaticResource BoolToVis}'], 'manager dismiss panel')
-    if 'IsOwner, Converter={StaticResource BoolToVis}}" >' in alerts_view.replace('\n', ' '):
-        FAILURES.append('Shift leave warning: the dismiss panel must follow CanManage, not IsOwner')
+
+    # 10b. D-150: ending an alert follows a GRANTED permission, never a rank (the owner's words:
+    # an alert is an important thing, price ones especially; a manager must not clear it just
+    # because he is a manager). The owner stays able without a tick - locking himself out is a trap.
+    permissions = (DOTNET / 'Area11.Core/Services/PermissionService.cs').read_text(encoding='utf-8')
+    documentation = (DOTNET / 'Area11.Core/Services/PermissionDocumentation.cs').read_text(encoding='utf-8')
+    need(permissions, ['public const string AlertsDismiss = "alerts.dismiss"',
+                       'AlertsDismiss => "End alerts (with a reason)"'], 'the dismiss permission')
+
+    all_start = permissions.index('public static readonly string[] All')
+    all_body = permissions[all_start:permissions.index('};', all_start)]
+    if 'AlertsDismiss' not in all_body:
+        FAILURES.append('Shift leave warning: the dismiss permission is missing from the Staff ticks')
+
+    default_start = permissions.index('public static bool RoleDefault(')
+    default_body = permissions[default_start:permissions.index('public bool Can(', default_start)]
+    manager_line = default_body[default_body.index('UserRole.Manager =>'):default_body.index('UserRole.Salesman =>')]
+    # Strip comments before looking: the first version of this check passed on a FAILING tree because
+    # the slice swallowed the explanatory comment that says "AlertsDismiss is absent on purpose" - the
+    # word was in prose, not in code. Seen with a negative probe, which is the only way this shows up.
+    manager_code = '\n'.join(line.split('//')[0] for line in manager_line.split('\n'))
+    if 'AlertsDismiss' not in manager_code:
+        FAILURES.append('Shift leave warning: a manager would get the dismiss permission by rank - '
+                        'the owner ruled exactly that out')
+    if 'AlertsDismiss' in manager_line and 'AlertsDismiss' not in manager_code:
+        FAILURES.append('Shift leave warning: the manager exclusion of the dismiss permission is only '
+                        'claimed in a comment, not in the code')
+
+    # Without its documentation the Staff page throws on open (PermissionDocumentation.For).
+    need(documentation, ['Modules.AlertsDismiss =>'], 'the permission has its Staff text')
+    need(alert, ['!_permissions.Can(user, Modules.AlertsDismiss)', 'if (!user.IsOwner &&'],
+         'the dismiss gate')
+
+    dismiss_body = alert[alert.index('public ServiceResult Dismiss('):alert.index('public ServiceResult DismissLight(')]
+    if 'CanManage' in dismiss_body:
+        FAILURES.append('Shift leave warning: ending an alert still consults rank (CanManage)')
+
+    need(alerts_view, ['CanDismissAlerts, Converter={StaticResource BoolToVis}'],
+         'the dismiss panel follows the grant, not the rank')
+    need(alerts_vm, ['_user.IsOwner || _services.Permissions.Can(_user, Modules.AlertsDismiss)'],
+         'the panel asks the same service the answer comes from')
 
     # 11. P2 is dead and must stay dead (answer 8A: two parallel rules would be a bug).
     for path in ('Area11.Core/Services/ShiftExitService.cs', 'Area11.Desktop/Views/DrawerExitWindow.xaml',
@@ -12109,7 +12146,8 @@ def check_shift_leave_warning() -> None:
 
     # 12. The tests exist and cover the refusals, not only the happy path.
     need(tests, ['TakeOver_WithoutEvidence_IsRefused', 'ALeaveThatCannotBeWritten_IsRefused',
-                 'TheAlertIsForTheOwnerAndTheManager_NotTheCashier', 'AnEmptyBoxIsNotACount'],
+                 'EndingAnAlert_FollowsTheGrantedPermission_NotTheRank',
+                 'TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick', 'AnEmptyBoxIsNotACount'],
          'tests')
     if tests.count('[Fact]') < 12:
         FAILURES.append('Shift leave warning: at least 12 facts were promised; found ' + str(tests.count('[Fact]')))

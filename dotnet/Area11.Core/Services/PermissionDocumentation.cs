@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 
 namespace Area11.Core.Services;
 
@@ -33,6 +33,7 @@ public static class PermissionDocumentation
             Modules.Staff => "Staff administration remains owner-only. Giving this module to a manager does not make them an owner.",
             Modules.Sync => "Cloud synchronization can transfer the whole shop dataset; it is not a filtered financial report.",
             Modules.CloseApp => "May close the protected application through its authorized close flow; does not grant other modules.",
+            Modules.AlertsDismiss => "End an alert on the Alerts page by writing a reason (the owner alone may end an alert without this tick). Ending a reminder from the bell needs no grant; ending a serious alert does. Price, stock and cash alerts are all covered by this one permission - there is no second door.",
             _ => throw new ValidationException("Choose an existing permission.")
         };
         var scope = module switch

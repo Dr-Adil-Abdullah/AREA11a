@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -30,10 +30,23 @@ public static class Modules
     public const string Sync = "sync";
     public const string CloseApp = "closeapp";
 
+    /// <summary>
+    /// Roman point 1 (owner, 2026-12-03, his words): "an alert is an important thing, price ones
+    /// especially - a manager must not clear it just because he is a manager; only the person the
+    /// owner has ticked for this may end it."
+    ///
+    /// Deliberately **not** in the manager's role defaults (see <see cref="PermissionService.RoleDefault"/>):
+    /// a permission that rank hands out silently is exactly what he ruled out. The owner alone has it
+    /// without a tick - he owns the shop, and locking himself out of his own alert board would be a
+    /// trap, not a control.
+    /// </summary>
+    public const string AlertsDismiss = "alerts.dismiss";
+
     public static readonly string[] All =
     {
         Pos, Sales, Returns, Customers, Products, Purchases, Suppliers, Stock, StockTake, Reorder,
-        Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp
+        Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp,
+        AlertsDismiss
     };
 
     public static string Label(string module) => module switch
@@ -59,6 +72,7 @@ public static class Modules
         Staff => "Staff & permissions",
         Sync => "Cloud sync",
         CloseApp => "Close the program",
+        AlertsDismiss => "End alerts (with a reason)",
         _ => module
     };
 }
@@ -87,7 +101,9 @@ public sealed class PermissionService
         // Cloud sync moves the whole shop out of the building, so a manager does not get it by
         // default - the owner ticks it for one person on purpose (F-48, D-66).
         UserRole.Manager => module is not (Modules.Profit or Modules.PurchaseCost or Modules.Audit or Modules.Backup
-            or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import),
+            or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import
+            or Modules.AlertsDismiss),
+        // AlertsDismiss is absent on purpose: ending an alert is never handed out by rank.
         UserRole.Salesman => module is Modules.Pos or Modules.Sales or Modules.Returns
             or Modules.Customers or Modules.Products,
         _ => module is Modules.Pos or Modules.Returns or Modules.Customers

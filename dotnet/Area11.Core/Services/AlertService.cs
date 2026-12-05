@@ -372,31 +372,35 @@ FROM alert_dismissals;")
     }
 
     /// <summary>
-    /// Ends one alert for the owner's reason. Owner only, reason compulsory (16.4.1-16.4.3) - with
-    /// **one** exception the owner himself made (Roman point 1, answer 6A): a manager may also end the
-    /// "somebody left his drawer open" alert, because that alert is addressed to him as much as to the
-    /// owner and an alert he can see but never clear would be half a rule.
+    /// Ends one alert for a written reason (16.4.1-16.4.3). Who may do it changed on the owner's word
+    /// (2026-12-03, D-150), and the change is the point of this docstring:
     ///
-    /// The manager's exception is still audited in full - `alert_dismiss` names the person, the key
-    /// and the reason - because the owner asked for exactly that: "who ended it, when, and which
-    /// alert". The manager may end **that one type only**; a manager who tries to silence anything
-    /// else is refused with the same sentence as before.
+    ///   • **the owner, always** - he owns the shop, and a rule that could lock him out of his own
+    ///     alert board would be a trap rather than a control;
+    ///   • **anybody else only with the granted permission** <see cref="Modules.AlertsDismiss"/>, ticked
+    ///     for that person in Settings → Staff. **Rank gives nothing here** - a manager without the
+    ///     tick cannot end an alert, which is exactly what he asked for: "an alert is an important
+    ///     thing, price ones especially; a manager must not clear it just because he is a manager."
+    ///
+    /// The permission deliberately does NOT come from the manager role defaults, so nobody acquires it
+    /// by being promoted. Every dismissal is audited in full (`alert_dismiss`: who, which key, why),
+    /// which is also what he asked for after the last round: "who ended it, when, which alert".
     /// </summary>
     public ServiceResult Dismiss(User? user, string? key, string? reason)
     {
         var cleanKey = (key ?? string.Empty).Trim();
         var cleanReason = (reason ?? string.Empty).Trim();
 
-        // The key is read BEFORE the role check, because which alert it is decides which role may end
-        // it. An unknown key still answers "not recognised" below, never "you are not allowed".
-        var (peekType, _) = SplitKey(cleanKey);
-        var managerLeaveDismissal = peekType == TypeShiftLeftOpen;
-
-        if (user is null || (!user.IsOwner && !(managerLeaveDismissal && user.CanManage)))
+        if (user is null)
         {
-            return ServiceResult.Fail(managerLeaveDismissal && user is not null
-                ? "Only the owner or a manager can end this alert by writing a reason."
-                : "Only the owner can end an alert by writing a reason.");
+            return ServiceResult.Fail("Sign in first.");
+        }
+
+        if (!user.IsOwner && !_permissions.Can(user, Modules.AlertsDismiss))
+        {
+            return ServiceResult.Fail(
+                "Only the owner, or a person the owner has given the permission \"End alerts\" in Staff, " +
+                "can end an alert by writing a reason.");
         }
 
         if (cleanKey.Length == 0)

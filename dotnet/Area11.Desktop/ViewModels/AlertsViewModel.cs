@@ -156,8 +156,15 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     public bool IsOwner => _user.IsOwner;
 
-    /// <summary>Owner or manager: the dismiss panel is theirs (the manager only for the leave alert).</summary>
-    public bool CanManage => _user.CanManage;
+    /// <summary>
+    /// Who sees the "end an alert" panel (D-150): the owner, or a person the owner has ticked the
+    /// "End alerts" permission for in Staff. Deliberately not <c>CanManage</c> - a manager without the
+    /// tick must not be shown a button the service will refuse. The service still decides; this only
+    /// keeps the screen from lying.
+    /// </summary>
+    public bool CanDismissAlerts => _user.IsOwner || _services.Permissions.Can(_user, Modules.AlertsDismiss);
+
+    public bool IsNotDismisser => !CanDismissAlerts;
 
     public bool IsNotOwner => !_user.IsOwner;
 
