@@ -386,13 +386,15 @@ INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role,
     public void TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick()
     {
         using var test = new TestDatabase();
-        var product = TestData.AddProduct(test, retailPaisa: 10000, batchQty: 1);
 
-        // A price/stock alert - the kind the owner said is the important one.
-        Assert.False(TestData.Sales(test).Create(TestData.Cart(product, qty: 5), TestData.Owner).Ok);
+        // A price/stock alert - the kind the owner said is the important one. Built the way this
+        // suite already builds it (AlertKindTests): a batch that is already minus on the shelf.
+        // My first version sold more than the shelf held and expected the same alert; the run said
+        // otherwise, so the recipe comes from the suite's own usage now, not from my guess.
+        TestData.AddProduct(test, batchQty: -3, name: "Augmentin 625mg");
 
         var alerts = TestData.Alerts(test);
-        var live = alerts.Report(TestData.Owner).Live.First(alert => alert.Type == "negstock");
+        var live = alerts.Report(TestData.Owner).Live.Single(alert => alert.Type == "negstock");
 
         // No tick exists for the owner, and the owner still ends it - locking himself out would be
         // a trap, not a control (his answer on 2026-12-03).
