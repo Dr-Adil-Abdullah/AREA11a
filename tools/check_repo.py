@@ -11975,6 +11975,152 @@ def check_company_sheet_point_b() -> None:
                   "away and the doctor stays a customer; 10 Core facts, WPF acceptance separate")
 
 
+def check_shift_leave_warning() -> None:
+    """Roman point 1, second half (owner, 2026-12-03, eight answers all A - D-147/D-148).
+
+    What had to be true and is checked here:
+      * the three exits (sign-out, app close, sign-in window) all ask the warning box BEFORE they let
+        anybody go - a door that skips the box would let a drawer be abandoned with no record;
+      * the box writes the leave through ShiftLeaveService, and nothing but that service writes it;
+      * every deliberate leave goes through one write, with the door and the way out;
+      * the takeover refuses without a live evidence row and never asks for a password;
+      * the counter refuses a bill on a drawer somebody walked away from, in both reads;
+      * the alert is hidden from anybody who cannot manage, and a manager's dismissal is audited;
+      * the crash door is written at sign-in, or a power cut would lock the takeover for ever;
+      * P2 does not come back, and the empty-count trap is guarded in both counting screens.
+    """
+    window = (DOTNET / 'Area11.Desktop/Views/DrawerLeaveWindow.xaml.cs').read_text(encoding='utf-8')
+    window_xaml = (DOTNET / 'Area11.Desktop/Views/DrawerLeaveWindow.xaml').read_text(encoding='utf-8')
+    shell = (DOTNET / 'Area11.Desktop/Views/ShellWindow.xaml.cs').read_text(encoding='utf-8')
+    login = (DOTNET / 'Area11.Desktop/Views/LoginWindow.xaml.cs').read_text(encoding='utf-8')
+    shell_vm = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text(encoding='utf-8')
+    shift_vm = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text(encoding='utf-8')
+    shift_view = (DOTNET / 'Area11.Desktop/Views/ShiftView.xaml').read_text(encoding='utf-8')
+    service = (DOTNET / 'Area11.Core/Services/ShiftService.cs').read_text(encoding='utf-8')
+    leave = (DOTNET / 'Area11.Core/Services/ShiftLeaveService.cs').read_text(encoding='utf-8')
+    sale = (DOTNET / 'Area11.Core/Services/SaleService.cs').read_text(encoding='utf-8')
+    alert = (DOTNET / 'Area11.Core/Services/AlertService.cs').read_text(encoding='utf-8')
+    alerts_view = (DOTNET / 'Area11.Desktop/Views/AlertsView.xaml').read_text(encoding='utf-8')
+    alerts_vm = (DOTNET / 'Area11.Desktop/ViewModels/AlertsViewModel.cs').read_text(encoding='utf-8')
+    app = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text(encoding='utf-8')
+    model = (DOTNET / 'Area11.Core/Models/ShiftLeaveRecord.cs').read_text(encoding='utf-8')
+    sql = (DOTNET / 'Area11.Core/Data/Migrations/049_shift_leave_records.sql').read_text(encoding='utf-8')
+    tests = (DOTNET / 'Area11.Tests/ShiftLeaveTests.cs').read_text(encoding='utf-8')
+
+    def need(text: str, tokens: list[str], label: str) -> None:
+        for token in tokens:
+            if token not in text:
+                FAILURES.append('Shift leave warning ' + label + ': ' + token)
+
+    # 1. All three doors warn, and each of them names its own door.
+    need(shell_vm, ['if (!WarnAboutOpenDrawer())', 'DoorLogout'], 'sign-out door')
+    need(shell, ['if (!WarnAboutOpenDrawer(shell))', 'DoorClose'], 'app close door')
+    need(login, ['if (!WarnAboutOpenDrawer())', 'DoorLoginWindow'], 'sign-in window door')
+
+    # 2. The sign-out door must ask BEFORE anything is stopped (a refused write leaves the session up).
+    logoute = shell_vm.index('private void Logout()')
+    logout_body = shell_vm[logoute:shell_vm.index('private bool WarnAboutOpenDrawer', logoute)]
+    if logout_body.index('WarnAboutOpenDrawer()') > logout_body.index('_sessionTimer.Stop()'):
+        FAILURES.append('Shift leave warning: the sign-out box must run before the session is stopped')
+
+    # 3. Both close doors must ask BEFORE the protected-close password.
+    for text, name in ((shell, 'app close'), (login, 'sign-in window')):
+        # From the warning call to the end of the closing handler: wherever the password prompt
+        # appears inside it, the warning must already have run. (Slicing from the method definition
+        # instead was this gate's own first bug: a comment above the handler mentioned the helper.)
+        if 'if (!WarnAboutOpenDrawer' not in text:
+            # Seen by a negative probe: removing the call made this gate throw instead of report.
+            # A gate that crashes on a broken tree is not a gate - it must name the missing door.
+            FAILURES.append('Shift leave warning: the ' + name + ' door never asks the warning box')
+            continue
+
+        body = text[text.index('if (!WarnAboutOpenDrawer'):]
+        body = body[:body.index('private readonly DispatcherTimer')] \
+            if 'private readonly DispatcherTimer' in body else body
+        if 'CloseUnlockWindow' in body and body.index('WarnAboutOpenDrawer') > body.index('CloseUnlockWindow'):
+            FAILURES.append('Shift leave warning: ' + name + ' must ask the drawer before the password')
+
+    # 4. The box: X is leave-anyway, and a failed write keeps the person inside.
+    need(window, ['ChooseLeave(ShiftLeaveRecord.HowCross)', 'e.Cancel = true',
+                  'ShiftLeaveRecord.HowAnyway', 'Fail(result.Error'],
+         'box buttons and X')
+    need(window, ['_services.ShiftsLeave.Record(_user, _door, how)'],
+         'the box writes through ShiftLeaveService.Record')
+    if 'INSERT INTO shift_leave_records' in window:
+        FAILURES.append('Shift leave warning: the box must not write the table itself')
+    need(window_xaml, ['Leave anyway', 'Count and close the drawer'], 'two buttons')
+    # The empty box: checked as text before the parser (the "" -> 0 trap).
+    if window.index('typed.Length == 0') > window.index('Money.TryParse(typed'):
+        FAILURES.append('Shift leave warning: the empty count must be refused before the parser runs')
+
+    # 5. The service: one write, the CHECK pair, the door and how stored, audit in the same Tx.
+    need(leave, ['public ServiceResult<ShiftLeaveRecord> Record(', 'INSERT INTO shift_leave_records',
+                 '"shift_leave"', '@door', '@how', 'DoorCrash'],
+         'record service')
+    need(sql, ['CHECK ((door = \'crash\') = (how = \'not_stated\'))',
+               'idx_shift_leave_one_live', 'WHERE taken_over_at IS NULL'],
+         'migration 049 constraints')
+    need(model, ['DoorLogout', 'DoorClose', 'DoorLoginWindow', 'DoorCrash',
+                 'HowAnyway', 'HowCross', 'HowNotStated'], 'door and how constants')
+
+    # 6. The crash door, or a power cut locks the takeover for ever.
+    need(app, ['ShiftsLeave.RecordIfCrashed(user)'], 'crash row at sign-in')
+    need(leave, ['public ShiftLeaveRecord? RecordIfCrashed('], 'crash service')
+
+    # 7. Take-over: evidence required, no password, arithmetic reused, audit named.
+    take = service[service.index('public ServiceResult<ShiftTakeover> TakeOver('):]
+    take = take[:take.index('public ServiceResult<ShiftLeaveView> PendingLeave(')]
+    need(take, ['var leave = ReadLiveLeave(connection, shift.Id);',
+                'This drawer was not left open', 'FillDrawer(connection, shift, shift.OpenedAt, at)',
+                'RecordDiscrepancy(connection, shift.Id, "closing"', '"shift_takeover"',
+                'UPDATE shift_leave_records', 'taken_over_by_name = @byName'],
+         'takeover')
+    if 'password' in take.lower() or 'secret' in take.lower():
+        FAILURES.append('Shift leave warning: the takeover must never ask for a password - evidence is the permission')
+    if 'expected_paisa = @expected' not in take or 'actual = countedPaisa' not in take:
+        FAILURES.append('Shift leave warning: the takeover must close the old shift with the new count')
+
+    # 8. The new drawer starts from the counted money, never the expected one.
+    if 'openingFloat = countedPaisa' not in take:
+        FAILURES.append('Shift leave warning: the new drawer must open with the counted money as its float')
+
+    # 9. The counter: refused in both reads, through one shared sentence.
+    need(sale, ['if (LeftOpenDrawerWords() is { } leftOpen)', 'if (LeftOpenDrawerWords(connection) is { } leftOpenInside)',
+                'this drawer was left open'.replace('this drawer', 'This drawer'), 'take it over on the Shift'],
+         'counter refusal')
+
+    # 10. The alert: one type, role filter, never auto-expiring, manager dismissal audited.
+    need(alert, ['public const string TypeShiftLeftOpen = "shift_left_open"',
+                 'if (kind == TypeShiftLeftOpen && viewer is not null && !viewer.CanManage)',
+                 'peekType == TypeShiftLeftOpen', 'managerLeaveDismissal && user.CanManage'],
+         'alert rules')
+    need(alerts_view, ['CanManage, Converter={StaticResource BoolToVis}'], 'manager dismiss panel')
+    if 'IsOwner, Converter={StaticResource BoolToVis}}" >' in alerts_view.replace('\n', ' '):
+        FAILURES.append('Shift leave warning: the dismiss panel must follow CanManage, not IsOwner')
+
+    # 11. P2 is dead and must stay dead (answer 8A: two parallel rules would be a bug).
+    for path in ('Area11.Core/Services/ShiftExitService.cs', 'Area11.Desktop/Views/DrawerExitWindow.xaml',
+                 'Area11.Tests/ShiftExitTests.cs'):
+        if (DOTNET / path).exists():
+            FAILURES.append('Shift leave warning: P2 came back - ' + path)
+    for text, name in ((app, 'AppServices'), (service, 'ShiftService'), (alert, 'AlertService')):
+        if 'requireClosedToExit' in text or 'ShiftExitService' in text:
+            FAILURES.append('Shift leave warning: P2 remains in ' + name)
+
+    # 12. The tests exist and cover the refusals, not only the happy path.
+    need(tests, ['TakeOver_WithoutEvidence_IsRefused', 'ALeaveThatCannotBeWritten_IsRefused',
+                 'TheAlertIsForTheOwnerAndTheManager_NotTheCashier', 'AnEmptyBoxIsNotACount'],
+         'tests')
+    if tests.count('[Fact]') < 12:
+        FAILURES.append('Shift leave warning: at least 12 facts were promised; found ' + str(tests.count('[Fact]')))
+
+    REPORT.append('Shift leave warning (Roman point 1, second half): all three exits ask before letting '
+                  'anybody go, the leave is written through one service with the door and the way out, '
+                  'a failed write refuses the exit, the takeover needs evidence and no password, the '
+                  'counter refuses a walked-away drawer, the alert is owner/manager only with an audited '
+                  'manager dismissal, the crash door stays open, and P2 stays dead')
+
+
 def check_add_supplier_and_customer_buttons() -> None:
     """The owner's B1/B2, pinned so a later tidy-up cannot hide the two doors again.
 
@@ -13063,6 +13209,7 @@ def main() -> int:
     check_multi_photo_and_edit_point_g()
     check_company_sheet_point_b()
     check_roman_point1_handover_acceptance()
+    check_shift_leave_warning()
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()
