@@ -87,8 +87,9 @@ VALUES(@userId, @at, 0, 0, 0, 0, 'open');",
 
         var lines = report.Live.Where(alert => alert.Type == "lowstock").ToList();
         Assert.Equal(2, lines.Count);
-        Assert.Equal(new[] { "lowstock:" + panadol, "lowstock:" + augmentin }.OrderBy(key => key, StringComparer.Ordinal),
-                     lines.Select(line => line.Key).OrderBy(key => key, StringComparer.Ordinal));
+        Assert.Equal(
+            new List<string> { "lowstock:" + panadol, "lowstock:" + augmentin }.OrderBy(key => key, StringComparer.Ordinal).ToList(),
+            lines.Select(line => line.Key).OrderBy(key => key, StringComparer.Ordinal).ToList());
         Assert.DoesNotContain("lowstock:2", lines.Select(line => line.Key));
 
         // Each line names its own medicine and quotes its own two numbers.
@@ -123,7 +124,7 @@ VALUES(@userId, @at, 0, 0, 0, 0, 'open');",
         var ownKey = before.Single(line => line.ProductId == augmentin).Key;
         Assert.Equal("lowstock:" + augmentin, ownKey);
         var dismiss = Alerts(test).Dismiss(TestData.Owner, ownKey, "ordered from the company");
-        Assert.True(dismiss.Ok, dismiss.Message);
+        Assert.True(dismiss.Ok, dismiss.Error);
 
         // One line is silenced; the Panadol line is untouched and still live.
         var afterDismiss = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
