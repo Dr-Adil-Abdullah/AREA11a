@@ -220,7 +220,7 @@ INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role,
         Assert.Equal(0, Rows(test));
 
         // Nothing moved: the owner's drawer is still the open one.
-        Assert.Equal(owner.Name, Shifts(test).Page(owner).Value!.Current!.OpenedBy);
+        Assert.Equal(TestData.SeedOwnerName, Shifts(test).Page(owner).Value!.Current!.OpenedBy);
     }
 
     // ---- 8 ----
