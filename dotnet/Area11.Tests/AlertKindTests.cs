@@ -90,7 +90,16 @@ VALUES(@userId, @at, 0, 0, 0, 0, 'open');",
         Assert.Equal(
             new List<string> { "lowstock:" + panadol, "lowstock:" + augmentin }.OrderBy(key => key, StringComparer.Ordinal).ToList(),
             lines.Select(line => line.Key).OrderBy(key => key, StringComparer.Ordinal).ToList());
-        Assert.DoesNotContain("lowstock:2", lines.Select(line => line.Key));
+
+        // The point is not which number appears - product ids are 1 and 2 in a fresh database - but
+        // that the key follows the MEDICINE and never the number of low shelves. A third shelf must
+        // therefore create a third key rather than renumber the two that are already there.
+        var third = LowShelf(test, "Calpol syrup", 1);
+        var keysBefore = lines.Select(line => line.Key).ToList();
+        var withThird = Alerts(test).Report().Live.Where(alert => alert.Type == "lowstock").ToList();
+        Assert.Equal(3, withThird.Count);
+        Assert.All(keysBefore, key => Assert.Contains(withThird, line => line.Key == key));
+        Assert.Contains(withThird, line => line.Key == "lowstock:" + third);
 
         // Each line names its own medicine and quotes its own two numbers.
         var panadolLine = lines.Single(line => line.ProductId == panadol);
