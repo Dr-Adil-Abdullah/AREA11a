@@ -156,6 +156,9 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     public bool IsOwner => _user.IsOwner;
 
+    /// <summary>Owner or manager: the dismiss panel is theirs (the manager only for the leave alert).</summary>
+    public bool CanManage => _user.CanManage;
+
     public bool IsNotOwner => !_user.IsOwner;
 
     public string SummaryText { get; private set; } = "Nothing needs attention.";
@@ -208,7 +211,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
-        var report = _services.Alert.Report();
+        var report = _services.Alert.Report(_user);
 
         _allLive.Clear();
         foreach (var alert in report.Live)
@@ -279,11 +282,9 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     private void Dismiss()
     {
-        if (!IsOwner)
-        {
-            SetStatus("Only the owner can end an alert by writing a reason.", true);
-            return;
-        }
+        // The role check lives in AlertService, not here: the owner may end any alert, and a manager
+        // may end exactly one - the drawer somebody walked away from (owner's answer 6A). A second
+        // copy of that rule in the window would drift from the first one.
 
         if (Selected is null)
         {

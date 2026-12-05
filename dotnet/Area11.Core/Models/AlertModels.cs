@@ -1,4 +1,4 @@
-namespace Area11.Core.Models;
+﻿namespace Area11.Core.Models;
 
 /// <summary>The highest colour the bell needs, independent of who may dismiss the alert.</summary>
 public enum AlertSeverity
@@ -59,6 +59,7 @@ public sealed class AlertItem
     public AlertSeverity Severity => Type switch
     {
         "shift_opening_difference" or "shift_closing_difference" or "negstock" or "provisional" or "expired"
+            or "shift_left_open"
             => AlertSeverity.Red,
         "supplier_cutoff" or "quarantine" or "lowstock" => AlertSeverity.Yellow,
         _ => AlertSeverity.Green
@@ -161,6 +162,9 @@ public sealed class AlertReport
     public int ExpiredCount => Live.Count(alert => alert.Type == "expired");
 
     public int ShiftOpenCount => Live.Count(alert => alert.Type == "shift_open");
+
+    /// <summary>Drawers somebody walked away from and nobody has dealt with yet (owner's answer 6A).</summary>
+    public int ShiftLeftOpenCount => Live.Count(alert => alert.Type == "shift_left_open");
 
     public int ExpirySoonCount => Live.Count(alert => alert.Type == "expiry_soon");
 

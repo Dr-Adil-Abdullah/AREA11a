@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -1361,7 +1361,7 @@ public sealed class ShellViewModel : ObservableObject
     /// </summary>
     private void RefreshAlerts()
     {
-        var report = _services.Alert.Report();
+        var report = _services.Alert.Report(_user);
 
         HasBellAlerts = report.HasLive;
         BellSeverity = report.BellSeverity;

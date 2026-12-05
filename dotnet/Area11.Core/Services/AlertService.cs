@@ -53,6 +53,13 @@ public sealed class AlertService
     /// <summary>Coming expiry inside the owner's nearest band: an ordinary green reminder.</summary>
     public const string TypeExpirySoon = "expiry_soon";
 
+    /// <summary>
+    /// Roman point 1, second half (owner's answer 6A): somebody walked away from his own open drawer
+    /// and the leave was written down. Serious, **owner and manager only**, and it never expires by
+    /// itself - it ends when the drawer is dealt with or when a person ends it by writing a reason.
+    /// </summary>
+    public const string TypeShiftLeftOpen = "shift_left_open";
+
     /// <summary>Actual opening/closing cash differs from its counted/expected baseline (red).</summary>
     public const string TypeShiftOpeningDifference = "shift_opening_difference";
     public const string TypeShiftClosingDifference = "shift_closing_difference";
@@ -76,7 +83,13 @@ public sealed class AlertService
     }
 
     /// <summary>Everything on the board, live and ended. No permission check: everybody may look.</summary>
-    public AlertReport Report()
+    /// <param name="viewer">
+    /// Who is reading the board. Only the "somebody left his drawer open" type is filtered by role
+    /// (owner's answer 6A: the alert is for the owner and the manager; the cashier still sees the
+    /// warning box on his own exit). Everything else is unchanged. Pass **null** for "no filter" -
+    /// the tests and any internal reader that has no person to filter by.
+    /// </param>
+    public AlertReport Report(User? viewer = null)
     {
         try
         {
@@ -273,6 +286,22 @@ WHERE s.status = 'open'
   AND substr(s.opened_at, 1, 10) < date('now','localtime')
 ORDER BY s.opened_at ASC;"));
 
+            // ---- a drawer somebody walked away from (Roman point 1, answer 6A) ----
+            // Not a reminder: this is the owner's question "who left the till" and it stays until the
+            // drawer is dealt with or a person ends it with a reason. The row disappears from the
+            // board the moment the drawer stops being open (taken over, or closed by the owner) -
+            // the leave record itself stays as evidence and is never deleted. `status` carries the
+            // door and `note` the way out, so the detail sentence can say which door and how without
+            // widening the shared problem row.
+            problems.AddRange(_db.Query<ProblemRow>(connection, @"
+SELECT l.id AS entityId, IFNULL(l.user_name, 'someone') AS name,
+       l.expected_paisa AS amountPaisa, l.left_at AS lastChange, l.left_at AS date,
+       l.door AS status, l.how AS note, 'shift_left_open' AS type
+FROM shift_leave_records l
+JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
+WHERE l.taken_over_at IS NULL
+ORDER BY l.left_at DESC, l.id DESC;"));
+
             var dismissals = _db.Query<DismissalRow>(connection, @"
 SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
        reason, user_name AS userName, created_at AS createdAt
@@ -285,6 +314,14 @@ FROM alert_dismissals;")
             {
                 var kind = KindOf(problem);
                 var key = kind + ":" + problem.EntityId.ToString();
+
+                // Answer 6A: a walked-away drawer is not the cashier's business on the board. The
+                // filter is on this ONE type and on nothing else, and it is applied before the alert
+                // is built so it cannot leak through the ended list either.
+                if (kind == TypeShiftLeftOpen && viewer is not null && !viewer.CanManage)
+                {
+                    continue;
+                }
 
                 var alert = new AlertItem
                 {
@@ -334,16 +371,33 @@ FROM alert_dismissals;")
         }
     }
 
-    /// <summary>Ends one alert for the owner's reason. Owner only, reason compulsory (16.4.1-16.4.3).</summary>
+    /// <summary>
+    /// Ends one alert for the owner's reason. Owner only, reason compulsory (16.4.1-16.4.3) - with
+    /// **one** exception the owner himself made (Roman point 1, answer 6A): a manager may also end the
+    /// "somebody left his drawer open" alert, because that alert is addressed to him as much as to the
+    /// owner and an alert he can see but never clear would be half a rule.
+    ///
+    /// The manager's exception is still audited in full - `alert_dismiss` names the person, the key
+    /// and the reason - because the owner asked for exactly that: "who ended it, when, and which
+    /// alert". The manager may end **that one type only**; a manager who tries to silence anything
+    /// else is refused with the same sentence as before.
+    /// </summary>
     public ServiceResult Dismiss(User? user, string? key, string? reason)
     {
-        if (user is null || !user.IsOwner)
-        {
-            return ServiceResult.Fail("Only the owner can end an alert by writing a reason.");
-        }
-
         var cleanKey = (key ?? string.Empty).Trim();
         var cleanReason = (reason ?? string.Empty).Trim();
+
+        // The key is read BEFORE the role check, because which alert it is decides which role may end
+        // it. An unknown key still answers "not recognised" below, never "you are not allowed".
+        var (peekType, _) = SplitKey(cleanKey);
+        var managerLeaveDismissal = peekType == TypeShiftLeftOpen;
+
+        if (user is null || (!user.IsOwner && !(managerLeaveDismissal && user.CanManage)))
+        {
+            return ServiceResult.Fail(managerLeaveDismissal && user is not null
+                ? "Only the owner or a manager can end this alert by writing a reason."
+                : "Only the owner can end an alert by writing a reason.");
+        }
 
         if (cleanKey.Length == 0)
         {
@@ -606,6 +660,7 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
             TypeExpirySoon => (TypeExpirySoon, entityId),
             TypeShiftOpeningDifference => (TypeShiftOpeningDifference, entityId),
             TypeShiftClosingDifference => (TypeShiftClosingDifference, entityId),
+            TypeShiftLeftOpen => (TypeShiftLeftOpen, entityId),
             _ => (null, 0)
         };
     }
@@ -685,9 +740,23 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
             TypeShiftOpen =>
                 "opened " + ShortDate(problem.Date) + " by " + (problem.Name ?? "someone") +
                 " - count the drawer and close it on the Shift (galla) page",
+            TypeShiftLeftOpen =>
+                (problem.Name ?? "someone") + " left the drawer at " + ShortDate(problem.Date) +
+                " (" + DoorWords(problem.Status) + ") - " + Money.Format(problem.AmountPaisa) +
+                " was expected; take it over on the Shift (galla) page, or end this alert with a reason",
             _ => "stock " + Qty.Format(problem.Qty) + " - fix by a stock count or a purchase"
         };
     }
+
+    /// <summary>The door in the owner's words - the same four the leave record stores.</summary>
+    private static string DoorWords(string? door) => door switch
+    {
+        ShiftLeaveRecord.DoorLogout => "signed out",
+        ShiftLeaveRecord.DoorClose => "closed the app",
+        ShiftLeaveRecord.DoorLoginWindow => "closed the sign-in window",
+        ShiftLeaveRecord.DoorCrash => "no sign-out (crash or power cut)",
+        _ => "left open"
+    };
 
     /// <summary>The last day the supplier still takes this batch back: expiry minus the cutoff.</summary>
     private static string LastReturnDay(string? expiryDate, int cutoffDays)

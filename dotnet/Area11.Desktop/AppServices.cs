@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -64,6 +64,9 @@ public sealed class AppServices
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
         Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth);
+        // Roman point 1, second half: the written record of a drawer left open - written by the
+        // three doors (sign-out, app close, sign-in window) before they let anybody go.
+        ShiftsLeave = new ShiftLeaveService(Database, Audit, Shifts, Log);
         CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         ExpenseCategories = new ExpenseCategoryService(Database, Audit, Permissions, Log);
         Recovery = new RecoveryService(Database, Audit, Settings, Permissions, Log);
@@ -171,6 +174,8 @@ public sealed class AppServices
     public StockTakeService StockTake { get; }
 
     public ShiftService Shifts { get; }
+
+    public ShiftLeaveService ShiftsLeave { get; }
 
     public ExpenseService CashOut { get; }
 

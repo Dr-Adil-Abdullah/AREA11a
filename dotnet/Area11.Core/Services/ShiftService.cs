@@ -530,6 +530,309 @@ VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
     }
 
     /// <summary>
+    /// Roman point 1, second half (owner's answer 4A, D-147/D-148): the next person takes over a
+    /// drawer that was **left open** - and only such a drawer.
+    ///
+    /// One transaction does four things that must never be separated:
+    ///   1. the old drawer is counted and closed with **the exact arithmetic <see cref="Close"/>
+    ///      uses** (the same <see cref="FillDrawer"/> call, the same difference rule, the same reason
+    ///      demand, the same discrepancy row) - the difference stays on the shift that produced it;
+    ///   2. the new person's own drawer is opened with **what he counted** as its float, never with
+    ///      the expected figure, so he is not asked to explain somebody else's money;
+    ///   3. the leave record gets its three takeover columns (**added**, never rewritten);
+    ///   4. one audit line names who took over whose drawer, at what count, and which evidence row
+    ///      justified it.
+    ///
+    /// The gate that keeps an owner password out of this model and keeps a drawer from being
+    /// snatched: **no leave record, no takeover.** A drawer that was never walked away from can only
+    /// be closed by the person who opened it, or by the owner/manager through <see cref="Close"/> -
+    /// exactly as before. This method never accepts a password, because it never needs one.
+    /// </summary>
+    public ServiceResult<ShiftTakeover> TakeOver(User user, long countedPaisa, string? note)
+    {
+        if (countedPaisa < 0)
+        {
+            return ServiceResult<ShiftTakeover>.Fail("The counted cash cannot be negative.");
+        }
+
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = RequireCash(connection, user);
+                var shift = ReadOpen(connection);
+
+                if (shift is null)
+                {
+                    return ServiceResult<ShiftTakeover>.Fail("There is no open drawer to take over.");
+                }
+
+                // Answer 3A: the old person's drawer is his own. The person standing here is the new
+                // one - taking over your own drawer is a plain close, and saying so is clearer than
+                // opening a second drawer under the same name.
+                if (shift.UserId == reader.Id)
+                {
+                    return ServiceResult<ShiftTakeover>.Fail(
+                        "This drawer is yours. Count it and close it on the Shift (galla) page.");
+                }
+
+                var leave = ReadLiveLeave(connection, shift.Id);
+
+                if (leave is null)
+                {
+                    return ServiceResult<ShiftTakeover>.Fail(
+                        "This drawer was not left open - " + shift.OpenedBy.Trim() +
+                        " is still responsible for it. Only the person who opened it, or the owner or a " +
+                        "manager, can close it.");
+                }
+
+                var at = Clock.Now();
+                FillDrawer(connection, shift, shift.OpenedAt, at);
+
+                shift.ActualPaisa = countedPaisa;
+                shift.DifferencePaisa = countedPaisa - shift.ExpectedPaisa;
+                shift.Status = "closed";
+
+                var cleanNote = string.IsNullOrWhiteSpace(note) ? null : note!.Trim();
+
+                // The same sentence Close uses, so the two doors cannot ask for different proof.
+                if (shift.DifferencePaisa != 0 && !HasDifferenceReason(cleanNote))
+                {
+                    return ServiceResult<ShiftTakeover>.Fail(
+                        $"The drawer is {shift.DifferenceLabel}. Write the reason before taking it over; " +
+                        "even a Rs 1 difference needs one.");
+                }
+
+                _db.Execute(connection, @"
+UPDATE shifts
+SET closed_at = @closedAt, expected_paisa = @expected, actual_paisa = @actual,
+    difference_paisa = @difference, status = 'closed', note = IFNULL(@note, note)
+WHERE id = @id;",
+                    new
+                    {
+                        closedAt = at,
+                        expected = shift.ExpectedPaisa,
+                        actual = countedPaisa,
+                        difference = shift.DifferencePaisa,
+                        note = cleanNote,
+                        id = shift.Id
+                    });
+
+                _audit.RecordChange(connection, reader, "Cash", "shift_close", "shifts", shift.Id.ToString(),
+                    new { Status = "open" },
+                    new
+                    {
+                        Status = "closed",
+                        Expected = shift.ExpectedPaisa,
+                        Actual = countedPaisa,
+                        Difference = shift.DifferencePaisa
+                    },
+                    cleanNote);
+
+                if (shift.DifferencePaisa != 0)
+                {
+                    RecordDiscrepancy(connection, shift.Id, "closing", shift.ExpectedPaisa, countedPaisa,
+                        shift.DifferencePaisa.Value, cleanNote ?? string.Empty, at);
+                }
+
+                // The new drawer starts from the counted money (the handover rule): the person who
+                // counts the drawer is not the person who has to explain the gap that was there
+                // before he arrived.
+                _db.Execute(connection, @"
+INSERT INTO shifts(user_id, opened_at, opening_float_paisa, status, note, opened_from_shift_id)
+VALUES(@userId, @at, @openingFloat, 'open', @note, @fromId);",
+                    new
+                    {
+                        userId = reader.Id,
+                        at,
+                        openingFloat = countedPaisa,
+                        note = "Taken over from " + shift.OpenedBy.Trim(),
+                        fromId = shift.Id
+                    });
+
+                var nextShiftId = (int)_db.NextId(connection);
+
+                // Evidence is ADDED to, never rewritten: the same row the leaver produced now says
+                // who dealt with his drawer, when, and at what count.
+                _db.Execute(connection, @"
+UPDATE shift_leave_records
+SET taken_over_at = @at, taken_over_by = @by, taken_over_by_name = @byName, taken_over_paisa = @counted
+WHERE id = @id;",
+                    new
+                    {
+                        at,
+                        by = reader.Id,
+                        byName = reader.Name.Trim(),
+                        counted = countedPaisa,
+                        id = leave.Id
+                    });
+
+                _audit.Record(connection, reader, "Cash", "shift_takeover", "shifts",
+                    shift.Id.ToString(),
+                    oldValue: "left open: " + leave.SummaryLabel,
+                    newValue: Money.Format(countedPaisa) + " counted; " +
+                              ShiftWords.Difference(shift.DifferencePaisa) + "; new drawer " + nextShiftId,
+                    details: leave.DoorLabel + "; how: " + leave.HowLabel +
+                             (cleanNote is null ? string.Empty : "; reason: " + cleanNote));
+
+                _audit.Record(connection, reader, "Cash", "shift_open", "shifts", nextShiftId.ToString(),
+                    newValue: Money.Format(countedPaisa) + " from drawer " + shift.Id);
+
+                var closedShift = ReadShift(connection, shift.Id)
+                    ?? throw new ValidationException("The recorded takeover could not be read. Nothing was changed.");
+
+                FillDrawer(connection, closedShift, closedShift.OpenedAt, at);
+
+                var openedShift = ReadShift(connection, nextShiftId)
+                    ?? throw new ValidationException("The next drawer could not be opened. Nothing was changed.");
+
+                FillDrawer(connection, openedShift, openedShift.OpenedAt, at);
+
+                return ServiceResult<ShiftTakeover>.Success(new ShiftTakeover
+                {
+                    From = closedShift,
+                    To = openedShift,
+                    TakenBy = reader.Name.Trim(),
+                    TakenAt = at,
+                    Evidence = leave
+                });
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<ShiftTakeover>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The drawer could not be taken over.", exception);
+            return ServiceResult<ShiftTakeover>.Fail(
+                "The drawer could not be taken over. Nothing was changed.");
+        }
+    }
+
+    /// <summary>
+    /// What the warning box shows about the **caller's own** open drawer (owner's answer 1A), and
+    /// what the takeover box shows about a drawer that was left open.
+    ///
+    /// Deliberately needs **no Cash permission**: every signed-in person must see the warning about
+    /// his own drawer - a permission that hid it would let the one person who has to be warned skip
+    /// the box. Reading is not working the drawer; every write still goes through
+    /// <see cref="Close"/> or <see cref="TakeOver"/>, which do require Cash.
+    ///
+    /// "Own" is the point: a person who never opened a drawer sees nothing, and a person whose own
+    /// drawer is open is never shown somebody else's number.
+    /// </summary>
+    public ServiceResult<ShiftLeaveView> PendingLeave(User? user)
+    {
+        if (user is null || !user.Active || user.Id <= 0)
+        {
+            return ServiceResult<ShiftLeaveView>.Fail("Sign in with an active account to work the drawer.");
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+            var shift = ReadOpen(connection);
+
+            // No drawer open, or the drawer is somebody else's: nothing to warn THIS person about.
+            // (His leave of another person's drawer cannot exist: he never pressed that door.)
+            if (shift is null || shift.UserId != user.Id)
+            {
+                return ServiceResult<ShiftLeaveView>.Success(new ShiftLeaveView());
+            }
+
+            FillDrawer(connection, shift, shift.OpenedAt, Clock.Now());
+
+            var live = ReadLiveLeave(connection, shift.Id);
+
+            return ServiceResult<ShiftLeaveView>.Success(new ShiftLeaveView
+            {
+                Open = shift,
+                LiveEvidence = live,
+                OwnerName = shift.OpenedBy.Trim(),
+                IsMine = true
+            });
+        }
+        catch (Exception exception)
+        {
+            // The box is a warning, not a lock (answer 1A): a drawer that cannot be read leaves the
+            // person free to go, and the sign-in note still tells the next person to look.
+            _log.Error("The open drawer could not be read for the leave warning.", exception);
+            return ServiceResult<ShiftLeaveView>.Fail(
+                "The open drawer could not be read. The drawer's state is not confirmed.");
+        }
+    }
+
+    /// <summary>
+    /// Every live leave record - the bell's alert and the Shift page banner read this (owner's
+    /// answer 6A: the alert stays until a person deals with it, never on a timer).
+    /// Owners and managers only, because the alert is theirs.
+    /// </summary>
+    public ServiceResult<List<ShiftLeaveRecord>> LiveLeaves(User? user)
+    {
+        if (user is null || !user.Active || user.Id <= 0 || !user.CanManage)
+        {
+            return ServiceResult<List<ShiftLeaveRecord>>.Fail(
+                "Only the owner or a manager sees the drawers people walked away from.");
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+
+            return ServiceResult<List<ShiftLeaveRecord>>.Success(_db.Query<ShiftLeaveRecord>(connection, @"
+SELECT l.id AS id, l.left_at AS leftAt, l.shift_id AS shiftId, l.user_id AS userId,
+       l.user_name AS userName, l.expected_paisa AS expectedPaisa, l.door AS door, l.how AS how,
+       l.warning_shown AS warningShown, l.taken_over_at AS takenOverAt,
+       l.taken_over_by AS takenOverBy, l.taken_over_by_name AS takenOverByName,
+       l.taken_over_paisa AS takenOverPaisa
+FROM shift_leave_records l
+JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
+WHERE l.taken_over_at IS NULL
+ORDER BY l.left_at DESC, l.id DESC;").ToList());
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The drawers left open could not be read.", exception);
+            return ServiceResult<List<ShiftLeaveRecord>>.Fail(
+                "The drawers left open could not be read.");
+        }
+    }
+
+    /// <summary>
+    /// Whether a drawer that was walked away from is still open, for the counter and the Shift page
+    /// (owner's answer 4A: no bill on a drawer somebody else walked away from). Reads on one
+    /// connection and never throws: callers that must not stop the shop read the failure as "none".
+    /// </summary>
+    public ShiftLeaveRecord? LiveLeaveForOpenDrawer(Microsoft.Data.Sqlite.SqliteConnection connection)
+    {
+        var shift = ReadOpen(connection);
+        return shift is null ? null : ReadLiveLeave(connection, shift.Id);
+    }
+
+    /// <summary>
+    /// The expected money for an open drawer, rebuilt with the **same** <see cref="FillDrawer"/> rule
+    /// the page and the close use, on the caller's connection and inside its transaction. Exposed for
+    /// <see cref="ShiftLeaveService"/>, which must store the figure that was true at that second.
+    /// This does not change the arithmetic; it only lets the witness row read it.
+    /// </summary>
+    public long ExpectedFor(Microsoft.Data.Sqlite.SqliteConnection connection, ShiftMoney shift)
+    {
+        FillDrawer(connection, shift, shift.OpenedAt, Clock.Now());
+        return shift.ExpectedPaisa;
+    }
+
+    /// <summary>The live leave row for one drawer - the single reader every door shares.</summary>
+    private ShiftLeaveRecord? ReadLiveLeave(Microsoft.Data.Sqlite.SqliteConnection connection, int shiftId) =>
+        _db.QuerySingle<ShiftLeaveRecord>(connection, @"
+SELECT l.id AS id, l.left_at AS leftAt, l.shift_id AS shiftId, l.user_id AS userId,
+       l.user_name AS userName, l.expected_paisa AS expectedPaisa, l.door AS door, l.how AS how,
+       l.warning_shown AS warningShown, l.taken_over_at AS takenOverAt,
+       l.taken_over_by AS takenOverBy, l.taken_over_by_name AS takenOverByName,
+       l.taken_over_paisa AS takenOverPaisa
+FROM shift_leave_records l
+WHERE l.shift_id = @shiftId AND l.taken_over_at IS NULL
+ORDER BY l.id DESC
+LIMIT 1;", new { shiftId });
+
+    /// <summary>
     /// Roman point 1: the drawer as the receiving person must see it **before** typing anything.
     /// Same reader, same arithmetic and the same authorization as the handover itself, so the box on
     /// the screen and the money that later moves can never be two different stories. Read-only.

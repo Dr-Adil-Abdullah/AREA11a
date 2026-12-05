@@ -360,3 +360,57 @@ public sealed class ShiftPage
     public List<ShiftDiscrepancy> Discrepancies { get; init; } = new();
     public bool CanSeePeople { get; init; }
 }
+
+/// <summary>
+/// What the leave-warning box shows (Roman point 1, owner's answer 1A): the **caller's own** open
+/// drawer, the money expected in it, and - when one exists - the live leave record for it.
+///
+/// Empty is the normal case: no drawer open, or the open drawer belongs to somebody else, and then
+/// the box never appears. That guard is the privacy half of "every person sees his own box": a
+/// cashier is never shown another person's number.
+/// </summary>
+public sealed class ShiftLeaveView
+{
+    /// <summary>The caller's own open drawer, or null when there is nothing to warn about.</summary>
+    public ShiftMoney? Open { get; set; }
+
+    /// <summary>The leave evidence for this drawer, when a previous press already wrote it.</summary>
+    public ShiftLeaveRecord? LiveEvidence { get; set; }
+
+    public string OwnerName { get; set; } = string.Empty;
+
+    /// <summary>True only when the open drawer belongs to the caller.</summary>
+    public bool IsMine { get; set; }
+
+    public bool HasWarning => Open is not null && IsMine;
+
+    public long ExpectedPaisa => Open?.ExpectedPaisa ?? 0;
+
+    public string ExpectedLabel => Open?.ExpectedLabel ?? Money.Format(0);
+
+    /// <summary>"Bilal opened this drawer at 12:40, expected Rs 500" - the one sentence the box shows.</summary>
+    public string WarningLabel => Open is null
+        ? string.Empty
+        : OwnerName + " opened this drawer at " + Open.OpenedLabel + " - " + ExpectedLabel + " expected";
+}
+
+/// <summary>
+/// A drawer taken over after its person walked away (owner's answer 4A). Both halves are returned so
+/// the page can show what was closed and what was opened, and <see cref="Evidence"/> is the leave row
+/// that justified the takeover - the same row, now saying who dealt with the drawer and at what count.
+/// </summary>
+public sealed class ShiftTakeover
+{
+    /// <summary>The drawer that was left open, now closed with the new count.</summary>
+    public ShiftMoney From { get; set; } = new();
+
+    /// <summary>The new person's own drawer, opened with the counted money as its float.</summary>
+    public ShiftMoney To { get; set; } = new();
+
+    public string TakenBy { get; set; } = string.Empty;
+
+    public string TakenAt { get; set; } = string.Empty;
+
+    /// <summary>The evidence row, as it stood after the takeover columns were added.</summary>
+    public ShiftLeaveRecord Evidence { get; set; } = new();
+}
