@@ -398,6 +398,28 @@ FROM alert_dismissals;")
 
         if (!user.IsOwner && !_permissions.Can(user, Modules.AlertsDismiss))
         {
+            // The owner's test on his PC asks for the REFUSAL to leave a line too ("the audit carries
+            // all three"). So the attempt is recorded before the refusal goes back - and it can only
+            // live in the audit black box, never in `alert_dismissals`: that table is what the Ended
+            // list reads (Ended() reports this table as the ended history), so a refusal written there would hide a
+            // live alert from the board, which is worse than the refusal itself.
+            //
+            // Its own transaction, because this request writes nothing else and must not join a money
+            // transaction even if a caller ever wraps one around it. A logging failure must never
+            // change the answer the person sees.
+            try
+            {
+                _db.Tx(connection => _audit.Record(connection, user, "Alerts", "alert_dismiss_refused",
+                    "alert_dismissals", cleanKey,
+                    oldValue: "live",
+                    newValue: "refused: no AlertsDismiss permission",
+                    details: cleanReason.Length == 0 ? "(no reason typed)" : cleanReason));
+            }
+            catch (Exception exception)
+            {
+                _log.Error("A refused alert dismissal could not be written to the audit.", exception);
+            }
+
             return ServiceResult.Fail(
                 "Only the owner, or a person the owner has given the permission \"End alerts\" in Staff, " +
                 "can end an alert by writing a reason.");
@@ -487,7 +509,8 @@ ON CONFLICT(alert_key) DO UPDATE SET
         if (!AlertItem.IsReminderType(type))
         {
             return ServiceResult.Fail(
-                "That is not a reminder - only the owner can end it, and only with a written reason.");
+                "That is not a reminder - it is ended on the Alerts page by the owner, or by a person "
+                + "the owner has given the permission \"End alerts\" in Staff, and only with a written reason.");
         }
 
         try
@@ -601,7 +624,10 @@ ORDER BY created_at DESC, id DESC;");
                     Type = row.AlertType,
                     EntityId = row.EntityId ?? 0,
                     Title = NameOf(connection, row.AlertType, row.EntityId),
-                    Detail = "ended by the owner",
+                    // D-150 ended "owner only", so a flat "ended by the owner" is now a false sentence
+                    // for a permitted person's dismissal. The row already carries the real name in
+                    // EndedBy; this line must not contradict it.
+                    Detail = string.IsNullOrWhiteSpace(row.UserName) ? "ended" : "ended by " + row.UserName,
                     Ended = true,
                     Reason = row.Reason,
                     EndedBy = row.UserName,

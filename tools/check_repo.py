@@ -12130,6 +12130,23 @@ def check_shift_leave_warning() -> None:
     if 'CanManage' in dismiss_body:
         FAILURES.append('Shift leave warning: ending an alert still consults rank (CanManage)')
 
+    # 10c. A refused dismissal leaves a line (the owner's PC test asks for all three), and it must
+    # never be written into alert_dismissals - that table is what the Ended list reads, so a refusal
+    # stored there would silence a live alert while saying the owner ended it.
+    need(dismiss_body, ['alert_dismiss_refused'], 'a refusal is audited')
+    # Anchor on the START of the refusal block, not on the word: the first version began the slice AT
+    # "alert_dismiss_refused", so an INSERT placed just before it fell outside the window and the probe
+    # passed on a tree that did write the refusal as a dismissal. Seen with a negative probe.
+    refusal_anchor = 'no AlertsDismiss permission'
+    if refusal_anchor not in dismiss_body:
+        FAILURES.append('Shift leave warning: the refused-dismissal block is missing its audit line')
+    else:
+        block_start = dismiss_body.rindex('// The owner', 0, dismiss_body.index(refusal_anchor))
+        block = dismiss_body[block_start:dismiss_body.index('return ServiceResult.Fail', block_start)]
+        if 'INSERT INTO alert_dismissals' in block:
+            FAILURES.append('Shift leave warning: a refused dismissal must not be written as a dismissal '
+                            '(it would hide a live alert and claim the owner ended it)')
+
     need(alerts_view, ['CanDismissAlerts, Converter={StaticResource BoolToVis}'],
          'the dismiss panel follows the grant, not the rank')
     need(alerts_vm, ['_user.IsOwner || _services.Permissions.Can(_user, Modules.AlertsDismiss)'],
@@ -12147,7 +12164,8 @@ def check_shift_leave_warning() -> None:
     # 12. The tests exist and cover the refusals, not only the happy path.
     need(tests, ['TakeOver_WithoutEvidence_IsRefused', 'ALeaveThatCannotBeWritten_IsRefused',
                  'EndingAnAlert_FollowsTheGrantedPermission_NotTheRank',
-                 'TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick', 'AnEmptyBoxIsNotACount'],
+                 'TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick', 'AnEmptyBoxIsNotACount',
+                 'ARefusedDismissal_LeavesALineInTheAudit_ButNeverSilencesTheAlert'],
          'tests')
     if tests.count('[Fact]') < 12:
         FAILURES.append('Shift leave warning: at least 12 facts were promised; found ' + str(tests.count('[Fact]')))

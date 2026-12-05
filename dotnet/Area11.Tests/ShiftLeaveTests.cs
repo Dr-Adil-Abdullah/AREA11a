@@ -381,6 +381,37 @@ INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role,
             "SELECT user_name FROM audit_logs WHERE action = 'alert_dismiss' ORDER BY id DESC LIMIT 1;"));
     }
 
+    // ---- 12a ----
+    [Fact]
+    public void ARefusedDismissal_LeavesALineInTheAudit_ButNeverSilencesTheAlert()
+    {
+        using var test = new TestDatabase();
+        TestData.AddProduct(test, batchQty: -3);
+
+        var manager = AddPerson(test, "Sana", "manager", withCash: true);
+        var alerts = TestData.Alerts(test);
+        var live = alerts.Report(TestData.Owner).Live.Single(alert => alert.Type == "negstock");
+
+        var refused = alerts.Dismiss(manager, live.Key, "I am the manager");
+
+        Assert.False(refused.Ok);
+
+        using var connection = test.Database.Open();
+
+        // 1. The attempt is written: who, which alert, and that no permission covered it.
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM audit_logs WHERE action = 'alert_dismiss_refused' AND user_name = 'Sana';")));
+        Assert.Contains("no AlertsDismiss permission", test.Database.QuerySingle<string>(connection,
+            "SELECT new_value FROM audit_logs WHERE action = 'alert_dismiss_refused';"));
+
+        // 2. It is NOT a dismissal: nothing in alert_dismissals, so the alert is still live on the
+        //    board. A refusal that silenced an alert would be the very thing the owner forbade.
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM alert_dismissals;")));
+        Assert.Equal(1, alerts.Report(TestData.Owner).Live.Count(alert => alert.Type == "negstock"));
+        Assert.True(alerts.Report(TestData.Owner).NegativeCount > 0);
+    }
+
     // ---- 12b ----
     [Fact]
     public void TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick()

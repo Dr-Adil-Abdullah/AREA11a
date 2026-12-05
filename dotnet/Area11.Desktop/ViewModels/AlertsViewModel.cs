@@ -253,7 +253,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     private ContextMenu BuildRowMenu()
     {
         var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "End this alert (owner, with a reason)", Command = DismissCommand });
+        menu.Items.Add(new MenuItem { Header = "End this alert (with a reason)", Command = DismissCommand });
         return menu;
     }
 
