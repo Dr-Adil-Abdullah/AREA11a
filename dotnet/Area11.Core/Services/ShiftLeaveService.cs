@@ -73,7 +73,7 @@ public sealed class ShiftLeaveService
         {
             return _db.Tx(connection =>
             {
-                var shift = ReadOpen(connection);
+                var shift = _shifts.OpenDrawerFor(connection);
 
                 if (shift is null)
                 {
@@ -198,7 +198,7 @@ VALUES(@at, @shiftId, @userId, @userName, @expected, @door, @how, 1);",
         {
             return _db.Tx(connection =>
             {
-                var shift = ReadOpen(connection);
+                var shift = _shifts.OpenDrawerFor(connection);
 
                 if (shift is null || shift.UserId == user.Id)
                 {

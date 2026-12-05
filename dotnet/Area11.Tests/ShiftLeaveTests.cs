@@ -301,14 +301,14 @@ INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, @role,
         // The original columns are untouched - the leave is still Bilal's at the money he saw.
         Assert.Equal("Bilal", test.Database.QuerySingle<string>(connection,
             "SELECT user_name FROM shift_leave_records WHERE id = @id;", new { id = left.Id }));
-        Assert.Equal(30000L, test.Database.QuerySingle<long>(connection,
-            "SELECT expected_paisa FROM shift_leave_records WHERE id = @id;", new { id = left.Id }));
+        Assert.Equal(30000L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT expected_paisa FROM shift_leave_records WHERE id = @id;", new { id = left.Id })));
 
         // The takeover only added its three columns.
         Assert.Equal("Sana", test.Database.QuerySingle<string>(connection,
             "SELECT taken_over_by_name FROM shift_leave_records WHERE id = @id;", new { id = left.Id }));
-        Assert.Equal(30000L, test.Database.QuerySingle<long>(connection,
-            "SELECT taken_over_paisa FROM shift_leave_records WHERE id = @id;", new { id = left.Id }));
+        Assert.Equal(30000L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT taken_over_paisa FROM shift_leave_records WHERE id = @id;", new { id = left.Id })));
 
         Assert.Equal(1, Rows(test));
     }

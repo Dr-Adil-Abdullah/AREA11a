@@ -850,6 +850,15 @@ ORDER BY l.left_at DESC, l.id DESC;").ToList());
     }
 
     /// <summary>
+    /// The open drawer, or null - on the caller's connection and inside its transaction. Exposed for
+    /// <see cref="ShiftLeaveService"/> so the witness row and the Shift page read the SAME row through
+    /// the SAME query; it is a reader and changes nothing. (The first CI run of the leave work failed
+    /// to compile because the leave service called the private <c>ReadOpen</c> - a real gap the static
+    /// gate cannot see, found by the compiler exactly as it should be.)
+    /// </summary>
+    public ShiftMoney? OpenDrawerFor(Microsoft.Data.Sqlite.SqliteConnection connection) => ReadOpen(connection);
+
+    /// <summary>
     /// The expected money for an open drawer, rebuilt with the **same** <see cref="FillDrawer"/> rule
     /// the page and the close use, on the caller's connection and inside its transaction. Exposed for
     /// <see cref="ShiftLeaveService"/>, which must store the figure that was true at that second.
