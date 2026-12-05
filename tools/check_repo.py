@@ -13230,6 +13230,39 @@ def check_dialog_save_reachable() -> None:
         fail("Roman I.I: the categories box still lays its buttons out on a fixed horizontal line "
              f"({len(add_rows)} row(s)); a narrow window pushes Add out of reach")
 
+    # --- 4. the product editor: Save belongs in the fixed footer, not in the scrolling column ---
+    root = parse("ProductEditorWindow.xaml")
+    inner = parents_of(root)
+    body = None
+    for node in root.iter():
+        if node.tag == ns + "ScrollViewer" and any(c.tag == ns + "StackPanel" for c in node):
+            body = node
+            break
+    if body is None:
+        fail("Roman I.I: the product editor has no scrolling body")
+    else:
+        saves = [node for node in root.iter()
+                 if node.tag == ns + "Button" and node.get("Content") == "Save product"]
+        if len(saves) != 1:
+            fail(f"Roman I.I: the product editor must have exactly one Save product button, found {len(saves)}")
+        elif inside_scroll(saves[0], inner):
+            fail("Roman I.I: Save product must sit in the fixed footer, outside the scrolling fields "
+                 "(otherwise a short screen hides the only way to save a medicine)")
+        else:
+            # ...and it must keep its own command and its own enable rule, not a copy of the word.
+            if saves[0].get("Command") != "{Binding SaveCommand}":
+                fail("Roman I.I: the footer Save button must keep the SaveCommand binding")
+            if saves[0].get("IsEnabled") != "{Binding CanSaveEditor}":
+                fail("Roman I.I: the footer Save button must keep the CanSaveEditor rule")
+            rows = None
+            for node in root.iter():
+                if node.tag == ns + "Grid.RowDefinitions":
+                    rows = [r.get("Height") for r in node]
+                    break
+            if rows != ["*", "Auto"]:
+                fail("Roman I.I: the product editor must be a star body over an Auto footer, "
+                     f"found {rows}")
+
     REPORT.append("Roman I.I: customer new/edit forms scroll to their Save row, the leave box "
                   "scrolls its money rows with the buttons fixed below, the categories box wraps "
                   "instead of hiding Add/Rename")
