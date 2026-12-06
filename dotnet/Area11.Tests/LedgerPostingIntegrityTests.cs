@@ -179,9 +179,10 @@ public sealed class LedgerPostingIntegrityTests
             : "SELECT balance_paisa FROM customers WHERE id = " + f.Customer + ";"));
 
         // BOTH payments really left/entered the drawer: the second is an advance, not a fiction, so
-        // the cash figures are 200000 either way. (My first line here said 100000 - a wrong number
-        // the python replica caught before CI could.)
-        f.Reconcile(supplier ? 0 : -100000, supplier ? -100000 : 0,
+        // the cash figures are 200000 either way. The account that this case does NOT touch keeps its
+        // opening 100000 - my first version wrote 0 there and CI showed the real number, which is
+        // exactly the kind of "assumed, not read" mistake this repository keeps catching.
+        f.Reconcile(supplier ? 100000 : -100000, supplier ? -100000 : 100000,
                     supplier ? 0 : 200000, supplier ? 200000 : 0);
     }
 
