@@ -108,8 +108,13 @@ VALUES(801, @id, 'B-1', '2027-06-30', 120, 1800, 1);", new { id = medicineId });
         Assert.Equal("B-1", batch.BatchNo);
         Assert.Equal("2027-06-30", batch.ExpiryDate);
         Assert.Equal(120, batch.QtyBase);
-        Assert.True(batch.CostKnown);
-        Assert.Equal("Rs 21,600", batch.ValueLabel);
+
+        // The owner here holds no "View Purchase Cost" tick, and a batch cost IS a direct product
+        // cost (D-114). So the row comes back masked - and the word it shows is "hidden", never a
+        // comfortable Rs 0 that would be read as free stock and quoted to a customer.
+        Assert.False(batch.CostKnown);
+        Assert.Equal(0L, batch.CostPaisa);
+        Assert.Equal("hidden", batch.ValueLabel);
 
         // A shelf nobody can read a cost for says "hidden", never Rs 0 - a zero would be read as a
         // free medicine and then quoted to a customer.
