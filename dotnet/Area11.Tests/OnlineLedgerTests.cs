@@ -216,9 +216,12 @@ FROM payments WHERE sale_id = @id AND method = 'online';", new { id = bill.Value
         });
 
         // The refusal names the balance, because "not enough" without a number sends the owner to a
-        // page that cannot tell him either.
+        // page that cannot tell him either. The wording is Money.Format's: "Rs 100", not "100.00" -
+        // the assertion is written the way the program actually talks (the first CI run proved that
+        // by failing here, which is exactly what it is for).
         Assert.False(tooMuch.Ok);
-        Assert.Contains("100.00", tooMuch.Error);
+        Assert.Contains("Rs 100", tooMuch.Error);
+        Assert.Contains("Rs 100.01", tooMuch.Error);
 
         // And nothing was written by the refused call: a refusal that leaves half a row behind is
         // the bug this whole part exists to prevent.
@@ -315,7 +318,13 @@ FROM online_entries WHERE transfer_id = 'T-1' ORDER BY id;");
         });
 
         Assert.False(result.Ok);
-        Assert.Contains("5.00", result.Error);
+
+        // The refusal is about the fee, not about an empty wallet: it names the five rupees short,
+        // said the way the program says money ("Rs 5"), and it never claims Rs 15 has to LEAVE the
+        // wallet (Rs 15 is the fee itself, which the sentence names as the fee).
+        Assert.Contains("more than the money arriving", result.Error);
+        Assert.Contains("Rs 5", result.Error);
+        Assert.DoesNotContain("cannot leave it", result.Error);
         Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM online_entries;"));
     }
 
@@ -383,13 +392,14 @@ FROM online_entries WHERE transfer_id = 'T-1' ORDER BY id;");
 
         var bill = TestData.Sales(test).Create(SplitOnline(product, 15000, 15000), TestData.Owner);
         Assert.True(bill.Ok, bill.Error);
+        var saleId = bill.Value!.SaleId;
 
         // The owner's Part 2 correction: an online rupee and its mirror are ONE fact, so a time fix
         // that moves `payments` alone would leave the book counting the money on another day.
         var corrections = new TimeCorrectionService(test.Database, test.Audit, test.Log);
 
         // Two hours slow, as the owner would see it on a phone: both stamps must move together.
-        var result = corrections.ApplyCorrection(TestData.Owner, new[] { bill.Value.SaleId }, TimeSpan.FromHours(2));
+        var result = corrections.ApplyCorrection(TestData.Owner, new[] { saleId }, TimeSpan.FromHours(2));
 
         Assert.True(result.Ok, result.Error);
 

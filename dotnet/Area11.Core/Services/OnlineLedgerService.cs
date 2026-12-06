@@ -167,14 +167,25 @@ public sealed class OnlineLedgerService
 
         if (balanceAfterRequest < 0)
         {
-            var needed = arriving
-                ? line.FeePaisa - line.AmountPaisa
-                : line.AmountPaisa + line.FeePaisa;
+            // Two different sentences, because they are two different mistakes. "cannot leave it"
+            // is true of a move out; an arrival whose fee is bigger than itself is money that never
+            // arrives in the first place, and telling the owner "Rs 0 cannot leave" would send him
+            // looking at the wrong number.
+            if (arriving)
+            {
+                return Refuse(
+                    "The fee (" + Money.Format(line.FeePaisa) + ") is more than the money arriving ("
+                    + Money.Format(line.AmountPaisa) + "), so the wallet would pay "
+                    + Money.Format(line.FeePaisa - line.AmountPaisa) + " it does not have. "
+                    + "The online balance never goes below zero - record a smaller fee, or move money "
+                    + "into the wallet first.");
+            }
 
             return Refuse(
                 "There is only " + Money.Format(balanceNow) + " in " + cleanTag + ", so "
-                + Money.Format(needed) + " cannot leave it. The online balance never goes below zero - "
-                + "move money into the wallet first, or record the difference as a settlement.");
+                + Money.Format(line.AmountPaisa + line.FeePaisa) + " cannot leave it. "
+                + "The online balance never goes below zero - move money into the wallet first, "
+                + "or record the difference as a settlement.");
         }
 
         var stamp = string.IsNullOrWhiteSpace(line.Date) ? Clock.Now() : line.Date!.Trim();
