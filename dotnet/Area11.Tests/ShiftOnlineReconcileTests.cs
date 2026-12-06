@@ -182,8 +182,8 @@ public sealed class ShiftOnlineReconcileTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
         var staff = TestData.AddUser(t, "cashier");
-        Assert.True(t.Permissions.Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
-        Assert.True(t.Permissions.Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
 
         Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
         var current = Shifts(t).Page(TestData.Owner).Value!.Current!;
@@ -207,8 +207,8 @@ public sealed class ShiftOnlineReconcileTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
         var staff = TestData.AddUser(t, "cashier");
-        Assert.True(t.Permissions.Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
-        Assert.True(t.Permissions.Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
         Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
 
         // The ONLINE limit is set to zero and the CASH limit stays at 500. A cashier settling an
@@ -234,7 +234,7 @@ public sealed class ShiftOnlineReconcileTests
     {
         using var t = new TestDatabase();
         var staff = TestData.AddUser(t, "cashier");
-        Assert.True(t.Permissions.Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
         Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
 
         // No `payments.reconcile` tick, no settle - even for a counting mistake that moves nothing.
