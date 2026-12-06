@@ -1,4 +1,4 @@
-﻿using Area11.Core.Data;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -412,9 +412,18 @@ WHERE tag = @tag;", new { tag = cleanTag });
         // wallet counted twice at the handover is the small lie the owner's rule forbids.
         var strict = !countTheFirstSecond;
 
+        // ONE deliberate difference from the balance, and CI made me find it: an `opening` line is
+        // NOT a movement. It is the figure the wallet already held when the book began, the base the
+        // balance is measured from - so counting it as movement by this shift says the drawer brought
+        // in money they never touched. A wallet with Rs 1,000 in it, a shift of two minutes, and
+        // Rs 200 spent must read -200; the first version read 800, and this test is why.
+        //
+        // The window alone cannot fix that either: an opening row is written at whatever second the
+        // counter first touches the wallet, and if that is the same second the shift opened, `>=`
+        // swallows it. The direction is the only reliable statement that the money was already there.
         var sql = @"
 SELECT IFNULL(SUM(CASE
-         WHEN direction IN ('in', 'opening', 'transfer_in') THEN amount_paisa
+         WHEN direction IN ('in', 'transfer_in') THEN amount_paisa
          WHEN direction IN ('out', 'transfer_out', 'fee') THEN -amount_paisa
          ELSE 0 END), 0)
 FROM online_entries
