@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -235,7 +235,9 @@ public sealed class RecoveryTests
         CreditBill(test, product, second, units: 7, days: 12);
 
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, first, 50000, "cash", "part").Ok);
-        Assert.True(TestData.Ledger(test).Collect(TestData.Owner, second, 10000, "online", "part").Ok);
+        // Part 5: the online half must name its wallet, because it is written in the online book too.
+        Assert.True(TestData.Ledger(test).Collect(TestData.Owner, second, 10000, "online", "part",
+            tag: OnlineLedgerService.Easypaisa).Ok);
 
         var report = Report(test);
 

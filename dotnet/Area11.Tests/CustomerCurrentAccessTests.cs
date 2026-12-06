@@ -107,7 +107,9 @@ public sealed class CustomerCurrentAccessTests
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); Grant(t, u, Modules.Profit);
         Assert.True(t.Settings.Set(MasterFoundationSettings.ProfitShowMargins, false, TestData.Owner).Ok);
-        var ledger = TestData.Ledger(t); Assert.True(ledger.Collect(u, c, 10000, "online", null).Ok);
+        // Part 5: an online collection is a wallet arrival, so the wallet must be named (one door).
+        var ledger = TestData.Ledger(t);
+        Assert.True(ledger.Collect(u, c, 10000, "online", null, tag: OnlineLedgerService.Easypaisa).Ok);
         Assert.True(ledger.Statement(u, c).Ok); Assert.True(ledger.BuildBulkStatements(u, new[] { c }).Ok);
         Assert.False(ledger.Page(u, c).Value!.Summary.ProfitKnown);
     }
