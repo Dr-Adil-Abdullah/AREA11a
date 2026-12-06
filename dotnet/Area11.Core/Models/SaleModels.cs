@@ -35,6 +35,13 @@ public sealed class SalePaymentInput
     /// than one. Ignored for cash, card and credit, which have no wallet behind them.
     /// </summary>
     public string? Tag { get; set; }
+
+    /// <summary>
+    /// The wallet's own transaction id for this part (Part 3). One id, or two joined the way the
+    /// cashier types them ("600+400") when one bill was paid by two real transfers. It is kept on
+    /// the online line and printed nowhere; a repeated id is a warning, never a block.
+    /// </summary>
+    public string? TransactionRef { get; set; }
 }
 
 public sealed class SaleInput

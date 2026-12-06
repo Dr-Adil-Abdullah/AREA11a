@@ -57,6 +57,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
     private string _onlineTag = "easypaisa";
+
+    private string _onlineTxnRef = string.Empty;
     private string _secondMethod = "online";
     private string _secondAmountText = string.Empty;
     private bool _isAddingCustomer;
@@ -623,6 +625,36 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             }
         }
     }
+
+    /// <summary>
+    /// The wallet's transaction id, as the cashier reads it from the wallet's message (Part 3).
+    /// Two ids go in joined ("600+400"). Typing is never refused, exactly as the owner asked - the
+    /// warning appears below the field the moment the same id is typed twice.
+    /// </summary>
+    public string OnlineTxnRef
+    {
+        get => _onlineTxnRef;
+        set
+        {
+            if (SetProperty(ref _onlineTxnRef, value))
+            {
+                OnPropertyChanged(nameof(OnlineTxnRefWarning));
+                OnPropertyChanged(nameof(HasOnlineTxnRefWarning));
+            }
+        }
+    }
+
+    /// <summary>The one warning the owner named (Part 3): the same transaction id twice.</summary>
+    public string OnlineTxnRefWarning
+    {
+        get
+        {
+            var reading = OnlineReference.Read(OnlineTxnRef);
+            return reading.HasRepeat ? OnlineReference.RepeatedMessage(reading) : string.Empty;
+        }
+    }
+
+    public bool HasOnlineTxnRefWarning => OnlineTxnRefWarning.Length > 0;
 
     public bool IsOnlinePart =>
         (IsSplit && string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase))
@@ -1488,7 +1520,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 : printOk ? "Receipt sent to the printer."
                 : "Receipt could not be printed. The bill is saved; use Print last bill again.";
             var warnings = sale.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", sale.Warnings) : string.Empty;
-            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk || sale.Warnings.Count > 0);
+
+            // Part 3: a warning is a WARNING, never a red "could not". The owner's words were "only a
+            // warning", and painting the saved bill as a failure teaches the cashier to ignore the
+            // red line - which is how a real fault gets missed. A failed print stays red because it
+            // really did fail.
+            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk);
             var showSuccess = _services.Settings.GetBool("sale.successPopup", true);
             if (showSuccess && !SaleSuccessDoor.Show(_services, sale, printStatus))
                 SetStatus("SAVED. Bill was stored, but the confirmation could not open. Do not bill or collect this sale again; check bill history. " + printStatus, true);
@@ -1603,11 +1640,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var payments = new List<SalePaymentInput>();
         if (IsSplit && Money.TryParse(SecondAmountText, out var secondRupees) && secondRupees > 0)
         {
+            var online = string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase);
+
             payments.Add(new SalePaymentInput
             {
                 Method = SecondMethod,
                 AmountPaisa = Money.ToPaisa(secondRupees),
-                Tag = string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase) ? OnlineTag : null
+                Tag = online ? OnlineTag : null,
+                // The reference belongs to the online part only; a cash half has no wallet id.
+                TransactionRef = online ? OnlineTxnRef : null
             });
         }
 

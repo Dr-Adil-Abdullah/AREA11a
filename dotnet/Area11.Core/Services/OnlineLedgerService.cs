@@ -59,6 +59,12 @@ public sealed class OnlineLedgerService
         public string Direction { get; init; } = string.Empty;
         public long AmountPaisa { get; init; }
         public long BalanceAfterPaisa { get; init; }
+
+        /// <summary>
+        /// Something the owner must see but that never blocks the money (Part 3: the transaction id
+        /// is "only a warning"). Empty when there is nothing to say.
+        /// </summary>
+        public string? Warning { get; init; }
     }
 
     /// <summary>One line to write. Built by the caller, never by this service.</summary>
@@ -151,6 +157,14 @@ public sealed class OnlineLedgerService
             return Refuse("Say what this money is for (a sale, a refund, an expense...).");
         }
 
+        // Part 3, the owner's rule: the transaction id is **only a warning** - "600 + 400" is two
+        // real transfers and is fine, "600 + 600" is the same money counted twice and is a hard
+        // warning. It never stops the money: the bill is saved, the row is written, and the
+        // duplicate is not stored (one transfer cannot have arrived twice). The sentence names the
+        // repeated number so the cashier knows what to look for, and the counter shows it live.
+        var reference = OnlineReference.Read(line.TransactionRef);
+        var warning = reference.HasRepeat ? OnlineReference.RepeatedMessage(reference) : null;
+
         // Point 8 and the Part 2 promise: the book never goes below zero. The check is here, in the
         // same transaction as the write, because a CHECK constraint cannot see a running total.
         //
@@ -223,7 +237,7 @@ VALUES(@date, @tag, @direction, @amount, @fee, @transfer, @cause,
                 receiverMobile = Trim(line.ReceiverMobile),
                 receiverAccountNo = Trim(line.ReceiverAccountNo),
                 confirmed = line.Confirmed ? 1 : 0,
-                txnRef = Trim(line.TransactionRef),
+                txnRef = OnlineReference.Normalise(line.TransactionRef),
                 note = Trim(line.Note),
                 userId = user.Id,
                 userName = user.Name
@@ -300,7 +314,8 @@ VALUES(@date, @tag, 'fee', @fee, 0, @transfer, @cause, @shiftId, @note, @userId,
                       + (line.FeePaisa > 0 ? " (+fee " + Money.Format(line.FeePaisa) + ")" : string.Empty));
 
         _log.Info("Online line " + entryId + ": " + cleanTag + " " + direction + " "
-                  + Money.Format(line.AmountPaisa) + (paymentId is null ? string.Empty : " (mirror " + paymentId + ")"));
+                  + Money.Format(line.AmountPaisa) + (paymentId is null ? string.Empty : " (mirror " + paymentId + ")")
+                  + (warning is null ? string.Empty : " [warning: " + warning + "]"));
 
         return ServiceResult<Written>.Success(new Written
         {
@@ -309,7 +324,8 @@ VALUES(@date, @tag, 'fee', @fee, 0, @transfer, @cause, @shiftId, @note, @userId,
             Tag = cleanTag,
             Direction = direction,
             AmountPaisa = line.AmountPaisa,
-            BalanceAfterPaisa = balanceAfter
+            BalanceAfterPaisa = balanceAfter,
+            Warning = warning
         });
     }
 

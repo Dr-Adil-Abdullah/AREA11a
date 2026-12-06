@@ -686,6 +686,10 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                 });
         }
 
+        // Part 3: warnings the owner must read but that never stop the bill. The transaction id is
+        // one of them ("only a warning" were his words), so they travel back with the saved bill.
+        var onlineWarnings = new List<string>();
+
         foreach (var part in plan.Received)
         {
             // An online part is written through the ONE door (owner, point 5): the book gets the
@@ -703,7 +707,8 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                     CustomerId = input.CustomerId is > 0 ? input.CustomerId.Value : (int?)null,
                     ShiftId = null,
                     Date = stamp,
-                    Note = $"Sale {code}"
+                    Note = $"Sale {code}",
+                    TransactionRef = part.TransactionRef
                 });
 
                 if (!written.Ok)
@@ -711,6 +716,11 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                     // Refusing here rolls the whole bill back inside the caller's transaction - the
                     // alternative is a saved bill whose online half was never recorded.
                     throw new ValidationException("The online part of the bill could not be recorded. " + written.Error);
+                }
+
+                if (!string.IsNullOrWhiteSpace(written.Value?.Warning))
+                {
+                    onlineWarnings.Add(written.Value!.Warning!);
                 }
 
                 continue;
@@ -780,10 +790,13 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
             DuePaisa = due,
             ChangePaisa = change,
             SaleItemIds = saleItemIds,
-            Warnings = computed.Warnings
+            // The bill's own warnings (stock, price) plus the online ones - never one instead of the
+            // other, because a cashier who hides the duplicate id would hide it for ever.
+            Warnings = computed.Warnings.Concat(onlineWarnings).ToList()
         };
 
-        var saved = ServiceResult<SaleResult>.Success(savedBill, computed.Warnings.ToArray());
+        var saved = ServiceResult<SaleResult>.Success(savedBill,
+            computed.Warnings.Concat(onlineWarnings).ToArray());
 
         if (_pendingSaleOperationId is not null && _identity is not null)
         {
@@ -1284,13 +1297,25 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        // The transaction ids typed on the online rows, in the order they were written. They only
+        // ride along when the bill has exactly one online part; with two tags the ids would belong
+        // to different wallets and joining them under one row would be a small lie.
+        var onlineRefs = rows
+            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.TransactionRef))
+            .Select(row => row.TransactionRef!.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
         var received = merged
             .Where(pair => pair.Key != "credit" && pair.Value > 0)
             .Select(pair => new SalePaymentInput
             {
                 Method = pair.Key,
                 AmountPaisa = pair.Value,
-                Tag = pair.Key == "online" && onlineTags.Count == 1 ? onlineTags[0] : null
+                Tag = pair.Key == "online" && onlineTags.Count == 1 ? onlineTags[0] : null,
+                TransactionRef = pair.Key == "online" && onlineRefs.Count > 0
+                    ? string.Join("+", onlineRefs)
+                    : null
             })
             .ToList();
 
