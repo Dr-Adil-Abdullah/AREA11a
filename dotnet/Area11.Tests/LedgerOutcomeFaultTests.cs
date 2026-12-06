@@ -25,6 +25,18 @@ public sealed class LedgerOutcomeFaultTests
             Collections = new CustomerLedgerService(T.Database, T.Audit, T.Settings, permissions, T.Log);
             Payments = new SupplierLedgerService(T.Database, T.Audit, new NumberingService(T.Settings), T.Settings, permissions, T.Log);
             Assert.True(TestData.Shifts(T).Open(TestData.Owner, 500000, "Synthetic outcome drawer").Ok);
+
+            // The wallet must HOLD the money before it can pay out - that is the wallet's own rule, not
+            // this test's. An opening line of Rs 500 inside Easypaisa is the smallest honest way to say
+            // "there is money here", and it touches neither the drawer nor either khata.
+            using (var connection = T.Database.Open())
+            {
+                Assert.True(new OnlineLedgerService(T.Database, T.Audit, T.Log).Write(connection, TestData.Owner,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = OnlineLedgerService.Easypaisa, Direction = "opening", AmountPaisa = 50000, Cause = "opening"
+                    }).Ok);
+            }
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
         public ServiceResult Post(bool supplier, long amount = 30000, string method = "cash", User? actor = null, int? id = null) => supplier
