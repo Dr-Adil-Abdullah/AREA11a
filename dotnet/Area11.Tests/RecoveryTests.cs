@@ -235,7 +235,16 @@ public sealed class RecoveryTests
         CreditBill(test, product, second, units: 7, days: 12);
 
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, first, 50000, "cash", "part").Ok);
-        // Part 5: the online half must name its wallet, because it is written in the online book too.
+        // Part 5: the online half must name its wallet, because it is written in the online book too -
+        // and the wallet must HOLD the money before it can pass it on. An opening line of Rs 100.
+        using (var connection = test.Database.Open())
+        {
+            Assert.True(new OnlineLedgerService(test.Database, test.Audit, test.Log).Write(connection, TestData.Owner,
+                new OnlineLedgerService.Line
+                {
+                    Tag = OnlineLedgerService.Easypaisa, Direction = "opening", AmountPaisa = 10000, Cause = "opening"
+                }).Ok);
+        }
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, second, 10000, "online", "part",
             tag: OnlineLedgerService.Easypaisa).Ok);
 

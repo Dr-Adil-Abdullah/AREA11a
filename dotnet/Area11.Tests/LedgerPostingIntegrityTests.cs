@@ -36,6 +36,19 @@ public sealed class LedgerPostingIntegrityTests
             Execute("UPDATE customers SET opening_balance_paisa=100000,balance_paisa=100000 WHERE id=" + Customer);
             TestData.AddProduct(T); // Snapshot proves these ledger operations leave stock alone.
             Assert.True(TestData.Shifts(T).Open(TestData.Owner, 500000, "Synthetic integrity drawer").Ok);
+
+            // Part 5 put the wallet on this fixture's path: an online collection or payment is written in
+            // the online book, and a wallet that holds nothing can pay nothing out. An opening line of
+            // Rs 2000 in Easypaisa is enough for every online case below, touches no drawer and no khata.
+            using (var connection = T.Database.Open())
+            {
+                Assert.True(new OnlineLedgerService(T.Database, T.Audit, T.Log).Write(connection, TestData.Owner,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = OnlineLedgerService.Easypaisa, Direction = "opening", AmountPaisa = 200000, Cause = "opening"
+                    }).Ok);
+            }
+
             Services = new PostingServices(T.Database, T.Log);
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
@@ -51,12 +64,16 @@ public sealed class LedgerPostingIntegrityTests
         public (bool Ok, int Id, string? Error) Post(bool supplier, long amount = 30000, string method = "cash", PostingServices? services = null, User? user = null)
         {
             var s = services ?? Services; var actor = user ?? TestData.Owner;
+            // Part 5: an online collection or payment is a WALLET movement, so it names the wallet. Cash
+            // never does - that is the whole difference between the two doors. Both are written here so
+            // that no caller has to remember which half needs it.
+            var wallet = method == "online" ? OnlineLedgerService.Easypaisa : null;
             if (supplier)
             {
-                var result = s.Suppliers.Pay(actor, Supplier, amount, method, "Synthetic posting");
+                var result = s.Suppliers.Pay(actor, Supplier, amount, method, "Synthetic posting", tag: wallet);
                 return (result.Ok, result.Value?.PaymentId ?? 0, result.Error);
             }
-            var collection = s.Customers.Collect(actor, Customer, amount, method, "Synthetic posting");
+            var collection = s.Customers.Collect(actor, Customer, amount, method, "Synthetic posting", tag: wallet);
             return (collection.Ok, collection.Value?.PaymentId ?? 0, collection.Error);
         }
         public void Reconcile(long customerBalance, long supplierBalance, long cashIn, long cashOut)
