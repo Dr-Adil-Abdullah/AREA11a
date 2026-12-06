@@ -14,7 +14,7 @@
 --   point 16 "VIP is tied to price - use a separate mark + a crown"    -> customers.is_owner, NEVER category='vip'
 --   point 20 "a zero difference cannot live in shift_discrepancies"    -> shift_notes
 --   point 8  "a real difference changes the balance; a counting mistake does not"
---                                                                      -> shift_discrepancies.kind
+--                                                                      -> shift_discrepancies.kind (051)
 --
 -- WHY THE NUMBERS ARE PLAIN TEXT AND NOT SECRETS (owner's ruling, this round): in Pakistan
 -- an Easypaisa account IS the mobile number, every shop already has it, and the owner
@@ -116,7 +116,10 @@ CREATE INDEX IF NOT EXISTS idx_customers_is_owner ON customers(is_owner) WHERE i
 --   'count' - a counting/slip mistake that a recount explained -> no balance change.
 -- A difference that a recount explained down to ZERO cannot live in that table at all
 -- (its CHECK forbids it), so point 20 adds `shift_notes` for exactly that witness.
-ALTER TABLE shift_discrepancies ADD COLUMN kind TEXT NOT NULL DEFAULT 'real';
+-- The `kind` column itself is added by 051, not here: `shift_discrepancies` is created by
+-- 030, and this file must also run on a shop from before 030 (a test fixture builds that
+-- shop on purpose). Naming a 030 table here breaks it with "no such table" - which is
+-- exactly what the Windows CI caught.
 
 CREATE TABLE IF NOT EXISTS shift_notes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -132,9 +135,6 @@ CREATE TABLE IF NOT EXISTS shift_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_shift_notes_shift ON shift_notes(shift_id, created_at);
 
--- ======================= 7. TRANSFER IN THE DRAWER (point 6) ========================
--- 048 froze seven amounts for the handover acceptance. A drawer-to-wallet or wallet-to-
--- drawer move changes the drawer, so the acceptance has to name those two amounts too or
--- the receipt handed to the next person would not add up. Two columns, both defaulted.
-ALTER TABLE shift_handover_acceptances ADD COLUMN transfer_in_paisa  INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE shift_handover_acceptances ADD COLUMN transfer_out_paisa INTEGER NOT NULL DEFAULT 0;
+-- Everything in 050 touches only tables from migration 001, so it runs on a shop from before
+-- 030. The two pieces that name later tables live in 051: `shift_discrepancies.kind` (030) and
+-- the handover transfer amounts (048).

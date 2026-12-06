@@ -1,7 +1,7 @@
 # حصہ ۱ — آن لائن پیسہ: بنیاد (D-154)
 
 **تاریخ:** 2026-12-06 · **حالت:** کوڈ لکھا جا چکا، ٹیسٹ لکھے جا چکے، **Windows پر چلانا باقی**
-**ٹیسٹ:** 4540 → **4555** (+15) · **گیٹ:** 174 → **174 OK**
+**ٹیسٹ:** 4540 → **4556** (+16) · **گیٹ:** 174 → **174 OK**
 
 ---
 
@@ -16,8 +16,8 @@
 | `sale_returns.online_refund_paisa` + `refund_method` | migration 050 |
 | `expenses.paid_method` + `owner_drawings.paid_method` | migration 050 |
 | `customers.is_owner` (مالک کا کھاتہ، **VIP نہیں**) | migration 050 |
-| `shift_discrepancies.kind` + نیا `shift_notes` | migration 050 |
-| `shift_handover_acceptances.transfer_in_paisa/transfer_out_paisa` | migration 050 |
+| نیا `shift_difference_settlements` + `shift_notes` | migration 051 / 050 |
+| `shift_handover_acceptances.transfer_in_paisa/transfer_out_paisa` | migration 051 |
 | `credit.blockOverLimit` ڈیفالٹ **true** | `SettingsService.cs` |
 | `reconcile.cashLimit=500` + `reconcile.onlineLimit=500` (الگ) | `SettingsService.cs` |
 | ۴ نئی پرمیشنز + پورا متن + نیا «Online money» حصہ | `PermissionService.cs`، `PermissionDocumentation.cs`، `SettingsView.xaml` |
@@ -31,8 +31,10 @@
 ### 1. نئی میز اور کالم — ڈیٹا بیس میں
 ```
 dotnet\Area11.Core\Data\Migrations\050_online_money_foundation.sql
+dotnet\Area11.Core\Data\Migrations\051_shift_difference_settlements.sql
 ```
-یہ فائل کھول کر پڑھیں — ہر کالم کے ساتھ تبصرے میں **آپ کا نکتہ نمبر** لکھا ہے۔
+دونوں فائلیں کھول کر پڑھیں — ہر کالم کے ساتھ تبصرے میں **آپ کا نکتہ نمبر** لکھا ہے، اور
+051 کی شروعات میں وہ وجہ لکھی ہے جو CI نے پکڑی۔
 
 DB Browser for SQLite سے `area11.db` کھولیں:
 - **Browse Data → online_entries** → نئی میز (خالی)
@@ -58,16 +60,16 @@ DB Browser for SQLite سے `area11.db` کھولیں:
 ```
 tools\RUN-TESTS.cmd
 ```
-**4555** لکھا آنا چاہیے (پہلے 4540)۔ پاس ہونے پر:
+**4556** لکھا آنا چاہیے (پہلے 4540)۔ پاس ہونے پر:
 ```
-Passed! - Failed: 0, Passed: 4555, Skipped: 0, Total: 4555
+Passed! - Failed: 0, Passed: 4556, Skipped: 0, Total: 4556
 ```
 
 صرف نیا حصہ چلانا ہو تو:
 ```
 dotnet test dotnet\Area11.Tests --filter "FullyQualifiedName~OnlineMoneyFoundationTests"
 ```
-**۱۵ ٹیسٹ** چلیں گے۔ ہر ٹیسٹ کا نام = ایک فیصلہ۔
+**۱۶ ٹیسٹ** چلیں گے۔ ہر ٹیسٹ کا نام = ایک فیصلہ۔
 
 ---
 
@@ -80,6 +82,7 @@ dotnet test dotnet\Area11.Tests --filter "FullyQualifiedName~OnlineMoneyFoundati
 | `OnlineBook_MirrorsIntoPaymentsWithOneLink` | نکہ ۵ — آئینہ + ربط |
 | `DifferenceContract_StillRefusesAZeroDifference` | نکہ ۲۰ — پرانا CHECK نہیں ٹوٹا |
 | `DifferenceContract_KeepsTheReasonAndTheArithmetic` | نکہ ۸ — حساب اور وجہ اب بھی لازمی |
+| `SettlementKinds_AreTheirOwnRecordSo030IsUntouched` | نکہ ۸، ۲۰ — الگ جدول، 030 اچھوتا |
 | `ShiftNotes_AcceptTheZeroDifferenceThatTheMoneyTableCannotHold` | نکہ ۲۰ — صفر فرق کا گواہ |
 | `SpendingMethod_IsNewAndTheOldDrawingTypeIsUntouched` | نکہ ۷ — پرانا `type` نہیں چھیڑا |
 | `RefundMethod_IsNewAndTheDrawerAmountIsUntouched` | نکہ ۷ — `cash_refund_paisa` نہیں چھیڑا |
@@ -97,6 +100,7 @@ dotnet test dotnet\Area11.Tests --filter "FullyQualifiedName~OnlineMoneyFoundati
 
 ```
 نئی:    dotnet/Area11.Core/Data/Migrations/050_online_money_foundation.sql
+نئی:    dotnet/Area11.Core/Data/Migrations/051_shift_difference_settlements.sql
 نئی:    dotnet/Area11.Tests/OnlineMoneyFoundationTests.cs
 نئی:    docs/PHASE-01-ONLINE-FOUNDATION-URDU.md   ← یہی فائل
 
@@ -106,11 +110,11 @@ dotnet test dotnet\Area11.Tests --filter "FullyQualifiedName~OnlineMoneyFoundati
 بدلی:   Area11.Desktop/ViewModels/SettingsViewModel.cs   (OnlineMoneyPermissions فہرست)
 بدلی:   Area11.Desktop/Views/SettingsView.xaml           (نیا «Online money» حصہ)
 بدلی:   Area11.Tests/SplitPaymentTests.cs                (تبصرہ: بلاک اب ڈیفالٹ آن ہے)
-بدلی:   tools/RUN-TESTS.cmd                              (4540 → 4555)
+بدلی:   tools/RUN-TESTS.cmd                              (4540 → 4556)
 بدلی:   docs/OWNER-DECISIONS.md                          (D-154)
 ```
 
-**نہیں چھیڑا:** `shift_discrepancies` کا CHECK · `cash_refund_paisa` · `owner_drawings.type` · `ShiftService` کی ۷ رقم · P1/P4/P5 · table 049 · کوئی پرانا حساب۔
+**نہیں چھیڑا:** `shift_discrepancies` کی جدول اور اس کا CHECK · `cash_refund_paisa` · `owner_drawings.type` · `ShiftService` کی ۷ رقم · P1/P4/P5 · table 049 · کوئی پرانا حساب۔
 
 ---
 
@@ -118,5 +122,5 @@ dotnet test dotnet\Area11.Tests --filter "FullyQualifiedName~OnlineMoneyFoundati
 
 `WriteOnlineEntry`: ایک ہی ٹرانزیکشن میں `online_entries` + `payments` آئینہ، BookCheck کا نیا ربط چیک، Sync میں نیا میز، اور «وقت درستی» کے لیے `TimeCorrectionService` کی ہم آہنگی۔
 
-**حصہ ۲ شروع کرنے سے پہلے:** یہاں کے **۳ PC چیک** (اوپر ۱، ۲، ۳، ۵) اور **`dotnet test` کا 4555** چاہیے —
+**حصہ ۲ شروع کرنے سے پہلے:** یہاں کے **۳ PC چیک** (اوپر ۱، ۲، ۳، ۵) اور **`dotnet test` کا 4556** چاہیے —
 کیونکہ آپ کا اصول ہے: «گرین کا دعویٰ Windows CI + PC کے بغیر نہیں»۔

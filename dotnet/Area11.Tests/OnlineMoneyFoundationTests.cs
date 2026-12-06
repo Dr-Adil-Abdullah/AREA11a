@@ -78,9 +78,16 @@ public sealed class OnlineMoneyFoundationTests
         Assert.Equal(5000L, Scalar(test, "SELECT SUM(fee_paisa) FROM online_entries WHERE transfer_id = 'T-1';"));
 
         // The two halves must be able to sit on different tags - that is the whole point of a move.
-        var tags = test.Database.Query<string>(read,
-            "SELECT tag FROM online_entries WHERE transfer_id = 'T-1' ORDER BY direction;").ToList();
-        Assert.Equal(new[] { "jazzcash", "easypaisa" }, tags);
+        // Each half is asked for by name, never by position: 'transfer_in' sorts before
+        // 'transfer_out' alphabetically, so an assertion that reads a list by index is describing
+        // SQLite's ORDER BY, not the owner's rule. (Dapper does not fill a tuple, so the two rows are
+        // read as small typed rows instead.)
+        var halves = test.Database.Query<TransferHalf>(read,
+            "SELECT direction AS Direction, tag AS Tag FROM online_entries WHERE transfer_id = 'T-1';").ToList();
+
+        Assert.Equal(2, halves.Count);
+        Assert.Equal("easypaisa", halves.Single(half => half.Direction == "transfer_out").Tag);
+        Assert.Equal("jazzcash", halves.Single(half => half.Direction == "transfer_in").Tag);
     }
 
     [Fact]
@@ -163,16 +170,15 @@ INSERT INTO shift_discrepancies(shift_id, stage, expected_paisa, counted_paisa, 
 VALUES(@shift, 'opening', 100000, 99500, -500, '  ');", new { shift = shiftId }));
         }
 
-        // A real shortage of 100 rupees: expected 1,000, counted 900.
+        // A real shortage of 100 rupees: expected 1,000, counted 900. Untouched 030 contract.
         using (var write = test.Database.Open())
         {
             test.Database.Execute(write, @"
-INSERT INTO shift_discrepancies(shift_id, stage, expected_paisa, counted_paisa, difference_paisa, reason, kind)
-VALUES(@shift, 'closing', 100000, 90000, -10000, 'short by 100', 'real');", new { shift = shiftId });
+INSERT INTO shift_discrepancies(shift_id, stage, expected_paisa, counted_paisa, difference_paisa, reason)
+VALUES(@shift, 'closing', 100000, 90000, -10000, 'short by 100');", new { shift = shiftId });
         }
 
         Assert.Equal(-10000L, Scalar(test, "SELECT difference_paisa FROM shift_discrepancies LIMIT 1;"));
-        Assert.Equal("real", ScalarAsText(test, "SELECT kind FROM shift_discrepancies LIMIT 1;"));
     }
 
     [Fact]
@@ -205,6 +211,64 @@ VALUES(@shift, 'online', 0, 0, '  ');", new { shift = shiftId }));
 
         Assert.Equal(1L, Scalar(test, "SELECT COUNT(1) FROM shift_notes WHERE shift_id = " + shiftId + ";"));
         Assert.Equal(0L, Scalar(test, "SELECT expected_paisa - counted_paisa FROM shift_notes LIMIT 1;"));
+    }
+
+
+    [Fact]
+    public void SettlementKinds_AreTheirOwnRecordSo030IsUntouched()
+    {
+        // Owner, points 8 and 20. The first design added `kind` to `shift_discrepancies`; the
+        // Windows CI proved a migration numbered after 050 cannot touch a 030 table at all (an
+        // old-shop fixture runs the 050s BEFORE 030 exists). So the settlement is its own table
+        // and 030's contract is not "kept" - it is untouched, which is a stronger promise.
+        using var test = new TestDatabase();
+
+        using (var connection = test.Database.Open())
+        {
+            test.Database.Execute(connection,
+                "INSERT INTO shifts(user_id, opened_at, status) VALUES(1, '2026-12-06 09:00:00', 'open');");
+        }
+
+        var shiftId = Scalar(test, "SELECT id FROM shifts ORDER BY id LIMIT 1;");
+
+        using (var write = test.Database.Open())
+        {
+            // A counting mistake that ended at zero: no money changed, and the row may say so.
+            test.Database.Execute(write, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, limit_paisa, reason, user_name)
+VALUES(@shift, 'closing', 'online', 'count', 100000, 100000, 0, 50000, 'recounted: note was under the tray', 'Cashier');",
+                new { shift = shiftId });
+
+            // A real cash shortage: the balance follows it, and it names WHICH half it was.
+            test.Database.Execute(write, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, limit_paisa, reason, user_name)
+VALUES(@shift, 'closing', 'cash', 'real', 100000, 90000, -10000, 50000, 'bank fee on the transfer', 'Cashier');",
+                new { shift = shiftId });
+
+            // The two kinds are the only ones, the two sides are the only ones, and a difference
+            // that does not add up cannot be written as if it did.
+            Assert.ThrowsAny<Exception>(() => test.Database.Execute(write, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, reason) VALUES(@shift, 'closing', 'card', 'real', 1, 2, 1, 'no such side');",
+                new { shift = shiftId }));
+
+            Assert.ThrowsAny<Exception>(() => test.Database.Execute(write, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, reason) VALUES(@shift, 'closing', 'cash', 'maybe', 1, 2, 1, 'no such kind');",
+                new { shift = shiftId }));
+
+            Assert.ThrowsAny<Exception>(() => test.Database.Execute(write, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, reason) VALUES(@shift, 'closing', 'cash', 'real', 100000, 90000, 12345, 'bad arithmetic');",
+                new { shift = shiftId }));
+        }
+
+        Assert.Equal(2L, Scalar(test, "SELECT COUNT(1) FROM shift_difference_settlements;"));
+        Assert.Equal(0L, Scalar(test, "SELECT COUNT(1) FROM shift_discrepancies;"));
+        Assert.Equal("count", ScalarAsText(test, "SELECT kind FROM shift_difference_settlements WHERE difference_paisa = 0;"));
+        Assert.Equal("cash", ScalarAsText(test, "SELECT side FROM shift_difference_settlements WHERE difference_paisa <> 0;"));
     }
 
     // ------------------------------ spending method ------------------------------
@@ -391,4 +455,15 @@ VALUES(@shift, 'online', 0, 0, '  ');", new { shift = shiftId }));
         using var connection = t.Database.Open();
         return Convert.ToString(t.Database.Scalar(connection, sql, parameters) ?? string.Empty) ?? string.Empty;
     }
+}
+
+/// <summary>
+/// One half of a tag move, read back from the book. A named type is used instead of a tuple
+/// because Dapper only fills a class, and a positional read would be asserting ORDER BY rather than
+/// the rule being tested.
+/// </summary>
+public sealed class TransferHalf
+{
+    public string Direction { get; set; } = string.Empty;
+    public string Tag { get; set; } = string.Empty;
 }
