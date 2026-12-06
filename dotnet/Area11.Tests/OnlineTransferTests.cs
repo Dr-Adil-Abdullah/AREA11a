@@ -51,7 +51,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);   // Rs 1000
 
-        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -96,7 +96,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
 
-        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -122,7 +122,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 10000);    // Rs 100
 
-        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -150,7 +150,7 @@ public sealed class OnlineTransferTests
 
         // Moving the whole 100 leaves nothing for the 5 rupee charge, so the request ends at -5.
         // The refusal must be about the fee as well, or the wallet would go below zero.
-        var withFee = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var withFee = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -163,7 +163,7 @@ public sealed class OnlineTransferTests
         Assert.Equal(1L, Count(t, "SELECT COUNT(*) FROM online_entries;"));
 
         // Without the fee the same move is fine, which proves the refusal was the charge and not the money.
-        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -179,7 +179,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
 
-        var same = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var same = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.Easypaisa,
@@ -200,14 +200,14 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
 
-        var zero = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var zero = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa, ToTag = OnlineLedgerService.JazzCash, AmountPaisa = 0
         });
         Assert.False(zero.Ok);
         Assert.Contains("records nothing", zero.Error!);
 
-        var negativeFee = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var negativeFee = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa, ToTag = OnlineLedgerService.JazzCash,
             AmountPaisa = 10000, FeePaisa = -1
@@ -226,7 +226,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
 
-        var preview = Book(t).Preview(TestData.Owner, new OnlineTransferService.Move
+        var preview = Book(t).Preview(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -243,7 +243,7 @@ public sealed class OnlineTransferTests
         Assert.Equal(100000L, Balance(t, OnlineLedgerService.Easypaisa));
 
         // And it refuses where the write would refuse, with the same sentence.
-        var tooBig = Book(t).Preview(TestData.Owner, new OnlineTransferService.Move
+        var tooBig = Book(t).Preview(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa, ToTag = OnlineLedgerService.JazzCash, AmountPaisa = 500000
         });
@@ -261,7 +261,7 @@ public sealed class OnlineTransferTests
         var identity = new OperationIdentityService(t.Database, t.Audit, t.Log);
         var book = Book(t, identity);
 
-        var move = new OnlineTransferService.Move
+        var move = new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -299,7 +299,7 @@ public sealed class OnlineTransferTests
                 + "BEGIN SELECT RAISE(ABORT, 'synthetic-arrival-fault'); END;");
         });
 
-        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        var moved = Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -323,7 +323,7 @@ public sealed class OnlineTransferTests
         // And the same move goes through once the fault is gone, which proves the refusal was the
         // fault and not the money.
         t.Database.Tx(c => t.Database.Execute(c, "DROP TRIGGER synthetic_transfer_arrival_fault;"));
-        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,
@@ -342,7 +342,7 @@ public sealed class OnlineTransferTests
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
 
-        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.Move
+        Assert.True(Book(t).Move(TestData.Owner, new OnlineTransferService.TransferInput
         {
             FromTag = OnlineLedgerService.Easypaisa,
             ToTag = OnlineLedgerService.JazzCash,

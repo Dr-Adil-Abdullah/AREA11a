@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Area11.Core.Data;
@@ -63,7 +63,7 @@ public sealed class OnlineTransferService
     }
 
     /// <summary>One move, as the counter says it. Built by the page, never by this service.</summary>
-    public sealed class Move
+    public sealed class TransferInput
     {
         public string FromTag { get; init; } = string.Empty;
         public string ToTag { get; init; } = string.Empty;
@@ -83,7 +83,7 @@ public sealed class OnlineTransferService
     /// show both balances the move would leave BEFORE Save - the same service, so a preview can never
     /// promise something the write would refuse.
     /// </summary>
-    public ServiceResult<Moved> Preview(User? user, Move move)
+    public ServiceResult<Moved> Preview(User? user, TransferInput move)
     {
         if (user is null)
         {
@@ -127,7 +127,7 @@ public sealed class OnlineTransferService
         }
     }
 
-    public ServiceResult<Moved> Move(User? user, Move move, string? operationId = null)
+    public ServiceResult<Moved> Move(User? user, TransferInput move, string? operationId = null)
     {
         if (user is null)
         {
@@ -287,7 +287,7 @@ public sealed class OnlineTransferService
     }
 
     /// <summary>Every refusal the page must give before anything is written, in one place for both doors.</summary>
-    private static string? Check(Move move, out string fromTag, out string toTag)
+    private static string? Check(TransferInput move, out string fromTag, out string toTag)
     {
         fromTag = (move.FromTag ?? string.Empty).Trim().ToLowerInvariant();
         toTag = (move.ToTag ?? string.Empty).Trim().ToLowerInvariant();
@@ -325,7 +325,7 @@ public sealed class OnlineTransferService
         return null;
     }
 
-    private static string NotEnough(long fromBalance, string fromTag, long needed, Move move) =>
+    private static string NotEnough(long fromBalance, string fromTag, long needed, TransferInput move) =>
         "There is only " + Money.Format(fromBalance) + " in " + fromTag + ", so " + Money.Format(needed)
         + " cannot leave it"
         + (move.FeePaisa > 0
