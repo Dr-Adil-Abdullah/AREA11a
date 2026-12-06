@@ -1,4 +1,4 @@
-<UserControl x:Class="Area11.Desktop.Views.SettingsView"
+﻿<UserControl x:Class="Area11.Desktop.Views.SettingsView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="system.settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -125,6 +125,12 @@
                                 <TextBlock Text="Choose the thumbnail size in Counter and the Products list. Open a photo to see its gallery."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                 <ComboBox ItemsSource="{Binding ProductPhotoSizes}" SelectedItem="{Binding ProductPhotoSize, Mode=TwoWay}"
+                                          HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
+
+                                <TextBlock Text="Medicine list" Style="{StaticResource SectionTitle}" Margin="0,14,0,0" />
+                                <TextBlock Text="Owner: the stock page can open as the full table or as boxes. A box shows the photo, stock, rack and the three prices; double-click or right-click it for the whole detail (batches, expiry, supplier, margin). The table keeps every column either way."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding StockViews}" SelectedItem="{Binding StockView, Mode=TwoWay}"
                                           HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>

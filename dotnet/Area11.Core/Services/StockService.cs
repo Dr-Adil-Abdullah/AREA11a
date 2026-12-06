@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -146,6 +146,51 @@ ORDER BY id LIMIT 1;", new { productId, batchId });
         {
             _log.Error("The batch cost could not be prepared.", exception);
             return ServiceResult<BatchCostPreparation>.Fail("The batch cost could not be prepared. Refresh and try again.");
+        }
+    }
+
+    /// <summary>
+    /// The batches of one medicine, for SHOWING - the detail window the stock boxes open (owner,
+    /// 2026-11-30). This is the read half of the batch list; <see cref="Batches"/> is the writing
+    /// workflow's half and deliberately refuses a plain catalog read, because a screen that can call
+    /// a write-off read by accident is how stock gets touched twice. Nothing here writes, and the
+    /// cost is masked by the same policy every other product read uses.
+    /// </summary>
+    public ServiceResult<List<BatchRow>> BatchesForView(User? user, int productId)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Catalog);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+
+            var rows = _db.Query<BatchRow>(connection, @"
+SELECT b.id AS id, b.product_id AS productId, b.batch_no AS batchNo, b.expiry_date AS expiryDate,
+       b.qty_base AS qtyBase, b.cost_paisa AS costPaisa, s.name AS supplierName
+FROM batches b
+LEFT JOIN suppliers s ON s.id = b.supplier_id
+WHERE b.product_id = @productId AND b.active = 1
+ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b.id ASC;",
+                new { productId });
+
+            if (!canSeeCost)
+            {
+                // A batch cost is a direct product cost: D-114 masks it unless the cost permission is
+                // there, and a masked row must never read as a free one.
+                foreach (var row in rows)
+                {
+                    row.CostPaisa = 0;
+                    row.CostKnown = false;
+                }
+            }
+
+            return ServiceResult<List<BatchRow>>.Success(rows);
+        }
+        catch (ValidationException exception) { return ServiceResult<List<BatchRow>>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("A medicine's batches could not be read for the detail view.", exception);
+            return ServiceResult<List<BatchRow>>.Fail("The batches could not be read.");
         }
     }
 

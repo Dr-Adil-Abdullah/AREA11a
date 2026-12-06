@@ -35,6 +35,8 @@ public sealed class SettingsViewModel : ObservableObject
     private string _storeName = string.Empty;
     private string _appDisplayName = "Area11";
     private string _productPhotoSize = "medium";
+
+    private string _stockView = "list";
     private string _storeAddress = string.Empty;
     private string _storePhone = string.Empty;
     private string _footerNote = string.Empty;
@@ -589,6 +591,19 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _productPhotoSize, value);
     }
 
+    /// <summary>
+    /// Owner, 2026-11-30: the stock page can read as the full table or as a wall of boxes; the box
+    /// says nearly everything at a glance, and double-clicking one asks for the rest. The table is
+    /// never taken away - this only chooses which one opens first.
+    /// </summary>
+    public IReadOnlyList<string> StockViews { get; } = new[] { "list", "boxes" };
+
+    public string StockView
+    {
+        get => _stockView;
+        set => SetProperty(ref _stockView, value);
+    }
+
     public string StoreName
     {
         get => _storeName;
@@ -986,6 +1001,8 @@ public sealed class SettingsViewModel : ObservableObject
 
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
+
+        StockView = settings.GetString("stock.view") is "boxes" ? "boxes" : "list";
         StoreName = settings.GetString("store.name");
         AppDisplayName = settings.GetString("brand.appName");
         StoreAddress = settings.GetString("store.address");
@@ -1437,6 +1454,7 @@ public sealed class SettingsViewModel : ObservableObject
         var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["appearance.productPhotoSize"] = ProductPhotoSize,
+            ["stock.view"] = StockView is "boxes" ? "boxes" : "list",
             ["store.name"] = StoreName.Trim(),
             ["store.address"] = StoreAddress.Trim(),
             ["store.phone"] = StorePhone.Trim(),

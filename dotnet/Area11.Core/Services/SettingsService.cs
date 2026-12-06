@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using Area11.Core.Data;
 using Area11.Core.Models;
@@ -1040,6 +1040,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return TextValue(value) is "side" or "dropdown" or "fullscreen"
                     ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
 
+            case "stock.view":
+                return TextValue(value) is "list" or "boxes"
+                    ? null : "Choose the table or the boxes for the medicine list.";
+
             case "appearance.productPhotoSize":
                 return TextValue(value) is "medium" or "large"
                     ? null : "Choose medium or large product photos.";
@@ -1295,6 +1299,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // (the shipping default). The two top-search choices are owner-selected at runtime and are
         // read fresh every time the counter view loads, so a saved choice survives a restart.
         Text("pos.searchLayout", "side");
+
+        // Owner, 2026-11-30: the stock list can be read as a table or as a wall of boxes. Table is the
+        // default because it is what every existing user already knows; the choice is per shop.
+        Text("stock.view", "list");
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

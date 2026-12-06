@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using Area11.Core.Models;
@@ -28,6 +28,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
 
     private Product? _selectedProduct;
+
+    private bool _showAsBoxes;
     private int? _editingId;
     private bool _editorAccessLost;
     private bool _lastProductLoadSucceeded;
@@ -111,8 +113,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         PhotosCommand = new RelayCommand(OpenPhotos);
         BarcodesCommand = new RelayCommand(OpenBarcodes);
         HistoryCommand = new RelayCommand(OpenHistory);
+        OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
+        BoxViewCommand = new RelayCommand(() => ShowAsBoxes = true);
+        ListViewCommand = new RelayCommand(() => ShowAsBoxes = false);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Product, saveWithParent: true);
+
+        // The saved view (Settings > Stock): the table unless the owner chose boxes. Read BEFORE the
+        // first Load, so the page never draws the table and then jumps.
+        _showAsBoxes = string.Equals(_services.Settings.GetString("stock.view"), "boxes",
+            StringComparison.OrdinalIgnoreCase);
 
         LoadLookups();
         Load();
@@ -176,6 +186,14 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>Portion 13: every purchase and sale of the medicine on the form.</summary>
     public RelayCommand HistoryCommand { get; }
 
+    /// <summary>"Show me everything about this medicine" - the box's double-click target.</summary>
+    public RelayCommand<int> OpenProductDetailCommand { get; }
+
+    /// <summary>The two halves of the table/box switch.</summary>
+    public RelayCommand BoxViewCommand { get; }
+
+    public RelayCommand ListViewCommand { get; }
+
     /// <summary>The owner's own questions for a medicine (F-42) - drawn only if he made any.</summary>
     public CustomFieldsEditorViewModel Editor { get; }
 
@@ -230,6 +248,39 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             SetProperty(ref _selectedProduct, value);
         }
     }
+
+    /// <summary>
+    /// The owner, 2026-11-30: "the stock list is cards; let Settings switch it to boxes, and the box
+    /// should nearly say everything about the medicine". So the SAME rows are shown two ways - the
+    /// table the page has always had, and a wall of boxes - and this is the switch. The owner's
+    /// standing rule is that a setting never hides data: the table keeps every column it had.
+    ///
+    /// The choice is stored in Settings (`stock.view`), so it survives a restart; the default is the
+    /// table, because that is what every existing user already knows.
+    /// </summary>
+    public bool ShowAsBoxes
+    {
+        get => _showAsBoxes;
+        set
+        {
+            if (!SetProperty(ref _showAsBoxes, value))
+            {
+                return;
+            }
+
+            // Written only when the person may change settings; a cashier pressing the toggle gets
+            // the view for this session and no refusal to read.
+            if (_user.CanManage)
+            {
+                _services.Settings.Set("stock.view", value ? "boxes" : "list", _user);
+            }
+
+            OnPropertyChanged(nameof(ShowAsList));
+        }
+    }
+
+    /// <summary>The other half of the choice, for a two-button switch in XAML.</summary>
+    public bool ShowAsList => !_showAsBoxes;
 
     public string Name
     {
@@ -1312,6 +1363,24 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         }
 
         BarcodeWindowDoor.Show(_services, _user, id, Name);
+    }
+
+    /// <summary>
+    /// "Tell me everything about this medicine" - the stock box's double-click / right-click action
+    /// (owner, 2026-11-30). It reads by id, so it works whether or not the row is the selected one,
+    /// and it never opens the EDITOR: looking is not changing.
+    /// </summary>
+    private void OpenProductDetail(int productId)
+    {
+        var id = productId > 0 ? productId : SelectedProduct?.Id ?? 0;
+
+        if (id <= 0)
+        {
+            SetStatus("Pick a medicine first.", true);
+            return;
+        }
+
+        ProductDetailDoor.Show(_services, _user, id);
     }
 
     /// <summary>The history of the medicine on the form. A new, unsaved medicine has no story yet.</summary>

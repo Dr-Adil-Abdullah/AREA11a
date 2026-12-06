@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -47,6 +47,42 @@ public partial class ProductsView : UserControl
         if (DataContext is ProductsViewModel { ShowBackToAlerts: true })
         {
             Dispatcher.BeginInvoke(new Action(ScrollToSelectedProduct));
+        }
+    }
+
+    /// <summary>
+    /// A box was clicked (owner, 2026-11-30). A DOUBLE click or a RIGHT click asks for the whole
+    /// detail; a single left click only selects the medicine, so a stray click never opens a window
+    /// and never edits anything.
+    ///
+    /// The row comes from the box's own DataContext, not from the grid's selection: with boxes there
+    /// is no DataGrid under the pointer, and the medicine the person clicked is the one they mean.
+    /// </summary>
+    private void OnBoxMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not Product product)
+        {
+            return;
+        }
+
+        if (DataContext is ProductsViewModel viewModel)
+        {
+            viewModel.SelectedProduct = product;
+        }
+
+        var rightClick = e.ChangedButton == MouseButton.Right;
+        var doubleClick = e.ChangedButton == MouseButton.Left && e.ClickCount == 2;
+
+        if (!rightClick && !doubleClick)
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        if (DataContext is ProductsViewModel opener)
+        {
+            opener.OpenProductDetailCommand.Execute(product.Id);
         }
     }
 
