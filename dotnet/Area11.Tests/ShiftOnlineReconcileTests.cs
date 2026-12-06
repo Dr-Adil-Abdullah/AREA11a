@@ -421,7 +421,7 @@ public sealed class ShiftOnlineReconcileTests
         var lie = Shifts(t).Settle(TestData.Owner, "online", "count", 25000,
             "it must have been a counting mistake", "closing", OnlineLedgerService.Easypaisa);
         Assert.False(lie.Ok);
-        Assert.Contains("real difference", lie.Error!);
+        Assert.Contains("a real difference", lie.Error!);
         Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_notes;"));
 
         // "A real difference of zero" is not a decision either - the count already matches the book.

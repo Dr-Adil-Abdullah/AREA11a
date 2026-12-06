@@ -1921,19 +1921,7 @@ ORDER BY id DESC;", new { shiftId = shift.Id });
         shift.CashLimitPaisa = cashLimit;
     }
 
-    /// <summary>One row of the wallet-settled answers, read for the page (not a public model).</summary>
-    private sealed class SettledTagRow
-    {
-        public string Tag { get; set; } = string.Empty;
 
-        public string Kind { get; set; } = string.Empty;
-
-        public long ExpectedPaisa { get; set; }
-
-        public long CountedPaisa { get; set; }
-
-        public long DifferencePaisa { get; set; }
-    }
 
     /// <summary>
     /// A limit is stored in RUPEES (the unit the owner speaks) and compared in PAISA, exactly like
@@ -1972,4 +1960,22 @@ ORDER BY id DESC;", new { shiftId = shift.Id });
 
         public long TooMuchPaisa { get; set; }
     }
+}
+
+/// <summary>
+/// One wallet's settled answer, read back for the shift page (migration 055). Public on purpose:
+/// Dapper builds rows from public types, and a nested private one is the kind of "works on my
+/// machine" that only shows up three minutes into CI.
+/// </summary>
+public sealed class SettledTagRow
+{
+    public string Tag { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    public long ExpectedPaisa { get; set; }
+
+    public long CountedPaisa { get; set; }
+
+    public long DifferencePaisa { get; set; }
 }

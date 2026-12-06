@@ -453,9 +453,11 @@ WHERE tag = @tag AND IFNULL(cause, '') <> 'settlement'
             return false;
         }
 
-        return 1 == Convert.ToInt64(_db.Scalar(connection,
-            "SELECT COUNT(*) FROM online_entries WHERE tag = @tag;", new { tag = cleanTag }) ?? 0L,
-            CultureInfo.InvariantCulture);
+        // Asked through `Balances`, which is the exact query the shift page draws its wallets from.
+        // Two different "does this wallet exist?" queries is how a page shows a wallet the settle
+        // then says does not exist - and that disagreement was a real CI failure once already.
+        return Balances(connection).Any(wallet =>
+            string.Equals(wallet.Tag, cleanTag, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Every tag that has a row, with its balance - the close-shift "Easypaisa: X, Jazz: Y" list.</summary>
