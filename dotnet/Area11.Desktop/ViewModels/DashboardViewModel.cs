@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 
@@ -14,7 +14,10 @@ public enum DashboardLink
     LowStock,
     StockMinus,
     Expiry,
-    Payable
+    Payable,
+
+    /// <summary>The drawer page itself - the "Cash drawer" button goes here (owner, 2026-11-30).</summary>
+    Shift
 }
 
 public sealed class DashboardViewModel : ObservableObject, IEmptyPage
@@ -51,6 +54,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         OpenStockMinusCommand = new RelayCommand(() => Open(DashboardLink.StockMinus));
         OpenExpiryCommand = new RelayCommand(() => Open(DashboardLink.Expiry));
         OpenPayableCommand = new RelayCommand(() => Open(DashboardLink.Payable));
+        OpenShiftCommand = new RelayCommand(() => Open(DashboardLink.Shift));
         Load();
     }
 
@@ -64,6 +68,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     public RelayCommand OpenStockMinusCommand { get; }
     public RelayCommand OpenExpiryCommand { get; }
     public RelayCommand OpenPayableCommand { get; }
+    public RelayCommand OpenShiftCommand { get; }
 
     private void Open(DashboardLink link) => _navigate?.Invoke(link);
 
@@ -103,7 +108,19 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     /// <summary>Batches already past their date, with stock still on the shelf.</summary>
     public string ExpiryText { get; private set; } = "0";
 
+    /// <summary>
+    /// The "Cash drawer" button, in the owner's own words: whether a shift is open, and - when one
+    /// is - the money the counter will count against at closing. A person who may not work the
+    /// drawer is told the shift is open and that the figure is not theirs to read; the card never
+    /// shows a confident "Rs 0" it did not read.
+    /// </summary>
     public string ShiftText { get; private set; } = "No shift open";
+
+    /// <summary>The supplier total button's second line: who the shop owes the most to.</summary>
+    public string MostOwedText { get; private set; } = string.Empty;
+
+    /// <summary>The total itself, so the button can show "Supplier payable" and the figure apart.</summary>
+    public string PayableAmountText { get; private set; } = "Rs 0";
 
     public string StatusMessage
     {
@@ -144,7 +161,17 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         ExpiringText = snapshot.ExpiringSoon.ToString();
         ExpiryText = snapshot.Expired.ToString();
         CanSeeProfit = snapshot.CanSeeProfit;
-        ShiftText = snapshot.ShiftOpen ? "Shift is open" : "No shift open";
+        PayableAmountText = Money.Format(snapshot.SupplierPayablePaisa);
+
+        ShiftText = !snapshot.ShiftOpen
+            ? "No shift open - press to open one"
+            : snapshot.CanSeeDrawer
+                ? "Shift is open - drawer holds " + Money.Format(snapshot.DrawerExpectedPaisa)
+                : "Shift is open - the drawer figure needs the cash permission";
+
+        MostOwedText = snapshot.MostOwedSupplier.Length == 0
+            ? "Nothing owed to any supplier"
+            : "Most to " + snapshot.MostOwedSupplier + ": " + Money.Format(snapshot.MostOwedPaisa);
         StatusMessage = snapshot.NegativeStock > 0
             ? $"Stock is MINUS on {snapshot.NegativeStock} medicine(s). New decrements are blocked; reconcile by physical count or receive stock."
             : string.Empty;
@@ -161,5 +188,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(ExpiringText));
         OnPropertyChanged(nameof(ExpiryText));
         OnPropertyChanged(nameof(ShiftText));
+        OnPropertyChanged(nameof(MostOwedText));
+        OnPropertyChanged(nameof(PayableAmountText));
     }
 }

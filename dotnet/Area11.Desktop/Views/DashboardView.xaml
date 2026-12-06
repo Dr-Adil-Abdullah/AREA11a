@@ -1,4 +1,4 @@
-<UserControl x:Class="Area11.Desktop.Views.DashboardView"
+﻿<UserControl x:Class="Area11.Desktop.Views.DashboardView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="basics.dashboard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -123,20 +123,39 @@
                 </Border>
             </UniformGrid>
 
-            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-                <StackPanel>
-                    <TextBlock Text="Cash drawer" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="{Binding ShiftText}" Style="{StaticResource PageSubtitle}" />
+            <!-- The third row: the same card shape as the eight above, so the home screen is ten
+                 buttons of one size rather than eight tiles and two wide lines (owner, 2026-11-30).
+                 The two that used to be full-width lines are here as genuine cards: Cash drawer
+                 (opens the drawer page) and Supplier payable (opens the payables list). -->
+            <UniformGrid Columns="4" Margin="0,14,0,0">
+                <Border Style="{StaticResource Card}" Margin="0,0,6,0">
                     <Button Command="{Binding OpenPayableCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Left" Margin="0,6,0,0" ToolTip="Open supplier payables">
-                        <TextBlock Text="{Binding PayableText, StringFormat=Supplier payable: {0}}"
-                                   Style="{StaticResource PageSubtitle}" />
+                            HorizontalContentAlignment="Stretch" ToolTip="What the shop owes suppliers - open the list">
+                        <StackPanel>
+                            <TextBlock Text="TOTAL — DUE TO SUPPLIERS" Style="{StaticResource MetricLabel}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding PayableAmountText}" Style="{StaticResource MetricValue}"
+                                       Foreground="{StaticResource DangerBrush}" />
+                            <TextBlock Text="{Binding MostOwedText}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        </StackPanel>
                     </Button>
-                </StackPanel>
-            </Border>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="6,0,6,0">
+                    <Button Command="{Binding OpenShiftCommand}" Background="Transparent" BorderThickness="0" Padding="0"
+                            HorizontalContentAlignment="Stretch" ToolTip="Open the drawer page: count, open, close">
+                        <StackPanel>
+                            <TextBlock Text="CASH DRAWER" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding ShiftText}" Style="{StaticResource FieldHint}"
+                                       TextWrapping="Wrap" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </Border>
+                <Border Margin="6,0,6,0" />
+                <Border Margin="6,0,0,0" />
+            </UniformGrid>
+
             <Border x:Name="GuidelinesCard" Margin="0,14,0,0" Cursor="Hand"
                     MouseLeftButtonDown="OnGuidelinesCardMouseDown"
-                    ToolTip="Double-click anywhere on this card to open the Urdu guide">
+                    ToolTip="Click anywhere on this card to open the Urdu guide">
                 <Border.Style>
                     <Style TargetType="Border" BasedOn="{StaticResource Card}">
                         <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
@@ -148,16 +167,19 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <StackPanel>
-                    <TextBlock Text="Guidelines" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock Text="اردو رہنمائی — چھ حصے، ہر موضوع تک ایک واضح راستہ۔"
-                               FlowDirection="RightToLeft" TextWrapping="Wrap" Margin="0,8,0,6"/>
-                    <TextBlock Text="کارڈ پر کہیں بھی ڈبل کلک کریں، یا نیچے کا بٹن دبائیں۔"
-                               FlowDirection="RightToLeft" Foreground="{DynamicResource MutedBrush}"
-                               FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                    <Button Content="Open Urdu guide  →" Click="OnGuidelines" HorizontalAlignment="Left"
-                            Style="{StaticResource PrimaryButton}"/>
-                </StackPanel>
+                <Button Click="OnGuidelines" Background="Transparent" BorderThickness="0" Padding="0"
+                        HorizontalContentAlignment="Stretch" ToolTip="Open the Urdu guide">
+                    <StackPanel>
+                        <TextBlock Text="Guidelines" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="اردو رہنمائی — چھ حصے، ہر موضوع تک ایک واضح راستہ۔"
+                                   FlowDirection="RightToLeft" TextWrapping="Wrap" Margin="0,8,0,6"/>
+                        <TextBlock Text="کارڈ پر کہیں بھی کلک کریں، یا نیچے کا بٹن دبائیں۔"
+                                   FlowDirection="RightToLeft" Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                        <Button Content="Open Urdu guide  →" IsHitTestVisible="False"
+                                HorizontalAlignment="Left" Style="{StaticResource PrimaryButton}"/>
+                    </StackPanel>
+                </Button>
             </Border>
         </StackPanel>
     </ScrollViewer>

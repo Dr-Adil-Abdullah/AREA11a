@@ -44,7 +44,6 @@ public sealed class AppServices
         AppLabels = new AppLabelService(Settings, Permissions);
         Numbering = new NumberingService(Settings);
         Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
-        Dashboard = new DashboardService(Database, Settings, Permissions, Log);
         Places = new PlaceService(Database, Audit, Log);
         Partners = new PartnerService(Database, Audit, Log);
         Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
@@ -64,6 +63,9 @@ public sealed class AppServices
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
         Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth);
+        // Built AFTER the drawer service: the dashboard's "cash drawer" line asks it for the
+        // figure the counter will count against, instead of inventing a second formula.
+        Dashboard = new DashboardService(Database, Settings, Permissions, Log, Shifts);
         // Roman point 1, second half: the written record of a drawer left open - written by the
         // three doors (sign-out, app close, sign-in window) before they let anybody go.
         ShiftsLeave = new ShiftLeaveService(Database, Audit, Shifts, Log);

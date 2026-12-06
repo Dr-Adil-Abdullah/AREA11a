@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -18,6 +18,14 @@ public sealed class DashboardTests
 {
     private static DashboardService Dashboard(TestDatabase test) =>
         new(test.Database, test.Settings, TestData.Permissions(test), test.Log);
+
+    /// <summary>
+    /// The dashboard as the desktop builds it - with the drawer service, so the "Cash drawer" line
+    /// can read the figure the counter will count against instead of inventing one.
+    /// </summary>
+    private static DashboardService DashboardWithDrawer(TestDatabase test) =>
+        new(test.Database, test.Settings, TestData.Permissions(test), test.Log,
+            new ShiftService(test.Database, test.Audit, TestData.Permissions(test), test.Log));
 
     private static DashboardSnapshot Snapshot(TestDatabase test, User? user = null)
     {
@@ -531,5 +539,90 @@ INSERT INTO user_permissions(user_id, module_key, allowed) VALUES(@id, 'pos', 0)
         // The card must follow the row, not the memory of the page: once the drawer is counted and
         // put away, the home screen stops saying "shift is open".
         Assert.False(Snapshot(test).ShiftOpen);
+    }
+
+    // ------------------------------------------- the two lines under the cards (2026-11-30)
+
+    /// <summary>
+    /// Owner: "the cash drawer line should say how much money is in the drawer right now, and
+    /// clicking it takes me to the drawer page". The figure must be the SAME one the drawer page
+    /// shows - it is read through that service, not recomputed - and an unreadable figure must never
+    /// look like an empty drawer.
+    /// </summary>
+    [Fact]
+    public void TheDrawerButtonShowsWhatTheDrawerHoldsAndNeverGuesses()
+    {
+        using var t = new TestDatabase();
+
+        // No shift: the card says so, and claims no money.
+        var closed = DashboardWithDrawer(t).GetSnapshot(TestData.Owner).Value!;
+        Assert.False(closed.ShiftOpen);
+        Assert.Equal(0L, closed.DrawerExpectedPaisa);
+
+        var shifts = new ShiftService(t.Database, t.Audit, TestData.Permissions(t), t.Log);
+        Assert.True(shifts.Open(TestData.Owner, 500000, "morning").Ok);
+
+        // Rs 5,000 float is in the drawer, and the tea is paid out of it.
+        Assert.True(TestData.CashOut(t).AddExpense(TestData.Owner, new ExpenseInput
+        {
+            Category = "tea", Title = "Tea", AmountPaisa = 20000, PaidMethod = "cash"
+        }).Ok);
+
+        var open = DashboardWithDrawer(t).GetSnapshot(TestData.Owner).Value!;
+        Assert.True(open.ShiftOpen);
+        Assert.True(open.CanSeeDrawer);
+
+        // 5,000 float minus the 200 tea the drawer paid for.
+        Assert.Equal(480000L, open.DrawerExpectedPaisa);
+
+        // The drawer page itself must agree to the paisa - one formula, one answer.
+        var page = shifts.Page(TestData.Owner).Value!.Current!;
+        Assert.Equal(page.ExpectedPaisa, open.DrawerExpectedPaisa);
+
+        // A dashboard built WITHOUT the drawer service cannot read the till: it says so instead of
+        // pretending the drawer is empty (a Rs 0 on the home screen would be a false count).
+        var blind = Dashboard(t).GetSnapshot(TestData.Owner).Value!;
+        Assert.True(blind.ShiftOpen);
+        Assert.False(blind.CanSeeDrawer);
+        Assert.Equal(0L, blind.DrawerExpectedPaisa);
+    }
+
+    /// <summary>
+    /// Owner: "Total means what we have to give the suppliers right now, and the price column in the
+    /// supplier table stays separate". The total and the name it points at come from the same rows,
+    /// so the card can never name a shop that is not the one behind the figure.
+    /// </summary>
+    [Fact]
+    public void TheSupplierTotalNamesTheBiggestDebtAndPointsAtTheSameRows()
+    {
+        using var t = new TestDatabase();
+
+        using (var seeded = t.Database.Open())
+        {
+            t.Database.Execute(seeded,
+                "INSERT INTO suppliers(id, name, balance_paisa, active) VALUES(901, 'Alpha depot', 150000, 1);");
+            t.Database.Execute(seeded,
+                "INSERT INTO suppliers(id, name, balance_paisa, active) VALUES(902, 'Beta depot', 250000, 1);");
+            t.Database.Execute(seeded,
+                "INSERT INTO suppliers(id, name, balance_paisa, active) VALUES(903, 'Gone depot', 900000, 0);");
+        }
+
+        var snapshot = Snapshot(t);
+
+        // 1,500 + 2,500 = 4,000 - and the switched-off shop is NOT counted, the same rule the card
+        // has always used (active suppliers only).
+        Assert.Equal(400000L, snapshot.SupplierPayablePaisa);
+        Assert.Equal("Beta depot", snapshot.MostOwedSupplier);
+        Assert.Equal(250000L, snapshot.MostOwedPaisa);
+
+        // Nothing owed: the line is empty rather than inventing a name.
+        using (var cleared = t.Database.Open())
+        {
+            t.Database.Execute(cleared, "UPDATE suppliers SET balance_paisa = 0;");
+        }
+
+        var clear = Snapshot(t);
+        Assert.Equal(0L, clear.SupplierPayablePaisa);
+        Assert.Equal(string.Empty, clear.MostOwedSupplier);
     }
 }

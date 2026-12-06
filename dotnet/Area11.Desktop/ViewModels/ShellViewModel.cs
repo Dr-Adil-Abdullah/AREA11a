@@ -1189,6 +1189,11 @@ public sealed class ShellViewModel : ObservableObject
                     }
                 }
                 break;
+            case DashboardLink.Shift:
+                // The "Cash drawer" button opens the drawer page itself - one click from the home
+                // screen to the count, which is what the owner asked for on 2026-11-30.
+                OpenNavPage("shift");
+                break;
             case DashboardLink.Payable:
                 OpenNavPage("partners");
                 if (CurrentViewModel is PartnersViewModel suppliers)
