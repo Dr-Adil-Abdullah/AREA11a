@@ -124,7 +124,7 @@ public sealed class ShiftOnlineReconcileTests
         // The counter counted 250 against a book that says 300: a difference of -50. The owner
         // recounts, finds the missing note, and says it was a COUNTING MISTAKE.
         var settled = Shifts(t).Settle(TestData.Owner, "online", "count",
-            easy.MovedPaisa, 25000, "the fifty was under the tray - recounted");
+            25000, "the fifty was under the tray - recounted", "closing", OnlineLedgerService.Easypaisa);
 
         Assert.True(settled.Ok, settled.Error);
         Assert.False(settled.Value!.MovesMoney);
@@ -160,7 +160,7 @@ public sealed class ShiftOnlineReconcileTests
         // The book says nothing moved; the counter counted -300 (a bank charge took it).
         // A REAL difference: the money is gone.
         var settled = Shifts(t).Settle(TestData.Owner, "online", "real",
-            easy.MovedPaisa, -30000, "bank charged for the transfer");
+            -30000, "bank charged for the transfer", "closing", OnlineLedgerService.Easypaisa);
 
         Assert.True(settled.Ok, settled.Error);
         Assert.True(settled.Value!.MovesMoney);
@@ -190,14 +190,16 @@ public sealed class ShiftOnlineReconcileTests
         var easy = current.Wallets.Single(wallet => wallet.Tag == OnlineLedgerService.Easypaisa);
 
         // The limit is Rs 500 by default: a difference of Rs 600 is over it.
-        var over = Shifts(t).Settle(staff, "online", "real", easy.MovedPaisa, -60000, "bank charge");
+        var over = Shifts(t).Settle(staff, "online", "real", -60000, "bank charge", "closing",
+            OnlineLedgerService.Easypaisa);
         Assert.False(over.Ok);
         Assert.Contains("over the limit", over.Error!);
         Assert.Contains("Rs 500", over.Error!);
         Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_difference_settlements;"));
 
         // Exactly on the limit is allowed: 500 is within 500.
-        var onLimit = Shifts(t).Settle(staff, "online", "real", easy.MovedPaisa, -50000, "bank charge");
+        var onLimit = Shifts(t).Settle(staff, "online", "real", -50000, "bank charge", "closing",
+            OnlineLedgerService.Easypaisa);
         Assert.True(onLimit.Ok, onLimit.Error);
     }
 
@@ -209,22 +211,26 @@ public sealed class ShiftOnlineReconcileTests
         var staff = TestData.AddUser(t, "cashier");
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
-        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        // The drawer opens with Rs 500 in it, so a Rs 300 shortfall is a real, small difference -
+        // the limit is about the SIZE of the difference, not about the size of the drawer.
+        Assert.True(Shifts(t).Open(TestData.Owner, 50000, "morning").Ok);
 
         // The ONLINE limit is set to zero and the CASH limit stays at 500. A cashier settling an
         // online difference must be refused - the cash limit must never lend itself to the wallet.
         t.Settings.Set("reconcile.onlineLimit", "0", TestData.Owner);
 
-        var online = Shifts(t).Settle(staff, "online", "real", 0, -100, "small charge");
+        var online = Shifts(t).Settle(staff, "online", "real", -100, "small charge", "closing",
+            OnlineLedgerService.Easypaisa);
         Assert.False(online.Ok);
         Assert.Contains("limit is zero", online.Error!);
 
-        var cash = Shifts(t).Settle(staff, "cash", "real", 50000, 49700, "small shortfall");
+        var cash = Shifts(t).Settle(staff, "cash", "real", 49700, "small shortfall");
         Assert.True(cash.Ok, cash.Error);
 
         // The owner is not held by either limit.
         t.Settings.Set("reconcile.onlineLimit", "500", TestData.Owner);
-        var owner = Shifts(t).Settle(TestData.Owner, "online", "real", 0, -900000, "a real loss, owner decided");
+        var owner = Shifts(t).Settle(TestData.Owner, "online", "real", -900000, "a real loss, owner decided",
+            "closing", OnlineLedgerService.Easypaisa);
         Assert.True(owner.Ok, owner.Error);
         Assert.Equal(0L, owner.Value!.LimitPaisa);
     }
@@ -238,12 +244,12 @@ public sealed class ShiftOnlineReconcileTests
         Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
 
         // No `payments.reconcile` tick, no settle - even for a counting mistake that moves nothing.
-        var unticked = Shifts(t).Settle(staff, "cash", "count", 50000, 50000, "recount found it");
+        var unticked = Shifts(t).Settle(staff, "cash", "count", 50000, "recount found it");
         Assert.False(unticked.Ok);
         Assert.Contains("payments.reconcile", unticked.Error!);
 
         // The owner has the tick and the words, but a two-letter reason is not a reason.
-        var shortReason = Shifts(t).Settle(TestData.Owner, "cash", "count", 50000, 50000, "ab");
+        var shortReason = Shifts(t).Settle(TestData.Owner, "cash", "count", 50000, "ab");
         Assert.False(shortReason.Ok);
         Assert.Contains("three letters", shortReason.Error!);
 
@@ -255,9 +261,11 @@ public sealed class ShiftOnlineReconcileTests
     public void TheSettleIsInTheBlackBoxWithTheLimitItWasMadeUnder()
     {
         using var t = new TestDatabase();
-        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        Opening(t, OnlineLedgerService.Easypaisa, 100000);
+        Assert.True(Shifts(t).Open(TestData.Owner, 100000, "morning").Ok);
 
-        Assert.True(Shifts(t).Settle(TestData.Owner, "cash", "real", 100000, 99700, "tea money short").Ok);
+        // The drawer should hold exactly the float; the counter found 300 short.
+        Assert.True(Shifts(t).Settle(TestData.Owner, "cash", "real", 99700, "tea money short").Ok);
 
         Assert.Equal(1L, Count(t, "SELECT COUNT(*) FROM audit_logs WHERE action = 'shift_difference_settle';"));
         var detail = t.Database.Query<string>(t.Database.Open(),
@@ -280,13 +288,159 @@ public sealed class ShiftOnlineReconcileTests
         var before = t.Database.Scalar(t.Database.Open(),
             "SELECT IFNULL(expected_paisa, 0) FROM shifts WHERE id = " + shift.Value!.Id + ";");
 
-        Assert.True(Shifts(t).Settle(TestData.Owner, "cash", "real", 500000, 499700, "short").Ok);
+        Assert.True(Shifts(t).Settle(TestData.Owner, "cash", "real", 499700, "short").Ok);
 
         var after = t.Database.Scalar(t.Database.Open(),
             "SELECT IFNULL(expected_paisa, 0) FROM shifts WHERE id = " + shift.Value.Id + ";");
 
-        // The shift row is untouched: the settle is a NEW witness line, never an edit of the past.
+        // The stored expected figure of the shift is untouched: the settle is a NEW witness line and
+        // a separate adjustment column, never a rewrite of the past. (`expected_paisa` is written by
+        // Close, from the live drawer; the adjustment is `cash_settled_paisa`, migration 055.)
         Assert.Equal(Convert.ToInt64(before ?? 0L), Convert.ToInt64(after ?? 0L));
+
+        var settled = t.Database.Scalar(t.Database.Open(),
+            "SELECT IFNULL(cash_settled_paisa, 0) FROM shifts WHERE id = " + shift.Value.Id + ";");
+        Assert.Equal(-300L, Convert.ToInt64(settled ?? 0L));
         Assert.Equal(1L, Count(t, "SELECT COUNT(*) FROM shift_difference_settlements;"));
+    }
+
+    // --------------------------------------------------- the money really moves
+
+    [Fact]
+    public void ARealOnlineDifferenceMovesTheWalletAndIsNotCountedTwice()
+    {
+        using var t = new TestDatabase();
+        Opening(t, OnlineLedgerService.Easypaisa, 100000);
+        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        Arrive(t, OnlineLedgerService.Easypaisa, 30000);
+
+        var current = Shifts(t).Page(TestData.Owner).Value!.Current!;
+        var easy = current.Wallets.Single(wallet => wallet.Tag == OnlineLedgerService.Easypaisa);
+        Assert.Equal(30000L, easy.MovedPaisa);
+
+        var book = new OnlineLedgerService(t.Database, t.Audit, t.Log);
+
+        // The counter counted Rs 250 of the Rs 300 - a real Rs 50 loss, settled by the owner.
+        var settled = Shifts(t).Settle(TestData.Owner, "online", "real", 25000,
+            "the fifty note is gone", "closing", OnlineLedgerService.Easypaisa);
+        Assert.True(settled.Ok, settled.Error);
+        Assert.Equal(-5000L, settled.Value!.DifferencePaisa);
+
+        using var connection = t.Database.Open();
+
+        // THE BALANCE FOLLOWS THE DECISION: 1,300 became 1,250.
+        Assert.Equal(125000L, book.BalancePaisa(connection, OnlineLedgerService.Easypaisa));
+
+        // ...and the decision is written as its own ledger line, naming the shift and the reason.
+        var line = t.Database.Query<string>(t.Database.Open(),
+            "SELECT direction || '|' || amount_paisa || '|' || cause FROM online_entries " +
+            "WHERE cause = 'settlement';").Single();
+        Assert.Equal("out|5000|settlement", line);
+
+        // AND IT IS NOT COUNTED TWICE: the shift's own movement is still the 300 that arrived - the
+        // decision is the answer to the count, not a second fact of the drawer's hours. Without this
+        // the page would refresh to -50 and the settled count would look wrong all over again.
+        var after = Shifts(t).Page(TestData.Owner).Value!.Current!;
+        var easyAfter = after.Wallets.Single(wallet => wallet.Tag == OnlineLedgerService.Easypaisa);
+        Assert.Equal(30000L, easyAfter.MovedPaisa);
+        Assert.Equal(125000L, easyAfter.BalancePaisa);
+
+        // ...and the wallet now reads as settled, with the number the counter counted.
+        Assert.True(easyAfter.IsSettled);
+        Assert.Equal("real", easyAfter.SettledKind);
+        Assert.Equal(25000L, easyAfter.CountedPaisa);
+
+        // The same half cannot be settled a second time: that would move the same rupees again.
+        var twice = Shifts(t).Settle(TestData.Owner, "online", "real", 20000,
+            "settle it again by mistake", "closing", OnlineLedgerService.Easypaisa);
+        Assert.False(twice.Ok);
+        Assert.Contains("already settled", twice.Error!);
+        Assert.Equal(125000L, new OnlineLedgerService(t.Database, t.Audit, t.Log)
+            .BalancePaisa(t.Database.Open(), OnlineLedgerService.Easypaisa));
+    }
+
+    [Fact]
+    public void ARealCashDifferenceIsAddedToWhatTheDrawerShouldHold()
+    {
+        using var t = new TestDatabase();
+        var opened = Shifts(t).Open(TestData.Owner, 500000, "morning");
+        Assert.True(opened.Ok, opened.Error);
+
+        // The drawer should hold exactly the float; the counter found Rs 300 short and the owner
+        // settled it as a real loss.
+        var settled = Shifts(t).Settle(TestData.Owner, "cash", "real", 497000, "tea money short");
+        Assert.True(settled.Ok, settled.Error);
+        Assert.Equal(-3000L, settled.Value!.DifferencePaisa);
+
+        // The drawer's answer now carries the settlement: 5,000 - 30 = 4,970. Without this the close
+        // would still say "short by 30" after the owner had already decided the 30 was gone.
+        var page = Shifts(t).Page(TestData.Owner).Value!.Current!;
+        Assert.Equal(-3000L, page.CashSettledPaisa);
+        Assert.Equal(497000L, page.ExpectedPaisa);
+
+        // A counting mistake on the same drawer moves nothing at all - not even the adjustment.
+        var counted = Shifts(t).Settle(TestData.Owner, "cash", "count", 497000, "found it - recount");
+        Assert.True(counted.Ok, counted.Error);
+        Assert.False(counted.Value!.MovesMoney);
+        Assert.Equal(-3000L, Shifts(t).Page(TestData.Owner).Value!.Current!.CashSettledPaisa);
+    }
+
+    // ------------------------------------------------- the settle trusts only the book
+
+    [Fact]
+    public void TheExpectedFigureIsReadFromTheBookNotFromTheCaller()
+    {
+        using var t = new TestDatabase();
+        Opening(t, OnlineLedgerService.Easypaisa, 100000);
+        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        Arrive(t, OnlineLedgerService.Easypaisa, 30000);
+
+        // The caller swears the book says 100 and counted 90: a comfortable Rs 10 difference. The
+        // book says 300, and the counter really counted 250 - so the honest difference is -50, and
+        // that is what the row must record. A page with a stale figure cannot settle a difference
+        // the shift never had.
+        var settled = Shifts(t).Settle(TestData.Owner, "online", "real", 25000,
+            "counted what was there", "closing", OnlineLedgerService.Easypaisa);
+
+        Assert.True(settled.Ok, settled.Error);
+        Assert.Equal(30000L, settled.Value!.ExpectedPaisa);
+        Assert.Equal(-5000L, settled.Value.DifferencePaisa);
+    }
+
+    [Fact]
+    public void ACountingMistakeCannotQuietlyWriteAMissingSumAndARealZeroIsRefused()
+    {
+        using var t = new TestDatabase();
+        Opening(t, OnlineLedgerService.Easypaisa, 100000);
+        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        Arrive(t, OnlineLedgerService.Easypaisa, 30000);
+
+        // "Counting mistake" means the money WAS there. A count of 250 against a book of 300 is money
+        // that is missing, and writing it as a note would leave the shift reading as settled while
+        // the Rs 50 is still gone. The door refuses and names the right one.
+        var lie = Shifts(t).Settle(TestData.Owner, "online", "count", 25000,
+            "it must have been a counting mistake", "closing", OnlineLedgerService.Easypaisa);
+        Assert.False(lie.Ok);
+        Assert.Contains("real difference", lie.Error!);
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_notes;"));
+
+        // "A real difference of zero" is not a decision either - the count already matches the book.
+        var nothing = Shifts(t).Settle(TestData.Owner, "online", "real", 30000,
+            "there is nothing wrong", "closing", OnlineLedgerService.Easypaisa);
+        Assert.False(nothing.Ok);
+        Assert.Contains("matches the book", nothing.Error!);
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_difference_settlements;"));
+
+        // An online settle that names no wallet is refused before any money is read - each wallet is
+        // counted on its own, so "online" alone is two answers pretending to be one.
+        var untagged = Shifts(t).Settle(TestData.Owner, "online", "real", 25000, "which wallet?");
+        Assert.False(untagged.Ok);
+        Assert.Contains("Say which wallet", untagged.Error!);
+
+        // ...and a wallet the shop has never used has nothing to settle.
+        var ghost = Shifts(t).Settle(TestData.Owner, "online", "real", 25000,
+            "a wallet that does not exist", "closing", OnlineLedgerService.Bank);
+        Assert.False(ghost.Ok);
+        Assert.Contains("no bank wallet", ghost.Error!);
     }
 }

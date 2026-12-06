@@ -74,6 +74,16 @@ public sealed class ShiftWallet
     /// <summary>What the counter counted. Null until somebody counts it.</summary>
     public long? CountedPaisa { get; set; }
 
+    /// <summary>
+    /// Which door this wallet's difference went through - `count`, `real`, or null when it has not
+    /// been settled yet (migration 055). The page needs this: a settled wallet must not show an
+    /// empty Counted box, because an empty box invites the same shortfall to be settled twice.
+    /// </summary>
+    public string? SettledKind { get; set; }
+
+    /// <summary>True when this wallet's half of the shift already has a decision on it.</summary>
+    public bool IsSettled => !string.IsNullOrWhiteSpace(SettledKind);
+
     /// <summary>counted - moved. Positive = more money than the book says, negative = short.</summary>
     public long? DifferencePaisa => CountedPaisa is null ? null : CountedPaisa - MovedPaisa;
 
@@ -112,6 +122,13 @@ public sealed class ShiftDifferenceSettlement
 
     /// <summary>cash | online - the two halves are counted separately and never share a limit.</summary>
     public string Side { get; set; } = "cash";
+
+    /// <summary>
+    /// WHICH WALLET, for an online settlement (migration 055). Empty for cash - the drawer is one
+    /// drawer. Without this word, "online: real, -300" cannot be read back: Easypaisa can be short
+    /// while JazzCash is exact, and the two answers must never blur into one.
+    /// </summary>
+    public string Tag { get; set; } = string.Empty;
 
     /// <summary>count | real.</summary>
     public string Kind { get; set; } = "count";
@@ -182,6 +199,14 @@ public sealed class ShiftMoney
 
     /// <summary>The drawer's own reconciliation limit in paisa (owner settles freely; others within it).</summary>
     public long CashLimitPaisa { get; set; }
+
+    /// <summary>
+    /// What real cash settlements have already put back into (or taken out of) this shift's figure
+    /// (migration 055). A shortfall is negative, an overage positive, and a counting mistake is
+    /// zero - because a counting mistake moves nothing at all. The page shows the drawer's answer as
+    /// `ExpectedPaisa + CashSettledPaisa`, which is what Close compares the count against.
+    /// </summary>
+    public long CashSettledPaisa { get; set; }
 
     /// <summary>What the drawer should hold: float + everything in - everything out.</summary>
     public long ExpectedPaisa { get; set; }

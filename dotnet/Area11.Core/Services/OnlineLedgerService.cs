@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -421,17 +421,41 @@ WHERE tag = @tag;", new { tag = cleanTag });
         // The window alone cannot fix that either: an opening row is written at whatever second the
         // counter first touches the wallet, and if that is the same second the shift opened, `>=`
         // swallows it. The direction is the only reliable statement that the money was already there.
+        // The `settlement` rows are skipped for the same reason an `opening` row is: they are the
+        // answer to the count, not a fact of the drawer's hours. A shift settles Easypaisa as -300
+        // and writes the -300 into the wallet; if the next read of the same shift counted that row
+        // as movement, the book would say -600 and the settled count would look wrong again the
+        // moment the page refreshed.
         var sql = @"
 SELECT IFNULL(SUM(CASE
          WHEN direction IN ('in', 'transfer_in') THEN amount_paisa
          WHEN direction IN ('out', 'transfer_out', 'fee') THEN -amount_paisa
          ELSE 0 END), 0)
 FROM online_entries
-WHERE tag = @tag AND date " + (strict ? ">" : ">=") + " @from AND date <= @to;";
+WHERE tag = @tag AND IFNULL(cause, '') <> 'settlement'
+  AND date " + (strict ? ">" : ">=") + " @from AND date <= @to;";
 
         var value = _db.Scalar(connection, sql, new { tag = cleanTag, from, to });
 
         return Convert.ToInt64(value ?? 0L, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Does this shop use this wallet at all? A settle that named a wallet with no row would be a
+    /// decision about money that was never there - and the row it wrote would move a balance from
+    /// zero to minus, which is the one thing this book never does.
+    /// </summary>
+    public bool TagExists(SqliteConnection connection, string? tag)
+    {
+        var cleanTag = (tag ?? string.Empty).Trim().ToLowerInvariant();
+        if (cleanTag.Length == 0)
+        {
+            return false;
+        }
+
+        return 1 == Convert.ToInt64(_db.Scalar(connection,
+            "SELECT COUNT(*) FROM online_entries WHERE tag = @tag;", new { tag = cleanTag }) ?? 0L,
+            CultureInfo.InvariantCulture);
     }
 
     /// <summary>Every tag that has a row, with its balance - the close-shift "Easypaisa: X, Jazz: Y" list.</summary>

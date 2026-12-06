@@ -197,33 +197,60 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
     /// the screen, so a wrong number on the page cannot rewrite the day.
     /// </summary>
     /// <summary>
-    /// Part 6b (owner, points 8, 20 and 21): settling a money difference, on ONE half at a time.
+    /// Part 6b (owner, points 8, 20 and 21): settling a money difference, on ONE half - and on ONE
+    /// wallet - at a time.
     ///
     /// **The owner's two doors, in his own words.** A counting mistake changes no money and has no
     /// limit: it is a written note in `shift_notes` and the balance is left exactly as it was. A
     /// REAL difference (a bank charge, a loss) changes the balance, and only up to the limit that
     /// belongs to that half - the cash limit for the drawer, the online limit for a wallet. The two
     /// halves never borrow each other's limit, because the owner ruled that cash and online are
-    /// counted separately.
+    /// counted separately. Within the online half, each WALLET is its own answer too (migration 055
+    /// stores which one), so Easypaisa being short can never be paid for by JazzCash being exact.
+    ///
+    /// **What "the money moves" means, and what it does not.**
+    ///   * online, real: a `settlement` row goes into the wallet's own ledger for the difference, so
+    ///     the wallet's balance follows the decision (051's own promise: "Part 6 reads it and writes
+    ///     the shift's balance"). That row is marked with this shift's id, so the next read of the
+    ///     shift does NOT count it as a movement of the drawer's hours - the count already said what
+    ///     the counter held, and adding the decision on top would subtract the same rupees twice.
+    ///   * cash, real: the drawer has no ledger, so the applied figure is stored on the shift
+    ///     (`shifts.cash_settled_paisa`, migration 055) and the drawer's expected figure becomes
+    ///     `expected + settled`. That is what the close compares the count against, so a settled
+    ///     shortfall reads as settled instead of as an open question.
+    ///   * either side, counting mistake: NOTHING moves, anywhere. The row and the note are the
+    ///     whole of it.
+    ///
+    /// **The book is the only witness, so the book is what is settled.** `expectedPaisa` is NOT a
+    /// parameter: the caller says which half (and which wallet) and what the counter counted, and
+    /// the expected figure is read here, inside the transaction, from the same queries the page
+    /// uses. A page that showed a stale figure, or a caller that typed a comfortable one, cannot
+    /// therefore settle a difference that the book never had.
     ///
     /// **Who may settle freely.** The owner, without a limit. Everyone else within it - and zero
     /// means nothing at all, so a missing setting can never read as permission.
     ///
     /// **What is never touched.** No past bill, no past shift and no printed slip is edited. The
     /// settle is a NEW witness line (`shift_difference_settlements`), and the black box keeps both
-    /// the old and the new value - the amount follows the row, never the other way round.
+    /// the old and the new value.
     ///
     /// The permission is `payments.reconcile`, checked fresh inside the transaction so a ticket
     /// taken away a second ago cannot still settle money.
     /// </summary>
+    /// <param name="tag">
+    /// The wallet being settled, for `side = "online"`; ignored for cash (the drawer is one drawer).
+    /// A wallet that has no row in the ledger is refused, because naming a wallet with no money in
+    /// it settles nothing.
+    /// </param>
     public ServiceResult<ShiftDifferenceSettlement> Settle(
-        User? user, string side, string kind, long expectedPaisa, long countedPaisa, string? reason,
-        string stage = "closing")
+        User? user, string side, string kind, long countedPaisa, string? reason,
+        string stage = "closing", string? tag = null)
     {
         var cleanSide = (side ?? string.Empty).Trim().ToLowerInvariant();
         var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
         var cleanStage = (stage ?? string.Empty).Trim().ToLowerInvariant();
         var cleanReason = (reason ?? string.Empty).Trim();
+        var cleanTag = (tag ?? string.Empty).Trim().ToLowerInvariant();
 
         if (cleanSide is not ("cash" or "online"))
         {
@@ -250,7 +277,19 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                 "Write the reason - even three letters. A difference with no reason is money nobody can account for.");
         }
 
-        var difference = countedPaisa - expectedPaisa;
+        // An online difference must name its wallet before anything is read: "online" alone is two
+        // answers pretending to be one, and the whole point of Part 6b is that they are counted apart.
+        if (cleanSide == "online" && cleanTag.Length == 0)
+        {
+            return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                "Say which wallet - Easypaisa, JazzCash or another one. Each wallet is counted on its own.");
+        }
+
+        // The drawer is one drawer: a tag on a cash settle is a misunderstanding, not a detail.
+        if (cleanSide == "cash")
+        {
+            cleanTag = string.Empty;
+        }
 
         try
         {
@@ -269,6 +308,50 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                     return ServiceResult<ShiftDifferenceSettlement>.Fail(
                         "Settling a money difference needs the 'payments.reconcile' permission. Ask the owner for it.");
                 }
+
+                var book = new OnlineLedgerService(_db, _audit, _log);
+                var now = Clock.Now();
+
+                // ---- THE EXPECTED FIGURE, read from the book, in this transaction ----
+                //
+                // Not from the caller, and not from the page that drew the screen: a decision is only
+                // as honest as the figure it was made against. The same queries the page uses are
+                // used here (FillDrawer and MovementPaisa), so the two can never disagree about what
+                // the shift owes.
+                var window = shift.OpenedAt;
+                var expected = 0L;
+
+                if (cleanSide == "cash")
+                {
+                    // `expected` comes from the same FillDrawer the page draws with, already carrying
+                    // any real cash settlement this shift has had.
+                    expected = ReadDrawerExpected(connection, shift, window, now);
+                }
+                else
+                {
+                    // A wallet with no ledger row at all is not a wallet this shop uses - naming it
+                    // would create a settlement for money that was never there.
+                    if (book.TagExists(connection, cleanTag) is false)
+                    {
+                        return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                            "There is no " + cleanTag + " wallet in the book, so there is nothing to settle on it.");
+                    }
+
+                    var countFirstSecond = shift.OpenedFromShiftId is null;
+                    expected = book.MovementPaisa(connection, cleanTag, window, now, countFirstSecond);
+
+                    // A wallet already settled this shift must not be settled twice: the first
+                    // decision is the record, and a second one would move the same rupees again.
+                    var already = SettledOn(connection, shift.Id, cleanSide, cleanTag);
+                    if (already is not null)
+                    {
+                        return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                            "The " + cleanTag + " half of this shift was already settled ("
+                            + already.KindLabel + "). Settle it once - recount first if the decision changed.");
+                    }
+                }
+
+                var difference = countedPaisa - expected;
 
                 // The limit is read HERE, inside the transaction, from the row that decides it - a
                 // page that showed 500 must never be able to settle 5,000 because Settings changed
@@ -296,15 +379,32 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                     }
                 }
 
-                // A counting mistake moves NOTHING by design: it exists so the shop can say "the money
-                // was there after all" without inventing a balance change. Zero difference is allowed
-                // here and only here - and it must be written down, or the recount leaves no trace.
-                var at = Clock.Now();
+                // Zero is a real answer - the money was there after all - and it belongs to the
+                // COUNTING door only: "a real difference of zero" is not a decision, it is a mistake
+                // about which button was pressed.
+                if (cleanKind == "real" && difference == 0)
+                {
+                    return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                        "The count matches the book exactly, so there is no real difference to settle. "
+                        + "If you meant to write down a recount, record it as a counting mistake.");
+                }
+
+                // A counting mistake says "the money was there after all" - so it may only ever ADD
+                // to what the drawer holds. A negative count under the counting door would write a
+                // shortfall into a note that moves nothing, and the shift would read as settled while
+                // the rupees are still missing. That is the one lie this door must not tell.
+                if (cleanKind == "count" && difference < 0)
+                {
+                    return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                        "The count is less than the book says by " + Money.Format(-difference)
+                        + ". A counting mistake can only say the money WAS there; money that is missing is "
+                        + "a real difference. Choose that door, or recount.");
+                }
 
                 _db.Execute(connection, @"
-INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, tag, expected_paisa, counted_paisa,
     difference_paisa, limit_paisa, reason, user_id, user_name, created_at)
-VALUES(@shiftId, @stage, @side, @kind, @expected, @counted, @difference, @limit, @reason,
+VALUES(@shiftId, @stage, @side, @kind, @tag, @expected, @counted, @difference, @limit, @reason,
     @userId, @userName, @at);",
                     new
                     {
@@ -312,14 +412,15 @@ VALUES(@shiftId, @stage, @side, @kind, @expected, @counted, @difference, @limit,
                         stage = cleanStage,
                         side = cleanSide,
                         kind = cleanKind,
-                        expected = expectedPaisa,
+                        tag = cleanTag,
+                        expected,
                         counted = countedPaisa,
                         difference,
                         limit,
                         reason = cleanReason,
                         userId = reader.Id,
                         userName = reader.Name,
-                        at
+                        at = now
                     });
 
                 var settlementId = (int)_db.NextId(connection);
@@ -336,19 +437,63 @@ VALUES(@shiftId, 'online', @expected, @counted, @note, @userId, @userName, @at);
                         new
                         {
                             shiftId = shift.Id,
-                            expected = expectedPaisa,
+                            expected,
                             counted = countedPaisa,
-                            note = cleanSide + ": " + cleanReason,
+                            note = (cleanTag.Length == 0 ? cleanSide : cleanTag) + ": " + cleanReason,
                             userId = reader.Id,
                             userName = reader.Name,
-                            at
+                            at = now
                         });
+                }
+
+                // ---- THE MONEY, when the decision says it moved ----
+                var movedPaisa = 0L;
+
+                if (cleanKind == "real" && difference != 0)
+                {
+                    movedPaisa = difference;
+
+                    if (cleanSide == "online")
+                    {
+                        // The wallet's own ledger carries the decision. It is written with THIS shift's
+                        // id and the `settlement` cause, so `MovementPaisa` (which asks what the
+                        // drawer's hours changed) skips it: the count already recorded what was there,
+                        // and counting the decision too would take the same rupees twice.
+                        var written = book.Write(connection, reader, new OnlineLedgerService.Line
+                        {
+                            Tag = cleanTag,
+                            Direction = difference < 0 ? "out" : "in",
+                            AmountPaisa = Math.Abs(difference),
+                            Cause = "settlement",
+                            ShiftId = shift.Id,
+                            Note = "Shift difference settled: " + cleanReason
+                        });
+
+                        if (!written.Ok)
+                        {
+                            return ServiceResult<ShiftDifferenceSettlement>.Fail(written.Error!);
+                        }
+                    }
+                    else
+                    {
+                        // The drawer has no ledger. The adjustment lives on the shift, and the close
+                        // reads it: the money the count proved is the money the shift now expects.
+                        _db.Execute(connection,
+                            "UPDATE shifts SET cash_settled_paisa = cash_settled_paisa + @by WHERE id = @id;",
+                            new { by = difference, id = shift.Id });
+                    }
                 }
 
                 _audit.Record(connection, reader, Modules.Cash, "shift_difference_settle",
                     "shift_difference_settlements", settlementId.ToString(CultureInfo.InvariantCulture),
                     oldValue: string.Empty,
-                    newValue: cleanSide + " " + cleanKind + " " + Money.Format(difference)
+                    newValue: cleanSide + (cleanTag.Length == 0 ? string.Empty : " " + cleanTag) + " "
+                              + cleanKind + " " + Money.Format(difference)
+                              + (cleanKind == "real"
+                                  ? " (book " + Money.Format(expected) + ", counted " + Money.Format(countedPaisa)
+                                    + (movedPaisa == 0 ? string.Empty : ", applied " + Money.Format(movedPaisa))
+                                    + ")"
+                                  : " (nothing moved)")
                               + " (limit " + (settlingFreely ? "owner" : Money.Format(limit)) + ")",
                     details: cleanReason);
 
@@ -359,13 +504,14 @@ VALUES(@shiftId, 'online', @expected, @counted, @note, @userId, @userName, @at);
                     Stage = cleanStage,
                     Side = cleanSide,
                     Kind = cleanKind,
-                    ExpectedPaisa = expectedPaisa,
+                    Tag = cleanTag,
+                    ExpectedPaisa = expected,
                     CountedPaisa = countedPaisa,
                     DifferencePaisa = difference,
                     LimitPaisa = limit,
                     Reason = cleanReason,
                     UserName = reader.Name,
-                    CreatedAt = at
+                    CreatedAt = now
                 };
 
                 return ServiceResult<ShiftDifferenceSettlement>.Success(saved);
@@ -379,6 +525,64 @@ VALUES(@shiftId, 'online', @expected, @counted, @note, @userId, @userName, @at);
                 "The difference could not be settled. Nothing was written - refresh and check the shift before trying again.");
         }
     }
+
+    /// <summary>
+    /// The real cash settlements already applied to one shift (migration 055), as one number: a
+    /// shortfall is negative, an overage positive, and no settlement is zero. Read in one place so
+    /// the page, the settle and the close cannot each invent their own sum.
+    /// </summary>
+    private long CashSettledPaisa(Microsoft.Data.Sqlite.SqliteConnection connection, int shiftId)
+    {
+        if (shiftId <= 0)
+        {
+            return 0;
+        }
+
+        var value = _db.Scalar(connection,
+            "SELECT IFNULL(cash_settled_paisa, 0) FROM shifts WHERE id = @id;", new { id = shiftId });
+
+        return Convert.ToInt64(value ?? 0L, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The drawer's figures over a window, without writing them onto a shift object - the settle needs
+    /// the expected figure and the already-settled adjustment in one read, inside its transaction.
+    /// </summary>
+    private long ReadDrawerExpected(
+        Microsoft.Data.Sqlite.SqliteConnection connection, ShiftMoney shift, string from, string to)
+    {
+        var copy = new ShiftMoney
+        {
+            Id = shift.Id,
+            OpeningFloatPaisa = shift.OpeningFloatPaisa,
+            OpenedFromShiftId = shift.OpenedFromShiftId,
+            OpenedAt = shift.OpenedAt
+        };
+
+        FillDrawer(connection, copy, from, to);
+
+        // FillDrawer has already folded the settled cash adjustment into ExpectedPaisa, so the
+        // figure returned here is the same one the page shows and the close compares against.
+        return copy.ExpectedPaisa;
+    }
+
+    /// <summary>
+    /// The settlement already made on one half of one shift, or null. Migration 055 added the `tag`
+    /// column, so this can tell "Easypaisa was settled" from "JazzCash was settled" - a distinction
+    /// the first version could not make, and the owner's rule that each wallet is counted on its own
+    /// makes it necessary.
+    /// </summary>
+    private ShiftDifferenceSettlement? SettledOn(
+        Microsoft.Data.Sqlite.SqliteConnection connection, int shiftId, string side, string tag) =>
+        _db.QuerySingle<ShiftDifferenceSettlement>(connection, @"
+SELECT s.id AS id, s.shift_id AS shiftId, s.stage AS stage, s.side AS side, s.kind AS kind,
+       IFNULL(s.tag, '') AS tag, s.expected_paisa AS expectedPaisa, s.counted_paisa AS countedPaisa,
+       s.difference_paisa AS differencePaisa, s.limit_paisa AS limitPaisa, s.reason AS reason,
+       IFNULL(s.user_name, '') AS userName, s.created_at AS createdAt
+FROM shift_difference_settlements s
+WHERE s.shift_id = @shiftId AND s.side = @side AND IFNULL(s.tag, '') = @tag
+ORDER BY s.id DESC
+LIMIT 1;", new { shiftId, side, tag });
 
     public ServiceResult<ShiftMoney> Close(User user, long actualPaisa, string? note)
     {
@@ -1651,6 +1855,14 @@ SELECT
                               + shift.SupplierCashInPaisa - shift.CashRefundsPaisa - shift.SupplierCashOutPaisa
                               - shift.ExpensesPaisa - shift.DrawingsPaisa;
 
+        // Part 6b, and 051's own promise ("Part 6 reads it and writes the shift's balance"): a real
+        // cash difference already settled is part of what the drawer now expects. The adjustment is
+        // read here rather than passed in, because every one of the fourteen callers asks the same
+        // question - "what should this drawer hold?" - and the answer must not depend on which one
+        // asked. A counting mistake is zero by construction, so it changes nothing here.
+        shift.CashSettledPaisa = CashSettledPaisa(connection, shift.Id);
+        shift.ExpectedPaisa += shift.CashSettledPaisa;
+
         FillWallets(connection, shift, from, to);
     }
 
@@ -1672,19 +1884,55 @@ SELECT
         var onlineLimit = LimitPaisa("reconcile.onlineLimit");
         var countFirstSecond = shift.OpenedFromShiftId is null;
 
+        // What each wallet was ALREADY settled as this shift. The settle skips `settlement` rows when
+        // it reads movement, so this is where the decision is re-attached for the page - otherwise a
+        // settled wallet would look unsettled the moment the screen refreshed, and the same shortfall
+        // could be settled twice.
+        var settled = _db.Query<SettledTagRow>(connection, @"
+SELECT IFNULL(tag, '') AS Tag, kind AS Kind, expected_paisa AS ExpectedPaisa, counted_paisa AS CountedPaisa,
+       difference_paisa AS DifferencePaisa
+FROM shift_difference_settlements
+WHERE shift_id = @shiftId AND side = 'online' AND IFNULL(tag, '') <> ''
+ORDER BY id DESC;", new { shiftId = shift.Id });
+
         shift.Wallets = book.Balances(connection)
-            .Select(wallet => new ShiftWallet
+            .Select(wallet =>
             {
-                Tag = wallet.Tag,
-                MovedPaisa = book.MovementPaisa(connection, wallet.Tag, from, to, countFirstSecond),
-                BalancePaisa = wallet.BalancePaisa,
-                LimitPaisa = onlineLimit
+                var answer = settled.FirstOrDefault(row => row.Tag == wallet.Tag);
+
+                return new ShiftWallet
+                {
+                    Tag = wallet.Tag,
+                    MovedPaisa = book.MovementPaisa(connection, wallet.Tag, from, to, countFirstSecond),
+                    BalancePaisa = wallet.BalancePaisa,
+                    LimitPaisa = onlineLimit,
+
+                    // A settled wallet keeps the number the counter counted, and says which door it
+                    // went through - so the page can say "settled as a counting mistake" instead of
+                    // showing an empty Counted box that invites a second settle.
+                    CountedPaisa = answer?.CountedPaisa,
+                    SettledKind = answer?.Kind
+                };
             })
             .ToList();
 
         // The drawer's own limit travels on the shift, so one page can show both halves without
         // asking Settings twice and getting two answers if it changed in between.
         shift.CashLimitPaisa = cashLimit;
+    }
+
+    /// <summary>One row of the wallet-settled answers, read for the page (not a public model).</summary>
+    private sealed class SettledTagRow
+    {
+        public string Tag { get; set; } = string.Empty;
+
+        public string Kind { get; set; } = string.Empty;
+
+        public long ExpectedPaisa { get; set; }
+
+        public long CountedPaisa { get; set; }
+
+        public long DifferencePaisa { get; set; }
     }
 
     /// <summary>
