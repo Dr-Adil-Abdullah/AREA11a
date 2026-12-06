@@ -148,9 +148,16 @@ public sealed class LedgerOutcomeFaultTests
         // payment here carries the wallet the counter now asks for. The supplier side is untouched.
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            var paid = method == "online" && !supplier
-                ? f.Collections.Collect(TestData.Owner, f.Customer, 10000, "online", "Synthetic outcome",
-                    tag: OnlineLedgerService.Easypaisa)
+            // Part 5 wrote the wallet name into BOTH doors: a customer's online collection and a
+            // supplier's online payment are wallet movements now, and neither can be written without
+            // naming the wallet. My first version named it only for the customer and CI caught the
+            // supplier half the moment I fixed that service.
+            var paid = method == "online"
+                ? (supplier
+                    ? f.Payments.Pay(TestData.Owner, f.Supplier, 10000, "online", "Synthetic outcome",
+                        tag: OnlineLedgerService.Easypaisa)
+                    : f.Collections.Collect(TestData.Owner, f.Customer, 10000, "online", "Synthetic outcome",
+                        tag: OnlineLedgerService.Easypaisa))
                 : f.Post(supplier, 10000, method);
 
             Assert.True(paid.Ok, paid.Error);
