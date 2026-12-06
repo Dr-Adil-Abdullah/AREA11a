@@ -226,9 +226,13 @@ public sealed class SupplierAccountingAccessTests
         // Part 5 reversed the payment half of this: 1001 against 1000 is now ALLOWED (an advance,
         // spec 9.1.3), so the atomicity proof is kept on the return alone and the payment's own
         // atomicity is proved below by the audit fault. The goods overrun is still refused.
-        Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok);
+        Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok, "the advance payment must be accepted");
         Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
-        Execute(t, "UPDATE suppliers SET balance_paisa=1000 WHERE id=" + supplier);
+
+        // Put the fixture back where the rest of the test expects it: 1000 owed, and the opening that
+        // the supplier page counts is reset with it (a page that reads opening would otherwise see the
+        // advance as a mismatch - which is exactly what my first version did).
+        Execute(t, "UPDATE suppliers SET opening_balance_paisa=1000, balance_paisa=1000 WHERE id=" + supplier);
         Assert.False(s.Return(u, Input(supplier, p, b, 4)).Ok);
         // One payment row exists now - the advance just written above. The count is asserted against
         // that ONE row, not zero, so the atomicity of the RETURN is still proved exactly.

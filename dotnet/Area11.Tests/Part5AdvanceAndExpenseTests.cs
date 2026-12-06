@@ -33,7 +33,12 @@ public sealed class Part5AdvanceAndExpenseTests
         var id = TestData.AddCustomer(test);
 
         using var connection = test.Database.Open();
-        test.Database.Execute(connection, "UPDATE customers SET balance_paisa = @p WHERE id = @id;",
+
+        // BOTH columns: the page counts the opening as the khata's start, and the stored balance is
+        // what the running total must equal. Setting only balance_paisa made "BooksMatch" red in my
+        // first version - the page said 0 opening, the row said 100000, and the difference was real.
+        test.Database.Execute(connection,
+            "UPDATE customers SET opening_balance_paisa = @p, balance_paisa = @p WHERE id = @id;",
             new { p = paisAs, id });
 
         return id;
