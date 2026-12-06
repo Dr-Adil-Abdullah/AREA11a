@@ -337,20 +337,29 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
                 var stamp = Clock.Now();
                 var cleanNote = string.IsNullOrWhiteSpace(note) ? "Khata collection" : note!.Trim();
 
-                _db.Execute(connection, @"
+                // ONE receipt, written once. Cash and card write the `payments` row here; an ONLINE
+                // collection does not, because the online book writes that same row itself as its
+                // mirror (online_entry_id points back at it). Writing both was my first version, and it
+                // counted every online collection twice - CI caught it as a "books match" failure on
+                // the customer page, which is exactly what a doubled receipt looks like.
+                var paymentId = 0;
+                if (cleanMethod != "online")
+                {
+                    _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, customer_id, user_id, note)
 VALUES(@at, @method, @amount, @customerId, @userId, @note);",
-                    new
-                    {
-                        at = stamp,
-                        method = cleanMethod,
-                        amount = amountPaisa,
-                        customerId,
-                        userId = reader.Id,
-                        note = cleanNote
-                    });
+                        new
+                        {
+                            at = stamp,
+                            method = cleanMethod,
+                            amount = amountPaisa,
+                            customerId,
+                            userId = reader.Id,
+                            note = cleanNote
+                        });
 
-                var paymentId = (int)_db.NextId(connection);
+                    paymentId = (int)_db.NextId(connection);
+                }
 
                 if (cleanMethod == "online")
                 {
@@ -372,6 +381,11 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                             "The collection could not be written to the online book. " + arrived.Error
                             + " Nothing was received.");
                     }
+
+                    // The mirror row the online book just wrote IS this collection's receipt.
+                    paymentId = arrived.Value!.PaymentId
+                        ?? throw new ValidationException(
+                            "The collection was written to the online book but its receipt row was not created. Nothing was received.");
                 }
 
                 var newBalance = customer.BalancePaisa - amountPaisa;

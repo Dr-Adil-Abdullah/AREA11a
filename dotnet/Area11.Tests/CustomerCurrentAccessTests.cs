@@ -118,7 +118,14 @@ public sealed class CustomerCurrentAccessTests
     public void EveryExistingCollectionMethodStillWorks()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var ledger = TestData.Ledger(t);
-        foreach (var method in CustomerLedgerService.CollectionMethods) Assert.True(ledger.Collect(u, c, 10000, method, null).Ok);
+        // Part 5: every method still works - and the online one now names its wallet, because an online
+        // collection is written in the online book as well. Cash and card keep the old call shape.
+        foreach (var method in CustomerLedgerService.CollectionMethods)
+        {
+            var wallet = method == "online" ? OnlineLedgerService.Easypaisa : null;
+            var collected = ledger.Collect(u, c, 10000, method, null, tag: wallet);
+            Assert.True(collected.Ok, collected.Error);
+        }
         Assert.Equal(70000L, ledger.Page(u, c).Value!.ExpectedPaisa); Assert.True(ledger.Page(u, c).Value!.BooksMatch);
     }
 
