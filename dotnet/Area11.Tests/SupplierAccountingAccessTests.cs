@@ -229,23 +229,25 @@ public sealed class SupplierAccountingAccessTests
         Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok, "the advance payment must be accepted");
         Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
 
-        // Put the fixture back where the rest of the test expects it: 1000 owed, and the opening that
-        // the supplier page counts is reset with it (a page that reads opening would otherwise see the
-        // advance as a mismatch - which is exactly what my first version did).
+        // Put the ledger back where the rest of the test expects it. Setting the two columns is NOT
+        // enough: the page counts the 1001 payment row too, so opening 1000 + one credit of 1001 can
+        // never equal a stored 1000. The row itself has to go - the advance was proved above, and what
+        // follows is about a RETURN overshooting, not about that payment.
+        Execute(t, "DELETE FROM payments WHERE supplier_id=" + supplier + ";");
         Execute(t, "UPDATE suppliers SET opening_balance_paisa=1000, balance_paisa=1000 WHERE id=" + supplier);
         Assert.False(s.Return(u, Input(supplier, p, b, 4)).Ok);
-        // One payment row exists now - the advance just written above. The count is asserted against
-        // that ONE row, not zero, so the atomicity of the RETURN is still proved exactly.
-        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
+        // The ledger is back to its starting shape - the advance row was removed above with the reason -
+        // so a refused return leaves zero rows of both kinds, which is exactly the old atomicity proof.
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b)); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
         Execute(t, "CREATE TRIGGER synthetic_supplier_audit_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'sensitive-synthetic-audit-fault'); END;");
         var returned = s.Return(u, Input(supplier, p, b));
         Assert.False(returned.Ok);
         Assert.DoesNotContain("sensitive-synthetic", returned.Error!);
-        // The failed return wrote nothing, so the count is still the ONE advance row from the payment
-        // above - not zero. The payment's own atomicity is proved in its own test below, because a
-        // payment that legitimately succeeded first must not be counted against a return's failure.
-        Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;"));
+        // The failed return wrote nothing either time. A payment must NOT share this test: one that
+        // legitimately succeeds (the advance above) and one that must fail cannot prove a row count
+        // together - that is why the failed payment has its own test below.
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b));
         Assert.Equal(1000L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
         Execute(t, "DROP TRIGGER synthetic_supplier_audit_fault;");
