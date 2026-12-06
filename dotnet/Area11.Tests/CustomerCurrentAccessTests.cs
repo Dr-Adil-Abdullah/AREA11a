@@ -190,7 +190,14 @@ public sealed class CustomerCurrentAccessTests
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
         Assert.False(ledger.Collect(TestData.Owner, int.MaxValue, 100, "cash", null).Ok);
         Execute(t, "UPDATE customers SET active=0 WHERE id=" + c); Assert.False(ledger.Collect(TestData.Owner, c, 100, "cash", null).Ok);
-        Execute(t, "UPDATE customers SET active=1,balance_paisa=0 WHERE id=" + c); Assert.False(ledger.Collect(TestData.Owner, c, 100, "cash", null).Ok);
+        // Part 5 (owner, 2026-12-06): a SETTLED customer is no longer refused - the money is kept as
+        // his advance. The test's first two refusals (missing, inactive) are untouched, and the settled
+        // case asserts the new truth instead of deleting the line.
+        Execute(t, "UPDATE customers SET active=1,balance_paisa=0 WHERE id=" + c);
+        var settled = ledger.Collect(TestData.Owner, c, 100, "cash", null);
+        Assert.True(settled.Ok, settled.Error);
+        Assert.Equal(-100L, settled.Value!.NewBalancePaisa);
+        Assert.NotNull(settled.Value.AdvanceNote);
     }
 
     [Fact]

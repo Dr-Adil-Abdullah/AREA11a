@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -246,7 +246,12 @@ public sealed class OperationIdentityCashRoutesTests
             Assert.True(sales.Create(TestData.Cart(product, 1, "credit", customerId: customerId), owner).Ok);
 
             var ledger = Ledger(test, identity);
-            var refused = ledger.Collect(owner, customerId, 90000, "cash", null, "op-collection-fix-1");
+
+            // Part 5 (owner, 2026-12-06): a collection ABOVE the balance is no longer a refusal - it is
+            // the customer's advance. What this test proves is the IDENTITY dance (refused -> marked
+            // failed -> corrected retry -> committed), and that promise must not be lost with the old
+            // rule, so the refusal is one that Part 5 did NOT open: a method that does not exist.
+            var refused = ledger.Collect(owner, customerId, 90000, "credit", null, "op-collection-fix-1");
 
             Assert.False(refused.Ok);
             Assert.Equal("failed", Row(test, "op-collection-fix-1").Status);
@@ -298,7 +303,11 @@ public sealed class OperationIdentityCashRoutesTests
             var supplierId = TestData.AddSupplier(test, openingPaisa: 50000);
 
             var ledger = SupplierLedger(test, identity);
-            var refused = ledger.Pay(owner, supplierId, 90000, "cash", null, "op-payment-fix-1");
+
+            // Same reason as the collection above: paying above the payable is now the supplier's
+            // advance (spec 9.1.3), so the definite refusal used here is the unknown method - the
+            // identity promise stays proved and the owner's new rule is not contradicted.
+            var refused = ledger.Pay(owner, supplierId, 90000, "credit", null, "op-payment-fix-1");
 
             Assert.False(refused.Ok);
             Assert.Equal("failed", Row(test, "op-payment-fix-1").Status);
