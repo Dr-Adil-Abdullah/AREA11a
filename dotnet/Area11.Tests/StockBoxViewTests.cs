@@ -114,7 +114,11 @@ VALUES(801, @id, 'B-1', '2027-06-30', 120, 1800, 1);", new { id = medicineId });
         // flag and the figure must always agree, in both directions.
         Assert.True(batch.CostKnown);
         Assert.Equal(1800L, batch.CostPaisa);
-        Assert.Equal("Rs 21,600", batch.ValueLabel);
+
+        // 120 tablets at 18 a tablet = 2,160. (1,800 is the COST OF THE PACK; the stored per-unit
+        // figure is 18, and the value of a shelf is quantity x that per-unit figure - the price of
+        // a strip is not the price of a tablet, and this test guessed the wrong one first.)
+        Assert.Equal("Rs 2,160", batch.ValueLabel);
 
         // A shelf nobody can read a cost for says "hidden", never Rs 0 - a zero would be read as a
         // free medicine and then quoted to a customer.
