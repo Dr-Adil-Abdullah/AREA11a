@@ -290,6 +290,13 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
         }
 
         var canonicalNote = (note ?? string.Empty).Trim();
+
+        // Part 5, one door: an ONLINE supplier payment leaves a wallet, so it is written in the online
+        // book too. The name is read here because the identity needs it; the refusal itself stays
+        // INSIDE the transaction (so the attempt is marked failed) rather than in the pre-flight,
+        // where the gate's P42 contract allows exactly two definite refusals.
+        var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         if (useIdentity)
         {
@@ -319,10 +326,6 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
             return _db.Tx(connection =>
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
-
-                // Part 5, one door: an ONLINE supplier payment leaves a wallet, so it is written in the
-                // online book too. No wallet means no line, and a payment nobody can find is refused.
-                var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
 
                 if (cleanMethod == "online" && wallet.Length == 0)
                 {
