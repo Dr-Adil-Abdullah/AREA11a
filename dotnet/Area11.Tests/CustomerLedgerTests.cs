@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
@@ -101,8 +101,12 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
         Assert.Equal("collection", page.Value!.Lines[1].Kind);
     }
 
+    // Part 5 (owner, 2026-12-06) REVERSED this rule on purpose: a customer may pay more than the
+    // udhaar, and the extra is his own money with us. The old name claimed "is refused" - a name that
+    // lies is worse than no name, so it says what actually happens now, and the numbers are the same
+    // kind of proof as before: one payment row, and a balance that is the history.
     [Fact]
-    public void MoreMoneyThanTheUdhaar_IsRefused_AndNothingChanges()
+    public void MoreMoneyThanTheUdhaar_IsKeptAsAnAdvance_AndTheBalanceSaysSo()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
@@ -112,23 +116,33 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
 
         var collected = Ledger(test).Collect(TestData.Owner, customer, 50000, "cash", null);
 
-        Assert.False(collected.Ok);
-        Assert.Contains("owes", collected.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(30000L, StoredBalance(test, customer));
-        Assert.Equal(0, PaymentRows(test, customer));
+        Assert.True(collected.Ok, collected.Error);
+
+        // 30000 - 50000 = -20000: the customer is 200 rupees in credit, and the result says it in words.
+        Assert.Equal(-20000L, collected.Value!.NewBalancePaisa);
+        Assert.NotNull(collected.Value.AdvanceNote);
+        Assert.Contains("advance", collected.Value.AdvanceNote!);
+        Assert.Equal(-20000L, StoredBalance(test, customer));
+        Assert.Equal(1, PaymentRows(test, customer));
+        Assert.True(Ledger(test).Page(TestData.Owner, customer).Value!.BooksMatch);
     }
 
+    // Same reversal, and the owner said it plainly: "the customer's money may be kept". A clear
+    // account is exactly the case where a kept payment is an advance - so the refusal became the
+    // rule, and the row proves the money was really taken in rather than written off.
     [Fact]
-    public void MoneyOnAClearAccount_IsRefused()
+    public void MoneyOnAClearAccount_IsKeptAsAnAdvance()
     {
         using var test = new TestDatabase();
         var customer = TestData.AddCustomer(test);
 
         var collected = Ledger(test).Collect(TestData.Owner, customer, 10000, "cash", null);
 
-        Assert.False(collected.Ok);
-        Assert.Contains("clear", collected.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, PaymentRows(test, customer));
+        Assert.True(collected.Ok, collected.Error);
+        Assert.Equal(-10000L, collected.Value!.NewBalancePaisa);
+        Assert.NotNull(collected.Value.AdvanceNote);
+        Assert.Equal(-10000L, StoredBalance(test, customer));
+        Assert.Equal(1, PaymentRows(test, customer));
     }
 
     [Fact]

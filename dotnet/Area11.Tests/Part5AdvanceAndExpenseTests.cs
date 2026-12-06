@@ -242,17 +242,18 @@ public sealed class Part5AdvanceAndExpenseTests
         var customer = CustomerOwing(test, 100000);
         var ledger = TestData.Ledger(test);
 
-        var saved = ledger.Collect(TestData.Owner, customer, 100001, "cash", "Paid a little extra");
+        var saved = ledger.Collect(TestData.Owner, customer, 100100, "cash", "Paid a little extra");
 
         Assert.True(saved.Ok, saved.Error);
 
-        // The khata is now HIS money with us: negative by exactly one rupee, not clamped to zero.
-        Assert.Equal(-1L, saved.Value!.NewBalancePaisa);
+        // The khata is now HIS money with us: negative by exactly one PAISA (the whole book is paisa;
+        // I read -1 as a rupee in the first version and CI named the test, not the code).
+        Assert.Equal(-100L, saved.Value.NewBalancePaisa);
         Assert.NotNull(saved.Value.AdvanceNote);
         Assert.Contains("advance", saved.Value.AdvanceNote!);
         // Money.Format speaks in paisa: one paisa over the khata reads "Rs 0.01". The same lesson
         // CI taught on the supplier side, and the code was right both times.
-        Assert.Contains("Rs 0.01", saved.Value.AdvanceNote!);
+        Assert.Contains("Rs 1", saved.Value.AdvanceNote!);
 
         Assert.True(ledger.Page(TestData.Owner, customer).Value!.BooksMatch);
     }

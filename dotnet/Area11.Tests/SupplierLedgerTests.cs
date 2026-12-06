@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -145,7 +145,7 @@ WHERE supplier_id = @id AND purchase_id IS NULL AND amount_paisa = 300000;", new
     }
 
     [Fact]
-    public void PayingMoreThanIsOwed_IsRefused_AndNothingChanges()
+    public void PayingMoreThanIsOwed_IsKeptAsAnAdvance_AndTheBookSaysSo()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 0);
@@ -153,23 +153,33 @@ WHERE supplier_id = @id AND purchase_id IS NULL AND amount_paisa = 300000;", new
 
         Buy(test, supplier, product);   // Rs 8,000 owed
 
+        // Part 5 (owner, 2026-12-06): paying 9,000 against 8,000 is allowed and the extra is an
+        // advance (spec 9.1.3 / U-30: an alert, never a block). 800000 - 900000 = -100000.
         var paid = Ledger(test).Pay(TestData.Owner, supplier, 900000, "cash", null);
 
-        Assert.False(paid.Ok);
-        Assert.Contains("only", paid.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(800000L, StoredPayable(test, supplier));
+        Assert.True(paid.Ok, paid.Error);
+        Assert.Equal(-100000L, paid.Value!.NewBalancePaisa);
+        Assert.NotNull(paid.Value.AdvanceNote);
+        Assert.Contains("advance", paid.Value.AdvanceNote!);
+        Assert.Equal(-100000L, StoredPayable(test, supplier));
     }
 
+    // Part 5 (owner, 2026-12-06): a settled supplier may be paid ahead - spec 9.1.3 / U-30 says the
+    // payment is allowed and only an alert follows. The old name said "is refused", and a name that
+    // lies misleads the next reader, so it says what happens; the row and the negative payable are
+    // the proof that the money really moved.
     [Fact]
-    public void PayingASettledSupplier_IsRefused()
+    public void PayingASettledSupplier_IsAllowedAsAnAdvance()
     {
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test);
 
         var paid = Ledger(test).Pay(TestData.Owner, supplier, 10000, "cash", null);
 
-        Assert.False(paid.Ok);
-        Assert.Contains("settled", paid.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(paid.Ok, paid.Error);
+        Assert.NotNull(paid.Value!.AdvanceNote);
+        Assert.Contains("ahead of any goods", paid.Value.AdvanceNote!);
+        Assert.Equal(-10000L, StoredPayable(test, supplier));
     }
 
     [Fact]
