@@ -142,7 +142,6 @@ public sealed class OnlineTransferService
 
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         var outcome = new TransactionOutcome();
-        var isRolledBack = false;
 
         try
         {
@@ -183,7 +182,6 @@ public sealed class OnlineTransferService
 
                 if (fromBalance < needed)
                 {
-                    isRolledBack = true;
                     return Fail(NotEnough(fromBalance, fromTag, needed, move));
                 }
 
@@ -206,7 +204,6 @@ public sealed class OnlineTransferService
 
                 if (!leaving.Ok)
                 {
-                    isRolledBack = true;
                     return Fail(leaving.Error ?? "The move could not be written to the online book.");
                 }
 
@@ -233,7 +230,6 @@ public sealed class OnlineTransferService
                 {
                     // The caller's transaction rolls back, so the leaving row is gone too. The message
                     // names the arrival because that is the half that failed; "Nothing was moved" is true.
-                    isRolledBack = true;
                     return Fail("The money could not arrive in " + toTag + ": " + arriving.Error
                         + " Nothing was moved.");
                 }
@@ -255,7 +251,7 @@ public sealed class OnlineTransferService
                     ToTag = toTag,
                     AmountPaisa = move.AmountPaisa,
                     FeePaisa = move.FeePaisa,
-                    FromBalanceAfterPaisa = leaving.Value.BalanceAfterPaisa,
+                    FromBalanceAfterPaisa = leaving.Value!.BalanceAfterPaisa,
                     ToBalanceAfterPaisa = arriving.Value!.BalanceAfterPaisa,
                     At = at
                 };

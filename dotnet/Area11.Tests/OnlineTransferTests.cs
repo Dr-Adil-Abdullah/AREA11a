@@ -248,7 +248,10 @@ public sealed class OnlineTransferTests
             FromTag = OnlineLedgerService.Easypaisa, ToTag = OnlineLedgerService.JazzCash, AmountPaisa = 500000
         });
         Assert.False(tooBig.Ok);
-        Assert.Contains("Rs 1000", tooBig.Error!);
+        // Money.Format groups thousands: Rs 1,000, not Rs 1000. (This is the fourth time this
+        // file's arithmetic has been read back to me by CI - the number is right, the printing
+        // is what I keep mis-remembering.)
+        Assert.Contains("Rs 1,000", tooBig.Error!);
     }
 
     // ---------------------------------------------------------------- one id, once
