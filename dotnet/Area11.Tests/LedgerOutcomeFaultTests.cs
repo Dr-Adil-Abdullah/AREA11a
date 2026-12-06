@@ -140,7 +140,22 @@ public sealed class LedgerOutcomeFaultTests
     [InlineData(true, "card")]
     public void DistinctLegitimatePartialPaymentsRemainAllowed(bool supplier, string method)
     {
-        using var f = new LedgerOutcomeFixture(); Assert.True(f.Post(supplier, 10000, method).Ok); Assert.True(f.Post(supplier, 10000, method).Ok);
+        using var f = new LedgerOutcomeFixture();
+
+        // Part 5 changed ONE case on purpose, and it is a rule rather than a test detail: an ONLINE
+        // khata collection must now name the wallet it arrived in, because the money is written in
+        // the online book too (one door). Without a wallet it is refused by design, so the legitimate
+        // payment here carries the wallet the counter now asks for. The supplier side is untouched.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var paid = method == "online" && !supplier
+                ? f.Collections.Collect(TestData.Owner, f.Customer, 10000, "online", "Synthetic outcome",
+                    tag: OnlineLedgerService.Easypaisa)
+                : f.Post(supplier, 10000, method);
+
+            Assert.True(paid.Ok, paid.Error);
+        }
+
         f.Reconcile(supplier, 20000, method);
         Assert.Equal(2L, f.T.Database.Read(c => Convert.ToInt64(f.T.Database.Scalar(c, "SELECT COUNT(*) FROM payments;"))));
     }

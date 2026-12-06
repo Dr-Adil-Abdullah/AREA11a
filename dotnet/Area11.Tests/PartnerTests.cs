@@ -156,7 +156,9 @@ public sealed class PartnerTests
 
         Assert.True(paid.Ok, paid.Error);
         Assert.Contains("advance", paid.Value!.AdvanceNote!);
-        Assert.Contains("Rs 1", paid.Value.AdvanceNote!);
+        // Money.Format speaks in paisa: one paisa over the payable reads "Rs 0.01", not "Rs 1".
+        // The code was right and my assertion was wrong - CI said so in the message itself.
+        Assert.Contains("Rs 0.01", paid.Value.AdvanceNote!);
         Assert.Equal(-1, PayableOf(test, supplierId));
         Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(test.Database.Open(),
             "SELECT COUNT(*) FROM payments WHERE supplier_id = " + supplierId + ";")));
