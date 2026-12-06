@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
@@ -121,13 +121,29 @@ public sealed class CustomerCurrentAccessTests
     }
 
     [Fact]
-    public void OverpaymentAndInvalidCollectionInputsWriteNothing()
+    public void InvalidCollectionInputsWriteNothing_AndOverpaymentIsAnAdvance()
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
-        foreach (var amount in new long[] { 0, -1, 100001 }) Assert.False(ledger.Collect(TestData.Owner, c, amount, "cash", null).Ok);
+
+        // Part 5 (owner, 2026-12-06): the customer MAY pay more than he owes - the extra is his own
+        // money with us. 100001 was one of the refusals here and is now the ALLOWED case, so it moved
+        // to its own assertions below. Zero and negative are still refused, and so is 'credit'.
+        foreach (var amount in new long[] { 0, -1 }) Assert.False(ledger.Collect(TestData.Owner, c, amount, "cash", null).Ok);
         Assert.False(ledger.Collect(TestData.Owner, c, 100, "credit", null).Ok);
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.Equal(100000L, ledger.Page(TestData.Owner, c).Value!.StoredPaisa);
-        Assert.True(ledger.Collect(TestData.Owner, c, 100000, "card", null).Ok); Assert.True(ledger.Page(TestData.Owner, c).Value!.BooksMatch);
+
+        var advance = ledger.Collect(TestData.Owner, c, 100001, "cash", null);
+        Assert.True(advance.Ok, advance.Error);
+        Assert.NotNull(advance.Value!.AdvanceNote);
+        Assert.Equal(-1L, advance.Value.NewBalancePaisa);
+        Assert.True(ledger.Page(TestData.Owner, c).Value!.BooksMatch);
+
+        // A khata that is ALREADY negative is not an advance - it is paying a credit with a credit.
+        // That stays refused, and says why.
+        var more = ledger.Collect(TestData.Owner, c, 5000, "cash", null);
+        Assert.False(more.Ok);
+        Assert.Contains("advance", more.Error!);
+        Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
     }
 
     [Fact]

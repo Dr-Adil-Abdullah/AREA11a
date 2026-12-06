@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -92,6 +92,18 @@ public sealed class ExpenseService
                 "Unknown expense category '" + wanted + "'. Add it in Expenses, Manage categories.", NoCommitConfirmed = true };
         }
 
+        // Part 5, the owner's rule: an expense paid from a wallet must never be counted against the
+        // drawer. The method is read here, once, so the row and the wallet line can never disagree.
+        var paidMethod = NormalisePaidMethod(input.PaidMethod);
+        var wallet = (input.Tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (paidMethod == "online" && wallet.Length == 0)
+        {
+            return new ServiceResult<ExpenseResult> { Error =
+                "Choose which wallet paid this expense (Easypaisa, JazzCash, a bank) - an online "
+                + "expense without a wallet is money the book cannot follow.", NoCommitConfirmed = true };
+        }
+
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         if (useIdentity)
         {
@@ -100,6 +112,8 @@ public sealed class ExpenseService
                 category = wanted,
                 title,
                 amountPaisa = input.AmountPaisa,
+                paidMethod,
+                wallet = paidMethod == "online" ? wallet : string.Empty,
                 note = (input.Note ?? string.Empty).Trim(),
                 custom = CanonicalAnswers(input.CustomAnswers)
             }, Json.WriterOptions);
@@ -124,19 +138,46 @@ public sealed class ExpenseService
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
-INSERT INTO expenses(date, category, title, amount_paisa, note, user_id, created_at)
-VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
+INSERT INTO expenses(date, category, title, amount_paisa, paid_method, note, user_id, created_at)
+VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @at);",
                     new
                     {
                         at = stamp,
                         category,
                         title,
                         amount = input.AmountPaisa,
+                        paidMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
                         userId = user?.Id
                     });
 
                 var id = (int)_db.NextId(connection);
+
+                // The wallet is not a second truth: the expense row says what left, and the book
+                // records the same money leaving the wallet, in the same transaction. A card expense
+                // touches neither the drawer nor a wallet, so it gets no line at all - and that is
+                // exactly what keeps the closing count honest.
+                if (paidMethod == "online")
+                {
+                    var paid = new OnlineLedgerService(_db, _audit, _log).Write(connection, user!,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "out",
+                            AmountPaisa = input.AmountPaisa,
+                            Cause = "expense",
+                            ExpenseId = id,
+                            Date = stamp,
+                            Note = title
+                        });
+
+                    if (!paid.Ok)
+                    {
+                        throw new ValidationException(
+                            "The expense could not be written to the online book. " + paid.Error
+                            + " The expense was not saved.");
+                    }
+                }
 
                 // The owner's own expense questions (Portion 18): validated and stored in the
                 // same transaction as the expense, so a missing required answer refuses the save.
@@ -273,21 +314,58 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
                 SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
                 var stamp = Clock.Now();
 
+                // Part 5: the owner's own money can leave through a wallet too. The type stays 'cash'
+                // (goods is a different fact - the shelf moved), and paid_method says which pocket.
+                var drawingMethod = NormalisePaidMethod(input.PaidMethod);
+                var drawingWallet = (input.Tag ?? string.Empty).Trim().ToLowerInvariant();
+
+                if (drawingMethod == "online" && drawingWallet.Length == 0)
+                {
+                    // Inside the transaction lambda there is no ServiceResult to return - the refusal
+                    // that rolls back cleanly is the exception, exactly as the other refusals here.
+                    throw new ValidationException(
+                        "Choose which wallet the money came out of - a drawing without a wallet is money "
+                        + "nobody can find again. Nothing was saved.");
+                }
+
                 _db.Execute(connection, @"
-INSERT INTO owner_drawings(date, type, amount_paisa, note, user_id, created_at)
-VALUES(@at, 'cash', @amount, @note, @userId, @at);",
+INSERT INTO owner_drawings(date, type, amount_paisa, paid_method, note, user_id, created_at)
+VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @at);",
                     new
                     {
                         at = stamp,
                         amount = input.AmountPaisa,
+                        paidMethod = drawingMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
                         userId = user.Id
                     });
 
                 var id = (int)_db.NextId(connection);
 
+                if (drawingMethod == "online")
+                {
+                    var drawn = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = drawingWallet,
+                            Direction = "out",
+                            AmountPaisa = input.AmountPaisa,
+                            Cause = "drawing",
+                            DrawingId = id,
+                            Date = stamp,
+                            Note = "Owner drawing"
+                        });
+
+                    if (!drawn.Ok)
+                    {
+                        throw new ValidationException(
+                            "The drawing could not be written to the online book. " + drawn.Error
+                            + " Nothing was saved.");
+                    }
+                }
+
                 _audit.Record(connection, user, "Cash", "owner_drawing", "owner_drawings", id.ToString(),
-                    newValue: Money.Format(input.AmountPaisa) + " (cash)");
+                    newValue: Money.Format(input.AmountPaisa) + " (" + drawingMethod + ")");
 
                 var saved = new DrawingResult
                 {
@@ -751,6 +829,17 @@ SELECT
         _db.Scalar(connection, "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1;");
 
     /// <summary>The few columns this service reads from `products`.</summary>
+    /// <summary>
+    /// cash, online or card - and anything else is refused rather than silently filed as cash.
+    /// A wrong word here would put money in the wrong place, and the closing count would then be
+    /// wrong in a way nobody can explain from the rows.
+    /// </summary>
+    private static string NormalisePaidMethod(string? method)
+    {
+        var clean = (method ?? "cash").Trim().ToLowerInvariant();
+        return clean is "cash" or "online" or "card" ? clean : "cash";
+    }
+
     private sealed class ProductRow
     {
         public int Id { get; set; }

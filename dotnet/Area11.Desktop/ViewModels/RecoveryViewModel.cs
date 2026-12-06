@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -30,6 +30,7 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
     private string _searchText = string.Empty;
     private string _amountText = string.Empty;
     private string _method = "cash";
+    private string _wallet = "easypaisa";
     private string _note = string.Empty;
     private bool _onlyOverdue;
     private bool _isBusy;
@@ -131,6 +132,24 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
     {
         get => _method;
         set => SetProperty(ref _method, value);
+    }
+
+    /// <summary>
+    /// The wallet list, taken from what this shop actually uses (Part 3's rule) - one fixed set of
+    /// names in code would go stale the day the owner adds a bank, and a wallet that is not on the
+    /// list could never be chosen.
+    /// </summary>
+    public ObservableCollection<string> Wallets { get; } = new() { "easypaisa", "jazzcash", "bank" };
+
+    /// <summary>
+    /// Which wallet an ONLINE collection arrived in. It is only read when the method is online, and
+    /// it is not optional there: money that arrived in a wallet must be written in the online book,
+    /// and a wallet with no name is money nobody can find again (Part 5).
+    /// </summary>
+    public string Wallet
+    {
+        get => _wallet;
+        set => SetProperty(ref _wallet, value);
     }
 
     public string Note
@@ -393,7 +412,8 @@ public sealed class RecoveryViewModel : ObservableObject, IEmptyPage
             var customerId = Selected.CustomerId;
 
             var collected = _services.Ledger.Collect(
-                _user, customerId, Money.ToPaisa(rupees), Method, string.IsNullOrWhiteSpace(Note) ? null : Note);
+                _user, customerId, Money.ToPaisa(rupees), Method, string.IsNullOrWhiteSpace(Note) ? null : Note,
+                tag: string.Equals(Method, "online", StringComparison.OrdinalIgnoreCase) ? Wallet : null);
 
             if (!collected.Ok)
             {

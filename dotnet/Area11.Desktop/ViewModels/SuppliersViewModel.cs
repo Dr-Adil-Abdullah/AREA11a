@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -1037,8 +1037,11 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                     SetStatus("SAVED. Supplier payment was stored, but current access changed. Do not pay again; sign in or refresh to check the payment history.", true);
                     return;
                 }
+                // Part 5: paying ahead of the goods is allowed (spec 9.1.3); the sentence says the
+                // difference is an advance so a negative payable is never read as a mistake.
+                var aheadSaid = payment.AdvanceNote is null ? string.Empty : " " + payment.AdvanceNote;
                 SetStatus("SAVED. " + name + ": " + Money.Format(payment.AmountPaisa) + " paid (" + payment.Code + "). Payable now "
-                          + Money.Format(payment.NewBalancePaisa) + "." + savedWarnings, false);
+                          + Money.Format(payment.NewBalancePaisa) + "." + aheadSaid + savedWarnings, false);
                 AmountText = string.Empty;
                 PayNote = string.Empty;
                 _paymentPosting.CompleteReset();

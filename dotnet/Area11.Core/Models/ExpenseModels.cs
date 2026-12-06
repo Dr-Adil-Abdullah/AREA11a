@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -79,6 +79,19 @@ public sealed class ExpenseInput
 
     public long AmountPaisa { get; set; }
 
+    /// <summary>
+    /// How the money left: <c>cash</c> (the drawer), <c>online</c> (a wallet) or <c>card</c>.
+    ///
+    /// Why this matters, in the owner's words (Part 5): an expense paid from a wallet never touched
+    /// the drawer, so counting it against the drawer makes the cashier look short by money that was
+    /// never there. Cash is the default because that is what every expense did before this column
+    /// existed - the old rows are not rewritten, they are simply cash by definition.
+    /// </summary>
+    public string PaidMethod { get; set; } = "cash";
+
+    /// <summary>The wallet, when <see cref="PaidMethod"/> is online. Ignored for cash and card.</summary>
+    public string? Tag { get; set; }
+
     public string? Note { get; set; }
 
     /// <summary>
@@ -100,6 +113,16 @@ public sealed class DrawingInput
 {
     /// <summary>cash | goods</summary>
     public string Type { get; set; } = "cash";
+
+    /// <summary>
+    /// A cash drawing is paid either from the drawer or from a wallet (Part 5). The drawing's own
+    /// <see cref="Type"/> stays cash|goods, because "goods" is a different fact (the shelf moved,
+    /// the drawer did not) - the method is a second question about the same cash.
+    /// </summary>
+    public string PaidMethod { get; set; } = "cash";
+
+    /// <summary>The wallet, when <see cref="PaidMethod"/> is online.</summary>
+    public string? Tag { get; set; }
 
     public long AmountPaisa { get; set; }
 

@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -298,6 +298,9 @@ FROM all_returns;",
             new { from = period.FromStamp, until = period.UntilStamp }) ?? new ReturnsRow();
 
         var outflow = _db.QuerySingle<OutflowRow>(connection, @"
+-- Every expense counts as outflow whatever paid it - rent paid from a wallet is still rent. The
+-- METHOD question belongs to the drawer (ShiftService), not to profit: an expense is money gone
+-- from the shop either way.
 SELECT (SELECT IFNULL(SUM(amount_paisa), 0) FROM expenses
         WHERE date >= @from AND date < @until) AS expenses,
        (SELECT IFNULL(SUM(amount_paisa), 0) FROM owner_drawings

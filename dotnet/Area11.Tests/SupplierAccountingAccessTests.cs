@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
@@ -223,8 +223,16 @@ public sealed class SupplierAccountingAccessTests
     public void OverpaymentAndOversizedReturnRemainAtomic()
     {
         using var t = new TestDatabase(); var u = Staff(t); var p = TestData.AddProduct(t, batchQty: 3); var b = Batch(t, p); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
-        Assert.False(s.Pay(u, supplier, 1001, "cash", null).Ok); Assert.False(s.Return(u, Input(supplier, p, b, 4)).Ok);
-        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;"));
+        // Part 5 reversed the payment half of this: 1001 against 1000 is now ALLOWED (an advance,
+        // spec 9.1.3), so the atomicity proof is kept on the return alone and the payment's own
+        // atomicity is proved below by the audit fault. The goods overrun is still refused.
+        Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok);
+        Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
+        Execute(t, "UPDATE suppliers SET balance_paisa=1000 WHERE id=" + supplier);
+        Assert.False(s.Return(u, Input(supplier, p, b, 4)).Ok);
+        // One payment row exists now - the advance just written above. The count is asserted against
+        // that ONE row, not zero, so the atomicity of the RETURN is still proved exactly.
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b)); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
         Execute(t, "CREATE TRIGGER synthetic_supplier_audit_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'sensitive-synthetic-audit-fault'); END;");
         var pay = s.Pay(u, supplier, 100, "cash", null); var returned = s.Return(u, Input(supplier, p, b));

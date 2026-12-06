@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -842,8 +842,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
                 (bool Ok, string Message) printed = _services.Settings.GetBool("printer.autoPrint", true)
                     ? PrintPaymentReceipt(collection.PaymentId)
                     : (true, "Press Receipt for the paper.");
+                // Part 5: a negative khata is not a typo - it is the customer's own money with us, and
+                // the sentence has to say so. "Khata now Rs -1" alone would look like a fault.
+                var advanceSaid = collection.AdvanceNote is null ? string.Empty : " " + collection.AdvanceNote;
                 SetStatus("SAVED. " + name + ": " + Money.Format(collection.AmountPaisa) + " received (" + collection.Code
-                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message + savedWarnings, !printed.Ok);
+                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + "." + advanceSaid + " "
+                          + printed.Message + savedWarnings, !printed.Ok);
                 AmountText = string.Empty;
                 Note = string.Empty;
                 _collectionPosting.CompleteReset();

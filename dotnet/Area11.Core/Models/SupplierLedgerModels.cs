@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -159,6 +159,13 @@ public sealed class SupplierPayment
     public long NewBalancePaisa { get; set; }
 
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Set only when the payment went past the payable (Part 5): an advance, which is ALLOWED - the
+    /// owner's rule is an alert, never a block (spec 9.1.3). The slip says it in words so nobody
+    /// reads a negative payable as a mistake.
+    /// </summary>
+    public string? AdvanceNote { get; set; }
 }
 
 /// <summary>One line of a supplier return: which batch, and how much of it.</summary>

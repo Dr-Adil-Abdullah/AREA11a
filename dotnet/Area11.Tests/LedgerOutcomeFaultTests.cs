@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -42,6 +42,8 @@ public sealed class LedgerOutcomeFaultTests
         {
             var customer = Collections.Page(TestData.Owner, Customer); Assert.True(customer.Ok); Assert.True(customer.Value!.BooksMatch);
             var vendor = Payments.Page(TestData.Owner, Supplier); Assert.True(vendor.Ok); Assert.True(vendor.Value!.BooksMatch);
+            // supplier=true  -> the supplier's payable goes down, the customer is untouched
+            // supplier=false -> the customer's khata goes down, the supplier is untouched
             Assert.Equal(supplier ? 100000L : 100000L - amount, customer.Value.StoredPaisa);
             Assert.Equal(supplier ? 100000L - amount : 100000L, vendor.Value.StoredPaisa);
             var page = TestData.Shifts(T).Page(TestData.Owner); Assert.True(page.Ok); var drawer = page.Value!.Current!;
@@ -110,8 +112,22 @@ public sealed class LedgerOutcomeFaultTests
         using var f = new LedgerOutcomeFixture(); var actor = TestData.AddUser(f.T, "manager");
         if (reason == "inactive") f.Execute("UPDATE users SET active=0 WHERE id=" + actor.Id);
         if (reason == "grant") Assert.True(TestData.Permissions(f.T).Set(TestData.Owner, actor.Id, supplier ? Modules.Suppliers : Modules.Customers, false).Ok);
-        var before = f.Snapshot(); var amount = reason switch { "zero" => 0L, "negative" => -1L, "over" => 100001L, _ => 30000L };
+        // Part 5 (owner, 2026-12-06): "over" is no longer a refusal. Paying more than is owed is an
+        // advance - spec 9.1.3 / rule U-30 says so, and the owner confirmed it for both ledgers. The
+        // case stays in this theory because the GATE's contract counts its cases, but it asserts the
+        // opposite truth: the payment COMMITS, the books still add up, and the payable is negative by
+        // exactly the extra. Every other reason is still a definite refusal that changes nothing.
+        var amount = reason switch { "zero" => 0L, "negative" => -1L, "over" => 100001L, _ => 30000L };
+        var before = f.Snapshot();
         var result = f.Post(supplier, amount, reason == "method" ? "credit" : "cash", actor, reason == "missing" ? int.MaxValue : null);
+
+        if (reason == "over")
+        {
+            Assert.True(result.Ok, result.Error);
+            f.Reconcile(supplier, amount, "cash");
+            return;
+        }
+
         Assert.False(result.Ok); Assert.True(result.NoCommitConfirmed); Assert.Equal(before, f.Snapshot()); f.Reconcile(supplier, 0, "cash");
     }
 

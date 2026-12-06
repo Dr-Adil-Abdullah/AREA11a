@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -187,4 +187,10 @@ public sealed class CollectionResult
     public long NewBalancePaisa { get; set; }
 
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Set only when the customer handed over MORE than he owed (Part 5): the extra is his advance,
+    /// and the receipt says so in words rather than leaving him to work out a negative balance.
+    /// </summary>
+    public string? AdvanceNote { get; set; }
 }

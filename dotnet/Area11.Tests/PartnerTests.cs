@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -142,29 +142,38 @@ public sealed class PartnerTests
         Assert.Equal(60000, PayableOf(test, supplierId));
     }
 
+    // Part 5 (owner, 2026-12-06) REVERSED this rule on purpose: paying a supplier before the goods
+    // arrive is normal trade, and spec 9.1.3 / rule U-30 says it is ALLOWED with an alert. The old
+    // test refused it; the new one proves the payment is accepted, the money is in the book, and
+    // the slip says in words that the difference is an advance rather than a mistake.
     [Fact]
-    public void PayingMoreThanIsOwedIsRefusedRatherThanLeavingACredit()
+    public void PayingMoreThanIsOwedIsAllowedAndSaysItIsAnAdvance()
     {
         using var test = new TestDatabase();
         var supplierId = TestData.AddSupplier(test, openingPaisa: 100000);
 
-        var refused = Pay(test, supplierId, 100001);
+        var paid = Pay(test, supplierId, 100001);
 
-        Assert.False(refused.Ok);
-        Assert.Contains("refused", refused.Error!);
-        Assert.Equal(100000, PayableOf(test, supplierId));
+        Assert.True(paid.Ok, paid.Error);
+        Assert.Contains("advance", paid.Value!.AdvanceNote!);
+        Assert.Contains("Rs 1", paid.Value.AdvanceNote!);
+        Assert.Equal(-1, PayableOf(test, supplierId));
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(test.Database.Open(),
+            "SELECT COUNT(*) FROM payments WHERE supplier_id = " + supplierId + ";")));
     }
 
     [Fact]
-    public void ASettledSupplierHasNothingToPay()
+    public void ASettledSupplierCanStillBePaidAsAnAdvance()
     {
         using var test = new TestDatabase();
         var supplierId = TestData.AddSupplier(test, openingPaisa: 0);
 
-        var refused = Pay(test, supplierId, 1000);
+        var paid = Pay(test, supplierId, 1000);
 
-        Assert.False(refused.Ok);
-        Assert.Contains("settled", refused.Error!);
+        Assert.True(paid.Ok, paid.Error);
+        Assert.NotNull(paid.Value!.AdvanceNote);
+        Assert.Contains("ahead of any goods", paid.Value.AdvanceNote!);
+        Assert.Equal(-1000, PayableOf(test, supplierId));
     }
 
     // ============================== goods back to the company ==============================

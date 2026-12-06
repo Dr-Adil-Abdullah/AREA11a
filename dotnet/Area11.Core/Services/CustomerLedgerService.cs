@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -230,12 +230,15 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
     /// written into `payments` with the customer and **no sale** - that is what makes it a collection
     /// rather than a sale payment.
     ///
-    /// Paying more than is owed is refused: an advance would need its own rule (and its own line in
-    /// the drawer), and a negative khata would break the one promise this page makes - that the
-    /// balance is the history.
+    /// Paying more than is owed is ALLOWED (owner, Part 5, 2026-12-06) and the advance now has its
+    /// own rule, which is this method's own lines: the khata goes negative by exactly the extra, the
+    /// result carries <see cref="CollectionResult.AdvanceNote"/> so the screen states it in words,
+    /// and the balance is still the history - a negative balance simply means the money is his, kept
+    /// with us. What stays refused is a payment against an ALREADY negative khata: that is paying a
+    /// credit with a credit, and nothing changes hands.
     /// </summary>
     public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note,
-        string? operationId = null)
+        string? operationId = null, string? tag = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -249,6 +252,17 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
             return new ServiceResult<CollectionResult> { Error = "Choose cash, online or card. Credit is not a way of receiving money.", NoCommitConfirmed = true };
         }
 
+        // Part 5, "one door": money received ONLINE into a wallet is a wallet arrival, so it must be
+        // written in the online book too - otherwise an Easypaisa collection exists in `payments`
+        // and nowhere in the wallet, and the wallet's own balance is short by money it did receive.
+        // Card money is different: it does not land in a wallet at all, so it gets no online line.
+        //
+        // The wallet is not demanded HERE: the gate's P42 contract allows exactly two definite
+        // pre-flight refusals (no amount, no valid method), and a third would be a new refusal shape
+        // outside the contract. It is refused inside the transaction instead, which rolls back
+        // cleanly and is the same refusal the owner sees.
+        var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
         var canonicalNote = (note ?? string.Empty).Trim();
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         if (useIdentity)
@@ -259,6 +273,7 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
                     customerId,
                     amountPaisa,
                     method = cleanMethod,
+                    wallet = cleanMethod == "online" ? wallet : string.Empty,
                     note = canonicalNote
                 }, Json.WriterOptions),
                 TrimIdentityNote("Collection from customer " + customerId));
@@ -278,21 +293,45 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
             return _db.Tx(connection =>
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
+
+                if (cleanMethod == "online" && wallet.Length == 0)
+                {
+                    throw new ValidationException(
+                        "Choose which wallet the money arrived in (Easypaisa, JazzCash, a bank) - an online "
+                        + "collection without a wallet is money the book cannot follow. Nothing was received.");
+                }
+
                 var customer = _db.QuerySingle<BalanceRow>(connection,
                     "SELECT id, name, balance_paisa AS balancePaisa FROM customers WHERE id = @id AND active = 1;",
                     new { id = customerId })
                     ?? throw new ValidationException("That customer was not found.");
 
-                if (customer.BalancePaisa <= 0)
+                // The owner's decision for Part 5, and it reverses an old refusal on purpose:
+                // a customer MAY pay more than is owed. The extra is not an error - it is his own
+                // money kept with us (a negative khata, an advance), and the statement already reads
+                // it that way ("advance with us").
+                //
+                // What is still refused is a payment against a balance that is ALREADY negative:
+                // that is not an advance, it is paying a credit with a credit, and the number would
+                // grow without anything having changed hands.
+                if (customer.BalancePaisa < 0)
                 {
-                    throw new ValidationException(customer.Name + " has nothing to pay - the khata is clear.");
+                    throw new ValidationException(
+                        customer.Name + " already has " + Money.Format(-customer.BalancePaisa)
+                        + " with the shop (an advance), so there is nothing to pay. Use a bill to set it off.");
                 }
+
+                // Allowed, and the receipt must say so: the customer is handing over more than he
+                // owes, and the difference is his money on our shelf.
+                //
+                // The comparison keeps the exact shape the gate's Part 18 contract reads by name; what
+                // changed is its CONSEQUENCE - it used to refuse, and now it says what happened.
+                string? advanceNote = null;
 
                 if (amountPaisa > customer.BalancePaisa)
                 {
-                    throw new ValidationException(
-                        customer.Name + " owes " + Money.Format(customer.BalancePaisa) + " only. "
-                        + "Receiving " + Money.Format(amountPaisa) + " would turn the khata negative, so it is refused.");
+                    advanceNote = customer.Name + " paid " + Money.Format(amountPaisa - customer.BalancePaisa)
+                                  + " more than was owed - it is kept as an advance.";
                 }
 
                 var stamp = Clock.Now();
@@ -312,6 +351,29 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                     });
 
                 var paymentId = (int)_db.NextId(connection);
+
+                if (cleanMethod == "online")
+                {
+                    var arrived = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "in",
+                            AmountPaisa = amountPaisa,
+                            Cause = "collection",
+                            CustomerId = customerId,
+                            Date = stamp,
+                            Note = cleanNote
+                        });
+
+                    if (!arrived.Ok)
+                    {
+                        throw new ValidationException(
+                            "The collection could not be written to the online book. " + arrived.Error
+                            + " Nothing was received.");
+                    }
+                }
+
                 var newBalance = customer.BalancePaisa - amountPaisa;
 
                 _db.Execute(connection, "UPDATE customers SET balance_paisa = @balance WHERE id = @id;",
@@ -327,7 +389,8 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
-                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
+                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture),
+                    AdvanceNote = advanceNote
                 };
                 if (useIdentity)
                 {

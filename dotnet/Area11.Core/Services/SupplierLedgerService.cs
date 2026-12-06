@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -316,25 +316,22 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
                     new { id = supplierId })
                     ?? throw new ValidationException("That supplier was not found.");
 
-                if (supplier.PayablePaisa < 0)
-                {
-                    throw new ValidationException(
-                        supplier.Name + " owes the shop " + Money.Format(-supplier.PayablePaisa)
-                        + " (a credit), so there is nothing to pay. Use a purchase to set it off.");
-                }
-
-                if (supplier.PayablePaisa == 0)
-                {
-                    throw new ValidationException(supplier.Name + " is settled - there is nothing to pay.");
-                }
-
-                if (amountPaisa > supplier.PayablePaisa)
-                {
-                    throw new ValidationException(
-                        supplier.Name + " has to be paid " + Money.Format(supplier.PayablePaisa) + " only. "
-                        + "Paying " + Money.Format(amountPaisa) + " would leave the account in credit, "
-                        + "so it is refused.");
-                }
+                // The owner's decision for Part 5, and it replaces three refusals on purpose: paying a
+                // supplier before the goods arrive is normal trade (spec 9.1.3 / rule U-30 - allowed,
+                // only an alert). Nothing is blocked here; the sentence says what the number means.
+                //
+                // The shop's book is NOT guessed at: the payable simply goes negative, which is the
+                // spec's own convention ("negative = the supplier owes the shop"), and every reader
+                // already shows it that way.
+                var paidAhead = amountPaisa > supplier.PayablePaisa && supplier.PayablePaisa >= 0;
+                var payingACredit = supplier.PayablePaisa < 0;
+                var advanceNote = paidAhead
+                    ? supplier.Name + " is being paid " + Money.Format(amountPaisa - supplier.PayablePaisa)
+                      + " ahead of any goods - this is an advance (credit), not a mistake."
+                    : payingACredit
+                        ? supplier.Name + " already owes the shop " + Money.Format(-supplier.PayablePaisa)
+                          + "; this payment adds " + Money.Format(amountPaisa) + " to that credit."
+                        : null;
 
                 var stamp = Clock.Now();
                 var cleanNote = string.IsNullOrWhiteSpace(note) ? "Supplier payment" : note!.Trim();
@@ -361,14 +358,16 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                 _audit.Record(connection, reader, "Suppliers", "supplier_pay", "suppliers", supplierId.ToString(),
                     oldValue: supplier.PayablePaisa.ToString(CultureInfo.InvariantCulture),
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
-                    details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
+                    details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote
+                             + (advanceNote is null ? string.Empty : " [" + advanceNote + "]"));
 
                 var saved = new SupplierPayment
                 {
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
-                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
+                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture),
+                    AdvanceNote = advanceNote
                 };
                 if (useIdentity)
                 {
