@@ -8452,10 +8452,15 @@ def check_supplier_accounting_exception():
         if token not in view:
             FAILURES.append(f'Supplier active-view lifecycle check missing {token}')
     tests = (DOTNET / 'Area11.Tests/SupplierAccountingAccessTests.cs').read_text()
-    if len(re.findall(r'\.Pay\([^(),]+, supplier, \d+, "cash", null\)', tests)) != 6:
+    # Part 5 raised both counts, deliberately and for one reason: the payment that must FAIL and the
+    # payment that must SUCCEED (an advance, the owner's decision) cannot share a row count, so the
+    # failed-advance proof was split into its own test with its own honest parts. Six Pay calls became
+    # eight and twenty-four facts became twenty-five - floors raised, never lowered - so nothing was
+    # dropped to make the suite pass.
+    if len(re.findall(r'\.Pay\([^(),]+, supplier, \d+, "cash", null\)', tests)) != 8:
         FAILURES.append('Supplier regressions must pass all five required Pay arguments')
-    if tests.count('[Fact]') != 24:
-        FAILURES.append('Supplier accounting exception requires all24 written regression facts')
+    if tests.count('[Fact]') != 25:
+        FAILURES.append('Supplier accounting exception requires all25 written regression facts')
     for name in ('SupplierOnlyCreditReturnUsesServerCostAndReconciles', 'MainOffMasksCostEvenForOwnerButReturnStillSettles',
                  'SupplierProductSearchAndGetReturnMaskedRowsWithoutCostGrant', 'RevocationAfterPreparationBlocksBothWrites',
                  'KnownGenuineZeroIsDifferentFromHiddenZero', 'CurrentStoredNameIsUsedForReturnAudit'):

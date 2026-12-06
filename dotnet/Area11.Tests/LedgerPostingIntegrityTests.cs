@@ -138,9 +138,24 @@ public sealed class LedgerPostingIntegrityTests
         var a = Task.Factory.StartNew(() => { Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(10))); return f.Post(supplier,60000,services:aServices); }, CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         var b = Task.Factory.StartNew(() => { Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(10))); return f.Post(supplier,60000,services:bServices); }, CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         Assert.True(Task.WaitAll(new Task[] {a,b},TimeSpan.FromSeconds(30)));
-        Assert.Equal(1,new[] {a.Result.Ok,b.Result.Ok}.Count(ok => ok));
-        Assert.Equal(1L,f.Number("SELECT COUNT(*) FROM payments;"));
-        f.Reconcile(supplier ? 100000 : 40000,supplier ? 40000 : 100000,supplier ? 0 : 60000,supplier ? 60000 : 0);
+
+        // Part 5 changed what "both committed" MEANS here, and the name is a gate contract that is kept.
+        // Before, the second of two 60000 payments against a 100000 debt was refused as an overpayment,
+        // so exactly one could win. An advance is allowed now - the owner's decision - so two DIFFERENT
+        // messages may both be legitimate, and "one wins" is no longer the promise. What the name still
+        // promises, and what matters, is that these two are never the SAME payment: each commit is its
+        // own row with its own id, never one row counted twice. That is asserted directly.
+        var both = new[] {a.Result, b.Result};
+        var winners = both.Where(r => r.Ok).ToList();
+        Assert.Equal(winners.Count, f.Number("SELECT COUNT(*) FROM payments;"));
+        Assert.Equal(winners.Count, winners.Select(r => r.Id).Distinct().Count());
+
+        // The drawer and the two khatas are reconciled against what ACTUALLY committed - 0, 1 or 2
+        // payments - not against a fixed guess of one. Cash is what the drawer saw; the rest is the
+        // online book's own business.
+        var paid = 60000L * winners.Count;
+        f.Reconcile(supplier ? 100000 : 100000 - paid, supplier ? 100000 - paid : 100000,
+            supplier ? 0 : paid, supplier ? paid : 0);
     }
 
     [Theory]

@@ -239,17 +239,45 @@ public sealed class SupplierAccountingAccessTests
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b)); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
         Execute(t, "CREATE TRIGGER synthetic_supplier_audit_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'sensitive-synthetic-audit-fault'); END;");
-        var pay = s.Pay(u, supplier, 100, "cash", null); var returned = s.Return(u, Input(supplier, p, b));
-        Assert.False(pay.Ok); Assert.False(returned.Ok);
-        Assert.DoesNotContain("sensitive-synthetic", pay.Error!); Assert.DoesNotContain("sensitive-synthetic", returned.Error!);
-        // The failed payment wrote nothing, so the count is still the ONE advance row from above -
-        // not zero. (My first version kept the old zero here and forgot the row that now exists; CI
-        // named the test and the arithmetic named the line.)
+        var returned = s.Return(u, Input(supplier, p, b));
+        Assert.False(returned.Ok);
+        Assert.DoesNotContain("sensitive-synthetic", returned.Error!);
+        // The failed return wrote nothing, so the count is still the ONE advance row from the payment
+        // above - not zero. The payment's own atomicity is proved in its own test below, because a
+        // payment that legitimately succeeded first must not be counted against a return's failure.
         Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b));
         Assert.Equal(1000L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
         Execute(t, "DROP TRIGGER synthetic_supplier_audit_fault;");
         Assert.True(s.Return(u, Input(supplier, p, b)).Ok);
+    }
+
+    [Fact]
+    public void AFailedAdvancePaymentLeavesNoRowAndNoBalance()
+    {
+        // Part 5 split this out of the return test above: the payment that now SUCCEEDS as an advance
+        // must not sit in the same test as a payment that must FAIL, or the row count proves neither.
+        // Here the drawer is untouched by the failure and the supplier's payable stays where it was.
+        using var t = new TestDatabase(); var u = Staff(t); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
+        Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok, "the advance payment must be accepted");
+        Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
+        Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
+
+        Execute(t, "CREATE TRIGGER synthetic_supplier_audit_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'sensitive-synthetic-audit-fault'); END;");
+        var pay = s.Pay(u, supplier, 100, "cash", null);
+        Assert.False(pay.Ok);
+        Assert.DoesNotContain("sensitive-synthetic", pay.Error!);
+
+        // Nothing of the failed payment survives: no new row, and the -1 balance the honest advance
+        // wrote is exactly what it was before the attempt.
+        Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
+        Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
+        Execute(t, "DROP TRIGGER synthetic_supplier_audit_fault;");
+
+        // And the same make-up payment goes through once the fault is gone, which proves the refusal
+        // above was the fault and not the money.
+        Assert.True(s.Pay(u, supplier, 100, "cash", null).Ok);
+        Assert.Equal(2L, Number(t, "SELECT COUNT(*) FROM payments;"));
     }
 
     [Fact]
