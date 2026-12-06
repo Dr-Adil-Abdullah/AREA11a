@@ -146,7 +146,9 @@ public sealed class ShiftOnlineReconcileTests
         Assert.Equal(1L, Count(t, "SELECT COUNT(*) FROM shift_notes WHERE shift_id = " + current.Id + ";"));
         var note = t.Database.Query<string>(t.Database.Open(),
             "SELECT note FROM shift_notes WHERE shift_id = " + current.Id + ";").Single();
-        Assert.Contains("online", note);
+        // The note names the WALLET, not just "online": with two wallets a note that only said
+        // "online" could be read against the wrong one, which is the same blur Part 6b exists to end.
+        Assert.Contains("easypaisa", note);
         Assert.Contains("under the tray", note);
 
         // And the settle row itself is the decision record, with the limit it was made under.
@@ -459,5 +461,34 @@ public sealed class ShiftOnlineReconcileTests
             "a wallet that does not exist", "closing", OnlineLedgerService.Bank);
         Assert.False(ghost.Ok);
         Assert.Contains("no bank wallet", ghost.Error!);
+    }
+
+    [Fact]
+    public void ARefusedSettleLeavesNoRowNoNoteAndNoMoneyMoved()
+    {
+        using var t = new TestDatabase();
+        Opening(t, OnlineLedgerService.Easypaisa, 100000);
+        Assert.True(Shifts(t).Open(TestData.Owner, 0, "morning").Ok);
+        Arrive(t, OnlineLedgerService.Easypaisa, 30000);
+
+        // The wallet holds 1,300. The owner tries to settle a 2,000 loss: the wallet's own rule
+        // refuses it, because a wallet never goes below zero.
+        var refused = Shifts(t).Settle(TestData.Owner, "online", "real", -170000,
+            "a loss bigger than the wallet", "closing", OnlineLedgerService.Easypaisa);
+        Assert.False(refused.Ok);
+
+        // A REFUSAL MUST LEAVE NOTHING BEHIND. `Tx` commits whatever the callback returns, so a
+        // refusal that happens after the first write commits half a decision - and the next attempt
+        // is then told the half was already settled. That was a real CI failure, so it is a test.
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_difference_settlements;"));
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_notes;"));
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM online_entries WHERE cause = 'settlement';"));
+        Assert.Equal(130000L, new OnlineLedgerService(t.Database, t.Audit, t.Log)
+            .BalancePaisa(t.Database.Open(), OnlineLedgerService.Easypaisa));
+
+        // ...and the same wallet can still be settled honestly afterwards.
+        var honest = Shifts(t).Settle(TestData.Owner, "online", "real", 120000,
+            "a real loss the wallet can carry", "closing", OnlineLedgerService.Easypaisa);
+        Assert.True(honest.Ok, honest.Error);
     }
 }

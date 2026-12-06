@@ -401,6 +401,50 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                         + "a real difference. Choose that door, or recount.");
                 }
 
+                // ---- THE MONEY FIRST, the record after ----
+                //
+                // `Tx` commits whatever the callback RETURNS, including a `Fail`, so every refusal
+                // must happen before the first write. The wallet's own "never below zero" rule lives
+                // in here: asked after the settlement row was inserted, its refusal would be returned
+                // with the row already on disk - and the second attempt would then be told the half
+                // was "already settled". CI found exactly that; the order below is the fix.
+                var movedPaisa = 0L;
+
+                if (cleanKind == "real" && difference != 0)
+                {
+                    movedPaisa = difference;
+
+                    if (cleanSide == "online")
+                    {
+                        // The wallet's own ledger carries the decision. It is written with THIS shift's
+                        // id and the `settlement` cause, so `MovementPaisa` (which asks what the
+                        // drawer's hours changed) skips it: the count already recorded what was there,
+                        // and counting the decision too would take the same rupees twice.
+                        var written = book.Write(connection, reader, new OnlineLedgerService.Line
+                        {
+                            Tag = cleanTag,
+                            Direction = difference < 0 ? "out" : "in",
+                            AmountPaisa = Math.Abs(difference),
+                            Cause = "settlement",
+                            ShiftId = shift.Id,
+                            Note = "Shift difference settled: " + cleanReason
+                        });
+
+                        if (!written.Ok)
+                        {
+                            return ServiceResult<ShiftDifferenceSettlement>.Fail(written.Error!);
+                        }
+                    }
+                    else
+                    {
+                        // The drawer has no ledger. The adjustment lives on the shift, and the close
+                        // reads it: the money the count proved is the money the shift now expects.
+                        _db.Execute(connection,
+                            "UPDATE shifts SET cash_settled_paisa = cash_settled_paisa + @by WHERE id = @id;",
+                            new { by = difference, id = shift.Id });
+                    }
+                }
+
                 _db.Execute(connection, @"
 INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, tag, expected_paisa, counted_paisa,
     difference_paisa, limit_paisa, reason, user_id, user_name, created_at)
@@ -444,44 +488,6 @@ VALUES(@shiftId, 'online', @expected, @counted, @note, @userId, @userName, @at);
                             userName = reader.Name,
                             at = now
                         });
-                }
-
-                // ---- THE MONEY, when the decision says it moved ----
-                var movedPaisa = 0L;
-
-                if (cleanKind == "real" && difference != 0)
-                {
-                    movedPaisa = difference;
-
-                    if (cleanSide == "online")
-                    {
-                        // The wallet's own ledger carries the decision. It is written with THIS shift's
-                        // id and the `settlement` cause, so `MovementPaisa` (which asks what the
-                        // drawer's hours changed) skips it: the count already recorded what was there,
-                        // and counting the decision too would take the same rupees twice.
-                        var written = book.Write(connection, reader, new OnlineLedgerService.Line
-                        {
-                            Tag = cleanTag,
-                            Direction = difference < 0 ? "out" : "in",
-                            AmountPaisa = Math.Abs(difference),
-                            Cause = "settlement",
-                            ShiftId = shift.Id,
-                            Note = "Shift difference settled: " + cleanReason
-                        });
-
-                        if (!written.Ok)
-                        {
-                            return ServiceResult<ShiftDifferenceSettlement>.Fail(written.Error!);
-                        }
-                    }
-                    else
-                    {
-                        // The drawer has no ledger. The adjustment lives on the shift, and the close
-                        // reads it: the money the count proved is the money the shift now expects.
-                        _db.Execute(connection,
-                            "UPDATE shifts SET cash_settled_paisa = cash_settled_paisa + @by WHERE id = @id;",
-                            new { by = difference, id = shift.Id });
-                    }
                 }
 
                 _audit.Record(connection, reader, Modules.Cash, "shift_difference_settle",
