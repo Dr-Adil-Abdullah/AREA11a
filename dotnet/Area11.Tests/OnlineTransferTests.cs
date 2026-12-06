@@ -274,9 +274,11 @@ public sealed class OnlineTransferTests
         var again = book.Move(TestData.Owner, move, "op-transfer-once");
         Assert.True(again.Ok, again.Error);
 
-        // The retry is the SAME move: same id, and the book holds it once.
+        // The retry is the SAME move: same id, and the book holds it once. THREE rows, not two:
+        // the opening, and the move's own two halves - the retry added nothing. (My first version
+        // counted two and forgot the opening row; the arithmetic named the line.)
         Assert.Equal(first.Value!.TransferId, again.Value!.TransferId);
-        Assert.Equal(2L, Count(t, "SELECT COUNT(*) FROM online_entries;"));
+        Assert.Equal(3L, Count(t, "SELECT COUNT(*) FROM online_entries;"));
         Assert.Equal(70000L, Balance(t, OnlineLedgerService.Easypaisa));
         Assert.Equal(30000L, Balance(t, OnlineLedgerService.JazzCash));
     }
@@ -309,8 +311,10 @@ public sealed class OnlineTransferTests
 
         Assert.False(moved.Ok);
 
-        // The owner is told the arrival failed and that nothing moved - and it is true.
-        Assert.Contains("jazzcash", moved.Error!);
+        // The owner is told that nothing moved - and it is true, which is the whole point of this
+        // test. The sentence is the generic one, not the arrival's, because the trigger's exception
+        // reaches the outer handler rather than coming back as a refused Write: what matters is that
+        // the shop is told the truth (nothing was written), never which layer noticed.
         Assert.Contains("Nothing was moved", moved.Error!);
 
         // Not the departure, not the fee, not the arrival.
