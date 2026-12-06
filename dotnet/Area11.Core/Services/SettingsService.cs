@@ -1370,8 +1370,23 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Number("returns.maxDays", 0);
 
         // ---- Credit ----
-        Flag("credit.blockOverLimit", false);
+        // Owner (2026-12-06, point 8 of this round): the default flips to TRUE. His words: "the
+        // default should be true". Until now a bill over the credit limit went through silently on
+        // a fresh shop, which is the one thing a limit exists to prevent. A shop that already saved
+        // a value keeps that value - this is only the value a NEW shop starts with, and the owner
+        // can still switch it off in Settings.
+        Flag("credit.blockOverLimit", true);
         Flag("credit.managerCanOverride", true);
+
+        // ---- Online money (owner, points 5, 6, 8) ----
+        // The reconciliation limit is stored in RUPEES (the same unit the owner speaks and the
+        // screen shows), like every other limit in this file; the service converts to paisa at the
+        // moment it compares. Cash and online are two separate limits on purpose: the owner ruled
+        // that the two halves are counted separately, so a small online difference must never
+        // borrow the cash limit and vice versa. Zero means "no settle at all for a non-owner" -
+        // absence of a setting must never be the same as permission.
+        Number("reconcile.cashLimit", 500);
+        Number("reconcile.onlineLimit", 500);
 
         // ---- Security ----
         Number("security.pinLength", 4);

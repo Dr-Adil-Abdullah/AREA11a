@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.Win32;
@@ -413,6 +413,14 @@ public sealed class SettingsViewModel : ObservableObject
     public ObservableCollection<PermissionToggle> Permissions { get; } = new();
     public ObservableCollection<PermissionToggle> PagePermissions { get; } = new();
     public ObservableCollection<PermissionToggle> FinancialPermissions { get; } = new();
+
+    /// <summary>
+    /// Owner (point 8): the online-money ticks get their own heading, so a person ticking "settle a
+    /// money difference" reads what it allows before ticking it. Kept apart from the financial
+    /// heading on purpose: those two are the profit/cost switch, these four are money actions, and
+    /// mixing them would make a manager's ordinary tick look like a financial grant.
+    /// </summary>
+    public ObservableCollection<PermissionToggle> OnlineMoneyPermissions { get; } = new();
 
     public IReadOnlyList<string> StaffRoles { get; } = new[] { "Manager", "Salesman", "Cashier" };
 
@@ -1236,6 +1244,7 @@ public sealed class SettingsViewModel : ObservableObject
         Permissions.Clear();
         PagePermissions.Clear();
         FinancialPermissions.Clear();
+        OnlineMoneyPermissions.Clear();
         ClearPricing();
         NewStaffName = NewStaffPin = ResetStaffSecret = NewRecoveryWord = string.Empty;
         OnPropertyChanged(nameof(ResetStaffSecret));
@@ -1266,7 +1275,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void ClearPermissionRows()
     {
-        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear();
+        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear(); OnlineMoneyPermissions.Clear();
     }
 
     private void ShowPermissions(PermissionEditForm form)
@@ -1283,7 +1292,8 @@ public sealed class SettingsViewModel : ObservableObject
                     editable || (CanManageFinancialVisibility && PermissionService.IsFinancialVisibility(module)));
                 toggle.Changed += OnPermissionChanged;
                 Permissions.Add(toggle);
-                if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
+                if (PermissionDocumentation.IsOnlineMoney(module)) OnlineMoneyPermissions.Add(toggle);
+                else if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
                 else PagePermissions.Add(toggle);
             }
         }

@@ -150,8 +150,10 @@ public sealed class SplitPaymentTests
         var customer = TestData.AddCustomer(test, limitPaisa: 5000);
         var sales = TestData.Sales(test);
 
-        // Two settings decide this: the block must be ON (it ships OFF) and the person must not be
-        // the owner (spec 13.4.2 always allows the owner), so the limit is tested from the counter.
+        // Two settings decide this: the block must be ON and the person must not be the owner
+        // (spec 13.4.2 always allows the owner), so the limit is tested from the counter. The block
+        // now ships ON (owner, 2026-12-06) and is still set here explicitly, so this test proves the
+        // rule and not the default.
         Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);
         var cashier = TestData.Cashier(test);
 

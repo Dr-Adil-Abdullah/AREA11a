@@ -675,6 +675,39 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- Owner, point 8: online-money ticks get their own heading. Each one moves
+                                         money, reveals a number or hands over a file, so the hover text says exactly
+                                         what a tick allows before the tick is made. -->
+                                    <Border Background="{StaticResource BrandSoftBrush}" BorderBrush="{StaticResource BrandBrush}"
+                                            BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Online money" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock Text="Settling a money difference, revealing a whole number, downloading the black box, and moving a credit limit. The owner always may; anybody else needs the tick. Rank never hands these out."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Hover a tick for the full rule. Details shows who currently holds it. Nothing here changes an existing tick or grants a page by itself."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                            <ItemsControl ItemsSource="{Binding OnlineMoneyPermissions}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,5,0,5">
+                                                            <Button DockPanel.Dock="Right" Content="Details…" Click="PermissionDetailsClick"
+                                                                    Style="{StaticResource GhostButton}" Padding="8,3" Margin="8,0,0,0"
+                                                                    ToolTip="Read scope and current assignments without changing the checkbox." />
+                                                            <CheckBox Content="{Binding Label}"
+                                                                      IsChecked="{Binding Allowed, Mode=TwoWay}"
+                                                                      IsEnabled="{Binding CanEdit}"
+                                                                      PreviewMouseLeftButtonDown="PermissionMouseDown"
+                                                                      PreviewMouseLeftButtonUp="PermissionMouseUp"
+                                                                      ToolTipService.ShowOnDisabled="True">
+                                                                <CheckBox.ToolTip><ToolTip><TextBlock Text="{Binding Summary}" MaxWidth="360" TextWrapping="Wrap" /></ToolTip></CheckBox.ToolTip>
+                                                            </CheckBox>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+
                                     <Border Background="{StaticResource BrandSoftBrush}" CornerRadius="8" Padding="12" Margin="0,12,0,0"
                                             Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}">
                                         <StackPanel>

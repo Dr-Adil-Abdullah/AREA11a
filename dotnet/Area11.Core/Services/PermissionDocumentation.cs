@@ -1,12 +1,24 @@
-﻿using Area11.Core.Models;
+using Area11.Core.Models;
 
 namespace Area11.Core.Services;
 
 /// <summary>One description for hover and deep-dive. Existing database module keys are unchanged.</summary>
 public static class PermissionDocumentation
 {
-    public static bool IsSensitive(string module) => module is Modules.Profit or Modules.PurchaseCost
-        or Modules.Suppliers or Modules.Customers;
+    // Braces are deliberate: the pattern combinators and || read differently to a person than to the
+    // compiler, and this file is read by whoever audits a permission next.
+    public static bool IsSensitive(string module)
+    {
+        return module is Modules.Profit or Modules.PurchaseCost or Modules.Suppliers or Modules.Customers
+            || IsOnlineMoney(module);
+    }
+
+    /// <summary>
+    /// Online-money permissions get their own heading in Settings (owner, point 8: "a separate
+    /// tick so a person can see exactly what it allows"). They are sensitive too: each one moves
+    /// money, reveals a number or hands over a file.
+    /// </summary>
+    public static bool IsOnlineMoney(string module) => Array.IndexOf(Modules.OnlineMoney, module) >= 0;
 
     public static PermissionDefinition For(string module)
     {
@@ -34,6 +46,10 @@ public static class PermissionDocumentation
             Modules.Sync => "Cloud synchronization can transfer the whole shop dataset; it is not a filtered financial report.",
             Modules.CloseApp => "May close the protected application through its authorized close flow; does not grant other modules.",
             Modules.AlertsDismiss => "End an alert on the Alerts page by writing a reason (the owner alone may end an alert without this tick). Ending a reminder from the bell needs no grant; ending a serious alert does. Price, stock and cash alerts are all covered by this one permission - there is no second door.",
+            Modules.PaymentsReconcile => "Settle a difference between the expected online/cash money and what was really counted, by picking 'counting mistake' or 'real difference' and writing the reason. A counting mistake changes no balance and has no amount limit; a real difference changes the balance only up to the limit in Settings (500 by default). The owner always may, without a tick and without a limit. Every settlement is written into the black box with who, when, how much, why and what was done. This does not grant the black box itself.",
+            Modules.PaymentsReveal => "Show a whole account or mobile number outside the black box (the normal screen shows ***12345). Use and reason are logged. The owner always may. This does not grant the black box, does not grant editing a saved number, and does not remove the masked display for anybody else.",
+            Modules.AuditExport => "Download the black box as a file with a date range (1/7/30 days, 6 months, lifetime, or from-to). Every download is itself written into the black box: who, when, which range, how many lines. The owner always may, without the bulk-file grant; anybody else needs this tick and the bulk-file permission. Downloading never edits, deletes or hides a line.",
+            Modules.CustomersCreditLimit => "Raise or lower any customer's credit limit - the amount the shop is willing to leave unpaid. Without this tick the limit can be read but not changed. The owner always may. This does not grant sending money, does not bypass the limit check on a bill (that is credit.blockOverLimit), and every change is written into the black box with the old and the new amount.",
             _ => throw new ValidationException("Choose an existing permission.")
         };
         var scope = module switch
@@ -42,14 +58,44 @@ public static class PermissionDocumentation
             Modules.PurchaseCost => "Migrated paths: catalog cost; Product History purchase rate AND line total AND Bought aggregate (including new CSV/document preparation); Reorder last cost; Dead Stock valuation; ReportTotals sale/restock cost and purchases aggregate; item-price quote cost; purchase invoice line/Total/Paid/Due amounts; expired supplier batch cost and valuation; generic batch read cost/valuation for Stock, Cash/expense and Suppliers. Raw batch-cost previews require Cost/main. D-114 SupplierReturn uses fresh quantity/pack preparation with an explicit unknown-cost flag when direct cost is hidden. Stock write-off history/today/result and stock-take current/history/frozen sheet/found-product/document/Open/Apply outputs now project cost separately; private frozen valuation stays unchanged. Expense goods-drawing list/today/result/voucher amounts now use the same independent cost/main gate, without hiding ordinary module-authorized cash expense or cash drawing amounts. Purchase Create and draft open/save/post now recheck current Purchases + Cost/main before raw payload/write; summary list/discard remain current module-only. Unsaved form money is masked and saves blocked on next check, not erased or replaced by editable zero. Editable product CSV/XLSX is now all-or-refuse with the bulk grant plus Cost/main; mixed shop workbook and raw audit detail require both financial grants/main. Receiving/write-off/expense raw-cost preparation refuses missing cost access; SupplierReturn allows quantity-only preparation, never a masked zero treated as known. D-114 Supplier accounting totals/settlements remain visible without this grant or main ON, so purchase cost can be inferred.",
             Modules.Suppliers => "D-114 ACCOUNTING EXCEPTION B: current Suppliers module access allows purchases/paid/payable, movements, statements/bulk statements, profile sharing, Pay and SR settlement amounts even when Cost/main is OFF. For example paid500 + payable1500 can reveal purchase2000; the owner explicitly accepts this inference, including SR total/quantity. Direct product/batch cost and tray previews still require independent View Purchase Cost + main ON. Manual/expired SR preparation re-reads current IDs/quantity/pack; hidden costs have CostKnown=false, not a known zero. Pay/Return recheck current active same-role account and Supplier module inside the transaction; server-side costs, stock rules and accounting remain authoritative.",
             Modules.Customers => "Customer list/account, receipt, monthly/bulk statements and history use the Customers module. Explicit customer profit also needs View Profit and the main switch. Account balances and credit limits are separate financial workflows, not a purchase-cost grant. Collection rechecks current active same-role Customers actor inside its transaction; overpayment stays refused. Doctors and lifetime customer profit require current Customers, with Profit/main separately enforced; company reps use current Products. Profile sharing rebuilds the current account; active-view checks clear stale selections/receipts or mask profit.",
+            Modules.PaymentsReconcile => "Covers settling the money difference on BOTH halves separately: the cash (drawer) difference and the online (wallet) difference each have their own limit in Settings, both 500 by default. A counting mistake is a written note in `shift_notes` and moves nothing at all; a real difference writes a `shift_discrepancies` row whose `kind='real'` and whose amount is the difference itself - the balance follows that row, never the other way round. Nothing here edits a past bill, a past shift or a printed slip; the settle row is a new witness line, and the black box keeps both the old and the new value. The settle is refused, with the reason on screen, when the account is not active, the tick is missing, the amount is over the limit, or the reason is shorter than three letters.",
+            Modules.PaymentsReveal => "Applies to the account/mobile numbers stored on an online entry. The reveal is a read: it returns the number to the screen once, it does not unlock a column, and nothing is cached for the next window. Every reveal is written into the black box with the entry it belonged to, the reason and the person. The black box itself shows the whole number without this permission - this tick is what lets the same whole number be seen on an ordinary page. Editing a stored number keeps its own separate rule and its own audit line.",
+            Modules.AuditExport => "The file is built first, then the download line is written after the file exists, so the file never contains its own download row and a later download does contain it (owner, point 10). The line records the person, the moment, the range that was chosen and how many lines left the building. A download NEVER edits, hides or deletes an audit line, and the black box has no masking at all - the whole phone and account number are in the file. The range filters change what is included, never what a line says. A failed build writes nothing and says why on screen.",
+            Modules.CustomersCreditLimit => "Covers the credit limit only - not the balance, not a credit bill, not the over-limit block. Setting the limit back to zero means 'no limit' exactly as it always has, and that rule is unchanged. The change is written into the black box with the customer, the old amount and the new amount, because a raised limit is the shop promising to lose more money. Reading a limit needs the ordinary Customers access, not this tick.",
             _ => summary + " Opening a page is not authorization for every action. Existing owner-only, account, transaction and workflow-specific checks still apply."
         };
-        var prerequisites = PermissionService.IsFinancialVisibility(module)
-            ? "Main profit/cost switch ON + this person's grant + the relevant page/module. Manager rank is not a financial grant. An explicit owner financial denial is respected."
-            : "Active account + this module; action-specific permissions and owner-only restrictions still apply. Profit/cost visibility grants do not automatically grant this page.";
+
+        // Written as statements rather than nested ?: so a future permission cannot quietly pick the
+        // wrong branch by falling through an unreadable chain.
+        string prerequisites;
+        if (IsOnlineMoney(module))
+        {
+            prerequisites = "Active account + this tick. The owner is always allowed without it and can never lock himself out. "
+                + "Rank (manager/salesman) never hands this out - it is ticked for one person on purpose.";
+        }
+        else if (PermissionService.IsFinancialVisibility(module))
+        {
+            prerequisites = "Main profit/cost switch ON + this person's grant + the relevant page/module. "
+                + "Manager rank is not a financial grant. An explicit owner financial denial is respected.";
+        }
+        else
+        {
+            prerequisites = "Active account + this module; action-specific permissions and owner-only restrictions still apply. "
+                + "Profit/cost visibility grants do not automatically grant this page.";
+        }
+
         var note = IsSensitive(module) || module is Modules.Import or Modules.Backup or Modules.Sync or Modules.Audit
             ? "GLOBAL ROLLOUT OPEN: D-114 Supplier accounting exception is deliberate; other outputs, sessions and stale prepared objects still need review. Authorized profit, cost or balance figures can imply other numbers. Existing files/prints cannot be recalled. No all-route secrecy claim."
             : "Read the action's own rules as well. Windows/runtime and full Phase4 route audit remain pending; this explanation is not a security certification.";
+
+        // Every online-money tick moves money, reveals a number or hands over a file, so it carries
+        // the same honest warning as the other money permissions instead of the mild default.
+        if (IsOnlineMoney(module))
+        {
+            note = "Every use is written into the black box and nothing here can be edited, hidden or deleted afterwards. "
+                + "This tick does not grant any other permission, does not make the person an owner, and is not handed out by rank.";
+        }
+
         var title = module switch
         {
             Modules.Suppliers => "Supplier ledger access (Suppliers)",
