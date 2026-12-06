@@ -383,7 +383,13 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
             payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
             {
                 part.Method,
-                part.AmountPaisa
+                part.AmountPaisa,
+                // Part 3: the wallet and its transaction id are part of who this bill is. Without
+                // them, fixing a duplicated id (or picking another wallet) would replay the earlier
+                // attempt as "the same bill" instead of posting the corrected one - the cashier
+                // would correct the number and be told the bill was already saved.
+                part.Tag,
+                part.TransactionRef
             })
         }, Json.WriterOptions);
 
@@ -686,10 +692,6 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                 });
         }
 
-        // Part 3: warnings the owner must read but that never stop the bill. The transaction id is
-        // one of them ("only a warning" were his words), so they travel back with the saved bill.
-        var onlineWarnings = new List<string>();
-
         foreach (var part in plan.Received)
         {
             // An online part is written through the ONE door (owner, point 5): the book gets the
@@ -716,11 +718,6 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                     // Refusing here rolls the whole bill back inside the caller's transaction - the
                     // alternative is a saved bill whose online half was never recorded.
                     throw new ValidationException("The online part of the bill could not be recorded. " + written.Error);
-                }
-
-                if (!string.IsNullOrWhiteSpace(written.Value?.Warning))
-                {
-                    onlineWarnings.Add(written.Value!.Warning!);
                 }
 
                 continue;
@@ -790,13 +787,10 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
             DuePaisa = due,
             ChangePaisa = change,
             SaleItemIds = saleItemIds,
-            // The bill's own warnings (stock, price) plus the online ones - never one instead of the
-            // other, because a cashier who hides the duplicate id would hide it for ever.
-            Warnings = computed.Warnings.Concat(onlineWarnings).ToList()
+            Warnings = computed.Warnings
         };
 
-        var saved = ServiceResult<SaleResult>.Success(savedBill,
-            computed.Warnings.Concat(onlineWarnings).ToArray());
+        var saved = ServiceResult<SaleResult>.Success(savedBill, computed.Warnings.ToArray());
 
         if (_pendingSaleOperationId is not null && _identity is not null)
         {

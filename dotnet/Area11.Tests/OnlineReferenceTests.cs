@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
@@ -124,27 +124,83 @@ public sealed class OnlineReferenceTests
     }
 
     [Fact]
-    public void TheDuplicateIdIsAWarningAndTheBillStillSaves()
+    public void TheSecondWarningIsHard_TheBillDoesNotSaveAndTheMoneyIsUntouched()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
 
-        // "600 + 600" - the owner's hard warning. The money is real (he typed it), so the bill must
-        // save; what must not happen is a stored row that claims the same transfer twice.
+        // The owner's own two-step rule (2026-12-06): the field warns softly while typing, and if the
+        // cashier saves anyway with "600 + 600" the bill does NOT save. Both halves are checked here:
+        // the refusal must exist, and it must leave nothing behind - not a sale, not a payment.
         var bill = TestData.Sales(test).Create(
             SplitOnline(product, 15000, 15000, "600 + 600"), TestData.Owner);
 
-        Assert.True(bill.Ok, bill.Error);
-        Assert.Contains(bill.Value!.Warnings, warning => warning.Contains("600") && warning.Contains("more than once"));
+        Assert.False(bill.Ok);
+
+        // Reason AND way out, in one message - his standing rule: no silent block, always the fix.
+        Assert.Contains("600", bill.Error);
+        Assert.Contains("more than once", bill.Error);
+        Assert.Contains("Correct the transaction id", bill.Error);
+
+        using var connection = test.Database.Open();
+
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM sales;") ?? 0L));
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM payments;") ?? 0L));
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT COUNT(1) FROM online_entries;") ?? 0L));
+    }
+
+    [Fact]
+    public void TheCounterPath_RepeatedThenCorrected_SavesTheCorrectedBill()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var sales = TestData.Sales(test);
+
+        // The counter's real path: the same draft identity, then the same identity again after the
+        // cashier fixes the id. If the identity ignored the reference, the second call would replay
+        // the first attempt and the corrected bill would never be saved - so this test is also the
+        // proof that Tag and TransactionRef belong in BillIdentity.
+        var refused = sales.Create(SplitOnline(product, 15000, 15000, "600+600"), TestData.Owner,
+            operationId: "sale.post.77");
+        Assert.False(refused.Ok);
+
+        var corrected = sales.Create(SplitOnline(product, 15000, 15000, "600+400"), TestData.Owner,
+            operationId: "sale.post.77");
+
+        Assert.True(corrected.Ok, corrected.Error);
 
         using var connection = test.Database.Open();
         var stored = test.Database.QuerySingle<string>(connection,
-            "SELECT txn_ref FROM online_entries WHERE sale_id = @id;", new { id = bill.Value.SaleId });
-        var paid = test.Database.Scalar(connection,
-            "SELECT paid_paisa FROM sales WHERE id = @id;", new { id = bill.Value.SaleId });
+            "SELECT txn_ref FROM online_entries WHERE sale_id = @id;", new { id = corrected.Value!.SaleId });
 
-        Assert.Equal("600", stored);
-        Assert.Equal("30000", Convert.ToString(paid));
+        Assert.Equal("600+400", stored);
+    }
+
+    [Fact]
+    public void AfterCorrectingTheIdTheSameBillSaves_AndTheCartWasNeverLost()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var sales = TestData.Sales(test);
+
+        // The hard warning must not be a dead end: the very same input with the id corrected saves.
+        // (The cart is the caller's; the counter keeps it because a refusal never clears it.)
+        var first = sales.Create(SplitOnline(product, 15000, 15000, "600+600"), TestData.Owner);
+        Assert.False(first.Ok);
+
+        var fixedBill = sales.Create(SplitOnline(product, 15000, 15000, "600+400"), TestData.Owner);
+
+        Assert.True(fixedBill.Ok, fixedBill.Error);
+        Assert.Equal(30000L, fixedBill.Value!.TotalPaisa);
+
+        using var connection = test.Database.Open();
+        var stored = test.Database.QuerySingle<string>(connection,
+            "SELECT txn_ref FROM online_entries WHERE sale_id = @id;", new { id = fixedBill.Value.SaleId });
+
+        Assert.Equal("600+400", stored);
     }
 
     [Fact]

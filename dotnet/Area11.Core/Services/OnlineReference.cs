@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Services;
 
@@ -101,6 +101,16 @@ public static class OnlineReference
                + "One transfer can only be received once - check the wallet's message and give each "
                + "transfer its own id, or leave the second one out.";
     }
+
+    /// <summary>
+    /// The way out, in the same sentence as the refusal. The owner's standing rule is that nothing
+    /// may ever block silently: every block carries its reason AND what to do next - here, correct
+    /// the field (the cart is never lost, so the cashier fixes one number and saves again).
+    /// </summary>
+    public const string RepeatedFix =
+        "Correct the transaction id under the online amount (one id per transfer, for example "
+        + "600+400), or clear the field if the wallet has not sent the id yet. The bill and the cart "
+        + "are unchanged - nothing was saved.";
 
     /// <summary>One reference, read: what was typed, the parts, and whether a part repeated.</summary>
     public sealed record ReferenceReading(
