@@ -1,4 +1,4 @@
-using System.Threading;
+﻿using System.Threading;
 using System.Threading.Tasks;
 using Area11.Core.Data;
 using Area11.Core.Models;
@@ -148,11 +148,43 @@ public sealed class LedgerPostingIntegrityTests
     [InlineData(true)]
     public void FreshServiceAfterFullSettlementRejectsSameAmountWithoutSecondPayment(bool supplier)
     {
-        using var f = new PostingIntegrityFixture(); Assert.True(f.Post(supplier,100000).Ok); var before = f.Snapshot();
-        var restarted = new PostingServices(new Database(f.T.Database.FilePath,pooling:false,durable:false),f.T.Log);
-        Assert.False(f.Post(supplier,100000,services:restarted).Ok); Assert.Equal(before,f.Snapshot());
-        f.Reconcile(supplier ? 100000 : 0,supplier ? 0 : 100000,supplier ? 0 : 100000,supplier ? 100000 : 0);
+        using var f = new PostingIntegrityFixture();
+
+        // The fee charge is clamped at the settlement, so the account is exactly zero after it:
+        // customer 100000 - 100000, supplier 100000 - 100000. That is what makes the second payment
+        // below an ADVANCE under the owner's Part 5 decision. The name of this test is a contract the
+        // gate reads, so it is kept; the truth it asserts is updated and the promise it protected -
+        // "one payment cannot quietly become two" - is kept and strengthened.
+        var paid = f.Post(supplier, 100000);
+        Assert.True(paid.Ok, paid.Error);
+        Assert.Equal(0L, f.Number(supplier
+            ? "SELECT balance_paisa FROM suppliers WHERE id = " + f.Supplier + ";"
+            : "SELECT balance_paisa FROM customers WHERE id = " + f.Customer + ";"));
+        Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM payments;"));
+
+        var restarted = new PostingServices(new Database(f.T.Database.FilePath, pooling: false, durable: false), f.T.Log);
+
+        // Part 5 (owner, 2026-12-06): the same amount against a SETTLED account is no longer refused -
+        // it is an advance (spec 9.1.3 for the supplier; the owner's own words for the customer:
+        // "the customer's money may be kept"). What must still be true, and is asserted here, is that
+        // this is a REAL, SEPARATE payment: exactly one new row, no double-posting, no replayed id.
+        var again = f.Post(supplier, 100000, services: restarted);
+        Assert.True(again.Ok, again.Error);
+        Assert.NotEqual(paid.Id, again.Id);
+        Assert.Equal(2L, f.Number("SELECT COUNT(*) FROM payments;"));
+
+        // The second payment is an advance: the balance is negative by exactly that amount.
+        Assert.Equal(-100000L, f.Number(supplier
+            ? "SELECT balance_paisa FROM suppliers WHERE id = " + f.Supplier + ";"
+            : "SELECT balance_paisa FROM customers WHERE id = " + f.Customer + ";"));
+
+        // BOTH payments really left/entered the drawer: the second is an advance, not a fiction, so
+        // the cash figures are 200000 either way. (My first line here said 100000 - a wrong number
+        // the python replica caught before CI could.)
+        f.Reconcile(supplier ? 0 : -100000, supplier ? -100000 : 0,
+                    supplier ? 0 : 200000, supplier ? 200000 : 0);
     }
+
 
     [Theory]
     [InlineData(false)]

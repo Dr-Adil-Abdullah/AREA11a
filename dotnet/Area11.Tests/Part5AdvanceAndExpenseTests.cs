@@ -250,7 +250,9 @@ public sealed class Part5AdvanceAndExpenseTests
         Assert.Equal(-1L, saved.Value!.NewBalancePaisa);
         Assert.NotNull(saved.Value.AdvanceNote);
         Assert.Contains("advance", saved.Value.AdvanceNote!);
-        Assert.Contains("Rs 1", saved.Value.AdvanceNote!);
+        // Money.Format speaks in paisa: one paisa over the khata reads "Rs 0.01". The same lesson
+        // CI taught on the supplier side, and the code was right both times.
+        Assert.Contains("Rs 0.01", saved.Value.AdvanceNote!);
 
         Assert.True(ledger.Page(TestData.Owner, customer).Value!.BooksMatch);
     }
