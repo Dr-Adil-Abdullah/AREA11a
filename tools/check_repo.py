@@ -13271,9 +13271,58 @@ def check_dialog_save_reachable() -> None:
                 fail("Roman I.I: the product editor must be a star body over an Auto footer, "
                      f"found {rows}")
 
+    # --- 5. the supplier page: the owner, 2026-11-30, "supplier is not added" ---
+    #
+    # The same rule that the product editor taught: the fields scroll, the buttons do not. On a
+    # short window the old card put "Add supplier" below the window and the owner read that as
+    # "adding does not work". Each card must therefore be a Grid of three rows - title (Auto),
+    # fields (*), buttons (Auto) - and each button must sit OUTSIDE the scrolling area, in the
+    # last fixed row. Named, never counted, so a future edit cannot quietly undo it.
+    root = parse("SuppliersView.xaml")
+    inner = parents_of(root)
+    for visibility, save, label in (
+        ("{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}", "Add supplier", "new"),
+        ("{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}", "Save", "correction"),
+    ):
+        cards = [node for node in root.iter()
+                 if node.tag == ns + "Border" and node.get("Visibility") == visibility]
+        if not cards:
+            fail(f"Supplier form reachability: the {label} card is not on the page")
+            continue
+
+        card = cards[0]
+
+        # The three-row arrangement, in this order: Auto title, * fields, Auto buttons.
+        rows = None
+        for node in card.iter():
+            if node.tag == ns + "Grid.RowDefinitions":
+                rows = [r.get("Height") for r in node]
+                break
+
+        if rows != ["Auto", "*", "Auto"]:
+            fail(f"Supplier form reachability: the {label} card must be title over scrolling fields "
+                 f"over a fixed button row (Auto/*/Auto), found {rows}")
+
+        # ...and the button must be IN that card, outside every ScrollViewer, in the last row.
+        buttons = [node for node in card.iter()
+                   if node.tag == ns + "Button" and node.get("Content") == save]
+        if not buttons:
+            fail(f"Supplier form reachability: the {label} card has no '{save}' button")
+        elif inside_scroll(buttons[0], parents_of(card)):
+            fail(f"Supplier form reachability: '{save}' must not scroll away with the fields - "
+                 "a short window would hide the only way to save a supplier")
+        else:
+            row = buttons[0]
+            while row in parents_of(card) and row.get("Grid.Row") is None:
+                row = parents_of(card)[row]
+            if row.get("Grid.Row") != "2":
+                fail(f"Supplier form reachability: '{save}' must sit in the last fixed row of the "
+                     f"{label} card, found Grid.Row={row.get('Grid.Row')}")
+
     REPORT.append("Roman I.I: customer new/edit forms scroll to their Save row, the leave box "
                   "scrolls its money rows with the buttons fixed below, the categories box wraps "
-                  "instead of hiding Add/Rename")
+                  "instead of hiding Add/Rename, and the supplier new/correct cards keep their "
+                  "Add supplier and Save buttons in a fixed footer")
 
 
 def main() -> int:
