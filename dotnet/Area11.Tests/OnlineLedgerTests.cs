@@ -425,6 +425,7 @@ WHERE p.sale_id = @id;", new { id = bill.Value!.SaleId });
 
         var bill = TestData.Sales(test).Create(SplitOnline(product, 15000, 15000), TestData.Owner);
         Assert.True(bill.Ok, bill.Error);
+        var saleId = bill.Value!.SaleId;
 
         using var connection = test.Database.Open();
 
@@ -437,7 +438,7 @@ WHERE p.sale_id = @id;", new { id = bill.Value!.SaleId });
         // not silently summed.
         test.Database.Execute(connection,
             "UPDATE payments SET amount_paisa = 15100 WHERE sale_id = @id AND method = 'online';",
-            new { id = bill.Value.SaleId });
+            new { id = saleId });
 
         var after = new BookCheckService(test.Database, TestData.Permissions(test), test.Log, test.Settings)
             .Run(TestData.Owner);
