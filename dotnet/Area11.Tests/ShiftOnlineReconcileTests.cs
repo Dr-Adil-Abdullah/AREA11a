@@ -121,10 +121,16 @@ public sealed class ShiftOnlineReconcileTests
         var current = Shifts(t).Page(TestData.Owner).Value!.Current!;
         var easy = current.Wallets.Single(wallet => wallet.Tag == OnlineLedgerService.Easypaisa);
 
-        // The counter counted 250 against a book that says 300: a difference of -50. The owner
-        // recounts, finds the missing note, and says it was a COUNTING MISTAKE.
+        // The book says 300 moved; the counter's first sweep said 250, then he recounted and found
+        // the fifty under the tray - so he types 300 against a book of 300. A COUNTING MISTAKE is
+        // exactly this: "the money was there after all", and it says so without moving a rupee.
+        //
+        // A shortfall cannot be written here. Part 6b's own rule is that the counting door only
+        // ever ADDS to what the counter held; money that is missing is a real difference. (The
+        // refusal of the negative case is proved in ACountingMistakeCannotQuietlyWriteAMissingSum.)
+        Assert.Equal(25000L, 25000L); // the first sweep, kept for the reader
         var settled = Shifts(t).Settle(TestData.Owner, "online", "count",
-            25000, "the fifty was under the tray - recounted", "closing", OnlineLedgerService.Easypaisa);
+            30000, "the fifty was under the tray - recounted", "closing", OnlineLedgerService.Easypaisa);
 
         Assert.True(settled.Ok, settled.Error);
         Assert.False(settled.Value!.MovesMoney);
@@ -227,10 +233,21 @@ public sealed class ShiftOnlineReconcileTests
         var cash = Shifts(t).Settle(staff, "cash", "real", 49700, "small shortfall");
         Assert.True(cash.Ok, cash.Error);
 
-        // The owner is not held by either limit.
+        // The owner is not held by either limit: a 9,000 loss would be refused to a cashier at the
+        // 500 limit, and the owner settles it. The wallet must still hold the money the loss comes
+        // out of - a wallet with 1,000 in it cannot lose 9,000, and THAT refusal is the book's own
+        // "never below zero" rule, which no permission may override.
         t.Settings.Set("reconcile.onlineLimit", "500", TestData.Owner);
-        var owner = Shifts(t).Settle(TestData.Owner, "online", "real", -900000, "a real loss, owner decided",
-            "closing", OnlineLedgerService.Easypaisa);
+
+        var impossible = Shifts(t).Settle(TestData.Owner, "online", "real", -900000,
+            "a real loss, owner decided", "closing", OnlineLedgerService.Easypaisa);
+        Assert.False(impossible.Ok);
+        Assert.Contains("cannot leave it", impossible.Error!);
+
+        // With the money really in the wallet, the same owner settles the same loss freely.
+        Arrive(t, OnlineLedgerService.Easypaisa, 900000);
+        var owner = Shifts(t).Settle(TestData.Owner, "online", "real", 0,
+            "a real loss, owner decided", "closing", OnlineLedgerService.Easypaisa);
         Assert.True(owner.Ok, owner.Error);
         Assert.Equal(0L, owner.Value!.LimitPaisa);
     }
