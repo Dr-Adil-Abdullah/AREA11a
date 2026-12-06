@@ -746,13 +746,42 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
         }
 
         var credit = Math.Min(creditCap, refundTotal);
-        var cash = refundTotal - credit;
+        var moneyBack = refundTotal - credit;
+
+        // The owner, point 7 (2026-12-06): the counter chooses HOW the money goes back at the moment
+        // it is handed over. Three ways, and only one of them opens the drawer:
+        //
+        //   cash    - the old behaviour, unchanged, and the default when nothing is chosen;
+        //   product - no money at all: the value is exchanged for goods, so neither the drawer nor a
+        //             wallet moves (the goods themselves are the refund);
+        //   online  - the money leaves a wallet. It is written by WriteOnlineRefund after the refund
+        //             row exists, because the wallet line has to point at something.
+        //
+        // The khata reduction above is never a "method": an unpaid bill is reduced before money is
+        // handed back, and the owner kept that rule exactly as it was.
+        var method = NormaliseRefundMethod(input.RefundMethod);
+
+        if (method == "product")
+        {
+            moneyBack = 0;
+        }
+
+        var cash = method == "cash" ? moneyBack : 0;
+        var online = method == "online" ? moneyBack : 0;
 
         if (cash > cashCap)
         {
             throw new ValidationException(
-                $"Only {Money.Format(cashCap)} of this bill was collected in cash and not yet refunded, " +
-                $"so {Money.Format(refundTotal)} cannot be paid back.");
+                $"Only {Money.Format(cashCap)} of this bill was collected in cash and not yet refunded, "
+                + $"so {Money.Format(refundTotal)} cannot be paid back. Choose online or product if the "
+                + $"money is going back another way.");
+        }
+
+        if (online > 0 && string.IsNullOrWhiteSpace(input.RefundTag))
+        {
+            throw new ValidationException(
+                "Choose which wallet the money is going back through (Easypaisa, JazzCash, a bank) - "
+                + "an online refund without a wallet is money nobody can find again.");
         }
 
         // A goods-exchange refund is zero money ON PURPOSE, so the "your refund is zero" sentences
