@@ -74,8 +74,20 @@ public sealed class OnlineMoneyFoundationTests
 
         using var read = test.Database.Open();
         Assert.Equal(2L, Scalar(test, "SELECT COUNT(1) FROM online_entries WHERE transfer_id = 'T-1';"));
-        Assert.Equal(1000000L, Scalar(test, "SELECT SUM(amount_paisa) FROM online_entries WHERE transfer_id = 'T-1';"));
+
+        // The fee, summed over both halves: the out-half carries the 50 and the in-half carries 0,
+        // so a fee written twice would show here as 10,000 instead of 5,000.
         Assert.Equal(5000L, Scalar(test, "SELECT SUM(fee_paisa) FROM online_entries WHERE transfer_id = 'T-1';"));
+
+        // The amount is asserted PER HALF, never as a sum over the pair: 1,000,000 leaves one tag
+        // and 1,000,000 arrives on the other, so SUM over the two rows is 2,000,000 and says
+        // nothing about whether the move was the size the owner asked for. (This assertion used to
+        // read `SUM(...) == 1000000` and was wrong from the first run - the failure was blamed on
+        // ordering before the message was actually read.)
+        Assert.Equal(1000000L, Scalar(test,
+            "SELECT amount_paisa FROM online_entries WHERE transfer_id = 'T-1' AND direction = 'transfer_out';"));
+        Assert.Equal(1000000L, Scalar(test,
+            "SELECT amount_paisa FROM online_entries WHERE transfer_id = 'T-1' AND direction = 'transfer_in';"));
 
         // The two halves must be able to sit on different tags - that is the whole point of a move.
         // Each half is asked for by name, never by position: 'transfer_in' sorts before
