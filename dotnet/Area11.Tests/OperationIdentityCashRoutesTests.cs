@@ -250,8 +250,10 @@ public sealed class OperationIdentityCashRoutesTests
             // Part 5 (owner, 2026-12-06): a collection ABOVE the balance is no longer a refusal - it is
             // the customer's advance. What this test proves is the IDENTITY dance (refused -> marked
             // failed -> corrected retry -> committed), and that promise must not be lost with the old
-            // rule, so the refusal is one that Part 5 did NOT open: a method that does not exist.
-            var refused = ledger.Collect(owner, customerId, 90000, "credit", null, "op-collection-fix-1");
+            // rule. The refusal used here is one Part 5 introduced, and it happens INSIDE the
+            // transaction (so the attempt is really marked failed): an online collection with no
+            // wallet named.
+            var refused = ledger.Collect(owner, customerId, 90000, "online", null, "op-collection-fix-1");
 
             Assert.False(refused.Ok);
             Assert.Equal("failed", Row(test, "op-collection-fix-1").Status);
@@ -305,9 +307,11 @@ public sealed class OperationIdentityCashRoutesTests
             var ledger = SupplierLedger(test, identity);
 
             // Same reason as the collection above: paying above the payable is now the supplier's
-            // advance (spec 9.1.3), so the definite refusal used here is the unknown method - the
-            // identity promise stays proved and the owner's new rule is not contradicted.
-            var refused = ledger.Pay(owner, supplierId, 90000, "credit", null, "op-payment-fix-1");
+            // advance (spec 9.1.3). The refusal used here also happens inside the transaction: an
+            // online payment from a wallet that holds nothing. That is a real cashier mistake - the
+            // owner's own rule is that the wallet never goes below zero - and it marks the attempt
+            // failed exactly like the old over-payment did.
+            var refused = ledger.Pay(owner, supplierId, 90000, "online", null, "op-payment-fix-1");
 
             Assert.False(refused.Ok);
             Assert.Equal("failed", Row(test, "op-payment-fix-1").Status);

@@ -263,12 +263,19 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
     // -------------------------------------------------------------------- paying
 
     /// <summary>
-    /// Money paid to a supplier. Refused when it is more than the shop owes - the account may go
-    /// negative only through a credit note (goods sent back), never through a payment.
+    /// Money paid to a supplier.
+    ///
+    /// Part 5 (owner, 2026-12-06) changed the old rule: paying MORE than the shop owes is allowed and
+    /// the account goes negative as an advance (spec 9.1.3 / U-30 - an alert, never a block). The
+    /// result carries <see cref="SupplierPayment.AdvanceNote"/> so the slip says it in words.
+    ///
+    /// An ONLINE payment leaves a wallet, so it is written in the online book through the same door
+    /// as every other wallet movement (the Part 2 rule). Until Part 5 it existed only in `payments`,
+    /// so a wallet the shop pays from was short by money it really sent.
     /// </summary>
     public ServiceResult<SupplierPayment> Pay(
         User? user, int supplierId, long amountPaisa, string? method, string? note,
-        string? operationId = null)
+        string? operationId = null, string? tag = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -292,6 +299,7 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
                     supplierId,
                     amountPaisa,
                     method = cleanMethod,
+                    wallet = cleanMethod == "online" ? wallet : string.Empty,
                     note = canonicalNote
                 }, Json.WriterOptions),
                 TrimIdentityNote("Payment to supplier " + supplierId));
@@ -311,6 +319,18 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
             return _db.Tx(connection =>
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+
+                // Part 5, one door: an ONLINE supplier payment leaves a wallet, so it is written in the
+                // online book too. No wallet means no line, and a payment nobody can find is refused.
+                var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
+                if (cleanMethod == "online" && wallet.Length == 0)
+                {
+                    throw new ValidationException(
+                        "Choose which wallet the supplier was paid from (Easypaisa, JazzCash, a bank) - "
+                        + "an online payment without a wallet is money nobody can find again. Nothing was paid.");
+                }
+
                 var supplier = _db.QuerySingle<SupplierBalanceRow>(connection, @"
 SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND active = 1;",
                     new { id = supplierId })
@@ -350,6 +370,29 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                     });
 
                 var paymentId = (int)_db.NextId(connection);
+
+                if (cleanMethod == "online")
+                {
+                    var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "out",
+                            AmountPaisa = amountPaisa,
+                            Cause = "purchase",
+                            SupplierId = supplierId,
+                            Date = stamp,
+                            Note = cleanNote
+                        });
+
+                    if (!sent.Ok)
+                    {
+                        throw new ValidationException(
+                            "The supplier payment could not be written to the online book. " + sent.Error
+                            + " Nothing was paid.");
+                    }
+                }
+
                 var newBalance = supplier.PayablePaisa - amountPaisa;
 
                 _db.Execute(connection, "UPDATE suppliers SET balance_paisa = @balance WHERE id = @id;",
