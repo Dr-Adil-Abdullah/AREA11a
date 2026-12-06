@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -102,7 +102,8 @@ public sealed class BookCheckService
                 PurchasePaidAndDue(connection),
                 PurchaseMoneyRows(connection),
                 KhataNotNegative(connection),
-                MoneyRowsBelong(connection)
+                MoneyRowsBelong(connection),
+                OnlineMirrorMatches(connection)
             };
 
             var report = new BookCheckReport
@@ -376,6 +377,54 @@ LIMIT 201;"));
 
         return Rule("Every rupee received belongs to someone",
             "A money row with no bill, purchase, customer, supplier or no-bill return is money that no page can explain.",
+            checkedRows, findings);
+    }
+
+    /// <summary>
+    /// Rule 12 (Part 2): every online rupee on a bill has its line in the online book, and every
+    /// online line that mirrors a bill has its rupee in `payments`.
+    ///
+    /// Why this is exact rather than an estimate: the program writes both rows in one transaction
+    /// through one method, so this pair is an identity, not a habit. A finding here means a row
+    /// came from outside the till - which is precisely what the owner wants named. Older rows
+    /// (before the online book existed) have no tag and are deliberately not compared: their
+    /// `payments` rows are the only record there is, and calling them faults would be a lie.
+    /// </summary>
+    private BookCheckRule OnlineMirrorMatches(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM payments p
+WHERE p.online_entry_id IS NOT NULL
+   OR p.method = 'online';") ?? 0);
+
+        // One side of the identity: a bill's online payment row must point at a line of the book,
+        // and that line must carry the same amount in the same direction.
+        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('PAY-' || p.id) AS Code, p.amount_paisa AS ExpectedPaisa, IFNULL(e.amount_paisa, 0) AS FoundPaisa
+FROM payments p
+LEFT JOIN online_entries e ON e.id = p.online_entry_id
+WHERE p.method = 'online'
+  AND p.online_entry_id IS NOT NULL
+  AND (e.id IS NULL OR e.amount_paisa <> p.amount_paisa OR e.direction <> 'in')
+ORDER BY p.id
+LIMIT 201;"));
+
+        // The other side: a book line that names a bill must have the mirror that bill counts.
+        // `opening` and wallet-only moves name no bill, so they are outside this comparison by
+        // construction, not by exception.
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('ONL-' || e.id) AS Code, e.amount_paisa AS ExpectedPaisa, IFNULL(SUM(p.amount_paisa), 0) AS FoundPaisa
+FROM online_entries e
+LEFT JOIN payments p ON p.online_entry_id = e.id
+WHERE e.direction = 'in' AND e.sale_id IS NOT NULL
+GROUP BY e.id
+HAVING IFNULL(SUM(p.amount_paisa), 0) <> e.amount_paisa
+ORDER BY e.id
+LIMIT 201;")));
+
+        return Rule("An online payment is in the book and on the bill",
+            "Both rows are written in one transaction by one method, so they are the same rupee seen twice. "
+            + "A pair that disagrees was written from outside the till - the bill says one thing and the online balance another.",
             checkedRows, findings);
     }
 

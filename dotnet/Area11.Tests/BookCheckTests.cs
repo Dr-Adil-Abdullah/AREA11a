@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -74,9 +74,11 @@ public sealed class BookCheckTests
 
         var report = Run(test);
 
-        // Eleven rules, every one of them with a sentence: a rule the owner cannot read is a number
-        // he cannot act on, and the first question he asks is "what does zero mean here?".
-        Assert.Equal(11, report.Rules.Count);
+        // Twelve rules now, every one of them with a sentence: a rule the owner cannot read is a
+        // number he cannot act on, and the first question he asks is "what does zero mean here?".
+        // The twelfth is Part 2's online book (a bill's online rupee and its book line are the same
+        // rupee), so the count moved with the rule instead of the rule going unchecked.
+        Assert.Equal(12, report.Rules.Count);
         Assert.All(report.Rules, rule =>
         {
             Assert.False(string.IsNullOrWhiteSpace(rule.Title));

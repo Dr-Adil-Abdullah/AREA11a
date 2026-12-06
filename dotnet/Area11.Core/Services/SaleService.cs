@@ -29,6 +29,13 @@ public sealed class SaleService
     private readonly OperationIdentityService? _identity;
 
     /// <summary>
+    /// Point 5 of the owner's online-money decisions: the online book is the home and `payments` is
+    /// its mirror, both written inside the bill's own transaction by that one service. A sale never
+    /// writes an online row on its own, so the two can never disagree.
+    /// </summary>
+    private readonly OnlineLedgerService _online;
+
+    /// <summary>
     /// The identity of the bill THIS call is writing. It is a field rather than a parameter so the
     /// pinned transaction shape of <see cref="Create"/> stays exactly as the older gates demand.
     /// One bill at a time is enforced below, never assumed.
@@ -54,6 +61,30 @@ public sealed class SaleService
         _permissions = permissions;
         _log = log;
         _identity = identity;
+        _online = new OnlineLedgerService(db, audit, log);
+    }
+
+    /// <summary>
+    /// The wallets this shop has actually used online, newest name last (Part 2, owner point 5).
+    /// The counter offers these beside the three names the owner's examples use, so a wallet he
+    /// starts using appears on the till without a code change. Read-only: the till asking a
+    /// question must never write a row.
+    /// </summary>
+    public List<string> KnownOnlineTags()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            return _db.Query<string>(connection,
+                "SELECT tag FROM online_entries WHERE tag <> '' GROUP BY tag ORDER BY MIN(id);").ToList();
+        }
+        catch (Exception exception)
+        {
+            // A till that cannot read the wallet names still takes cash; refusing the whole counter
+            // window over a hint list would stop the shop for a word.
+            _log.Warn("The online wallet names could not be read: " + exception.Message);
+            return new List<string>();
+        }
     }
 
     /// <summary>
@@ -657,6 +688,34 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
 
         foreach (var part in plan.Received)
         {
+            // An online part is written through the ONE door (owner, point 5): the book gets the
+            // line and `payments` gets its mirror inside this same transaction, so a bill can never
+            // exist with an online payment that the online balance does not know about.
+            if (part.Method == "online")
+            {
+                var written = _online.Write(connection, user, new OnlineLedgerService.Line
+                {
+                    Tag = part.Tag ?? _online.FirstTag(connection) ?? OnlineLedgerService.Easypaisa,
+                    Direction = "in",
+                    AmountPaisa = part.AmountPaisa,
+                    Cause = "sale",
+                    SaleId = saleId,
+                    CustomerId = input.CustomerId is > 0 ? input.CustomerId.Value : (int?)null,
+                    ShiftId = null,
+                    Date = stamp,
+                    Note = $"Sale {code}"
+                });
+
+                if (!written.Ok)
+                {
+                    // Refusing here rolls the whole bill back inside the caller's transaction - the
+                    // alternative is a saved bill whose online half was never recorded.
+                    throw new ValidationException("The online part of the bill could not be recorded. " + written.Error);
+                }
+
+                continue;
+            }
+
             _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, sale_id, customer_id, user_id, note)
 VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
@@ -1217,9 +1276,22 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
 
         var credit = merged.TryGetValue("credit", out var creditAmount) ? creditAmount : 0L;
         var cash = merged.TryGetValue("cash", out var cashAmount) ? cashAmount : 0L;
+        // The wallet named on any online row travels with the merged part: two Easypaisa rows and
+        // one JazzCash row are three facts, but only one of each tag is written per bill.
+        var onlineTags = rows
+            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.Tag))
+            .Select(row => row.Tag!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         var received = merged
             .Where(pair => pair.Key != "credit" && pair.Value > 0)
-            .Select(pair => new SalePaymentInput { Method = pair.Key, AmountPaisa = pair.Value })
+            .Select(pair => new SalePaymentInput
+            {
+                Method = pair.Key,
+                AmountPaisa = pair.Value,
+                Tag = pair.Key == "online" && onlineTags.Count == 1 ? onlineTags[0] : null
+            })
             .ToList();
 
         var receivedTotal = received.Sum(part => part.AmountPaisa);

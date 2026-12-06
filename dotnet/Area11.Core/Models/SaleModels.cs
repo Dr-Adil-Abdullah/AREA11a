@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -28,6 +28,13 @@ public sealed class SalePaymentInput
     public string Method { get; set; } = "cash";
 
     public long AmountPaisa { get; set; }
+
+    /// <summary>
+    /// Which wallet an online part went through (Easypaisa, JazzCash, a bank...) - owner, point 5.
+    /// Empty means "the tag this shop uses first"; the counter sets it when the shop keeps more
+    /// than one. Ignored for cash, card and credit, which have no wallet behind them.
+    /// </summary>
+    public string? Tag { get; set; }
 }
 
 public sealed class SaleInput

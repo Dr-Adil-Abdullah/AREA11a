@@ -56,6 +56,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _billDiscountBasis = "profit";
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
+    private string _onlineTag = "easypaisa";
     private string _secondMethod = "online";
     private string _secondAmountText = string.Empty;
     private bool _isAddingCustomer;
@@ -165,6 +166,13 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     /// <summary>The second half of a split payment. Cash is the rest of the bill, so it is not here.</summary>
     public ObservableCollection<string> SplitMethods { get; } = new() { "online", "card", "credit" };
+
+    /// <summary>
+    /// The wallets the counter may name when part of a bill is paid online (owner, point 5). The
+    /// shop's own tags are added to this list when the online book is read, so a new wallet the
+    /// owner starts using appears without a code change; these three are the names his examples use.
+    /// </summary>
+    public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
 
     public ObservableCollection<HeldCartRow> HeldCarts { get; } = new();
 
@@ -576,6 +584,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             OnPropertyChanged(nameof(IsCash));
             OnPropertyChanged(nameof(IsSplit));
             OnPropertyChanged(nameof(IsCashOrSplit));
+            OnPropertyChanged(nameof(IsOnlinePart));
             if (IsSplit) ShowCheckoutDetails = true;
             Recalculate();
         }
@@ -596,10 +605,28 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _secondMethod, value))
             {
+                OnPropertyChanged(nameof(IsOnlinePart));
                 Recalculate();
             }
         }
     }
+
+    /// <summary>Which wallet the online part went through; only read when the part is online.</summary>
+    public string OnlineTag
+    {
+        get => _onlineTag;
+        set
+        {
+            if (SetProperty(ref _onlineTag, value))
+            {
+                SetStatus("Online part will be recorded in " + (value ?? "easypaisa") + ".", false);
+            }
+        }
+    }
+
+    public bool IsOnlinePart =>
+        (IsSplit && string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase))
+        || string.Equals(PaymentMethod, "online", StringComparison.OrdinalIgnoreCase);
 
     public string SecondAmountText
     {
@@ -939,6 +966,16 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
         RefreshUnitRules();
         LoadBarcodeMap();
+
+        // The wallets the shop has actually used, added to the three names the owner's examples
+        // use. A read-only hint list, so a new wallet appears on a till that was already open.
+        foreach (var tag in _services.Sales.KnownOnlineTags())
+        {
+            if (OnlineTags.All(name => !string.Equals(name, tag, StringComparison.OrdinalIgnoreCase)))
+            {
+                OnlineTags.Add(tag);
+            }
+        }
 
         var customers = _services.Partners.GetCustomers(actor: _user);
         Customers.Clear();
@@ -1569,7 +1606,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             payments.Add(new SalePaymentInput
             {
                 Method = SecondMethod,
-                AmountPaisa = Money.ToPaisa(secondRupees)
+                AmountPaisa = Money.ToPaisa(secondRupees),
+                Tag = string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase) ? OnlineTag : null
             });
         }
 
