@@ -431,11 +431,11 @@ LIMIT 100;",
 INSERT INTO sale_returns(date, sale_id, sale_item_id, product_id, batch_id, qty_base, refund_paisa,
                          restock, reason, user_id, created_at, qcode, disposition,
                          qty_entered, unit_sold, note, cash_refund_paisa, credit_reduced_paisa, code,
-                         online_refund_paisa, refund_method)
+                         online_refund_paisa, refund_method, refund_tag)
 VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
        @restock, @reason, @userId, @at, @qcode, @disposition,
        @qtyEntered, @unitSold, @note, @cash, @credit, @code,
-       @online, @method);",
+       @online, @method, @tag);",
                 new
                 {
                     date = stamp,
@@ -458,6 +458,9 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
                     credit = creditShare,
                     online = onlineShare,
                     method = plan.RefundMethod,
+                    tag = string.IsNullOrWhiteSpace(input.RefundTag)
+                        ? null
+                        : input.RefundTag!.Trim().ToLowerInvariant(),
                     code
                 });
 
@@ -473,31 +476,38 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
             }
         }
 
-        // Part 4: an online refund's home line. `direction = 'in'` because in THIS book the money has
-        // not left the wallet yet - the refund is owed, not paid. When the owner comes back from the
-        // wallet app, WriteOnlineRefund writes the matching 'out' line, and only then has the money
-        // really gone back. The tag is kept on this row so the payout cannot go to another wallet.
+        // Part 4: an online refund leaves the wallet ONCE, and only when the money really goes.
+        //
+        // My first design put an 'in' row here ("refund owed") and an 'out' row at payout. CI proved
+        // it wrong: the 'in' row added money to the wallet that never arrived, so a payout against an
+        // EMPTY wallet looked affordable (75000 in - 50000 in - 20000 out = 5000) and the test that
+        // says "money cannot leave a wallet the shop does not have" went red. A row that invents an
+        // arrival is exactly the quiet lie this book exists to prevent.
+        //
+        // So the refund row itself is the record of WHAT is owed (online_refund_paisa + method +
+        // tag), and the wallet only ever sees the real movement: one 'out' line in
+        // WriteOnlineRefund. Nothing is written to the wallet here, which is why an unpaid refund
+        // cannot change any balance. The wallet is checked now only for the thing the owner asked
+        // about - is this refund possible at all - and the answer is a PENDING line, not money:
+        // "the book does not hold enough to pay this yet".
         if (plan.RefundMethod == "online" && plan.OnlinePaisa > 0)
         {
-            var home = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
-                new OnlineLedgerService.Line
-                {
-                    Tag = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
-                    Direction = "in",
-                    AmountPaisa = plan.OnlinePaisa,
-                    Cause = "refund_due",
-                    ReturnId = returnId,
-                    SaleId = plan.Sale.Id,
-                    Date = stamp,
-                    Note = code + ": refund owed through the wallet - not paid yet"
-                });
+            var wallet = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant();
+            var balance = new OnlineLedgerService(_db, _audit, _log).BalancePaisa(connection, wallet);
 
-            if (!home.Ok)
+            if (balance < plan.OnlinePaisa)
             {
-                throw new ValidationException(
-                    "The online refund could not be recorded in the online book. " + home.Error
-                    + " The return was not saved.");
+                plan.Warnings.Add(
+                    "Pending: " + wallet + " holds only " + Money.Format(balance) + ", so "
+                    + Money.Format(plan.OnlinePaisa) + " cannot go back through it yet. The refund is "
+                    + "recorded as owed and no money has moved; move money into " + wallet
+                    + " (or settle it in cash) before paying this out.");
             }
+
+            _audit.Record(connection, user, "Returns", "online_refund_pending", "sale_returns",
+                returnId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                newValue: wallet + " " + Money.Format(plan.OnlinePaisa),
+                details: code + ": owed through the wallet, not paid yet. The wallet is untouched until the payout.");
         }
 
         // The khata shrinks first (15.2.1). The bill rows themselves are never edited.
@@ -832,6 +842,7 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
                 var row = _db.QuerySingle<RefundPayoutRow>(connection, @"
 SELECT r.id AS Id, r.code AS Code, r.sale_id AS SaleId, r.refund_paisa AS RefundPaisa,
        IFNULL(r.online_refund_paisa, 0) AS OnlinePaisa, IFNULL(r.refund_method, '') AS Method,
+       IFNULL(r.refund_tag, '') AS RefundTag,
        IFNULL(r.date, '') AS Date
 FROM sale_returns r WHERE r.id = @id;", new { id = returnId });
 
@@ -860,9 +871,7 @@ WHERE o.return_id = @id AND o.direction = 'out' LIMIT 1;", new { id = returnId }
                         + "). Nothing was written a second time.");
                 }
 
-                var tag = _db.QuerySingle<string>(connection, @"
-SELECT o.tag AS Tag FROM online_entries o
-WHERE o.return_id = @id AND o.direction = 'in' ORDER BY o.id LIMIT 1;", new { id = returnId });
+                var tag = row.RefundTag;
 
                 var chosen = string.IsNullOrWhiteSpace(tag) ? null : tag;
 
@@ -929,6 +938,7 @@ WHERE o.return_id = @id AND o.direction = 'in' ORDER BY o.id LIMIT 1;", new { id
         public long RefundPaisa { get; set; }
         public long OnlinePaisa { get; set; }
         public string Method { get; set; } = string.Empty;
+        public string RefundTag { get; set; } = string.Empty;
         public string Date { get; set; } = string.Empty;
     }
 

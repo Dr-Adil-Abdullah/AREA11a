@@ -32,6 +32,12 @@ SET refund_method = 'cash'
 WHERE IFNULL(refund_method, '') = ''
   AND IFNULL(cash_refund_paisa, 0) > 0;
 
+-- The wallet an online refund will go back through. It has to live on the refund row itself:
+-- the first design read it back from the wallet's own "owed" line, and that line had to be
+-- REMOVED because it invented money arriving in the wallet. A refund whose wallet can only be
+-- found by looking at a row that must not exist is a refund that can never be paid.
+ALTER TABLE sale_returns ADD COLUMN refund_tag TEXT;
+
 -- ---------------------------------------------------------------------------
 -- 2. "Because I said so, not by law" - the rows that cannot vouch for a unique id
 -- ---------------------------------------------------------------------------

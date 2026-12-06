@@ -172,12 +172,31 @@ public sealed class OnlineLedgerService
         // must not run in two bills." A wallet's id is the receipt of ONE transfer; the same id on
         // yesterday's bill and today's is the same money claimed twice. The check is here, inside
         // the caller's transaction, so two bills racing for one id cannot both pass it.
+        // The comparison is by WORD, not by whole text. A row stores what the cashier typed
+        // ("600+400" is one receipt for two transfers), so asking `txn_ref = '400'` can never see
+        // it. CI found exactly this: the first version of this loop let "400" walk into a second
+        // bill even though it had already been spent, because '400' does not equal '600+400' as a
+        // string. The used ids are read once and each typed number is looked for among them.
+        var usedByWord = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var row in _db.Query<UsedRefRow>(connection, @"
+SELECT IFNULL(o.txn_ref, '') AS TxnRef, IFNULL(o.date, '') AS Date FROM online_entries o
+WHERE IFNULL(o.txn_ref, '') <> '' AND o.direction IN ('in', 'opening', 'transfer_in')
+ORDER BY o.id;"))
+        {
+            foreach (var word in OnlineReference.Read(row.TxnRef).DistinctParts)
+            {
+                // The first sighting wins: the date the counter is told is the first claim.
+                if (!usedByWord.ContainsKey(word))
+                {
+                    usedByWord[word] = row.Date;
+                }
+            }
+        }
+
         foreach (var part in reference.DistinctParts)
         {
-            var usedOn = _db.QuerySingle<string>(connection, @"
-SELECT o.date AS Date FROM online_entries o
-WHERE o.txn_ref = @ref AND o.direction IN ('in', 'opening', 'transfer_in')
-ORDER BY o.id LIMIT 1;", new { @ref = part });
+            string? usedOn = usedByWord.TryGetValue(part, out var first) ? first : null;
 
             if (usedOn is not null)
             {
@@ -395,4 +414,11 @@ WHERE tag = @tag;", new { tag = cleanTag });
 
     private static ServiceResult<Written> Refuse(string reason) =>
         new() { Ok = false, Error = reason, NoCommitConfirmed = true };
+
+    /// <summary>One stored reference and the day it was first claimed, for the id's one-use rule.</summary>
+    private sealed class UsedRefRow
+    {
+        public string TxnRef { get; set; } = string.Empty;
+        public string Date { get; set; } = string.Empty;
+    }
 }

@@ -1,4 +1,5 @@
-﻿using Area11.Core.Data;
+﻿using System.Globalization;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -502,22 +503,46 @@ LIMIT 201;")));
 SELECT COUNT(1) FROM online_entries
 WHERE IFNULL(txn_ref, '') <> '' AND direction IN ('in', 'opening', 'transfer_in');") ?? 0);
 
-        // Only a line that claims a SPENT id is named - the earliest line keeps the id (it was the
-        // first claim), exactly as migration 054 marks it. Joining both ways would name the honest
-        // first line too, and the red list would cry wolf about a row that did nothing wrong.
-        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
-SELECT ('ONL-' || o.id) AS Code, 1 AS ExpectedPaisa, COUNT(o2.id) AS FoundPaisa
+        // By WORD, not by whole text: a row holds what the cashier typed ("600+400" is one receipt
+        // for two transfers), so a SQL equality could never see that '400' was already spent. The
+        // rows are read here and each id's words are compared in code, exactly as Write() compares
+        // them - one rule, one reading, so a bill the till accepted can never be called a fault.
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        var duplicates = new Dictionary<int, int>();
+
+        foreach (var row in _db.Query<UsedRow>(connection, @"
+SELECT o.id AS Id, IFNULL(o.txn_ref, '') AS TxnRef, IFNULL(o.duplicate_at_write, 0) AS Marked
 FROM online_entries o
-JOIN online_entries o2
-  ON o2.txn_ref = o.txn_ref
- AND o2.direction IN ('in', 'opening', 'transfer_in')
- AND o2.id < o.id
-WHERE IFNULL(o.txn_ref, '') <> ''
-  AND o.direction IN ('in', 'opening', 'transfer_in')
-  AND IFNULL(o.duplicate_at_write, 0) = 0
-GROUP BY o.id
-ORDER BY o.id
-LIMIT 201;"));
+WHERE IFNULL(o.txn_ref, '') <> '' AND o.direction IN ('in', 'opening', 'transfer_in')
+ORDER BY o.id;"))
+        {
+            foreach (var word in OnlineReference.Read(row.TxnRef).DistinctParts)
+            {
+                if (!used.TryGetValue(word, out var first))
+                {
+                    used[word] = row.Id;
+                    continue;
+                }
+
+                // A marked line is history: the id was already held before this rule existed, and
+                // migration 054 says so. Only an unmarked later claim is a finding.
+                // The id is spent no matter WHO holds it first - including a marked old row.
+                if (first != row.Id && row.Marked == 0)
+                {
+                    duplicates[row.Id] = duplicates.TryGetValue(row.Id, out var count) ? count + 1 : 1;
+                }
+            }
+        }
+
+        var findings = duplicates
+            .OrderBy(pair => pair.Key)
+            .Select(pair => new BookCheckFinding
+            {
+                Code = "ONL-" + pair.Key.ToString(CultureInfo.InvariantCulture),
+                ExpectedPaisa = 1,
+                FoundPaisa = pair.Value
+            })
+            .ToList();
 
         // The old, marked repeats: named on the owner's page, never as a fault. A separate sentence
         // keeps "fix this" and "this is history" from looking the same.
@@ -577,5 +602,13 @@ WHERE IFNULL(duplicate_at_write, 0) = 1;") ?? 0);
         public long ExpectedPaisa { get; set; }
 
         public long FoundPaisa { get; set; }
+    }
+
+    /// <summary>One stored reference, its id and whether the old-book mark says it is history.</summary>
+    private sealed class UsedRow
+    {
+        public int Id { get; set; }
+        public string TxnRef { get; set; } = string.Empty;
+        public int Marked { get; set; }
     }
 }

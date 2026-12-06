@@ -149,13 +149,16 @@ public sealed class OnlineRefundTests
             "SELECT cash_refund_paisa FROM sale_returns WHERE id = @id;", new { id = refund.Value.ReturnId }));
         Assert.Equal(0L, cashPart);
 
-        // The book holds the refund as OWED: the money is still in the wallet until the payout line.
+        // The wallet is UNTOUCHED: an unpaid refund is a promise, not money. My first design wrote an
+        // 'in' row here and CI proved it invented an arrival - the wallet then "held" money the shop
+        // never received. The refund row itself is the record that money is owed.
         Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection,
-            "SELECT COUNT(1) FROM online_entries WHERE return_id = @id AND direction = 'out';",
+            "SELECT COUNT(1) FROM online_entries WHERE return_id = @id;",
             new { id = refund.Value.ReturnId })));
-        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(connection,
-            "SELECT COUNT(1) FROM online_entries WHERE return_id = @id AND direction = 'in';",
-            new { id = refund.Value.ReturnId })));
+
+        // The wallet it is owed through is kept ON THE REFUND ROW, because a payout must not guess.
+        Assert.Equal("easypaisa", test.Database.Scalar(connection,
+            "SELECT refund_tag FROM sale_returns WHERE id = @id;", new { id = refund.Value.ReturnId })?.ToString());
     }
 
     [Fact]
