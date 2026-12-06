@@ -392,6 +392,39 @@ WHERE tag = @tag;", new { tag = cleanTag });
         return Convert.ToInt64(value ?? 0L, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// How much ONE wallet moved between two moments - the close-shift question, and the only honest
+    /// one for a wallet. The balance is total; a shift asks what the drawer's hours changed, because
+    /// money that sat in the wallet before the shift began is not this shift's money. The same
+    /// CASE as <see cref="BalancePaisa"/> is used on purpose: a movement and a balance that disagree
+    /// about what a fee is would be two truths, and this book only allows one.
+    ///
+    /// A movement can be negative (more left the wallet than arrived) and that is a true answer, not
+    /// an error - the caller's arithmetic has to carry it.
+    /// </summary>
+    public long MovementPaisa(SqliteConnection connection, string? tag, string from, string to,
+        bool countTheFirstSecond = true)
+    {
+        var cleanTag = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        // A handover continues the same money, so its first second belongs to the SAME shift that
+        // handed it over. The drawer's own query has the same exception for the same reason; a
+        // wallet counted twice at the handover is the small lie the owner's rule forbids.
+        var strict = !countTheFirstSecond;
+
+        var sql = @"
+SELECT IFNULL(SUM(CASE
+         WHEN direction IN ('in', 'opening', 'transfer_in') THEN amount_paisa
+         WHEN direction IN ('out', 'transfer_out', 'fee') THEN -amount_paisa
+         ELSE 0 END), 0)
+FROM online_entries
+WHERE tag = @tag AND date " + (strict ? ">" : ">=") + " @from AND date <= @to;";
+
+        var value = _db.Scalar(connection, sql, new { tag = cleanTag, from, to });
+
+        return Convert.ToInt64(value ?? 0L, CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Every tag that has a row, with its balance - the close-shift "Easypaisa: X, Jazz: Y" list.</summary>
     public List<(string Tag, long BalancePaisa)> Balances(SqliteConnection connection)
     {

@@ -1,6 +1,7 @@
 ﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
+using System.Globalization;
 
 namespace Area11.Core.Services;
 
@@ -34,14 +35,22 @@ public sealed class ShiftService
     /// </summary>
     private readonly AuthService? _auth;
 
+    /// <summary>
+    /// Part 6b: the two reconciliation limits are read from Settings, so the shift must be able to
+    /// see them. Optional for the same reason `auth` is: older callers that never settle keep
+    /// compiling, and a settle refuses (never guesses a limit) when it is absent.
+    /// </summary>
+    private readonly SettingsService? _settings;
+
     public ShiftService(Database db, AuditService audit, PermissionService permissions, LogService log,
-        AuthService? auth = null)
+        AuthService? auth = null, SettingsService? settings = null)
     {
         _db = db;
         _audit = audit;
         _permissions = permissions;
         _log = log;
         _auth = auth;
+        _settings = settings;
     }
 
     /// <summary>Current Cash reader and current senior flag; not an authorization token.</summary>
@@ -187,6 +196,190 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
     /// Counts the drawer and closes the shift. The expected cash is computed here, not taken from
     /// the screen, so a wrong number on the page cannot rewrite the day.
     /// </summary>
+    /// <summary>
+    /// Part 6b (owner, points 8, 20 and 21): settling a money difference, on ONE half at a time.
+    ///
+    /// **The owner's two doors, in his own words.** A counting mistake changes no money and has no
+    /// limit: it is a written note in `shift_notes` and the balance is left exactly as it was. A
+    /// REAL difference (a bank charge, a loss) changes the balance, and only up to the limit that
+    /// belongs to that half - the cash limit for the drawer, the online limit for a wallet. The two
+    /// halves never borrow each other's limit, because the owner ruled that cash and online are
+    /// counted separately.
+    ///
+    /// **Who may settle freely.** The owner, without a limit. Everyone else within it - and zero
+    /// means nothing at all, so a missing setting can never read as permission.
+    ///
+    /// **What is never touched.** No past bill, no past shift and no printed slip is edited. The
+    /// settle is a NEW witness line (`shift_difference_settlements`), and the black box keeps both
+    /// the old and the new value - the amount follows the row, never the other way round.
+    ///
+    /// The permission is `payments.reconcile`, checked fresh inside the transaction so a ticket
+    /// taken away a second ago cannot still settle money.
+    /// </summary>
+    public ServiceResult<ShiftDifferenceSettlement> Settle(
+        User? user, string side, string kind, long expectedPaisa, long countedPaisa, string? reason,
+        string stage = "closing")
+    {
+        var cleanSide = (side ?? string.Empty).Trim().ToLowerInvariant();
+        var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
+        var cleanStage = (stage ?? string.Empty).Trim().ToLowerInvariant();
+        var cleanReason = (reason ?? string.Empty).Trim();
+
+        if (cleanSide is not ("cash" or "online"))
+        {
+            return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                "Say which half is being settled - the drawer (cash) or a wallet (online). They are counted separately.");
+        }
+
+        if (cleanKind is not ("count" or "real"))
+        {
+            return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                "Say what kind of difference it is: a counting mistake (nothing moves) or a real difference (the money is gone).");
+        }
+
+        if (cleanStage is not ("opening" or "closing"))
+        {
+            return ServiceResult<ShiftDifferenceSettlement>.Fail("An opening or a closing count - nothing else.");
+        }
+
+        // Owner, point 8 and permission documentation: a reason shorter than three letters is not a
+        // reason. The database's own CHECK says the same thing; this sentence is the readable half.
+        if (cleanReason.Length < 3)
+        {
+            return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                "Write the reason - even three letters. A difference with no reason is money nobody can account for.");
+        }
+
+        var difference = countedPaisa - expectedPaisa;
+
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = RequireCash(connection, user);
+
+                var shift = ReadOpen(connection);
+                if (shift is null)
+                {
+                    return ServiceResult<ShiftDifferenceSettlement>.Fail("There is no open shift to settle.");
+                }
+
+                if (_permissions.Can(reader, Modules.PaymentsReconcile) is false)
+                {
+                    return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                        "Settling a money difference needs the 'payments.reconcile' permission. Ask the owner for it.");
+                }
+
+                // The limit is read HERE, inside the transaction, from the row that decides it - a
+                // page that showed 500 must never be able to settle 5,000 because Settings changed
+                // after it was drawn.
+                var limit = reader.CanManage ? 0 : LimitPaisa(cleanSide == "cash"
+                    ? "reconcile.cashLimit"
+                    : "reconcile.onlineLimit");
+                var settlingFreely = reader.CanManage;
+
+                if (cleanKind == "real" && !settlingFreely)
+                {
+                    if (limit <= 0)
+                    {
+                        return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                            "The " + cleanSide + " limit is zero, so only the owner can settle a real difference "
+                            + "on this half. Ask the owner, or record a counting mistake instead.");
+                    }
+
+                    if (Math.Abs(difference) > limit)
+                    {
+                        return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                            "A real " + cleanSide + " difference of " + Money.Format(Math.Abs(difference))
+                            + " is over the limit of " + Money.Format(limit)
+                            + ". Only the owner can settle more than that.");
+                    }
+                }
+
+                // A counting mistake moves NOTHING by design: it exists so the shop can say "the money
+                // was there after all" without inventing a balance change. Zero difference is allowed
+                // here and only here - and it must be written down, or the recount leaves no trace.
+                var at = Clock.Now();
+
+                _db.Execute(connection, @"
+INSERT INTO shift_difference_settlements(shift_id, stage, side, kind, expected_paisa, counted_paisa,
+    difference_paisa, limit_paisa, reason, user_id, user_name, created_at)
+VALUES(@shiftId, @stage, @side, @kind, @expected, @counted, @difference, @limit, @reason,
+    @userId, @userName, @at);",
+                    new
+                    {
+                        shiftId = shift.Id,
+                        stage = cleanStage,
+                        side = cleanSide,
+                        kind = cleanKind,
+                        expected = expectedPaisa,
+                        counted = countedPaisa,
+                        difference,
+                        limit,
+                        reason = cleanReason,
+                        userId = reader.Id,
+                        userName = reader.Name,
+                        at
+                    });
+
+                var settlementId = (int)_db.NextId(connection);
+
+                // The owner's own sentence: "a counting mistake is a written note in shift_notes and
+                // moves nothing at all". 030's `shift_discrepancies` forbids a zero difference by
+                // CHECK, which is exactly why 050 created `shift_notes` - so the recount that found
+                // the money after all still leaves a trace nobody can later deny.
+                if (cleanKind == "count")
+                {
+                    _db.Execute(connection, @"
+INSERT INTO shift_notes(shift_id, stage, expected_paisa, counted_paisa, note, user_id, user_name, created_at)
+VALUES(@shiftId, 'online', @expected, @counted, @note, @userId, @userName, @at);",
+                        new
+                        {
+                            shiftId = shift.Id,
+                            expected = expectedPaisa,
+                            counted = countedPaisa,
+                            note = cleanSide + ": " + cleanReason,
+                            userId = reader.Id,
+                            userName = reader.Name,
+                            at
+                        });
+                }
+
+                _audit.Record(connection, reader, Modules.Cash, "shift_difference_settle",
+                    "shift_difference_settlements", settlementId.ToString(CultureInfo.InvariantCulture),
+                    oldValue: string.Empty,
+                    newValue: cleanSide + " " + cleanKind + " " + Money.Format(difference)
+                              + " (limit " + (settlingFreely ? "owner" : Money.Format(limit)) + ")",
+                    details: cleanReason);
+
+                var saved = new ShiftDifferenceSettlement
+                {
+                    Id = settlementId,
+                    ShiftId = shift.Id,
+                    Stage = cleanStage,
+                    Side = cleanSide,
+                    Kind = cleanKind,
+                    ExpectedPaisa = expectedPaisa,
+                    CountedPaisa = countedPaisa,
+                    DifferencePaisa = difference,
+                    LimitPaisa = limit,
+                    Reason = cleanReason,
+                    UserName = reader.Name,
+                    CreatedAt = at
+                };
+
+                return ServiceResult<ShiftDifferenceSettlement>.Success(saved);
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<ShiftDifferenceSettlement>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("A " + cleanSide + " difference could not be settled.", exception);
+            return ServiceResult<ShiftDifferenceSettlement>.Fail(
+                "The difference could not be settled. Nothing was written - refresh and check the shift before trying again.");
+        }
+    }
+
     public ServiceResult<ShiftMoney> Close(User user, long actualPaisa, string? note)
     {
         if (actualPaisa < 0)
@@ -1457,6 +1650,62 @@ SELECT
         shift.ExpectedPaisa = shift.OpeningFloatPaisa + shift.CashSalesPaisa + shift.CashCollectionsPaisa
                               + shift.SupplierCashInPaisa - shift.CashRefundsPaisa - shift.SupplierCashOutPaisa
                               - shift.ExpensesPaisa - shift.DrawingsPaisa;
+
+        FillWallets(connection, shift, from, to);
+    }
+
+    /// <summary>
+    /// Part 6b (owner, points 8, 20 and 21): the online half of the shift, one line per wallet.
+    ///
+    /// The owner's rule was that cash and online are counted separately and have SEPARATE limits, so
+    /// each wallet is its own answer here - Easypaisa never borrows JazzCash's limit, and neither
+    /// borrows the drawer's. The figure is the MOVEMENT, not the balance: a wallet's balance is a
+    /// lifetime total and money that sat there before the shift began is not this shift's money.
+    ///
+    /// The limit is read here so the page can show it beside each wallet, and the settle re-reads it
+    /// inside its own transaction (a limit edited in between must never be bypassed by a stale page).
+    /// </summary>
+    private void FillWallets(Microsoft.Data.Sqlite.SqliteConnection connection, ShiftMoney shift, string from, string to)
+    {
+        var book = new OnlineLedgerService(_db, _audit, _log);
+        var cashLimit = LimitPaisa("reconcile.cashLimit");
+        var onlineLimit = LimitPaisa("reconcile.onlineLimit");
+        var countFirstSecond = shift.OpenedFromShiftId is null;
+
+        shift.Wallets = book.Balances(connection)
+            .Select(wallet => new ShiftWallet
+            {
+                Tag = wallet.Tag,
+                MovedPaisa = book.MovementPaisa(connection, wallet.Tag, from, to, countFirstSecond),
+                BalancePaisa = wallet.BalancePaisa,
+                LimitPaisa = onlineLimit
+            })
+            .ToList();
+
+        // The drawer's own limit travels on the shift, so one page can show both halves without
+        // asking Settings twice and getting two answers if it changed in between.
+        shift.CashLimitPaisa = cashLimit;
+    }
+
+    /// <summary>
+    /// A limit is stored in RUPEES (the unit the owner speaks) and compared in PAISA, exactly like
+    /// every other limit in this program. A broken or missing value is zero, and zero means "a
+    /// non-owner settles nothing" - absence of a setting must never read as permission.
+    /// </summary>
+    private long LimitPaisa(string key)
+    {
+        if (_settings is null)
+        {
+            return 0;
+        }
+
+        var rupees = _settings.GetDouble(key, 0);
+        if (rupees <= 0)
+        {
+            return 0;
+        }
+
+        return Calc.Round(rupees * 100);
     }
 
     /// <summary>

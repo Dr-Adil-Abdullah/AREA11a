@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -55,6 +55,95 @@ public static class ShiftWords
 ///
 /// Cards and online money are **not** here: they never entered the drawer.
 /// </summary>
+/// <summary>
+/// One wallet's half of a shift: what the book says moved while the shift was open, and - when
+/// the shift is being closed - what the counter counted and the difference between them.
+///
+/// **Why a movement and not a balance.** The wallet's balance is a lifetime total; a shift asks
+/// what THESE hours changed. Money that sat in Easypaisa before the shift began is not this
+/// shift's money, and counting it would make every close look wrong by the size of the float.
+/// The movement is read from the same CASE that computes the balance (never a second formula).
+/// </summary>
+public sealed class ShiftWallet
+{
+    public string Tag { get; set; } = string.Empty;
+
+    /// <summary>What the book says moved in this wallet during the shift (can be negative).</summary>
+    public long MovedPaisa { get; set; }
+
+    /// <summary>What the counter counted. Null until somebody counts it.</summary>
+    public long? CountedPaisa { get; set; }
+
+    /// <summary>counted - moved. Positive = more money than the book says, negative = short.</summary>
+    public long? DifferencePaisa => CountedPaisa is null ? null : CountedPaisa - MovedPaisa;
+
+    /// <summary>The limit that applies to this half, in paisa, for this person (owner may settle freely).</summary>
+    public long LimitPaisa { get; set; }
+
+    /// <summary>The wallet's live balance, so the page can show it beside the shift's own figure.</summary>
+    public long BalancePaisa { get; set; }
+
+    public string MovedText => Area11.Core.Utils.Money.Format(MovedPaisa);
+
+    public string CountedText => CountedPaisa is null ? "-" : Area11.Core.Utils.Money.Format(CountedPaisa.Value);
+
+    public string DifferenceText => DifferencePaisa is null ? "-" : Area11.Core.Utils.Money.Format(DifferencePaisa.Value);
+
+    public string BalanceText => Area11.Core.Utils.Money.Format(BalancePaisa);
+}
+
+/// <summary>
+/// One settled difference - the owner's own record of a decision made after a recount (points 8,
+/// 20 and 21). It never edits a past bill, a past shift or a printed slip: it is a NEW witness line.
+///
+/// `kind = count` means "the money was there after all": nothing moves, and the row exists so the
+/// recount leaves a trace. `kind = real` means the money is gone, and only then does the balance
+/// follow - up to the limit that belongs to this half, which is why `limit_paisa` is stored with it:
+/// a decision is only honest if the paper shows the limit it was made under.
+/// </summary>
+public sealed class ShiftDifferenceSettlement
+{
+    public int Id { get; set; }
+
+    public int ShiftId { get; set; }
+
+    /// <summary>opening | closing - which count decided it.</summary>
+    public string Stage { get; set; } = "closing";
+
+    /// <summary>cash | online - the two halves are counted separately and never share a limit.</summary>
+    public string Side { get; set; } = "cash";
+
+    /// <summary>count | real.</summary>
+    public string Kind { get; set; } = "count";
+
+    public long ExpectedPaisa { get; set; }
+
+    public long CountedPaisa { get; set; }
+
+    public long DifferencePaisa { get; set; }
+
+    /// <summary>The limit that applied when it was settled; 0 for the owner (no limit).</summary>
+    public long LimitPaisa { get; set; }
+
+    public string Reason { get; set; } = string.Empty;
+
+    public string? UserName { get; set; }
+
+    public string CreatedAt { get; set; } = string.Empty;
+
+    public bool MovesMoney => Kind == "real";
+
+    public string SideLabel => Side == "online" ? "Online" : "Cash";
+
+    public string KindLabel => Kind == "real" ? "Real difference - the money is gone" : "Counting mistake - nothing moved";
+
+    public string DifferenceText => Area11.Core.Utils.Money.Format(DifferencePaisa);
+
+    public string ExpectedText => Area11.Core.Utils.Money.Format(ExpectedPaisa);
+
+    public string CountedText => Area11.Core.Utils.Money.Format(CountedPaisa);
+}
+
 public sealed class ShiftMoney
 {
     public int Id { get; set; }
@@ -83,6 +172,16 @@ public sealed class ShiftMoney
 
     /// <summary>Cash the owner took for himself. A goods drawing is NOT here: no money moved.</summary>
     public long DrawingsPaisa { get; set; }
+
+    /// <summary>
+    /// The online half of this shift, one line per wallet (Part 6b; owner, points 8, 20 and 21).
+    /// Cash and online are counted SEPARATELY, so a wallet's answer never mixes with the drawer's.
+    /// Empty until the shift's hours are read, which is the same rule the cash figures follow.
+    /// </summary>
+    public List<ShiftWallet> Wallets { get; set; } = new();
+
+    /// <summary>The drawer's own reconciliation limit in paisa (owner settles freely; others within it).</summary>
+    public long CashLimitPaisa { get; set; }
 
     /// <summary>What the drawer should hold: float + everything in - everything out.</summary>
     public long ExpectedPaisa { get; set; }
