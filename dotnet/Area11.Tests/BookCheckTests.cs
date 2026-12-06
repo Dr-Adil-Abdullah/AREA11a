@@ -74,11 +74,12 @@ public sealed class BookCheckTests
 
         var report = Run(test);
 
-        // Twelve rules now, every one of them with a sentence: a rule the owner cannot read is a
+        // Fourteen rules now, every one of them with a sentence: a rule the owner cannot read is a
         // number he cannot act on, and the first question he asks is "what does zero mean here?".
-        // The twelfth is Part 2's online book (a bill's online rupee and its book line are the same
-        // rupee), so the count moved with the rule instead of the rule going unchecked.
-        Assert.Equal(12, report.Rules.Count);
+        // The twelfth is Part 2's online book, the thirteenth Part 4's online refund, the
+        // fourteenth the wallet id that may be used once - so the count moves with the rules
+        // instead of a rule going unchecked.
+        Assert.Equal(14, report.Rules.Count);
         Assert.All(report.Rules, rule =>
         {
             Assert.False(string.IsNullOrWhiteSpace(rule.Title));

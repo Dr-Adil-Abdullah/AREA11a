@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -237,6 +237,8 @@ LIMIT 100;",
             {
                 RefundPaisa = plan.RefundPaisa,
                 CashPaisa = plan.CashPaisa,
+                OnlinePaisa = plan.OnlinePaisa,
+                RefundMethod = plan.RefundMethod,
                 CreditReducedPaisa = plan.CreditPaisa,
                 RefundablePaisa = plan.RefundablePaisa,
                 Warnings = plan.Warnings
@@ -390,6 +392,7 @@ LIMIT 100;",
 
         var quarantineCodes = new List<string>();
         var cashGiven = 0L;
+        var onlineGiven = 0L;
         var creditGiven = 0L;
         int returnId = 0;
 
@@ -407,7 +410,14 @@ LIMIT 100;",
                 ? plan.CreditPaisa - creditGiven
                 : Calc.Round((double)plan.CreditPaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
 
+            // Part 4: the wallet part follows the same rule as cash - the last line absorbs the
+            // rounding, so the three parts always add up to the refund the customer was told.
+            var onlineShare = index == plan.Lines.Count - 1
+                ? plan.OnlinePaisa - onlineGiven
+                : Calc.Round((double)plan.OnlinePaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
+
             cashGiven += cashShare;
+            onlineGiven += onlineShare;
             creditGiven += creditShare;
 
             string? qcode = null;
@@ -420,10 +430,12 @@ LIMIT 100;",
             _db.Execute(connection, @"
 INSERT INTO sale_returns(date, sale_id, sale_item_id, product_id, batch_id, qty_base, refund_paisa,
                          restock, reason, user_id, created_at, qcode, disposition,
-                         qty_entered, unit_sold, note, cash_refund_paisa, credit_reduced_paisa, code)
+                         qty_entered, unit_sold, note, cash_refund_paisa, credit_reduced_paisa, code,
+                         online_refund_paisa, refund_method)
 VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
        @restock, @reason, @userId, @at, @qcode, @disposition,
-       @qtyEntered, @unitSold, @note, @cash, @credit, @code);",
+       @qtyEntered, @unitSold, @note, @cash, @credit, @code,
+       @online, @method);",
                 new
                 {
                     date = stamp,
@@ -444,6 +456,8 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
                     note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim(),
                     cash = cashShare,
                     credit = creditShare,
+                    online = onlineShare,
+                    method = plan.RefundMethod,
                     code
                 });
 
@@ -456,6 +470,33 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
             if (input.Restock)
             {
                 Restock(connection, line, code, user, stamp);
+            }
+        }
+
+        // Part 4: an online refund's home line. `direction = 'in'` because in THIS book the money has
+        // not left the wallet yet - the refund is owed, not paid. When the owner comes back from the
+        // wallet app, WriteOnlineRefund writes the matching 'out' line, and only then has the money
+        // really gone back. The tag is kept on this row so the payout cannot go to another wallet.
+        if (plan.RefundMethod == "online" && plan.OnlinePaisa > 0)
+        {
+            var home = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                new OnlineLedgerService.Line
+                {
+                    Tag = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
+                    Direction = "in",
+                    AmountPaisa = plan.OnlinePaisa,
+                    Cause = "refund_due",
+                    ReturnId = returnId,
+                    SaleId = plan.Sale.Id,
+                    Date = stamp,
+                    Note = code + ": refund owed through the wallet - not paid yet"
+                });
+
+            if (!home.Ok)
+            {
+                throw new ValidationException(
+                    "The online refund could not be recorded in the online book. " + home.Error
+                    + " The return was not saved.");
             }
         }
 
@@ -484,7 +525,8 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
 
         _audit.Record(connection, user, "Returns", "return_create", "sale_returns", returnId.ToString(),
             newValue: $"{code} against {plan.Sale.Code}: refund {Money.Format(plan.RefundPaisa)} " +
-                      $"(cash {Money.Format(plan.CashPaisa)}, khata {Money.Format(plan.CreditPaisa)}), " +
+                      $"({plan.RefundMethod}: cash {Money.Format(plan.CashPaisa)}, online {Money.Format(plan.OnlinePaisa)}, " +
+                      $"khata {Money.Format(plan.CreditPaisa)}), " +
                       $"{mode}, qcodes: {qList}");
 
         var saved = new ReturnResult
@@ -493,6 +535,8 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
             Code = code,
             RefundPaisa = plan.RefundPaisa,
             CashPaisa = plan.CashPaisa,
+            OnlinePaisa = plan.OnlinePaisa,
+            RefundMethod = plan.RefundMethod,
             CreditReducedPaisa = plan.CreditPaisa,
             QuarantineCodes = quarantineCodes,
             Warnings = plan.Warnings
@@ -711,7 +755,10 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
                 $"so {Money.Format(refundTotal)} cannot be paid back.");
         }
 
-        if (refundTotal == 0)
+        // A goods-exchange refund is zero money ON PURPOSE, so the "your refund is zero" sentences
+        // must not fire for it - they would tell the customer he got nothing while he walks out with
+        // new goods.
+        if (refundTotal == 0 && method != "product")
         {
             warnings.Add(remainingValue == 0 && sale.ProvisionalRefundedPaisa > 0
                 ? "No refundable bill value remains after the linked no-bill refund; the goods can still be returned with a zero refund."
@@ -726,10 +773,134 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             Lines = lines,
             RefundPaisa = refundTotal,
             CashPaisa = cash,
+            OnlinePaisa = online,
+            RefundMethod = method,
             CreditPaisa = credit,
             RefundablePaisa = cashCap + creditCap,
             Warnings = warnings
         };
+    }
+
+    /// <summary>
+    /// The owner's rule for an online refund (point 7, 2026-12-06): **the money is not "refunded"
+    /// until it has really left the wallet.** So an online refund is created FIRST (the row, with
+    /// its amount and wallet, saying "to be paid"), and only when the owner comes back from the
+    /// wallet app does this method write the line that takes the money out of the book.
+    ///
+    /// Until then the return row exists and is honest about being unpayable: it claims no cash, and
+    /// the online book still holds the money. If the wallet refuses (wrong number, limit), nothing
+    /// is written and the counter is told why - the row can then be paid in cash or by goods, which
+    /// is the owner's own wording: the method is chosen when the money is handed over.
+    /// </summary>
+    public ServiceResult<ReturnResult> WriteOnlineRefund(int returnId, User? user, string? operationId = null)
+    {
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = RequirePostingReader(connection, user);
+
+                var row = _db.QuerySingle<RefundPayoutRow>(connection, @"
+SELECT r.id AS Id, r.code AS Code, r.sale_id AS SaleId, r.refund_paisa AS RefundPaisa,
+       IFNULL(r.online_refund_paisa, 0) AS OnlinePaisa, IFNULL(r.refund_method, '') AS Method,
+       IFNULL(r.date, '') AS Date
+FROM sale_returns r WHERE r.id = @id;", new { id = returnId });
+
+                if (row is null)
+                {
+                    return ServiceResult<ReturnResult>.Fail(
+                        "That refund line is not in this shop's database. Nothing was written.");
+                }
+
+                if (!string.Equals(row.Method, "online", StringComparison.OrdinalIgnoreCase)
+                    || row.OnlinePaisa <= 0)
+                {
+                    return ServiceResult<ReturnResult>.Fail(
+                        "This refund is not an online one (it was cash or goods), so there is nothing to send through a wallet. Nothing was written.");
+                }
+
+                // Already paid: saying "done" twice is how a shop pays one refund out of two wallets.
+                var already = _db.QuerySingle<int?>(connection, @"
+SELECT o.id AS Id FROM online_entries o
+WHERE o.return_id = @id AND o.direction = 'out' LIMIT 1;", new { id = returnId });
+
+                if (already is not null)
+                {
+                    return ServiceResult<ReturnResult>.Fail(
+                        "This refund's money has already left the wallet (line " + already
+                        + "). Nothing was written a second time.");
+                }
+
+                var tag = _db.QuerySingle<string>(connection, @"
+SELECT o.tag AS Tag FROM online_entries o
+WHERE o.return_id = @id AND o.direction = 'in' ORDER BY o.id LIMIT 1;", new { id = returnId });
+
+                var chosen = string.IsNullOrWhiteSpace(tag) ? null : tag;
+
+                if (chosen is null)
+                {
+                    // The wallet was never recorded on a book line (the return was made by hand, or
+                    // before this part). Ask for it rather than guessing: a payout to the wrong wallet
+                    // is money the shop cannot recover by looking at its own rows.
+                    return ServiceResult<ReturnResult>.Fail(
+                        "This refund has no wallet recorded, so the payout cannot be written. Nothing was written.");
+                }
+
+                var written = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = chosen,
+                        Direction = "out",
+                        AmountPaisa = row.OnlinePaisa,
+                        Cause = "refund",
+                        ReturnId = returnId,
+                        SaleId = row.SaleId,
+                        Date = Clock.Now(),
+                        Note = "Refund " + row.Code
+                    }, operationId);
+
+                if (!written.Ok)
+                {
+                    return ServiceResult<ReturnResult>.Fail(written.Error
+                        ?? "The refund could not be written to the online book. Nothing was written.");
+                }
+
+                _audit.Record(connection, reader, "Returns", "refund_paid_online", "sale_returns",
+                    returnId.ToString(CultureInfo.InvariantCulture),
+                    newValue: chosen + " " + Money.Format(row.OnlinePaisa),
+                    details: row.Code + ": the money left the wallet " + chosen + ".");
+
+                return ServiceResult<ReturnResult>.Success(new ReturnResult
+                {
+                    ReturnId = returnId,
+                    Code = row.Code,
+                    RefundPaisa = row.RefundPaisa,
+                    OnlinePaisa = row.OnlinePaisa,
+                    RefundMethod = "online"
+                });
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<ReturnResult>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The online refund could not be paid out.", exception);
+            return ServiceResult<ReturnResult>.Fail(
+                "The online refund could not be paid out. Nothing was written; check the wallet and try again.");
+        }
+    }
+
+    private sealed class RefundPayoutRow
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = string.Empty;
+        public int SaleId { get; set; }
+        public long RefundPaisa { get; set; }
+        public long OnlinePaisa { get; set; }
+        public string Method { get; set; } = string.Empty;
+        public string Date { get; set; } = string.Empty;
     }
 
     // -------------------------------------------------------------------- reads
@@ -858,6 +1029,19 @@ FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id
         public long RefundPaisa { get; set; }
     }
 
+    /// <summary>
+    /// The refund method, read forgivingly: a blank or unknown word is cash, because a refund must
+    /// never be stuck over a spelling at the counter - and cash is what the program did before this
+    /// part existed, so the old behaviour is the safe default.
+    /// </summary>
+    private static string NormaliseRefundMethod(string? method) =>
+        (method ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "online" => "online",
+            "product" => "product",
+            _ => "cash"
+        };
+
     private sealed class ReturnPlan
     {
         public SaleRow Sale { get; init; } = new();
@@ -867,6 +1051,12 @@ FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id
         public long RefundPaisa { get; init; }
 
         public long CashPaisa { get; init; }
+
+        /// <summary>Part of the refund that went back through a wallet (Part 4).</summary>
+        public long OnlinePaisa { get; init; }
+
+        /// <summary>cash | online | product - what the counter chose, and what the rows record.</summary>
+        public string RefundMethod { get; init; } = "cash";
 
         public long CreditPaisa { get; init; }
 

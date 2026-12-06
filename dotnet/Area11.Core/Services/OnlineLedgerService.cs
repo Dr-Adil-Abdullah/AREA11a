@@ -168,6 +168,26 @@ public sealed class OnlineLedgerService
             return Refuse(OnlineReference.RepeatedMessage(reference) + " " + OnlineReference.RepeatedFix);
         }
 
+        // The owner, 2026-12-06: "one id once - and if possible always once, because one receipt
+        // must not run in two bills." A wallet's id is the receipt of ONE transfer; the same id on
+        // yesterday's bill and today's is the same money claimed twice. The check is here, inside
+        // the caller's transaction, so two bills racing for one id cannot both pass it.
+        foreach (var part in reference.DistinctParts)
+        {
+            var usedOn = _db.QuerySingle<string>(connection, @"
+SELECT o.date AS Date FROM online_entries o
+WHERE o.txn_ref = @ref AND o.direction IN ('in', 'opening', 'transfer_in')
+ORDER BY o.id LIMIT 1;", new { @ref = part });
+
+            if (usedOn is not null)
+            {
+                return Refuse(
+                    "Transaction id " + part + " was already used on " + usedOn
+                    + ". One transfer can be received once only - check the wallet's message and enter "
+                    + "this transfer's own id. Nothing was written; the bill and the cart are unchanged.");
+            }
+        }
+
         // Point 8 and the Part 2 promise: the book never goes below zero. The check is here, in the
         // same transaction as the write, because a CHECK constraint cannot see a running total.
         //

@@ -1,4 +1,4 @@
-namespace Area11.Core.Models;
+﻿namespace Area11.Core.Models;
 
 /// <summary>One line the cashier wants back: which bill line, and how much of it.</summary>
 public sealed class ReturnLineInput
@@ -25,6 +25,23 @@ public sealed class ReturnInput
     /// quarantine with their own Q-number and only come back if someone decides so (U-34).
     /// </summary>
     public bool Restock { get; set; } = true;
+
+    /// <summary>
+    /// How the money goes back, chosen **at the counter, at refund time** (owner, point 7):
+    ///   cash   - out of the drawer (the old behaviour, and the default when nothing is chosen);
+    ///   online - back through a wallet, only after the money has really left (see WriteOnlineRefund);
+    ///   product - no money moves: the value is exchanged for goods.
+    /// Anything else falls back to cash, because a refund must never be stuck for a word.
+    ///
+    /// The khata part is NOT a method: it is the logic's own decision (an unpaid bill is reduced
+    /// before any money is handed back), and the owner kept that rule unchanged.
+    /// </summary>
+    public string RefundMethod { get; set; } = "cash";
+
+    /// <summary>The wallet used when <see cref="RefundMethod"/> is online, and the wallet's id for it.</summary>
+    public string? RefundTag { get; set; }
+
+    public string? RefundTransactionRef { get; set; }
 }
 
 /// <summary>
@@ -87,6 +104,12 @@ public sealed class ReturnQuote
 
     public long CreditReducedPaisa { get; init; }
 
+    /// <summary>Part of the refund that went back through a wallet (never opens the drawer).</summary>
+    public long OnlinePaisa { get; init; }
+
+    /// <summary>cash | online | product - what the counter chose, echoed for the screen.</summary>
+    public string RefundMethod { get; init; } = "cash";
+
     /// <summary>
     /// The bill's total remaining refundable value: cash that can still go back PLUS khata that can
     /// still be reduced. It is deliberately not labelled as a cash-only amount.
@@ -107,6 +130,11 @@ public sealed class ReturnResult
     public long CashPaisa { get; init; }
 
     public long CreditReducedPaisa { get; init; }
+
+    /// <summary>Part of the refund that went back through a wallet.</summary>
+    public long OnlinePaisa { get; init; }
+
+    public string RefundMethod { get; init; } = "cash";
 
     /// <summary>The permanent quarantine numbers created by this return (empty when restocked).</summary>
     public List<string> QuarantineCodes { get; init; } = new();

@@ -103,7 +103,9 @@ public sealed class BookCheckService
                 PurchaseMoneyRows(connection),
                 KhataNotNegative(connection),
                 MoneyRowsBelong(connection),
-                OnlineMirrorMatches(connection)
+                OnlineMirrorMatches(connection),
+                OnlineRefundsAreHonest(connection),
+                OnlineIdsAreUsedOnce(connection)
             };
 
             var report = new BookCheckReport
@@ -426,6 +428,115 @@ LIMIT 201;")));
             "Both rows are written in one transaction by one method, so they are the same rupee seen twice. "
             + "A pair that disagrees was written from outside the till - the bill says one thing and the online balance another.",
             checkedRows, findings);
+    }
+
+    /// <summary>
+    /// Rule 13 (Part 4): an online refund says what it says, and the money leaves exactly once.
+    ///
+    /// Three identities, all guaranteed by construction, so a finding here means a row written from
+    /// outside the till:
+    ///   * a return's three parts (cash + khata + online) never exceed the refund it claims;
+    ///   * a return marked online holds a real wallet amount, and one marked cash/goods holds none;
+    ///   * the money has left the wallet AT MOST once - never twice for one refund.
+    ///
+    /// What it deliberately does NOT say: that every online refund has already been paid out. An
+    /// unpaid refund is not a fault - it is the owner's own rule ("the money is not refunded until it
+    /// has really left"), and calling it a fault would push a cashier to pretend he had paid.
+    /// </summary>
+    private BookCheckRule OnlineRefundsAreHonest(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM sale_returns
+WHERE IFNULL(online_refund_paisa, 0) <> 0 OR IFNULL(refund_method, '') <> '';") ?? 0);
+
+        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, r.refund_paisa AS ExpectedPaisa,
+       (IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
+        + IFNULL(r.online_refund_paisa, 0)) AS FoundPaisa
+FROM sale_returns r
+WHERE IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
+      + IFNULL(r.online_refund_paisa, 0) > r.refund_paisa
+ORDER BY r.id
+LIMIT 201;"));
+
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, r.refund_paisa AS ExpectedPaisa, IFNULL(r.online_refund_paisa, 0) AS FoundPaisa
+FROM sale_returns r
+WHERE (LOWER(IFNULL(r.refund_method, '')) = 'online' AND IFNULL(r.online_refund_paisa, 0) <= 0)
+   OR (LOWER(IFNULL(r.refund_method, '')) IN ('cash', 'product') AND IFNULL(r.online_refund_paisa, 0) <> 0)
+ORDER BY r.id
+LIMIT 201;")));
+
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, 1 AS ExpectedPaisa, COUNT(o.id) AS FoundPaisa
+FROM sale_returns r
+JOIN online_entries o ON o.return_id = r.id AND o.direction = 'out'
+GROUP BY r.id
+HAVING COUNT(o.id) > 1
+ORDER BY r.id
+LIMIT 201;")));
+
+        return Rule("An online refund is paid once and says so",
+            "The three parts of a refund (cash + khata + online) are the same rupees and can never exceed it; "
+            + "an online refund needs a wallet amount and a cash or goods one must not have any; and one refund's "
+            + "money can leave the wallet only once. An unpaid online refund is not a fault - it is money not yet sent.",
+            checkedRows, findings);
+    }
+
+    /// <summary>
+    /// Rule 14 (Part 4): **one wallet receipt, one bill** - a transaction id may name one arrival only.
+    ///
+    /// Why this is a rule and not a preference: the owner tightened it himself ("if possible always
+    /// once, because one receipt must not run in two bills"). The program now refuses a spent id
+    /// inside the same transaction as the write, so a duplicate that reaches the table came from a
+    /// hand edit or an old book.
+    ///
+    /// The past is not rewritten. Rows written before the rule existed carry
+    /// `duplicate_at_write = 1` (migration 054) - the program's own note that it could not have
+    /// prevented them - and they are reported separately, by count, so the owner can see them
+    /// without the red list calling yesterday's honest bill a fault for ever.
+    /// </summary>
+    private BookCheckRule OnlineIdsAreUsedOnce(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM online_entries
+WHERE IFNULL(txn_ref, '') <> '' AND direction IN ('in', 'opening', 'transfer_in');") ?? 0);
+
+        // Only a line that claims a SPENT id is named - the earliest line keeps the id (it was the
+        // first claim), exactly as migration 054 marks it. Joining both ways would name the honest
+        // first line too, and the red list would cry wolf about a row that did nothing wrong.
+        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('ONL-' || o.id) AS Code, 1 AS ExpectedPaisa, COUNT(o2.id) AS FoundPaisa
+FROM online_entries o
+JOIN online_entries o2
+  ON o2.txn_ref = o.txn_ref
+ AND o2.direction IN ('in', 'opening', 'transfer_in')
+ AND o2.id < o.id
+WHERE IFNULL(o.txn_ref, '') <> ''
+  AND o.direction IN ('in', 'opening', 'transfer_in')
+  AND IFNULL(o.duplicate_at_write, 0) = 0
+GROUP BY o.id
+ORDER BY o.id
+LIMIT 201;"));
+
+        // The old, marked repeats: named on the owner's page, never as a fault. A separate sentence
+        // keeps "fix this" and "this is history" from looking the same.
+        var marked = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM online_entries
+WHERE IFNULL(duplicate_at_write, 0) = 1;") ?? 0);
+
+        return new BookCheckRule
+        {
+            Title = "A wallet receipt is used in one bill",
+            Why = "One transfer has one transaction id, so the same id on two arrivals is the same money claimed twice. "
+                  + "The program refuses a spent id as it writes; a duplicate here was written from outside the till."
+                  + (marked > 0
+                      ? " " + marked + " old line(s) already held a repeated id before this rule existed; they are marked, not corrected."
+                      : string.Empty),
+            Checked = checkedRows,
+            Findings = findings.Count > MaxFindings ? findings.Take(MaxFindings).ToList() : findings,
+            Truncated = findings.Count > MaxFindings
+        };
     }
 
     // -----------------------------------------------------------------------
