@@ -109,12 +109,12 @@ VALUES(801, @id, 'B-1', '2027-06-30', 120, 1800, 1);", new { id = medicineId });
         Assert.Equal("2027-06-30", batch.ExpiryDate);
         Assert.Equal(120, batch.QtyBase);
 
-        // The owner here holds no "View Purchase Cost" tick, and a batch cost IS a direct product
-        // cost (D-114). So the row comes back masked - and the word it shows is "hidden", never a
-        // comfortable Rs 0 that would be read as free stock and quoted to a customer.
-        Assert.False(batch.CostKnown);
-        Assert.Equal(0L, batch.CostPaisa);
-        Assert.Equal("hidden", batch.ValueLabel);
+        // The owner may see product cost here, so the batch carries its real 1,800 - and the FLAG
+        // says so. A row that says CostKnown=false next to a real number is the bug CI found: the
+        // flag and the figure must always agree, in both directions.
+        Assert.True(batch.CostKnown);
+        Assert.Equal(1800L, batch.CostPaisa);
+        Assert.Equal("Rs 21,600", batch.ValueLabel);
 
         // A shelf nobody can read a cost for says "hidden", never Rs 0 - a zero would be read as a
         // free medicine and then quoted to a customer.

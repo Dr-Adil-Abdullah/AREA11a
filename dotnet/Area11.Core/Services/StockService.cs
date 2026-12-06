@@ -173,14 +173,19 @@ WHERE b.product_id = @productId AND b.active = 1
 ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b.id ASC;",
                 new { productId });
 
-            if (!canSeeCost)
+            // `CostKnown` is a FLAG, not a column: it has to be set on every row, in both directions.
+            // The first version only cleared it when the cost was hidden, so a permitted reader got
+            // `CostKnown=false` next to a real 1,800 - a row that says "no cost" and carries one.
+            // CI caught it; the flag and the number must always agree.
+            foreach (var row in rows)
             {
-                // A batch cost is a direct product cost: D-114 masks it unless the cost permission is
-                // there, and a masked row must never read as a free one.
-                foreach (var row in rows)
+                row.CostKnown = canSeeCost;
+
+                if (!canSeeCost)
                 {
+                    // A batch cost is a direct product cost: D-114 masks it unless the cost permission
+                    // is there, and a masked row must never read as a free one.
                     row.CostPaisa = 0;
-                    row.CostKnown = false;
                 }
             }
 
