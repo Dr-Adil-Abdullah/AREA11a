@@ -24,6 +24,11 @@ public partial class AuditView : UserControl
         _accessTimer.Start();
     }
 
+    private void ScrollToSelectedEvent(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is DataGrid grid && grid.SelectedItem is { } row) grid.ScrollIntoView(row);
+    }
+
     private void CheckAccess(object? sender, EventArgs e)
     {
         if (DataContext is AuditViewModel viewModel) viewModel.RefreshAccess();

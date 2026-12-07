@@ -60,6 +60,7 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
     private bool _isStatusError;
     private bool _canExport;
     private AuditPage? _page;
+    private ShiftAuditTarget? _shiftTarget;
     private AuditRow? _selected;
     private AuditSnapshot? _snapshot;
 
@@ -295,6 +296,7 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
 
     private void Clear()
     {
+        _shiftTarget = null;
         SearchText = string.Empty;
         SelectedModule = string.Empty;
         SelectedAction = string.Empty;
@@ -334,32 +336,15 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
     private static DateTime TodayDate() =>
         DateTime.ParseExact(Clock.Today(), DateFormat, CultureInfo.InvariantCulture);
 
-    /// <summary>
-    /// Point 2: the board's cash/shift alert opens the black box already narrowed to the cash
-    /// module, last 30 days, so the operator sees the drawer's lines instead of every line in the
-    /// shop. This only sets the page's own filters - it never writes and never reads a record.
-    /// </summary>
-    public void ShowCashShiftLines(string search)
+    // Ordinary entry still opens on the last 30 days. A linked event may be older: narrow
+    // by its immutable source and clear BOTH visible date limits instead of guessing a day.
+    public void ShowCashShiftEvent(ShiftAuditTarget target)
     {
-        _selectedModule = "Cash";
-        _selectedAction = string.Empty;
-        _searchText = search;
-
-        // The dates follow the preset, exactly as if the "Last 30 days" button had been pressed -
-        // the visible range and the rows read must be the same period (third correction).
-        _range = Last30;
-        var (from, to) = DatesFor(Last30);
-        _fromDate = from;
-        _toDate = to;
-
-        OnPropertyChanged(nameof(SearchText));
-        OnPropertyChanged(nameof(SelectedModule));
-        OnPropertyChanged(nameof(SelectedAction));
-        OnPropertyChanged(nameof(Range));
-        OnPropertyChanged(nameof(FromDate));
-        OnPropertyChanged(nameof(ToDate));
-        OnPropertyChanged(nameof(RangeLabel));
-        Load();
+        _shiftTarget = target;
+        SearchText = string.Empty;
+        SelectedModule = "Cash";
+        SelectedAction = string.Empty;
+        SelectRange(AllTime);
     }
 
     public void RefreshAccess()
@@ -383,6 +368,7 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
     {
         var filter = new AuditFilter
         {
+            ShiftTarget = _shiftTarget,
             Search = SearchText,
             Module = SelectedModule,
             Action = SelectedAction,
@@ -436,6 +422,16 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
         CountText = page.CountLabel;
         CanExport = page.Rows.Count > 0;
         IsStatusError = false;
+
+        if (_shiftTarget is { } target)
+        {
+            StatusText = target.Label + (page.Total == 1 ? " — original event selected. See the recorded time and details below."
+                : page.IsEmpty ? " — no matching audit event. No other line was selected."
+                : " — several entries match; no single event can be selected with certainty.")
+                + " Clear returns to the ordinary black box.";
+            if (page.Total == 1 && Rows.Count == 1) Selected = Rows[0];
+            return;
+        }
 
         StatusText = page.IsEmpty
             ? "Nothing matches this search. Widen the dates or clear the boxes."

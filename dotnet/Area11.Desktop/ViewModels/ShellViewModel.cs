@@ -1325,13 +1325,15 @@ public sealed class ShellViewModel : ObservableObject
     /// Point 2: a cash/shift alert opens the black box, already narrowed to the cash module. The
     /// page's own service reads the permission again, so a hidden menu is never the security.
     /// </summary>
-    private void GoToAudit(AlertRow _)
+    private void GoToAudit(AlertRow row)
     {
+        var target = ShiftAuditTarget.FromAlert(row.Type, row.EntityId);
+        if (target is null) return;
         OpenNavPage("audit");
 
         if (CurrentViewModel is AuditViewModel audit)
         {
-            audit.ShowCashShiftLines("shift");
+            audit.ShowCashShiftEvent(target);
         }
     }
 

@@ -194,7 +194,7 @@
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="Open the picked alert" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="Cash and shift lines open the black box, narrowed to the cash lines - only for a person who may read it. Stock and expiry lines open Products on the same medicine, with “Back to alert” at the top."
+                            <TextBlock Text="Cash and shift lines open their original event in the black box - only for a person who may read it. Stock and expiry lines open Products on the same medicine, with “Back to alert” at the top."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                             <Button Content="Open the picked alert" Style="{StaticResource GhostButton}"

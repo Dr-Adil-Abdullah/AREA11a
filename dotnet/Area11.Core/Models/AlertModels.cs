@@ -115,7 +115,7 @@ public sealed class AlertItem
     /// "Cash / Shift" box). One list, used by the screen and by its tests.
     /// </summary>
     public static bool IsCashShiftType(string? type) =>
-        type is "shift_open" or "shift_opening_difference" or "shift_closing_difference";
+        type is "shift_left_open" or "shift_open" or "shift_opening_difference" or "shift_closing_difference";
 
     /// <summary>
     /// Everything the shelf is about: minus stock, quarantine, supplier return, expiry and a thin
