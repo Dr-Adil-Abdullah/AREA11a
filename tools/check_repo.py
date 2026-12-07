@@ -6630,6 +6630,16 @@ def check_settings_edit_boundaries() -> None:
          'settings.GetBool(FocusGuardService.GuardKey)', 'if (form is null)', '_services.Settings.SaveEditForm(values, _user, form)',
          'form.ExpiryBands', 'form.HasCloudKey', 'form = result.SettingsEdit;', '_services.AppLabels.ResetChecked(_user, form)',
          'private static readonly string[] FormKeys', 'private static readonly string[] CloudFormKeys', 'if (cloudChanged) _editForm = null;')
+    form_keys = vm.split('private static readonly string[] FormKeys', 1)[1].split(
+        'private static readonly string[] CloudFormKeys', 1)[0]
+    loaded_keys = set(re.findall(r'"([^"]+)"', form_keys))
+    cloud_keys = vm.split('private static readonly string[] CloudFormKeys', 1)[1].split(';', 1)[0]
+    loaded_keys |= set(re.findall(r'"([^"]+)"', cloud_keys))
+    primary_save = vm.split('var values = new Dictionary<string, object?>', 1)[1].split('\n        };', 1)[0]
+    written_keys = set(re.findall(r'^\s*\["([^"]+)"\]\s*=', primary_save, re.MULTILINE))
+    missing_baselines = written_keys - loaded_keys
+    if missing_baselines:
+        FAILURES.append('Main Settings saves keys missing from its checked load form: ' + ', '.join(sorted(missing_baselines)))
     load_ui = vm.split('private void Load()',1)[-1].split('private void LoadCloud()',1)[0]
     if 'var settings = _services.Settings;' in load_ui: FAILURES.append('Settings form must not load shared cached values')
     save_ui = vm.split('private void Save()',1)[-1].split('// ---------------------------- Cloud sync',1)[0]

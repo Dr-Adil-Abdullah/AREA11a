@@ -132,6 +132,7 @@ public sealed class SettingsViewModel : ObservableObject
     private static readonly string[] FormKeys =
     {
         "appearance.productPhotoSize",
+        "stock.view",
         "appearance.theme",
         "pos.searchLayout",
         DashboardLayouts.Key,

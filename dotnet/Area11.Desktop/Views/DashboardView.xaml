@@ -156,13 +156,43 @@
         <DataTemplate x:Key="Week">
             <StackPanel>
                 <TextBlock Text="LAST 7 DAYS" Style="{StaticResource MetricLabel}" Margin="8,6" />
-                <TextBlock Text="{Binding WeekSummary}" TextWrapping="Wrap" FontSize="16" Margin="8,4,8,12" />
+                <Grid Margin="0,4,0,12" Visibility="{Binding HasWeekTotals, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding WeekTotals.ProfitText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="Last 7 days profit" />
+                    <TextBlock Grid.Column="1" Text="{Binding WeekTotals.BillsText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days bills" />
+                    <TextBlock Grid.Column="2" Text="{Binding WeekTotals.SalesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days sales" />
+                    <TextBlock Grid.Column="3" Text="{Binding WeekTotals.ExpensesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days expenses" />
+                </Grid>
+                <TextBlock Text="{Binding WeekError}" Style="{StaticResource FieldHint}" Margin="8,4,8,12" TextWrapping="Wrap"
+                           Visibility="{Binding HasWeekError, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="Month">
             <StackPanel>
                 <TextBlock Text="THIS MONTH" Style="{StaticResource MetricLabel}" Margin="8,6" />
-                <TextBlock Text="{Binding MonthSummary}" TextWrapping="Wrap" FontSize="16" Margin="8,4,8,12" />
+                <Grid Margin="0,4,0,12" Visibility="{Binding HasMonthTotals, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding MonthTotals.ProfitText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="This month profit" />
+                    <TextBlock Grid.Column="1" Text="{Binding MonthTotals.BillsText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month bills" />
+                    <TextBlock Grid.Column="2" Text="{Binding MonthTotals.SalesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month sales" />
+                    <TextBlock Grid.Column="3" Text="{Binding MonthTotals.ExpensesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month expenses" />
+                </Grid>
+                <TextBlock Text="{Binding MonthError}" Style="{StaticResource FieldHint}" Margin="8,4,8,12" TextWrapping="Wrap"
+                           Visibility="{Binding HasMonthError, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="ExtendedPeriods">

@@ -80,8 +80,15 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     public string Layout => DashboardLayouts.Normalize(_services.Settings.GetString(DashboardLayouts.Key));
     public bool CanReadPeriods { get; private set; }
     public string ExpensesText { get; private set; } = "—";
-    public string WeekSummary { get; private set; } = string.Empty;
-    public string MonthSummary { get; private set; } = string.Empty;
+    public ReportTotals? WeekTotals { get; private set; }
+    public bool HasWeekTotals => WeekTotals is not null;
+    public string WeekError { get; private set; } = string.Empty;
+    public bool HasWeekError => WeekError.Length > 0;
+    public ReportTotals? MonthTotals { get; private set; }
+    public bool HasMonthTotals => MonthTotals is not null;
+    public string MonthError { get; private set; } = string.Empty;
+    public bool HasMonthError => MonthError.Length > 0;
+    private bool _periodsLoaded;
     private bool _extended;
     public bool Extended
     {
@@ -96,19 +103,24 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     }
     private void ReadPeriods()
     {
-        if (!CanReadPeriods || WeekSummary.Length != 0) return;
-        string Summary(ReportRange range)
-        {
-            var result = _services.Reports.PeriodTotals(range, _user);
-            if (!result.Ok || result.Value is not { } totals) return result.Error ?? "Totals unavailable";
-            return $"Bills  {totals.Bills}     Sales  {Money.Format(totals.SalesPaisa)}" +
-                (CanSeeProfit ? $"     Profit  {Money.Format(totals.ProfitPaisa)}" : "") +
-                $"     Expenses  {Money.Format(totals.ExpensesPaisa)}";
-        }
-        WeekSummary = Summary(ReportRange.Last7);
-        MonthSummary = Summary(ReportRange.ThisMonth);
-        OnPropertyChanged(nameof(WeekSummary));
-        OnPropertyChanged(nameof(MonthSummary));
+        if (!CanReadPeriods || _periodsLoaded) return;
+        _periodsLoaded = true;
+
+        var week = _services.Reports.PeriodTotals(ReportRange.Last7, _user);
+        WeekTotals = week.Ok ? week.Value : null;
+        WeekError = WeekTotals is null ? week.Error ?? "Totals unavailable" : string.Empty;
+        OnPropertyChanged(nameof(WeekTotals));
+        OnPropertyChanged(nameof(HasWeekTotals));
+        OnPropertyChanged(nameof(WeekError));
+        OnPropertyChanged(nameof(HasWeekError));
+
+        var month = _services.Reports.PeriodTotals(ReportRange.ThisMonth, _user);
+        MonthTotals = month.Ok ? month.Value : null;
+        MonthError = MonthTotals is null ? month.Error ?? "Totals unavailable" : string.Empty;
+        OnPropertyChanged(nameof(MonthTotals));
+        OnPropertyChanged(nameof(HasMonthTotals));
+        OnPropertyChanged(nameof(MonthError));
+        OnPropertyChanged(nameof(HasMonthError));
     }
 
     public RelayCommand OpenCounterCommand { get; }
@@ -241,9 +253,17 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(TopSellersHint));
         OnPropertyChanged(nameof(CanReadPeriods));
         OnPropertyChanged(nameof(ExpensesText));
-        WeekSummary = MonthSummary = string.Empty;
-        OnPropertyChanged(nameof(WeekSummary));
-        OnPropertyChanged(nameof(MonthSummary));
+        _periodsLoaded = false;
+        WeekTotals = MonthTotals = null;
+        WeekError = MonthError = string.Empty;
+        OnPropertyChanged(nameof(WeekTotals));
+        OnPropertyChanged(nameof(HasWeekTotals));
+        OnPropertyChanged(nameof(WeekError));
+        OnPropertyChanged(nameof(HasWeekError));
+        OnPropertyChanged(nameof(MonthTotals));
+        OnPropertyChanged(nameof(HasMonthTotals));
+        OnPropertyChanged(nameof(MonthError));
+        OnPropertyChanged(nameof(HasMonthError));
         if (Extended || PeriodIndex > 0) ReadPeriods();
         PayableAmountText = Money.Format(snapshot.SupplierPayablePaisa);
 
