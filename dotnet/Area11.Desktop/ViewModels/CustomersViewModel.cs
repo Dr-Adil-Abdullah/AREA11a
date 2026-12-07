@@ -199,8 +199,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     /// <summary>The three words the products table uses for rates - shown as typed, stored in lower case.</summary>
     public IReadOnlyList<string> Categories { get; } = new[] { "Normal", "VIP", "Doctor" };
 
-    /// <summary>The limit is money: only the owner or a manager may change it (F-11).</summary>
-    public bool CanEditLimit => _user.CanManage;
+    /// <summary>The limit is money: the owner or a specifically delegated user may change it.</summary>
+    public bool CanEditLimit => _accessAllowed && _services.Permissions.Can(_user, Modules.CustomersCreditLimit);
 
     public bool CanCollect => _accessAllowed;
 
@@ -1056,8 +1056,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             SetStatus("Verify the previous customer creation before reopening this page. Do not add it again.", true);
             return;
         }
-        // Point D: the limit is money, so only the owner/manager may set it - the same rule the
-        // editor follows (F-11). A cashier's form still creates the customer, without the limit.
+        // Point D: the limit is money, so only a user with credit-limit permission may set it. A cashier's form still creates the customer, without the limit.
         long? limit = null;
         if (CanEditLimit && !string.IsNullOrWhiteSpace(NewLimitText))
         {
@@ -1295,6 +1294,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     {
         var wasAllowed = _accessAllowed;
         if (UpdateAccess() && !wasAllowed) Load();
+        OnPropertyChanged(nameof(CanEditLimit));
     }
 
     private bool UpdateAccess()

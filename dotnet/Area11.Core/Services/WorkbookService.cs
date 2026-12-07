@@ -251,6 +251,8 @@ public sealed class WorkbookService
                 foreach (var record in preview.Pending)
                 {
                     VerifyPlan(record);
+                    if (record.Table == "customers" && record.Fields.Any(field => field.SqlName == "credit_limit_paisa"))
+                        SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.CustomersCreditLimit);
                     VerifyCurrentRow(connection, record);
                     if (record.Table == "products")
                     {

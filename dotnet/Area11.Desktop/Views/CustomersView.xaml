@@ -344,7 +344,7 @@
                                           ToolTip="Leave it empty for 'place not set'." />
                             </StackPanel>
                         </StackPanel>
-                        <TextBlock Text="0 = no limit. Only the owner or a manager can change this line."
+                        <TextBlock Text="0 = no limit. Changing this line requires credit-limit permission."
                                    Style="{StaticResource FieldHint}" />
                         <TextBlock Text="The category picks the rate on the bill: a VIP or Doctor customer pays the rates set on the product."
                                    Style="{StaticResource FieldHint}" />
@@ -422,7 +422,7 @@
                         <TextBox Width="160" HorizontalAlignment="Left"
                                  Text="{Binding NewLimitText, UpdateSourceTrigger=PropertyChanged}"
                                  IsEnabled="{Binding CanEditLimit}"
-                                 ToolTip="0 or empty = no limit. Only the owner or a manager can set this." />
+                                 ToolTip="0 or empty = no limit. Setting this requires credit-limit permission." />
                         <TextBlock Text="0 or empty = no limit. A limit below what they already owe is saved and warned about, never refused."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 

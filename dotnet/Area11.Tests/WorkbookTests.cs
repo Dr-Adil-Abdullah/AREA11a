@@ -475,6 +475,23 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
     }
 
     [Fact]
+    public void BulkWorkbookCannotChangeCustomerLimitWithOnlyTheFileGrants()
+    {
+        using var test = new TestDatabase(); var id = TestData.AddCustomer(test);
+        var user = TestData.Cashier(test); var permissions = TestData.Permissions(test);
+        foreach (var module in new[] { Modules.Import, Modules.PurchaseCost, Modules.Profit })
+            Assert.True(permissions.Set(TestData.Owner, user.Id, module, true).Ok);
+        var workbook = Download(test); var sheet = workbook.Sheet("Customers")!;
+        Set(sheet, RowWithId(sheet, id), "Credit limit", "900");
+        var service = Workbooks(test);
+        var preview = service.PreviewBulk(user, XlsxFile.Write(workbook), false).Value!;
+        Assert.True(preview.CanApply, preview.SummaryText);
+        Assert.False(service.ApplyBulk(user, preview).Ok);
+        Assert.True(permissions.Set(TestData.Owner, user.Id, Modules.CustomersCreditLimit, true).Ok);
+        Assert.True(service.ApplyBulk(user, preview).Ok);
+    }
+
+    [Fact]
     public void CustomerPhonePolicyIsRecheckedAtWorkbookPreviewAndApply()
     {
         using var test = new TestDatabase();

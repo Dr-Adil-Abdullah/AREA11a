@@ -129,7 +129,7 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
             Form(customer, "Someone Else", limit: 900000));
 
         Assert.False(limit.Ok);
-        Assert.Contains("owner or a manager", limit.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("credit-limit permission", limit.Error!, StringComparison.OrdinalIgnoreCase);
 
         var unchanged = Read(test, customer);
         Assert.Equal("Ali Raza", unchanged.Name);
@@ -137,19 +137,34 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
     }
 
     [Fact]
-    public void AManagerMaySetTheLimit_ButNotForNegativeMoney()
+    public void ACreditLimitGrantIsRequiredEvenForAManager_AndNeverAllowsNegativeMoney()
     {
         using var test = new TestDatabase();
         var manager = TestData.AddUser(test, "manager");
         var customer = TestData.AddCustomer(test);
 
+        Assert.False(Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 150000)).Ok);
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.CustomersCreditLimit, true).Ok);
         var saved = Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 150000));
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(150000L, Read(test, customer).CreditLimitPaisa);
 
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.CustomersCreditLimit, false).Ok);
+        Assert.False(Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 0)).Ok);
         var negative = Partners(test).UpdateCustomer(TestData.Owner, Form(customer, "Ali Raza", limit: -100));
         Assert.False(negative.Ok);
         Assert.Equal(150000L, Read(test, customer).CreditLimitPaisa);
+    }
+
+    [Fact]
+    public void CustomerCreationWithAnInitialLimitAlsoNeedsTheGrant()
+    {
+        using var test = new TestDatabase();
+        var user = TestData.Cashier(test);
+        var partners = Partners(test);
+        Assert.False(partners.CreateCustomer(user, "Limit holder", "03005550123", "normal", creditLimitPaisa: 100).Ok);
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, user.Id, Modules.CustomersCreditLimit, true).Ok);
+        Assert.True(partners.CreateCustomer(user, "Limit holder", "03005550123", "normal", creditLimitPaisa: 100).Ok);
     }
 
     [Fact]

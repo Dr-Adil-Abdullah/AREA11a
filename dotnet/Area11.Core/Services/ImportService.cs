@@ -752,6 +752,8 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
             var outcome = _db.Tx(connection =>
             {
                 BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost: false);
+                if (preview.Customers.Any(item => item.CreditLimitPaisa != 0))
+                    SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.CustomersCreditLimit);
                 var result = new ImportOutcome { Kind = "Customers", Skipped = preview.SkippedCount };
                 var requiredCustom = RequiredCustomField(connection, "customer");
                 if (requiredCustom is not null && preview.Customers.Count > 0)

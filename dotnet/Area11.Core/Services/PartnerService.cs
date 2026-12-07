@@ -117,6 +117,8 @@ LIMIT 1;",
 
             var id = _db.Tx(connection =>
             {
+                if (creditLimitPaisa is > 0)
+                    SnapshotReadAccess.Require(_db, connection, new PermissionService(_db, _log, _audit), actor, Modules.CustomersCreditLimit);
                 // The early lookup is only a friendly preflight. Recheck after BEGIN IMMEDIATE:
                 // two pages/connections must not both pass the preflight and create the same phone.
                 if (cleanPhone is not null && _db.QuerySingle<string>(connection,
@@ -322,10 +324,10 @@ WHERE id = @id AND active = 1;",
         // The limit only moves when the form really sends a different number.
         if (input.CreditLimitPaisa is long wanted && wanted != row.CreditLimitPaisa)
         {
-            if (!actor.CanManage)
+            if (!new PermissionService(_db, _log, _audit).Can(actor, Modules.CustomersCreditLimit))
             {
                 return Refuse(
-                    "Only the owner or a manager can change a credit limit. Nothing was changed.");
+                    "Changing a credit limit requires the separate credit-limit permission. Nothing was changed.");
             }
 
             result.LimitChanged = true;

@@ -361,8 +361,12 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
             IsStatusError = true;
             return;
         }
+        CanExport = _page is not null && _page.Rows.Count > 0 && HasDownloadGrants;
         if (_page is not null && _page.Rows.Any(row => row.DetailKnown != access.Value)) Load();
     }
+
+    private bool HasDownloadGrants => _services.Permissions.Can(_user, Modules.AuditExport)
+        && _services.Permissions.Can(_user, Modules.Import);
 
     private void Load()
     {
@@ -420,7 +424,7 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
         }
 
         CountText = page.CountLabel;
-        CanExport = page.Rows.Count > 0;
+        CanExport = page.Rows.Count > 0 && HasDownloadGrants;
         IsStatusError = false;
 
         if (_shiftTarget is { } target)

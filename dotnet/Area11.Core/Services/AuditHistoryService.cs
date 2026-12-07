@@ -180,7 +180,9 @@ FROM audit_logs WHERE id = @id;", new { id });
         try
         {
             using var connection = _db.Open();
-            BulkDataAccess.Require(_db, connection, _permissions, _settings, user);
+            var reader = BulkDataAccess.Require(_db, connection, _permissions, _settings, user);
+            if (!_permissions.Can(reader, Modules.AuditExport))
+                return ServiceResult<string>.Fail("Black-box download permission is required.");
             var page = Read(filter, user);
             return page.Ok && page.Value is not null ? ServiceResult<string>.Success(page.Value.ToCsv())
                 : ServiceResult<string>.Fail(page.Error ?? "The audit CSV could not be prepared.");
