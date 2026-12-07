@@ -57,6 +57,20 @@ public sealed class PurchaseWalletTests
     }
 
     [Fact]
+    public void PaymentRowFailureAlsoUndoesTheWalletWithdrawalAndItsAudit()
+    {
+        using var t = new TestDatabase(); var input = Delivery(t); TestData.FundWallet(t, 100000);
+        t.Database.Tx(c => t.Database.Execute(c, "CREATE TRIGGER fail_pay BEFORE INSERT ON payments BEGIN SELECT RAISE(ABORT,'test'); END;"));
+        var service = TestData.Purchases(t); var failed = service.Create(input, TestData.Owner);
+        Assert.False(failed.Ok); Assert.True(failed.NoCommitConfirmed);
+        Assert.Equal(100000L, Balance(t, "bank"));
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM audit_logs WHERE action='online_entry'"));
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM purchases"));
+        t.Database.Tx(c => t.Database.Execute(c, "DROP TRIGGER fail_pay;"));
+        Assert.True(service.Create(input, TestData.Owner).Ok); Assert.Equal(75000L, Balance(t, "bank"));
+    }
+
+    [Fact]
     public void CappedPaymentReplaysButSameRequestCannotChangeItsWallet()
     {
         using var t = new TestDatabase(); var input = Delivery(t, paid: 99999); TestData.FundWallet(t, 40000);
