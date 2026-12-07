@@ -360,10 +360,10 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                 // The limit is read HERE, inside the transaction, from the row that decides it - a
                 // page that showed 500 must never be able to settle 5,000 because Settings changed
                 // after it was drawn.
-                var limit = reader.CanManage ? 0 : LimitPaisa(cleanSide == "cash"
+                var settlingFreely = reader.IsOwner;
+                var limit = settlingFreely ? 0 : LimitPaisa(cleanSide == "cash"
                     ? "reconcile.cashLimit"
                     : "reconcile.onlineLimit");
-                var settlingFreely = reader.CanManage;
 
                 if (cleanKind == "real" && !settlingFreely)
                 {

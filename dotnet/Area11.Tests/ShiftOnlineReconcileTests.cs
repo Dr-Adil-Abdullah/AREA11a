@@ -198,12 +198,14 @@ public sealed class ShiftOnlineReconcileTests
 
     // ------------------------------------------------------- the limits
 
-    [Fact]
-    public void ANonOwnerCannotSettleOverTheOnlineLimit()
+    [Theory]
+    [InlineData("cashier")]
+    [InlineData("manager")]
+    public void ANonOwnerCannotSettleOverTheOnlineLimit(string role)
     {
         using var t = new TestDatabase();
         Opening(t, OnlineLedgerService.Easypaisa, 100000);
-        var staff = TestData.AddUser(t, "cashier");
+        var staff = TestData.AddUser(t, role);
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.Cash, true).Ok);
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, staff.Id, Modules.PaymentsReconcile, true).Ok);
 

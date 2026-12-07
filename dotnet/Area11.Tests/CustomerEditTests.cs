@@ -9,7 +9,7 @@ namespace Area11.Tests;
 ///   • the name, phone and category may be corrected, and the black box keeps old → new;
 ///   • **the udhaar never moves** - it is history, not a field, so the khata page still matches;
 ///   • the **limit is money**: a cashier may fix a phone number but a changed limit needs the owner
-///     or a manager, and a refusal changes nothing at all (not even the name in the same form);
+///     or an explicit credit-limit grant, and a refusal changes nothing at all (not even the name in the same form);
 ///   • a limit below the udhaar, or a phone two customers share, is **saved and said out loud** -
 ///     the shop decides, the app only warns (U-30 spirit);
 ///   • a negative limit or an empty name is refused before anything is written.
