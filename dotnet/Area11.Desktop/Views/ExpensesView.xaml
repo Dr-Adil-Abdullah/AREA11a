@@ -169,7 +169,7 @@
                                 Command="{Binding PrintVoucherCommand}" IsEnabled="{Binding CanPrintVoucher}"
                                 ToolTip="Print the picked entry as a voucher" />
                         <Button Content="Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
-                                Command="{Binding PrintWindowsCommand}" />
+                                Command="{Binding PrintWindowsCommand}" IsEnabled="{Binding CanPrintVoucher}" />
                     </StackPanel>
                     </DockPanel>
 
@@ -192,7 +192,7 @@
                             <DataGridTextColumn Header="Detail" Binding="{Binding DetailLabel, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Extra" Binding="{Binding ExtraLabel, Mode=OneWay}" Width="*" />
                             <DataGridTextColumn Header="By" Binding="{Binding WhoLabel, Mode=OneWay}" Width="110" />
-                            <DataGridTextColumn Header="Cash out" Binding="{Binding CashLabel, Mode=OneWay}" Width="110" />
+                            <DataGridTextColumn Header="Amount" Binding="{Binding CashLabel, Mode=OneWay}" Width="110" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

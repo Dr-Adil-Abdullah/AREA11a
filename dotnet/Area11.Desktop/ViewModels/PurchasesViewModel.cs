@@ -702,6 +702,9 @@ public sealed class PurchasesViewModel : ObservableObject
                 }).ToList()
             };
 
+            var check = PurchaseCashConfirmation.Review(_services, _user, input);
+            if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
+            if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
             var wasDraft = _openDraftId > 0;
             if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
             var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);

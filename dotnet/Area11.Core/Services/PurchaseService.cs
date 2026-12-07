@@ -89,6 +89,53 @@ public sealed class PurchaseService
         }
     }
 
+    private ProductRow ReadProduct(SqliteConnection connection, int productId) =>
+        _db.QuerySingle<ProductRow>(connection,
+            "SELECT id, name, base_unit, box_strips, strip_tablets, cost_paisa, retail_paisa FROM products WHERE id = @id AND active = 1;",
+            new { id = productId }) ?? throw new ValidationException("A selected product no longer exists.");
+
+    private static double BaseQuantity(ProductRow product, string unit, double quantity) =>
+        Calc.ToBase(quantity, unit switch
+        {
+            "box" when product.BoxStrips > 0 => (double)Math.Max(1, product.BoxStrips) * Math.Max(1, product.StripTablets),
+            "strip" => Math.Max(1, product.StripTablets),
+            _ => 1d
+        });
+
+    private static long LineAmount(PurchaseLineInput line, double qtyBase) =>
+        line.IsSample ? 0 : Calc.Round(Math.Max(0, line.CostPaisa) * qtyBase);
+
+    // Read-only, immediately before either desktop posting door. This is an advisory, not
+    // a reservation of till cash. Posting remains responsible for its own fresh authorization.
+    public ServiceResult CheckCashBeforePosting(User user, PurchaseInput input, ShiftService shifts)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = RequireEntryReader(connection, user);
+            if (input.PaidPaisa <= 0 || NormalizePaidMethod(input.PaidMethod) != "cash")
+                return ServiceResult.Success();
+            var total = input.Lines.Sum(line => LineAmount(line, BaseQuantity(ReadProduct(connection, line.ProductId),
+                (line.Unit ?? "box").Trim().ToLowerInvariant(), line.Quantity)));
+            var paid = Math.Clamp(input.PaidPaisa, 0, total);
+            if (paid == 0) return ServiceResult.Success();
+            // Do not disclose a shortage (or even that the till is open) to a purchase-only operator.
+            if (!_permissions.Can(reader, Modules.Cash))
+                return ServiceResult.Success("Drawer balance is not visible. Confirm the cash payment before continuing.");
+            var shift = shifts.OpenDrawerFor(connection);
+            if (shift is null) return ServiceResult.Success("There is no open drawer. Continue with this cash purchase?");
+            var available = shifts.ExpectedFor(connection, shift);
+            return paid > available ? ServiceResult.Success("Cash paid now is " + Money.Format(paid)
+                + ", but the drawer has " + Money.Format(available) + ". Continue with this purchase?") : ServiceResult.Success();
+        }
+        catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("The purchase cash check failed.", ex);
+            return ServiceResult.Fail("The cash payment could not be checked. Refresh before posting.");
+        }
+    }
+
     internal User RequireEntryReader(Microsoft.Data.Sqlite.SqliteConnection connection, User? user)
     {
         var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Purchases);
@@ -261,20 +308,9 @@ VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @c
                 throw new ValidationException("Every purchase line needs a quantity greater than zero.");
             }
 
-            var product = _db.QuerySingle<ProductRow>(connection,
-                "SELECT id, name, base_unit, box_strips, strip_tablets, cost_paisa, retail_paisa FROM products WHERE id = @id AND active = 1;",
-                new { id = line.ProductId })
-                ?? throw new ValidationException("A selected product no longer exists.");
-
+            var product = ReadProduct(connection, line.ProductId);
             var unit = (line.Unit ?? "box").Trim().ToLowerInvariant();
-            var unitsPerSelected = unit switch
-            {
-                "box" => product.BoxStrips > 0 ? (double)(Math.Max(1, product.BoxStrips) * Math.Max(1, product.StripTablets)) : 1d,
-                "strip" => (double)Math.Max(1, product.StripTablets),
-                _ => 1d
-            };
-
-            var qtyBase = Calc.ToBase(line.Quantity, unitsPerSelected);
+            var qtyBase = BaseQuantity(product, unit, line.Quantity);
             if (!double.IsFinite(qtyBase) || qtyBase <= 0)
             {
                 throw new ValidationException("Every purchase line needs a real quantity greater than zero.");
@@ -301,7 +337,7 @@ VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @c
 
             var costPaisa = line.IsSample ? 0 : Math.Max(0, line.CostPaisa);
             var retailPaisa = line.RetailPaisa > 0 ? line.RetailPaisa : product.RetailPaisa;
-            var lineTotal = line.IsSample ? 0 : Calc.Round(costPaisa * qtyBase);
+            var lineTotal = LineAmount(line, qtyBase);
 
             _db.Execute(connection, @"
 INSERT INTO batches(product_id, batch_no, expiry_date, expiry_ym, qty_base, cost_paisa, retail_paisa,

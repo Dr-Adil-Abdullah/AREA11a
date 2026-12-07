@@ -645,13 +645,21 @@ SELECT d.id AS id, CASE WHEN d.type = 'goods' THEN 'drawing_goods' ELSE 'drawing
        1 AS sortKind
 FROM owner_drawings d
 LEFT JOIN users u ON u.id = d.user_id
--- The two tables have their own ids, so `id` alone cannot order two entries saved in the same
+UNION ALL
+-- The purchase itself is the link. Only its original paid-now amount is shown: later
+-- supplier payments cannot add a row here. No second expense, cash movement or P&L entry.
+SELECT p.id AS id, 'purchase_paid' AS kind, p.date AS date, 'Purchase' AS category,
+       p.code AS title, p.paid_paisa AS amountPaisa, 'Paid at purchase (report only)' AS note,
+       IFNULL(u.name, '') AS userName, 2 AS sortKind
+FROM purchases p LEFT JOIN users u ON u.id = p.user_id
+WHERE @showPurchases = 1 AND p.paid_paisa > 0
+-- The source tables have their own ids, so `id` alone cannot order two entries saved in the same
 -- second: they could swap places between two reads. sortKind (0 = expense, 1 = drawing) makes the
 -- order unique and therefore repeatable; Dapper drops a column that no property claims. Within one
 -- second the page therefore shows expenses first, then drawings, newest id first in each group.
 ORDER BY date DESC, sortKind, id DESC
 LIMIT @limit;",
-                new { limit });
+                new { limit, showPurchases = canSeeCost && _permissions.Can(reader, Modules.Purchases) ? 1 : 0 });
 
             // The owner's answered questions, one query for the whole page (Portion 18): each
             // expense row carries its answers as a single display line. Drawings have no fields.

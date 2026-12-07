@@ -123,7 +123,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         }
     }
 
-    public bool CanPrintVoucher => SelectedRow is not null;
+    public bool CanPrintVoucher => SelectedRow is { Kind: not "purchase_paid" };
 
     /// <summary>
     /// The picked entry on paper - an expense voucher or an owner-drawing slip. The paper is read
@@ -352,7 +352,7 @@ public sealed class ExpensesViewModel : ObservableObject, IEmptyPage
         }
 
         var today = _services.CashOut.Today(_user);
-        TodayText = "Today: " + today.CashOutLabel + " out of the drawer (shop " + today.ExpenseLabel
+        TodayText = "Today (expenses and drawings only): " + today.CashOutLabel + " (shop " + today.ExpenseLabel
                     + ", owner cash " + today.DrawingLabel + ") · goods taken at cost " + today.GoodsLabel
                     + " · " + today.Entries + " entr" + (today.Entries == 1 ? "y" : "ies");
 

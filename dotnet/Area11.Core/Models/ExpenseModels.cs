@@ -215,6 +215,7 @@ public sealed class CashOutRow
 
     public string KindLabel => Kind switch
     {
+        "purchase_paid" => "Purchase payment",
         "drawing_cash" => "Owner took cash",
         "drawing_goods" => "Owner took goods",
         _ => ExpenseCategories.Label(Category)
@@ -233,7 +234,7 @@ public sealed class CashOutRow
     public string WhoLabel => string.IsNullOrWhiteSpace(UserName) ? "-" : UserName!;
 
     /// <summary>The list uses this to show a goods drawing in a different colour: no money moved.</summary>
-    public string CashLabel => TookCash ? AmountLabel : "stock only";
+    public string CashLabel => Kind == "purchase_paid" ? AmountLabel : TookCash ? AmountLabel : "stock only";
 }
 
 /// <summary>A day's cash-out at a glance, for the top of the screen.</summary>
