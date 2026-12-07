@@ -311,7 +311,8 @@ ORDER BY l.left_at DESC, l.id DESC;"));
             var dismissals = _db.Query<DismissalRow>(connection, @"
 SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
        reason, user_name AS userName, created_at AS createdAt
-FROM alert_dismissals;")
+FROM alert_dismissals
+WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restored_at IS NULL;")
                 .ToDictionary(row => row.AlertKey, StringComparer.Ordinal);
 
             var report = new AlertReport();
@@ -454,12 +455,7 @@ FROM alert_dismissals;")
             {
                 _db.Execute(connection, @"
 INSERT INTO alert_dismissals(alert_key, alert_type, entity_id, reason, user_id, user_name, created_at)
-VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at)
-ON CONFLICT(alert_key) DO UPDATE SET
-    reason = excluded.reason,
-    user_id = excluded.user_id,
-    user_name = excluded.user_name,
-    created_at = excluded.created_at;",
+VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
                     new
                     {
                         key = cleanKey,
@@ -525,12 +521,7 @@ ON CONFLICT(alert_key) DO UPDATE SET
             {
                 _db.Execute(connection, @"
 INSERT INTO alert_dismissals(alert_key, alert_type, entity_id, reason, user_id, user_name, created_at)
-VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at)
-ON CONFLICT(alert_key) DO UPDATE SET
-    reason = excluded.reason,
-    user_id = excluded.user_id,
-    user_name = excluded.user_name,
-    created_at = excluded.created_at;",
+VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
                     new
                     {
                         key = cleanKey,
@@ -577,14 +568,14 @@ ON CONFLICT(alert_key) DO UPDATE SET
             _db.Tx(connection =>
             {
                 var reason = _db.QuerySingle<string>(connection,
-                    "SELECT reason FROM alert_dismissals WHERE alert_key = @key;", new { key = cleanKey });
+                    "SELECT reason FROM alert_dismissals WHERE id = (SELECT MAX(id) FROM alert_dismissals WHERE alert_key = @key) AND restored_at IS NULL;", new { key = cleanKey });
 
                 if (reason is null)
                 {
                     throw new ValidationException("That alert is not ended, so there is nothing to bring back.");
                 }
 
-                _db.Execute(connection, "DELETE FROM alert_dismissals WHERE alert_key = @key;", new { key = cleanKey });
+                _db.Execute(connection, "UPDATE alert_dismissals SET restored_at = @at WHERE id = (SELECT MAX(id) FROM alert_dismissals WHERE alert_key = @key) AND restored_at IS NULL;", new { key = cleanKey, at = Clock.Now() });
 
                 _audit.Record(connection, user, "Alerts", "alert_restore", "alert_dismissals", cleanKey,
                     oldValue: $"dismissed: {reason}", newValue: "active");
@@ -618,6 +609,7 @@ ON CONFLICT(alert_key) DO UPDATE SET
 SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
        reason, user_name AS userName, created_at AS createdAt
 FROM alert_dismissals
+WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restored_at IS NULL
 ORDER BY created_at DESC, id DESC;");
 
             var items = new List<AlertItem>(rows.Count);

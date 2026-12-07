@@ -49,6 +49,20 @@ public sealed class ShiftOnlineReconcileTests
             }).Ok);
     }
 
+    [Fact]
+    public void StaleWalletCountCannotSettleAnotherMovementOrShift()
+    {
+        using var t = new TestDatabase();
+        var service = Shifts(t);
+        var shift = service.Open(TestData.Owner, 0, "start").Value!;
+        Arrive(t, "easypaisa", 20000);
+        Assert.False(service.Settle(TestData.Owner, "online", "real", 10000, "short",
+            tag: "easypaisa", displayedShift: shift.Id, displayedExpected: 10000).Ok);
+        Assert.False(service.Settle(TestData.Owner, "online", "real", 10000, "short",
+            tag: "easypaisa", displayedShift: shift.Id + 1, displayedExpected: 20000).Ok);
+        Assert.Equal(0L, Count(t, "SELECT COUNT(*) FROM shift_difference_settlements;"));
+    }
+
     // ------------------------------------------------------- the shift's online half
 
     [Fact]

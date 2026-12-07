@@ -37,6 +37,7 @@ public sealed class OnlineTransferService
     private readonly AuditService _audit;
     private readonly LogService _log;
     private readonly OnlineLedgerService _book;
+    private readonly PermissionService _permissions;
     private readonly OperationIdentityService? _identity;
 
     public OnlineTransferService(Database db, AuditService audit, LogService log, OnlineLedgerService book,
@@ -45,8 +46,16 @@ public sealed class OnlineTransferService
         _db = db;
         _audit = audit;
         _log = log;
+        _permissions = new PermissionService(db, log, audit);
         _book = book;
         _identity = identity;
+    }
+
+    // Reconciliation authority is not an unlimited wallet-to-wallet transfer grant.
+    private void RequireOwner(SqliteConnection connection, User actor)
+    {
+        var current = SnapshotReadAccess.Require(_db, connection, _permissions, actor, Modules.Cash);
+        if (!current.IsOwner) throw new ValidationException("Only the owner can move money between wallets.");
     }
 
     /// <summary>What one move came out as, so the counter can print a slip that names both wallets.</summary>
@@ -100,6 +109,7 @@ public sealed class OnlineTransferService
         {
             return _db.Read(connection =>
             {
+                RequireOwner(connection, user);
                 var fromBalance = _book.BalancePaisa(connection, fromTag);
                 var needed = move.AmountPaisa + move.FeePaisa;
                 if (fromBalance < needed)
@@ -145,6 +155,7 @@ public sealed class OnlineTransferService
 
         try
         {
+            using (var access = _db.Open()) RequireOwner(access, user);
             if (useIdentity)
             {
                 var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationOnlineTransferCreate,
@@ -175,6 +186,7 @@ public sealed class OnlineTransferService
 
             return _db.Tx(connection =>
             {
+                RequireOwner(connection, user);
                 // Inside the transaction: the balance is read from the rows this move is about to
                 // change, so two counters moving the same money cannot both pass the check.
                 var fromBalance = _book.BalancePaisa(connection, fromTag);
@@ -182,7 +194,7 @@ public sealed class OnlineTransferService
 
                 if (fromBalance < needed)
                 {
-                    return Fail(NotEnough(fromBalance, fromTag, needed, move));
+                    throw new ValidationException(NotEnough(fromBalance, fromTag, needed, move));
                 }
 
                 // 1) The money leaving. The fee rides on this line's `fee_paisa` as the link, and
@@ -204,7 +216,7 @@ public sealed class OnlineTransferService
 
                 if (!leaving.Ok)
                 {
-                    return Fail(leaving.Error ?? "The move could not be written to the online book.");
+                    throw new ValidationException(leaving.Error ?? "The move could not be written to the online book.");
                 }
 
                 // 2) The money arriving. No fee here: the charge was written against the FROM wallet,
@@ -230,7 +242,7 @@ public sealed class OnlineTransferService
                 {
                     // The caller's transaction rolls back, so the leaving row is gone too. The message
                     // names the arrival because that is the half that failed; "Nothing was moved" is true.
-                    return Fail("The money could not arrive in " + toTag + ": " + arriving.Error
+                    throw new ValidationException("The money could not arrive in " + toTag + ": " + arriving.Error
                         + " Nothing was moved.");
                 }
 
@@ -269,16 +281,16 @@ public sealed class OnlineTransferService
         catch (ValidationException exception)
         {
             if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
-            return Fail(outcome.NoCommitConfirmed ? exception.Message
-                : "The move outcome is unconfirmed. Check both wallets' history before trying again.");
+            return new ServiceResult<Moved> { Error = outcome.NoCommitConfirmed ? exception.Message
+                : "Verify both wallet histories before retrying. " + exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An online transfer from " + fromTag + " to " + toTag + " could not be written.", exception);
             if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
-            return Fail(outcome.NoCommitConfirmed
+            return new ServiceResult<Moved> { Error = outcome.NoCommitConfirmed
                 ? "The move was not recorded. Nothing was moved - refresh before retrying."
-                : "The move outcome is unconfirmed. Check both wallets' history before trying again.");
+                : "The move outcome is unconfirmed. Check both wallets' history before trying again.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
 
@@ -312,6 +324,8 @@ public sealed class OnlineTransferService
         {
             return "Enter the amount to move - a move of nothing records nothing.";
         }
+
+        if (move.FeePaisa > long.MaxValue - move.AmountPaisa) return "That amount and fee are too large.";
 
         if (move.FeePaisa < 0)
         {

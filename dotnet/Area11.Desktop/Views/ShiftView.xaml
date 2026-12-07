@@ -17,6 +17,8 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
+            <Button DockPanel.Dock="Right" Content="Wallets…" Command="{Binding WalletsCommand}" Margin="8,0"
+                    Visibility="{Binding CanOpenWallets, Converter={StaticResource BoolToVis}}" Style="{StaticResource GhostButton}" />
             <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
                     Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
         </DockPanel>

@@ -244,7 +244,7 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
     /// </param>
     public ServiceResult<ShiftDifferenceSettlement> Settle(
         User? user, string side, string kind, long countedPaisa, string? reason,
-        string stage = "closing", string? tag = null)
+        string stage = "closing", string? tag = null, int? displayedShift = null, long? displayedExpected = null)
     {
         var cleanSide = (side ?? string.Empty).Trim().ToLowerInvariant();
         var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
@@ -351,7 +351,11 @@ VALUES(@userId, @at, @openingFloat, 'open', @note);",
                     }
                 }
 
-                var difference = countedPaisa - expected;
+                if ((displayedShift.HasValue && displayedShift != shift.Id)
+                    || (displayedExpected.HasValue && displayedExpected != expected))
+                    return ServiceResult<ShiftDifferenceSettlement>.Fail("The shift or wallet movement changed. Refresh and count again.");
+
+                var difference = checked(countedPaisa - expected);
 
                 // The limit is read HERE, inside the transaction, from the row that decides it - a
                 // page that showed 500 must never be able to settle 5,000 because Settings changed

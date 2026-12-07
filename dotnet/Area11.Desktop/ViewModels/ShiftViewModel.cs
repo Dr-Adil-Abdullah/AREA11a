@@ -65,6 +65,13 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         _services = services;
         _user = user;
 
+        WalletsCommand = new RelayCommand(() =>
+        {
+            if (!CanOpenWallets) return;
+            var viewModel = new WalletsViewModel(_services, _user);
+            new WalletsWindow(viewModel) { Owner = System.Windows.Application.Current.MainWindow }.ShowDialog();
+            Load();
+        });
         OpenCommand = new RelayCommand(OpenShift);
         CloseCommand = new RelayCommand(CloseShift);
         HandoverCommand = new RelayCommand(HandOver);
@@ -88,6 +95,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     /// <summary>Who counted a drawer in the last 30 days and how far each one landed (F-56).</summary>
     public ObservableCollection<ShiftPersonSummary> PeopleSummary { get; } = new();
 
+    public bool CanOpenWallets => _services.Permissions.Can(_user, Modules.PaymentsReconcile)
+        && _services.Shifts.CheckAccess(_user).Ok;
+    public RelayCommand WalletsCommand { get; }
     public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand OpenCommand { get; }

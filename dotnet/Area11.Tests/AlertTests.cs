@@ -143,6 +143,24 @@ public sealed class AlertTests
     }
 
     [Fact]
+    public void EndingAgainKeepsThePreviousReasonWithoutResurrectingItOnRestore()
+    {
+        using var test = new TestDatabase();
+        GoNegative(test);
+        var alerts = Alerts(test);
+        var key = alerts.Report().Live.Single().Key;
+        Assert.True(alerts.Dismiss(TestData.Owner, key, "first count").Ok);
+        Assert.True(alerts.Dismiss(TestData.Owner, key, "second count").Ok);
+        Assert.Equal("second count", alerts.Report().Ended.Single().Reason);
+        Assert.True(alerts.Restore(TestData.Owner, key).Ok);
+        Assert.True(alerts.Report().HasLive);
+        Assert.Empty(alerts.Ended());
+        using var db = test.Database.Open();
+        Assert.Equal(new[] { "first count", "second count" }, test.Database.Query<string>(db,
+            "SELECT reason FROM alert_dismissals WHERE alert_key = @key ORDER BY id;", new { key }));
+    }
+
+    [Fact]
     public void TheOwnerCanBringAnAlertBack()
     {
         using var test = new TestDatabase();

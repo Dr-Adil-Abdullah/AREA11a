@@ -62,7 +62,9 @@ public sealed class AppServices
         Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
-        Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth);
+        Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth, Settings);
+        WalletTransfers = new OnlineTransferService(Database, Audit, Log,
+            new OnlineLedgerService(Database, Audit, Log), OperationIdentity);
         // Built AFTER the drawer service: the dashboard's "cash drawer" line asks it for the
         // figure the counter will count against, instead of inventing a second formula.
         Dashboard = new DashboardService(Database, Settings, Permissions, Log, Shifts);
@@ -175,6 +177,7 @@ public sealed class AppServices
 
     public StockTakeService StockTake { get; }
 
+    public OnlineTransferService WalletTransfers { get; }
     public ShiftService Shifts { get; }
 
     public ShiftLeaveService ShiftsLeave { get; }

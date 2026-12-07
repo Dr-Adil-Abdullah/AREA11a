@@ -11769,7 +11769,7 @@ def check_roman_point1_handover_acceptance() -> None:
         FAILURES.append('Roman point 1: the numbers must be shown before the handover is called')
 
     # 6. The wiring, the tests and the count.
-    need(services, ['new ShiftService(Database, Audit, Permissions, Log, Auth)'], 'wiring')
+    need(services, ['new ShiftService(Database, Audit, Permissions, Log, Auth, Settings)'], 'wiring')
 
     for name in ('AHandoverWithoutTheReceiversPassword_MovesNothing',
                  'AWrongPassword_IsRefusedAndWrittenDown_AndTheDrawerStaysOpen',
