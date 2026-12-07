@@ -76,6 +76,7 @@ internal static class Program
             Check(allParagraphs.Any(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("Metry: Total items", StringComparison.Ordinal) && paragraph.FlowDirection == FlowDirection.LeftToRight), "mixed-language line keeps ITS direction");
             Check(allParagraphs.Count(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("میٹرکس قطار", StringComparison.Ordinal)) == 120, "no table row lost on wrap");
             DashboardLayoutSmoke.Run();
+            AuditLayoutSmoke.Run();
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }

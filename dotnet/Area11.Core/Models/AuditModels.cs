@@ -141,8 +141,8 @@ public sealed class AuditSnapshot
             EarlierText = Display(row.OldValue, NoEarlierState),
             RecordedText = Display(row.NewValue, NoRecordedState),
             DetailsText = Display(row.Details, "(No extra details were recorded.)"),
-            ContextText = row.ActionLabel + "  ·  " + row.EntityLabel + "  ·  "
-                          + row.WhoLabel + "  ·  " + row.AtLabel,
+            ContextText = $"Audit #{row.Id}  ·  {row.Module}  ·  {row.ActionLabel}  ·  {row.EntityLabel}\n"
+                          + $"Recorded: {row.At}  ·  By: {row.WhoLabel}",
             CorrectionText = CorrectionGuidance(row)
         };
     }
