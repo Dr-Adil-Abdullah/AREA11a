@@ -9,6 +9,9 @@ public enum AlertSeverity
     Red
 }
 
+/// <summary>One actual batch behind a folded expiry line; the group count is never an identity.</summary>
+public sealed record ExpiryAlertBatch(string Key, string Label);
+
 /// <summary>
 /// One alert on the board. Alerts are never deleted: an owner ends an episode with a written
 /// reason, and the reason stays in the history for good (U-31).
@@ -20,6 +23,8 @@ public sealed class AlertItem
 
     /// <summary>negstock | quarantine | provisional | provisional_linked | supplier_cutoff</summary>
     public string Type { get; set; } = "negstock";
+
+    public IReadOnlyList<ExpiryAlertBatch> ExpiryBatches { get; init; } = Array.Empty<ExpiryAlertBatch>();
 
     public int EntityId { get; set; }
 
@@ -148,6 +153,8 @@ public sealed class AlertReport
     public List<AlertItem> Live { get; init; } = new();
 
     public List<AlertItem> Ended { get; init; } = new();
+
+    public string? NextSnoozeUntil { get; init; }
 
     public int NegativeCount => Live.Count(alert => alert.Type == "negstock");
 

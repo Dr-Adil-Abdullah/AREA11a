@@ -214,6 +214,13 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _reasonText, value);
     }
 
+    public bool ShowSnooze => Selected is { IsEnded: false, ExpiryBatches.Count: > 0 };
+    public IReadOnlyList<int> SnoozeChoices { get; } = new[] { 1, 5, 7 };
+    private int _snoozeDays = AlertService.DefaultSnoozeDays;
+    public int SnoozeDays { get => _snoozeDays; set => SetProperty(ref _snoozeDays, value); }
+    private ExpiryAlertBatch? _batch;
+    public ExpiryAlertBatch? SelectedBatch { get => _batch; set => SetProperty(ref _batch, value); }
+
     public AlertRow? Selected
     {
         get => _selected;
@@ -223,6 +230,9 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
             {
                 OnPropertyChanged(nameof(SelectedCaption));
                 OnPropertyChanged(nameof(CanPutAway));
+                OnPropertyChanged(nameof(ShowSnooze));
+                SelectedBatch = value?.ExpiryBatches.Count == 1 ? value.ExpiryBatches[0] : null;
+                SnoozeDays = AlertService.DefaultSnoozeDays;
             }
         }
     }
@@ -328,6 +338,13 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     /// <summary>Everything the shelf is about - the list itself lives in AlertItem.</summary>
     internal static bool IsStockExpiry(AlertRow row) => AlertItem.IsStockType(row.Type);
 
+    private string? SelectedActionKey()
+    {
+        if (Selected is not { IsEnded: false } row) return null;
+        if (!ShowSnooze) return row.Key;
+        return SelectedBatch != null && row.ExpiryBatches.Contains(SelectedBatch) ? SelectedBatch.Key : null;
+    }
+
     private void Dismiss()
     {
         // The role check lives in AlertService, not here: the owner may end any alert, and a manager
@@ -340,7 +357,13 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Alert.Dismiss(_user, Selected.Key, ReasonText);
+        if (SelectedActionKey() is not string key)
+        {
+            SetStatus("Select a live alert and, for expiry, one batch to snooze.", true);
+            return;
+        }
+        var snoozeMessage = ShowSnooze ? $"{SelectedBatch!.Label} — snoozed for {SnoozeDays} day(s)." : null;
+        var result = _services.Alert.Dismiss(_user, key, ReasonText, SnoozeDays);
 
         if (!result.Ok)
         {
@@ -352,7 +375,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         ReasonText = string.Empty;
         Load();
         _onChanged?.Invoke();
-        SetStatus($"{caption} - ended. Your reason is on record.", false);
+        SetStatus(snoozeMessage ?? $"{caption} - ended. Your reason is on record.", false);
     }
 
     /// <summary>
@@ -369,7 +392,13 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         }
 
         var caption = $"{Selected.TypeLabel}: {Selected.Title}";
-        var result = _services.Alert.DismissLight(_user, Selected.Key);
+        if (SelectedActionKey() is not string key)
+        {
+            SetStatus("Select a live alert and, for expiry, one batch to snooze.", true);
+            return;
+        }
+        var snoozeMessage = ShowSnooze ? $"{SelectedBatch!.Label} — snoozed for {SnoozeDays} day(s)." : null;
+        var result = _services.Alert.DismissLight(_user, key, SnoozeDays);
 
         if (!result.Ok)
         {
@@ -379,7 +408,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
         Load();
         _onChanged?.Invoke();
-        SetStatus($"{caption} - put away. The problem itself is unchanged.", false);
+        SetStatus(snoozeMessage ?? $"{caption} - put away. The problem itself is unchanged.", false);
     }
 
     /// <summary>
@@ -498,6 +527,7 @@ public sealed class AlertRow
         EntityId = alert.EntityId;
         ProductId = alert.ProductId;
         ProductIds = alert.ProductIds.ToList();
+        ExpiryBatches = alert.ExpiryBatches;
         IsUrgentBell = alert.IsUrgentBell;
         StockLevel = alert.StockLevel;
         TypeLabel = StockLevel switch
@@ -533,6 +563,7 @@ public sealed class AlertRow
     /// </summary>
     public IReadOnlyList<int> ProductIds { get; }
 
+    public IReadOnlyList<ExpiryAlertBatch> ExpiryBatches { get; }
     public bool IsUrgentBell { get; }
     public int StockLevel { get; }
     public string TypeLabel { get; }

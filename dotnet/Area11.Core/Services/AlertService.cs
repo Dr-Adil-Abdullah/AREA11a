@@ -72,9 +72,13 @@ public sealed class AlertService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
 
+    private readonly Func<DateTime> _now;
+    private static string Stamp(DateTime time) => time.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+
     public AlertService(Database db, SettingsService settings, AuditService audit,
-        PermissionService permissions, LogService log)
+        PermissionService permissions, LogService log, Func<DateTime>? now = null)
     {
+        _now = now ?? (() => TimeSource.Now);
         _db = db;
         _settings = settings;
         _audit = audit;
@@ -189,6 +193,21 @@ ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id
                 });
             }
 
+            var asOf = Stamp(_now());
+            var dismissals = _db.Query<DismissalRow>(connection, @"
+SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
+       snooze_until AS snoozeUntil, reason, user_name AS userName, created_at AS createdAt
+FROM alert_dismissals
+WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restored_at IS NULL
+  AND (snooze_until IS NULL OR snooze_until > @now);", new { now = asOf })
+                .ToDictionary(row => row.AlertKey, StringComparer.Ordinal);
+
+            var report = new AlertReport
+            {
+                NextSnoozeUntil = dismissals.Values.Where(r => r.SnoozeUntil != null)
+                    .Select(r => r.SnoozeUntil).OrderBy(stamp => stamp, StringComparer.Ordinal).FirstOrDefault()
+            };
+
             // ---- goods already past their date and still on the shelf (serious) ----
             var expired = _db.Query<ProblemRow>(connection, @"
 SELECT b.id AS entityId, p.id AS productId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
@@ -197,9 +216,10 @@ FROM batches b
 JOIN products p ON p.id = b.product_id
 WHERE p.active = 1 AND b.active = 1 AND b.qty_base > 0
   AND IFNULL(b.expiry_date, '') <> ''
-  AND b.expiry_date < date('now','localtime')
-ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
+  AND b.expiry_date < date(@today)
+ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE, b.id;", new { today = asOf });
 
+            expired.RemoveAll(b => dismissals.ContainsKey(BatchKey(TypeExpired, b.EntityId)));
             if (expired.Count > 0)
             {
                 var money = expired.Sum(row => row.RefundPaisa);
@@ -207,6 +227,7 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
 
                 problems.Add(new ProblemRow
                 {
+                    ExpiryBatches = BatchChoices(TypeExpired, expired),
                     EntityId = expired.Count,
                     ProductId = expired[0].ProductId,          // the nearest expired batch
                     ProductIds = Distinct(expired),
@@ -225,20 +246,22 @@ ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;");
             var nearingExpiry = _db.Query<ProblemRow>(connection, @"
 SELECT b.id AS entityId, p.id AS productId, p.name || ' - ' || b.batch_no AS name, b.qty_base AS qty,
        b.expiry_date AS date, 'expiry_soon' AS type,
-       CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS daysLeft
+       CAST(julianday(b.expiry_date) - julianday(date(@today)) AS INTEGER) AS daysLeft
 FROM batches b
 JOIN products p ON p.id = b.product_id
 WHERE p.active = 1 AND b.active = 1 AND b.qty_base > 0
   AND IFNULL(b.expiry_date, '') <> ''
-  AND julianday(b.expiry_date) - julianday(date('now','localtime')) BETWEEN 0 AND @days
-ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;", new { days = expiryDays });
+  AND julianday(b.expiry_date) - julianday(date(@today)) BETWEEN 0 AND @days
+ORDER BY b.expiry_date ASC, p.name COLLATE NOCASE;", new { days = expiryDays, today = asOf });
 
+            nearingExpiry.RemoveAll(b => dismissals.ContainsKey(BatchKey(TypeExpirySoon, b.EntityId)));
             if (nearingExpiry.Count > 0)
             {
                 var names = string.Join(", ", nearingExpiry.Take(3).Select(row => row.Name)
                     .Where(name => !string.IsNullOrWhiteSpace(name)));
                 problems.Add(new ProblemRow
                 {
+                    ExpiryBatches = BatchChoices(TypeExpirySoon, nearingExpiry),
                     EntityId = nearingExpiry.Count,
                     ProductId = nearingExpiry[0].ProductId,    // the nearest date, FEFO order
                     ProductIds = Distinct(nearingExpiry),
@@ -309,19 +332,15 @@ JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
 WHERE l.taken_over_at IS NULL
 ORDER BY l.left_at DESC, l.id DESC;"));
 
-            var dismissals = _db.Query<DismissalRow>(connection, @"
-SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
-       reason, user_name AS userName, created_at AS createdAt
-FROM alert_dismissals
-WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restored_at IS NULL;")
-                .ToDictionary(row => row.AlertKey, StringComparer.Ordinal);
-
-            var report = new AlertReport();
-
             foreach (var problem in problems)
             {
                 var kind = KindOf(problem);
-                var key = kind + ":" + problem.EntityId.ToString();
+                var key = problem.ExpiryBatches.Count switch
+                {
+                    0 => kind + ":" + problem.EntityId.ToString(),
+                    1 => problem.ExpiryBatches[0].Key,
+                    _ => kind + ":group" // selection only; not accepted by either write door
+                };
 
                 // Answer 6A: a walked-away drawer is not the cashier's business on the board. The
                 // filter is on this ONE type and on nothing else, and it is applied before the alert
@@ -335,6 +354,7 @@ WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restor
                 {
                     Key = key,
                     Type = kind,
+                    ExpiryBatches = problem.ExpiryBatches,
                     StockLevel = AlertItem.ShelfLevel(kind, problem.Qty),
                     EntityId = problem.EntityId,
                     ProductId = problem.ProductId,
@@ -395,7 +415,7 @@ WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restor
     /// by being promoted. Every dismissal is audited in full (`alert_dismiss`: who, which key, why),
     /// which is also what he asked for after the last round: "who ended it, when, which alert".
     /// </summary>
-    public ServiceResult Dismiss(User? user, string? key, string? reason)
+    public ServiceResult Dismiss(User? user, string? key, string? reason, int snoozeDays = DefaultSnoozeDays)
     {
         var cleanKey = (key ?? string.Empty).Trim();
         var cleanReason = (reason ?? string.Empty).Trim();
@@ -451,6 +471,9 @@ WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restor
             return ServiceResult.Fail("That alert key is not recognised.");
         }
 
+        if (type is TypeExpired or TypeExpirySoon)
+            return SnoozeBatch(user, type, entityId, cleanReason, snoozeDays, "alert_dismiss");
+
         try
         {
             _db.Tx(connection =>
@@ -491,7 +514,7 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
     /// without it, the light door would became a way for a cashier to silence "stock is minus".
     /// The row goes into the same `alert_dismissals` table, so the history shows who put it away.
     /// </summary>
-    public ServiceResult DismissLight(User? user, string? key)
+    public ServiceResult DismissLight(User? user, string? key, int snoozeDays = DefaultSnoozeDays)
     {
         if (user is null)
         {
@@ -516,6 +539,9 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
                 "That is not a reminder - it is ended on the Alerts page by the owner, or by a person "
                 + "the owner has given the permission \"End alerts\" in Staff, and only with a written reason.");
         }
+
+        if (type == TypeExpirySoon)
+            return SnoozeBatch(user, type, entityId, "seen by " + user.Name, snoozeDays, "alert_seen");
 
         try
         {
@@ -551,6 +577,51 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
         }
     }
 
+    public const int DefaultSnoozeDays = 5;
+    private static string BatchKey(string type, int id) => $"{type}:batch:{id}";
+
+    private static List<ExpiryAlertBatch> BatchChoices(string type, List<ProblemRow> rows) =>
+        rows.Select(b => new ExpiryAlertBatch(BatchKey(type, b.EntityId), $"{b.Name} · {b.Date} (#{b.EntityId})")).ToList();
+
+    private ServiceResult SnoozeBatch(User user, string type, int id, string reason, int days, string action)
+    {
+        if (days is not (1 or 5 or 7)) return ServiceResult.Fail("Choose daily, 5 days or 7 days.");
+        var key = BatchKey(type, id);
+        try
+        {
+            var band = _settings.ExpiryBands.Level3Days;
+            _db.Tx(connection =>
+            {
+                _db.Sessions.Require(user);
+                var now = _now();
+                var at = Stamp(now);
+                var until = Stamp(now.AddDays(days));
+                // Recheck the shelf, band and latest occurrence under the write lock. A stale
+                // selection cannot extend another counter's snooze or quiet a now-expired batch.
+                var written = _db.Execute(connection, @"
+INSERT INTO alert_dismissals(alert_key, alert_type, entity_id, reason, user_id, user_name, created_at, snooze_until)
+SELECT @key, @type, b.id, @reason, @userId, @name, @at, @until
+FROM batches b JOIN products p ON p.id = b.product_id
+WHERE b.id = @id AND b.active = 1 AND p.active = 1 AND b.qty_base > 0 AND
+ ((@type = 'expired' AND julianday(b.expiry_date) < julianday(date(@at))) OR
+  (@type = 'expiry_soon' AND julianday(b.expiry_date) - julianday(date(@at)) BETWEEN 0 AND @band))
+ AND NOT EXISTS (SELECT 1 FROM alert_dismissals WHERE id =
+   (SELECT MAX(id) FROM alert_dismissals WHERE alert_key = @key) AND restored_at IS NULL AND snooze_until > @at);",
+                    new { key, type, reason, userId = user.Id, name = user.Name, at, until, id, band });
+                if (written != 1) throw new ValidationException("This batch alert has changed. Refresh and choose it again.");
+                _audit.Record(connection, user, "Alerts", action, "alert_dismissals", key,
+                    oldValue: "active", newValue: $"snoozed until {until}: {reason}");
+            });
+            return ServiceResult.Success();
+        }
+        catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("Could not snooze " + key, ex);
+            return ServiceResult.Fail("The batch could not be snoozed.");
+        }
+    }
+
     /// <summary>Brings an ended alert back to the board (16.4.4). Owner only.</summary>
     public ServiceResult Restore(User? user, string? key)
     {
@@ -570,7 +641,7 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
             _db.Tx(connection =>
             {
                 var reason = _db.QuerySingle<string>(connection,
-                    "SELECT reason FROM alert_dismissals WHERE id = (SELECT MAX(id) FROM alert_dismissals WHERE alert_key = @key) AND restored_at IS NULL;", new { key = cleanKey });
+                    "SELECT reason FROM alert_dismissals WHERE id = (SELECT MAX(id) FROM alert_dismissals WHERE alert_key = @key) AND restored_at IS NULL AND (snooze_until IS NULL OR snooze_until > @now);", new { key = cleanKey, now = Stamp(_now()) });
 
                 if (reason is null)
                 {
@@ -609,10 +680,11 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
 
             var rows = _db.Query<DismissalRow>(connection, @"
 SELECT alert_key AS alertKey, alert_type AS alertType, entity_id AS entityId,
-       reason, user_name AS userName, created_at AS createdAt
+       snooze_until AS snoozeUntil, reason, user_name AS userName, created_at AS createdAt
 FROM alert_dismissals
 WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restored_at IS NULL
-ORDER BY created_at DESC, id DESC;");
+AND (snooze_until IS NULL OR snooze_until > @now)
+ORDER BY created_at DESC, id DESC;", new { now = Stamp(_now()) });
 
             var items = new List<AlertItem>(rows.Count);
 
@@ -623,7 +695,9 @@ ORDER BY created_at DESC, id DESC;");
                     Key = row.AlertKey,
                     Type = row.AlertType,
                     EntityId = row.EntityId ?? 0,
-                    Title = NameOf(connection, row.AlertType, row.EntityId),
+                    Title = row.SnoozeUntil != null
+                        ? NameOf(connection, TypeSupplierCutoff, row.EntityId) + " · until " + row.SnoozeUntil
+                        : NameOf(connection, row.AlertType, row.EntityId),
                     // D-150 ended "owner only", so a flat "ended by the owner" is now a false sentence
                     // for a permitted person's dismissal. The row already carries the real name in
                     // EndedBy; this line must not contradict it.
@@ -671,6 +745,9 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
 
     private static (string? Type, int EntityId) SplitKey(string key)
     {
+        var batch = key.Split(':');
+        if (batch.Length == 3 && batch[0] is (TypeExpired or TypeExpirySoon) && batch[1] == "batch"
+            && int.TryParse(batch[2], out var id) && id > 0 && key == BatchKey(batch[0], id)) return (batch[0], id);
         var parts = key.Split(':', 2, StringSplitOptions.TrimEntries);
         if (parts.Length != 2 || !int.TryParse(parts[1], out var entityId))
         {
@@ -686,8 +763,6 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
             TypeSupplierCutoff => (TypeSupplierCutoff, entityId),
             TypeShiftOpen => (TypeShiftOpen, entityId),
             TypeLowStock => (TypeLowStock, entityId),
-            TypeExpired => (TypeExpired, entityId),
-            TypeExpirySoon => (TypeExpirySoon, entityId),
             TypeShiftOpeningDifference => (TypeShiftOpeningDifference, entityId),
             TypeShiftClosingDifference => (TypeShiftClosingDifference, entityId),
             TypeShiftLeftOpen => (TypeShiftLeftOpen, entityId),
@@ -824,6 +899,7 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
 
     private sealed class ProblemRow
     {
+        public List<ExpiryAlertBatch> ExpiryBatches { get; set; } = new();
         public int EntityId { get; set; }
 
         /// <summary>The medicine behind the row; 0 when the query has no single product.</summary>
@@ -883,6 +959,7 @@ JOIN products p ON p.id = b.product_id WHERE b.id = @id;", new { id }) ?? string
 
     private sealed class DismissalRow
     {
+        public string? SnoozeUntil { get; set; }
         public string AlertKey { get; set; } = string.Empty;
 
         public string AlertType { get; set; } = string.Empty;

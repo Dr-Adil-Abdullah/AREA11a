@@ -164,6 +164,19 @@
             <!-- Ending an alert: owner only -->
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
+                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12"
+                            Visibility="{Binding ShowSnooze, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Snooze one expiry alert" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Batch" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding Selected.ExpiryBatches}" DisplayMemberPath="Label"
+                                      SelectedItem="{Binding SelectedBatch, Mode=TwoWay}" />
+                            <TextBlock Text="Remind me in days (1 = daily)" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding SnoozeChoices}" SelectedItem="{Binding SnoozeDays, Mode=TwoWay}" />
+                            <TextBlock Text="Use Put away for a reminder, or End with a reason below. Only this batch is snoozed. It stays in the Expiry tab."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="Put a reminder away" Style="{StaticResource SectionTitle}" />

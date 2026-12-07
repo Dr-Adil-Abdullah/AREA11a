@@ -97,6 +97,11 @@ public sealed class ShellViewModel : ObservableObject
             CheckSession();
             // CheckSession may have signed out/closed this frame during the same tick.
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
+            if (_nextSnoozeUntil != null && string.CompareOrdinal(Clock.Now(), _nextSnoozeUntil) >= 0)
+            {
+                RefreshAlerts();
+                if (CurrentViewModel is AlertsViewModel board) board.Load();
+            }
             TryAutomaticSync();
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
 
@@ -1351,10 +1356,13 @@ public sealed class ShellViewModel : ObservableObject
     /// after anything that could change a number, so the badge never shows a problem that was just
     /// dealt with.
     /// </summary>
+    private string? _nextSnoozeUntil;
+
     private void RefreshAlerts()
     {
         var report = _services.Alert.Report(_user);
 
+        _nextSnoozeUntil = report.NextSnoozeUntil;
         UrgentCount = report.UrgentCount;
         InformationCount = report.InformationCount;
         OnPropertyChanged(nameof(UrgentCount));
