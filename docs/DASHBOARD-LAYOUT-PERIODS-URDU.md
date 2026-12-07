@@ -16,6 +16,8 @@
 - Windows WPF smoke تینوں اصل Dashboard templates میں ہفتہ/ماہ کے Rs فارمیٹ، صرف ہندسوں والی بل گنتی، مقررہ کالم اور profit permission کی چھپائی دیکھتا ہے۔
 - `tools/check_repo.py` Save کی literal keys اور baseline والے load keys کا فرق پکڑتا ہے۔
 
+**خودکار تصدیق:** [Windows رن 47885006649](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/47885006649) کامیاب — ۴۶۸۹ ٹیسٹ پاس، صفر ناکام/چھوڑے گئے؛ WPF میں CleanGrid 01، Segmented 03 اور Minimum 09 تینوں کے مدت والے خانے بھی پاس ہوئے۔
+
 ## مالک کے PC پر آخری عملی چیک
 
 صرف ٹیسٹ دکان میں:
