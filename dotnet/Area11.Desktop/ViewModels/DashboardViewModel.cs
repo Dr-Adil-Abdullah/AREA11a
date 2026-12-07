@@ -6,6 +6,7 @@ namespace Area11.Desktop.ViewModels;
 
 public enum DashboardLink
 {
+    Counter,
     Bills,
     Sales,
     Profit,
@@ -44,6 +45,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         _services = services;
         _user = user;
         _navigate = navigate;
+        OpenCounterCommand = new RelayCommand(() => Open(DashboardLink.Counter), () => _services.Permissions.Can(_user, Modules.Pos));
         RefreshCommand = new RelayCommand(Load);
         OpenBillsCommand = new RelayCommand(() => Open(DashboardLink.Bills));
         OpenSalesCommand = new RelayCommand(() => Open(DashboardLink.Sales));
@@ -58,6 +60,41 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    public string Layout => DashboardLayouts.Normalize(_services.Settings.GetString(DashboardLayouts.Key));
+    public bool CanReadPeriods { get; private set; }
+    public string ExpensesText { get; private set; } = "—";
+    public string WeekSummary { get; private set; } = string.Empty;
+    public string MonthSummary { get; private set; } = string.Empty;
+    private bool _extended;
+    public bool Extended
+    {
+        get => _extended;
+        set { if (SetProperty(ref _extended, value)) { if (value) ReadPeriods(); else PeriodIndex = 0; } }
+    }
+    private int _periodIndex;
+    public int PeriodIndex
+    {
+        get => _periodIndex;
+        set { if (SetProperty(ref _periodIndex, value) && value > 0) ReadPeriods(); }
+    }
+    private void ReadPeriods()
+    {
+        if (!CanReadPeriods || WeekSummary.Length != 0) return;
+        string Summary(ReportRange range)
+        {
+            var result = _services.Reports.PeriodTotals(range, _user);
+            if (!result.Ok || result.Value is not { } totals) return result.Error ?? "Totals unavailable";
+            return $"Bills  {totals.Bills}     Sales  {Money.Format(totals.SalesPaisa)}" +
+                (CanSeeProfit ? $"     Profit  {Money.Format(totals.ProfitPaisa)}" : "") +
+                $"     Expenses  {Money.Format(totals.ExpensesPaisa)}";
+        }
+        WeekSummary = Summary(ReportRange.Last7);
+        MonthSummary = Summary(ReportRange.ThisMonth);
+        OnPropertyChanged(nameof(WeekSummary));
+        OnPropertyChanged(nameof(MonthSummary));
+    }
+
+    public RelayCommand OpenCounterCommand { get; }
     public RelayCommand RefreshCommand { get; }
     public RelayCommand OpenBillsCommand { get; }
     public RelayCommand OpenSalesCommand { get; }
@@ -136,9 +173,11 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
 
     private void Load()
     {
+        OnPropertyChanged(nameof(Layout));
         var result = _services.Dashboard.GetSnapshot(_user);
         if (!result.Ok || result.Value is null)
         {
+            HasAlert = true;
             StatusMessage = result.Error ?? "The dashboard could not be loaded.";
             return;
         }
@@ -161,6 +200,14 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         ExpiringText = snapshot.ExpiringSoon.ToString();
         ExpiryText = snapshot.Expired.ToString();
         CanSeeProfit = snapshot.CanSeeProfit;
+        CanReadPeriods = snapshot.TodayExpensesPaisa.HasValue;
+        ExpensesText = snapshot.TodayExpensesPaisa is long expense ? Money.Format(expense) : "—";
+        OnPropertyChanged(nameof(CanReadPeriods));
+        OnPropertyChanged(nameof(ExpensesText));
+        WeekSummary = MonthSummary = string.Empty;
+        OnPropertyChanged(nameof(WeekSummary));
+        OnPropertyChanged(nameof(MonthSummary));
+        if (Extended || PeriodIndex > 0) ReadPeriods();
         PayableAmountText = Money.Format(snapshot.SupplierPayablePaisa);
 
         ShiftText = !snapshot.ShiftOpen

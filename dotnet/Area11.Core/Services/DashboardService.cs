@@ -26,6 +26,8 @@ public sealed class DashboardSnapshot
 
     public int Expired { get; init; }
 
+    public long? TodayExpensesPaisa { get; init; }
+
     public int TodayBills { get; init; }
 
     public long TodaySalesPaisa { get; init; }
@@ -283,6 +285,8 @@ LIMIT 1;", new { name = topSupplier }) ?? 0L);
                 NegativeStock = negative,
                 ExpiringSoon = expiring,
                 Expired = expired,
+                TodayExpensesPaisa = _permissions.Can(reader, Modules.Reports)
+                    ? Convert.ToInt64(_db.Scalar(connection, "SELECT IFNULL(SUM(amount_paisa),0) FROM expenses WHERE date(date) = date('now','localtime');")) : null,
                 TodayBills = todayBills,
                 TodaySalesPaisa = todaySales,
                 TodayProfitPaisa = todayProfit,

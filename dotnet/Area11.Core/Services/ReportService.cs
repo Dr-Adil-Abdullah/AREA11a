@@ -247,6 +247,24 @@ public sealed class ReportService
         }
     }
 
+    // Dashboard comparisons need totals, not the report's charts and product lists.
+    public ServiceResult<ReportTotals> PeriodTotals(ReportRange range, User user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Reports);
+            return ServiceResult<ReportTotals>.Success(ReadTotals(connection, Period(range),
+                ProfitPolicy.CanSee(_permissions, _settings, reader), CostPolicy.CanSee(_permissions, _settings, reader)));
+        }
+        catch (ValidationException ex) { return ServiceResult<ReportTotals>.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("Dashboard period totals could not be read.", ex);
+            return ServiceResult<ReportTotals>.Fail("Period totals could not be read.");
+        }
+    }
+
     // ------------------------------------------------------------------ reading
 
     private ReportTotals ReadTotals(SqliteConnection connection, ReportPeriod period, bool canSeeProfit, bool canSeeCost)

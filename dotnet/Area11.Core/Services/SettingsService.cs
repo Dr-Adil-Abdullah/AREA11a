@@ -598,6 +598,9 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
             return ServiceResult.Fail("Only the owner can change the application appearance.");
         }
 
+        if (values.ContainsKey(DashboardLayouts.Key) && actor?.IsOwner != true)
+            return ServiceResult.Fail("Only the owner can change the dashboard layout.");
+
         if (values.ContainsKey("pos.searchLayout") && actor?.IsOwner != true)
         {
             return ServiceResult.Fail("Only the owner can change the POS layout.");
@@ -1036,6 +1039,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                     && Guid.TryParseExact(iconName.Substring(12, 32), "N", out _))
                     ? null : "The application icon name is invalid.";
 
+            case DashboardLayouts.Key:
+                return DashboardLayouts.IsValid(TextValue(value)) ? null : "Choose dashboard layout 01, 03 or 09.";
+
             case "pos.searchLayout":
                 return TextValue(value) is "side" or "dropdown" or "fullscreen"
                     ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
@@ -1298,6 +1304,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
         // (the shipping default). The two top-search choices are owner-selected at runtime and are
         // read fresh every time the counter view loads, so a saved choice survives a restart.
+        Text(DashboardLayouts.Key, DashboardLayouts.Default);
         Text("pos.searchLayout", "side");
 
         // Owner, 2026-11-30: the stock list can be read as a table or as a wall of boxes. Table is the

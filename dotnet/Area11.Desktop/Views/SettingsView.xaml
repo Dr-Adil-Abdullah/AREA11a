@@ -109,6 +109,12 @@
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <TextBlock Text="{Binding PosLayoutSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                                <TextBlock Text="Dashboard layout" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
+                                <TextBlock Text="Same shop figures in all three layouts. Press Save to keep your choice."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding DashboardLayoutChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Key"
+                                          SelectedValue="{Binding SelectedDashboardLayout, Mode=TwoWay}" IsEnabled="{Binding CanChangeAppearance}"
+                                          HorizontalAlignment="Left" MinWidth="240" Margin="0,8,0,0" AutomationProperties.Name="Dashboard layout" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

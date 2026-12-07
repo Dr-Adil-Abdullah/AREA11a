@@ -1163,6 +1163,9 @@ public sealed class ShellViewModel : ObservableObject
     {
         switch (link)
         {
+            case DashboardLink.Counter:
+                OpenNavPage("counter");
+                break;
             case DashboardLink.Bills:
                 OpenNavPage("bills");
                 if (CurrentViewModel is SaleHistoryViewModel bills)

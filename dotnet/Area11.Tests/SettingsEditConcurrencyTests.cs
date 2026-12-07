@@ -26,6 +26,25 @@ public sealed class SettingsEditConcurrencyTests
     }
 
     [Fact]
+    public void DashboardChoiceSurvivesReopenAndDoesNotChangeTheCounter()
+    {
+        using var t = new TestDatabase();
+        const string key = DashboardLayouts.Key;
+        Assert.Equal("01", t.Settings.GetString(key));
+        foreach (var layout in new[] { "03", "09", "01" })
+        {
+            var saved = t.Settings.SaveEditForm(Values((key, layout)), Owner, Load(t, key));
+            Assert.True(saved.Ok, saved.Error);
+            var reopened = Other(t);
+            reopened.Reload();
+            Assert.Equal(layout, reopened.GetString(key));
+            Assert.Equal("side", reopened.GetString("pos.searchLayout"));
+        }
+        Assert.False(t.Settings.Set(key, "02", Owner).Ok);
+        Assert.Equal("01", DashboardLayouts.Normalize("unknown"));
+    }
+
+    [Fact]
     public void TwoOpenFormsCannotSilentlyOverwriteTheSameSetting()
     {
         using var t = new TestDatabase(); var a = Load(t, "store.name"); var b = Load(t, "store.name");

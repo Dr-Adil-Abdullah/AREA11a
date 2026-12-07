@@ -134,6 +134,7 @@ public sealed class SettingsViewModel : ObservableObject
         "appearance.productPhotoSize",
         "appearance.theme",
         "pos.searchLayout",
+        DashboardLayouts.Key,
         IconAssetService.Key,
         "store.name",
         "brand.appName",
@@ -213,6 +214,19 @@ public sealed class SettingsViewModel : ObservableObject
         new PosLayoutChoice("fullscreen", "Top search - full-screen grid", "Full-width cart; matches as a large card grid")
     };
     private PosLayoutChoice? _selectedPosLayout;
+    public IReadOnlyList<AppearanceChoice> DashboardLayoutChoices { get; } = new AppearanceChoice[]
+    {
+        new(DashboardLayouts.Default, "01 — Clean grid (default)"),
+        new("03", "03 — Segmented"),
+        new("09", "09 — Minimum")
+    };
+    private string _dashboardLayout = DashboardLayouts.Default;
+    public string SelectedDashboardLayout
+    {
+        get => _dashboardLayout;
+        set { if (_user.IsOwner && DashboardLayouts.IsValid(value)) SetProperty(ref _dashboardLayout, value); }
+    }
+
     private string _savedPosLayoutKey = "side";
 
     public bool CanChangeAppearance => _user?.IsOwner == true;
@@ -990,6 +1004,9 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedAppearanceChoice));
         OnPropertyChanged(nameof(AppearanceSummary));
 
+        _dashboardLayout = DashboardLayouts.Normalize(settings.GetString(DashboardLayouts.Key));
+        OnPropertyChanged(nameof(SelectedDashboardLayout));
+
         var savedLayout = settings.GetString("pos.searchLayout");
         _savedPosLayoutKey = savedLayout is "side" or "dropdown" or "fullscreen" ? savedLayout : "side";
         _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
@@ -1521,6 +1538,9 @@ public sealed class SettingsViewModel : ObservableObject
         {
             values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
         }
+
+        if (_user.IsOwner && SelectedDashboardLayout != DashboardLayouts.Normalize(form.GetString(DashboardLayouts.Key)))
+            values[DashboardLayouts.Key] = SelectedDashboardLayout;
 
         // The POS layout is owner-only too: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
