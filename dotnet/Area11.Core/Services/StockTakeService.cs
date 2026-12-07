@@ -365,6 +365,10 @@ WHERE id = @id;", new { id = lineId });
             {
                 var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
                 var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                // An already-applied sheet is a definite refusal for THIS attempt, not an
+                // unknown commit. Keep this independent of later changes to counts/unit context.
+                if (_db.QuerySingle<string>(connection, "SELECT status FROM stock_takes WHERE id=@sessionId;", new { sessionId }) == "applied")
+                    throw new ValidationException("This stock-take is already applied; it can be applied only once. Review its history.");
                 RequireApplyEdit(connection, sessionId, expected);
                 var operationId = "stocktake.apply." + sessionId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var content = System.Text.Json.JsonSerializer.Serialize(new
