@@ -257,9 +257,19 @@
                         <TextBlock Text="Paid now (Rs)" Style="{StaticResource FieldLabel}" />
                         <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanPrepare}" />
 
-                        <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
-                        <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
-                                  ToolTip="Cash leaves the drawer; online and card leave the bank and never move the drawer count." />
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock DockPanel.Dock="Right" Width="125" Text="Source wallet" Style="{StaticResource FieldLabel}"
+                                       Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" />
+                        </DockPanel>
+                        <DockPanel LastChildFill="True">
+                            <ComboBox DockPanel.Dock="Right" Width="125" Margin="6,0,0,0"
+                                      Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}"
+                                      ItemsSource="{Binding WalletTags}" SelectedItem="{Binding WalletTag, Mode=TwoWay}"
+                                      AutomationProperties.Name="Source wallet" ToolTip="Select the wallet paying this supplier." />
+                            <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
+                                      ToolTip="Cash leaves the drawer. For online payments, select the source wallet beside this box." />
+                        </DockPanel>
 
                         <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" Visibility="{Binding CanPrepare, Converter={StaticResource BoolToVis}}" />
 

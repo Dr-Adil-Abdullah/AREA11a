@@ -62,10 +62,16 @@ public sealed class PurchaseService
             var result = _db.Tx(connection =>
             {
                 RequireEntryReader(connection, user);
+                var method = NormalizePaidMethod(input.PaidMethod);
+                var wallet = input.WalletTag?.Trim().ToLowerInvariant();
+                // Keep historic fingerprints (including old tagless receipts) replayable. A new
+                // online request binds the selected source; a retry may not swap it for another.
+                var identityMethod = method == "online" && input.PaidPaisa > 0 && !string.IsNullOrEmpty(wallet)
+                    ? "online:" + wallet : method;
                 var content = System.Text.Json.JsonSerializer.Serialize(new
                 {
                     input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
-                    Method = NormalizePaidMethod(input.PaidMethod), input.Lines,
+                    Method = identityMethod, input.Lines,
                     Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
                 }, Json.WriterOptions);
                 var begin = _identity.BeginInPostingTransaction(connection, operationId,
@@ -457,6 +463,23 @@ UPDATE purchases SET subtotal_paisa = @total, total_paisa = @total, paid_paisa =
             // money must not move the drawer. The drawer counts only `cash` rows, so the method
             // written here decides which till the money came from.
             var method = NormalizePaidMethod(input.PaidMethod);
+            if (method == "online")
+            {
+                if (string.IsNullOrWhiteSpace(input.WalletTag))
+                    throw new ValidationException("Open the purchase, select the wallet under Paid how, then post again.");
+                var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = input.WalletTag, Direction = "out", Cause = "purchase", AmountPaisa = paid,
+                        PurchaseId = purchaseId, SupplierId = supplier.Id, Date = stamp, Note = $"Purchase {code}",
+                        ShiftId = _db.QuerySingle<int?>(connection, "SELECT id FROM shifts WHERE status='open' ORDER BY id DESC LIMIT 1;")
+                    });
+                if (!sent.Ok) throw new ValidationException(_permissions.Can(user, Modules.Cash)
+                    ? sent.Error ?? "The wallet payment could not be recorded."
+                    : "The wallet payment could not be recorded. Check the selected wallet with the owner.");
+            }
+            // This is the purchase payment read by the supplier book; the wallet outflow
+            // above has the same purchase_id and is not an incoming payments mirror.
             _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, purchase_id, supplier_id, user_id, note)
 VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note);",

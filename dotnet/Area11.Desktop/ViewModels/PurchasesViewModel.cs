@@ -46,6 +46,7 @@ public sealed class PurchasesViewModel : ObservableObject
     private bool _isSample;
     private string _paidText = string.Empty;
     private string _paidMethod = "cash";
+    private string? _walletTag;
     private string _statusMessage = "Enter a delivery and add lines.";
     private bool _isStatusError;
     private int _openDraftId;
@@ -396,7 +397,21 @@ public sealed class PurchasesViewModel : ObservableObject
     public string PaidMethod
     {
         get => _paidMethod;
-        set => SetProperty(ref _paidMethod, value);
+        set
+        {
+            if (!SetProperty(ref _paidMethod, value)) return;
+            WalletTag = null;
+            OnPropertyChanged(nameof(IsOnlinePayment));
+        }
+    }
+
+    public bool IsOnlinePayment => PaidMethod == "online" && CanPrepare;
+    public ObservableCollection<string> WalletTags { get; } = new()
+        { OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank };
+    public string? WalletTag
+    {
+        get => _walletTag;
+        set => SetProperty(ref _walletTag, value);
     }
 
     public string StatusMessage
@@ -429,6 +444,7 @@ public sealed class PurchasesViewModel : ObservableObject
         foreach (var line in Lines) line.CostVisible = access.Ok;
         OnPropertyChanged(nameof(CanPrepare));
         OnPropertyChanged(nameof(EntryAccessMessage));
+        OnPropertyChanged(nameof(IsOnlinePayment));
         OnPropertyChanged(nameof(CostText));
         OnPropertyChanged(nameof(PaidText));
         OnPropertyChanged(nameof(TotalText));
@@ -466,6 +482,8 @@ public sealed class PurchasesViewModel : ObservableObject
     {
         _lastLookupsSucceeded = false;
         if (!RefreshEntryAccess()) return;
+        foreach (var tag in _services.Sales.KnownOnlineTags())
+            if (!WalletTags.Contains(tag)) WalletTags.Add(tag);
         // Point F: the city dropdown is filled from the shared list beside the suppliers.
         ReloadSupplierPlaces();
         var suppliers = _services.Partners.GetSuppliers(_user);
@@ -687,7 +705,7 @@ public sealed class PurchasesViewModel : ObservableObject
             {
                 SupplierId = SelectedSupplier.Id,
                 PaidPaisa = Money.ToPaisa(paid),
-                PaidMethod = PaidMethod,
+                PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
                 CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
                 Lines = Lines.Select(line => new PurchaseLineInput
                 {
@@ -827,7 +845,7 @@ public sealed class PurchasesViewModel : ObservableObject
         {
             SupplierId = SelectedSupplier?.Id ?? 0,
             PaidPaisa = Money.ToPaisa(paid),
-            PaidMethod = PaidMethod,
+            PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
             CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
             Lines = Lines.Select(line => new PurchaseLineInput
             {
@@ -923,6 +941,10 @@ public sealed class PurchasesViewModel : ObservableObject
             // An old draft has no method stored; it was written when everything was cash.
             var draftMethod = (input.PaidMethod ?? "cash").Trim().ToLowerInvariant();
             PaidMethod = draftMethod is "cash" or "online" or "card" ? draftMethod : "cash";
+
+            var tag = input.WalletTag?.Trim().ToLowerInvariant();
+            if (IsOnlinePayment && !string.IsNullOrEmpty(tag) && !WalletTags.Contains(tag)) WalletTags.Add(tag);
+            WalletTag = IsOnlinePayment ? tag : null;
 
             var skipped = 0;
             Lines.Clear();

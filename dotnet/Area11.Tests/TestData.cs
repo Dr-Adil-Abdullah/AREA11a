@@ -12,6 +12,13 @@ namespace Area11.Tests;
 /// </summary>
 internal static class TestData
 {
+    public static void FundWallet(TestDatabase t, long paisa, string tag = OnlineLedgerService.Bank)
+    {
+        var result = t.Database.Tx(c => new OnlineLedgerService(t.Database, t.Audit, t.Log).Write(c, Owner,
+            new OnlineLedgerService.Line { Tag = tag, Direction = "opening", Cause = "opening", AmountPaisa = paisa }));
+        Xunit.Assert.True(result.Ok, result.Error);
+    }
+
     public static readonly User Owner = new() { Id = 1, Name = "Owner", Role = "owner" };
 
     /// <summary>

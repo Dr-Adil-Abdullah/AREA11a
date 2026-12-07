@@ -44,6 +44,9 @@ public sealed class PurchaseInput
     /// </summary>
     public string? PaidMethod { get; set; }
 
+    /// <summary>Explicit source of an online payment. Older drafts have no wallet; never guess one.</summary>
+    public string? WalletTag { get; set; }
+
     public string? Notes { get; set; }
 
     /// <summary>

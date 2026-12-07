@@ -28,12 +28,13 @@ public sealed class PurchasePreparationTests
         var input = new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t), PaidPaisa = sample || cost == 0 ? 0 : 10000,
-            PaidMethod = "online", Lines = new List<PurchaseLineInput>
+            PaidMethod = "online", WalletTag = OnlineLedgerService.Bank, Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = p, Unit = "base", Quantity = 3, CostPaisa = cost,
                     RetailPaisa = 30000, BatchNo = "SYN-P13", Expiry = "2099-06", IsSample = sample }
             }
         };
+        TestData.FundWallet(t, input.PaidPaisa);
         var drafts = TestData.Drafts(t);
         var saved = drafts.SavePurchaseDraft(TestData.Owner, input);
         Assert.True(saved.Ok, saved.Error); return new Fixture(input, saved.Value!.Id, drafts);

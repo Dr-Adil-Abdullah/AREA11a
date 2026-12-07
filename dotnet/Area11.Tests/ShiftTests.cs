@@ -228,12 +228,13 @@ INSERT INTO users(name, role, active, created_at) VALUES('Cashier', 'cashier', 1
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
+        TestData.FundWallet(test, 4000);
         // Rs 40 of the delivery paid from the bank, not from the till.
         var bought = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplier,
             PaidPaisa = 4000,
-            PaidMethod = "online",
+            PaidMethod = "online", WalletTag = OnlineLedgerService.Bank,
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "box", Quantity = 2, BatchNo = "B-9", Expiry = "2027-06",
