@@ -4,6 +4,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <UserControl.Resources>
+        <Style TargetType="ContentControl">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
         <Style x:Key="MetricButton" TargetType="Button">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Background" Value="Transparent" />
@@ -58,12 +61,16 @@
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="Drawer">
+            <StackPanel>
             <Button Style="{StaticResource MetricButton}" Command="{Binding OpenShiftCommand}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Left" Text="Cash drawer" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ShiftText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
                 </DockPanel>
             </Button>
+                <TextBlock Text="{Binding WalletText}" TextWrapping="Wrap" Style="{StaticResource FieldHint}" Margin="8,0" />
+                <Button Style="{StaticResource MetricButton}" Content="{Binding ParkedText}" ContentStringFormat="Parked bills: {0}" Command="{Binding OpenCounterCommand}" />
+            </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="StockGrid">
             <UniformGrid Columns="5">
@@ -270,7 +277,7 @@
                            FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <ContentControl Content="{Binding}">
+            <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch" Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
                 <ContentControl.Style>
                     <Style TargetType="ContentControl">
                         <Setter Property="ContentTemplate" Value="{StaticResource CleanGrid}" />
@@ -285,6 +292,27 @@
                     </Style>
                 </ContentControl.Style>
             </ContentControl>
+            <StackPanel Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Margin="4" Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding RecentHint}" Style="{StaticResource SectionTitle}" />
+                        <ItemsControl ItemsSource="{Binding RecentBills}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <UniformGrid Columns="4" Margin="0,5">
+                                        <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding WhenLabel}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding MethodLabel}" />
+                                        <TextBlock Text="{Binding TotalLabel}" HorizontalAlignment="Right" />
+                                    </UniformGrid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Button Content="Owner history →" HorizontalAlignment="Left" Command="{Binding OpenAuditCommand}"
+                        Visibility="{Binding CanSeeAudit, Converter={StaticResource BoolToVis}}" Style="{StaticResource GhostButton}" Margin="4" />
+            </StackPanel>
             <Border x:Name="GuidelinesCard" Margin="0,14,0,0" Cursor="Hand"
                     MouseLeftButtonDown="OnGuidelinesCardMouseDown"
                     ToolTip="Click anywhere on this card to open the Urdu guide">

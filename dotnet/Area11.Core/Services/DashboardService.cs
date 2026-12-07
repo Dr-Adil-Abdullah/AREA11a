@@ -28,6 +28,10 @@ public sealed class DashboardSnapshot
 
     public long? TodayExpensesPaisa { get; init; }
 
+    public List<SaleHistoryRow> RecentBills { get; init; } = new();
+    public bool CanSeeBills { get; init; }
+    public List<ShiftWallet> Wallets { get; init; } = new();
+
     public int TodayBills { get; init; }
 
     public long TodaySalesPaisa { get; init; }
@@ -237,6 +241,7 @@ FROM (
             //
             // It is gated on the drawer's own permission, separately from the rest of the snapshot: a
             // person who may see today's sales but not work the drawer must not read the till.
+            var wallets = new List<ShiftWallet>();
             var drawerPaisa = 0L;
             var canSeeDrawer = true;
 
@@ -254,6 +259,7 @@ FROM (
                 else if (drawer.Ok && drawer.Value?.Current is { } open)
                 {
                     drawerPaisa = open.ExpectedPaisa;
+                    wallets = open.Wallets;
                 }
                 else
                 {
@@ -278,6 +284,12 @@ WHERE active = 1 AND IFNULL(name, '') = @name
 ORDER BY balance_paisa DESC, id
 LIMIT 1;", new { name = topSupplier }) ?? 0L);
 
+            var canSeeBills = _permissions.Can(reader, Modules.Sales);
+            var recent = canSeeBills ? _db.Query<SaleHistoryRow>(connection, @"
+SELECT code, date, payment_method AS method, total_paisa AS totalPaisa FROM sales
+WHERE date(date) = date('now','localtime') AND status IN ('paid','partial','credit')
+ORDER BY date DESC, id DESC LIMIT 5;") : new List<SaleHistoryRow>();
+
             return ServiceResult<DashboardSnapshot>.Success(new DashboardSnapshot
             {
                 Products = products,
@@ -285,6 +297,9 @@ LIMIT 1;", new { name = topSupplier }) ?? 0L);
                 NegativeStock = negative,
                 ExpiringSoon = expiring,
                 Expired = expired,
+                Wallets = wallets,
+                RecentBills = recent,
+                CanSeeBills = canSeeBills,
                 TodayExpensesPaisa = _permissions.Can(reader, Modules.Reports)
                     ? Convert.ToInt64(_db.Scalar(connection, "SELECT IFNULL(SUM(amount_paisa),0) FROM expenses WHERE date(date) = date('now','localtime');")) : null,
                 TodayBills = todayBills,

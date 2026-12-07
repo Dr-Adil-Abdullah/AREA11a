@@ -6,6 +6,7 @@ namespace Area11.Desktop.ViewModels;
 
 public enum DashboardLink
 {
+    Audit,
     Counter,
     Bills,
     Sales,
@@ -45,6 +46,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         _services = services;
         _user = user;
         _navigate = navigate;
+        OpenAuditCommand = new RelayCommand(() => Open(DashboardLink.Audit));
         OpenCounterCommand = new RelayCommand(() => Open(DashboardLink.Counter), () => _services.Permissions.Can(_user, Modules.Pos));
         RefreshCommand = new RelayCommand(Load);
         OpenBillsCommand = new RelayCommand(() => Open(DashboardLink.Bills));
@@ -60,6 +62,14 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    public RelayCommand OpenAuditCommand { get; }
+    public bool CanSeeAudit => _services.AuditHistory.CheckAccess(_user) is { Ok: true, Value: true };
+    public bool SnapshotLoaded { get; private set; }
+    public bool CanSeeBills { get; private set; }
+    public string RecentHint { get; private set; } = string.Empty;
+    public IReadOnlyList<SaleHistoryRow> RecentBills { get; private set; } = Array.Empty<SaleHistoryRow>();
+    public string ParkedText { get; private set; } = "—";
+    public string WalletText { get; private set; } = string.Empty;
     public string Layout => DashboardLayouts.Normalize(_services.Settings.GetString(DashboardLayouts.Key));
     public bool CanReadPeriods { get; private set; }
     public string ExpensesText { get; private set; } = "—";
@@ -175,6 +185,8 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     {
         OnPropertyChanged(nameof(Layout));
         var result = _services.Dashboard.GetSnapshot(_user);
+        SnapshotLoaded = result.Ok && result.Value is not null;
+        OnPropertyChanged(nameof(SnapshotLoaded));
         if (!result.Ok || result.Value is null)
         {
             HasAlert = true;
@@ -189,6 +201,17 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         _isEmptyShop = snapshot.Products == 0 && snapshot.TodayBills == 0;
         OnPropertyChanged(nameof(EmptyHint));
 
+        var held = _services.Holds.Count(_user);
+        ParkedText = held.Ok ? held.Value.ToString() : "—";
+        WalletText = string.Join("   ·   ", snapshot.Wallets.Select(w => w.Tag + " " + w.BalanceText));
+        RecentBills = snapshot.RecentBills;
+        RecentHint = RecentBills.Count == 0 ? "No bills yet today" : "Latest bills today";
+        CanSeeBills = snapshot.CanSeeBills;
+        OnPropertyChanged(nameof(RecentBills));
+        OnPropertyChanged(nameof(RecentHint));
+        OnPropertyChanged(nameof(CanSeeBills));
+        OnPropertyChanged(nameof(ParkedText));
+        OnPropertyChanged(nameof(WalletText));
         BillsText = snapshot.TodayBills.ToString();
         SalesText = Money.Format(snapshot.TodaySalesPaisa);
         ProfitText = Money.Format(snapshot.TodayProfitPaisa);
