@@ -89,6 +89,38 @@ ORDER BY p.name COLLATE NOCASE;";
     private PhotoService Photos() =>
         new(_db, _audit, new PermissionService(_db, _log, _audit), _log, _photosFolder);
 
+    // A separate, display-only projection. Neither the cart nor the normal counter catalogue
+    // receives cost or profit fields. No bulk price/cost dictionary leaves this reader.
+    public IReadOnlyDictionary<int, double> CounterGridMargins(User? user, IEnumerable<int> productIds)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Counter);
+                var settings = _settings ?? new SettingsService(_db, _audit, _log, _permissions);
+                if (!ProfitPolicy.CanSee(_permissions, settings, reader)) return new Dictionary<int, double>();
+                var ids = System.Text.Json.JsonSerializer.Serialize(productIds.Distinct().ToArray());
+                return _db.Query<CardMargin>(connection, @"
+SELECT id, (retail_paisa - cost_paisa) * 100.0 / retail_paisa AS percent FROM products
+WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@ids));", new { ids })
+                    .ToDictionary(r => r.Id, r => r.Percent);
+            });
+        }
+        catch (ValidationException) { return new Dictionary<int, double>(); }
+        catch (Exception ex)
+        {
+            _log.Error("Counter grid margins unavailable.", ex);
+            return new Dictionary<int, double>();
+        }
+    }
+
+    private sealed class CardMargin
+    {
+        public int Id { get; set; }
+        public double Percent { get; set; }
+    }
+
     public ServiceResult<List<Product>> Search(
         User? user,
         string? term = null,

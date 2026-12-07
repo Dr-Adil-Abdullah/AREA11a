@@ -77,6 +77,7 @@ internal static class Program
             Check(allParagraphs.Count(paragraph => ((Run)paragraph.Inlines.FirstInline!).Text.Contains("میٹرکس قطار", StringComparison.Ordinal)) == 120, "no table row lost on wrap");
             DashboardLayoutSmoke.Run();
             AuditLayoutSmoke.Run();
+            PosGridSmoke.Run();
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }

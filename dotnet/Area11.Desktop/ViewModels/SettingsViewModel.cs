@@ -211,7 +211,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         new PosLayoutChoice("side", "Side search (default)", "Reserved narrow pane beside the cart"),
         new PosLayoutChoice("dropdown", "Top search - half-screen dropdown", "Full-width cart; matches in a detail overlay"),
-        new PosLayoutChoice("fullscreen", "Top search - full-screen grid", "Full-width cart; matches as a large card grid")
+        new PosLayoutChoice("fullscreen", "Full Screen Grid — فل سکرین گرڈ", "Full-width cart; matches as a large card grid")
     };
     private PosLayoutChoice? _selectedPosLayout;
     public IReadOnlyList<AppearanceChoice> DashboardLayoutChoices { get; } = new AppearanceChoice[]

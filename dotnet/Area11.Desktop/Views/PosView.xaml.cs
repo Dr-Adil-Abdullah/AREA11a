@@ -16,6 +16,7 @@ public partial class PosView : UserControl
     public PosView()
     {
         InitializeComponent();
+        SetGridZoom(1);
         _parkedAccessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _parkedAccessTimer.Tick += (_, _) => CheckParkedAccess();
         Loaded += (_, _) =>
@@ -26,6 +27,27 @@ public partial class PosView : UserControl
         };
         Unloaded += (_, _) => _parkedAccessTimer.Stop();
         Unloaded += (_, _) => DetachSearchLayout();
+    }
+
+    private int _gridZoom;
+    private void SetGridZoom(int step)
+    {
+        _gridZoom = Math.Clamp(step, 0, 2);
+        Resources["SearchCardWidth"] = 260d + 40d * _gridZoom;
+        Resources["SearchCardHeight"] = 208d + 44d * _gridZoom;
+        Resources["SearchCardExtras"] = _gridZoom == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ZoomLabel.Text = new[] { "Small", "Normal", "Large" }[_gridZoom];
+        ZoomOutButton.IsEnabled = _gridZoom > 0;
+        ZoomInButton.IsEnabled = _gridZoom < 2;
+    }
+
+    private void ZoomOut(object sender, RoutedEventArgs e) => SetGridZoom(_gridZoom - 1);
+    private void ZoomIn(object sender, RoutedEventArgs e) => SetGridZoom(_gridZoom + 1);
+    private void ZoomGridWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta == 0 || FindParent<ScrollBar>(e.OriginalSource as DependencyObject) != null) return;
+        SetGridZoom(_gridZoom + Math.Sign(e.Delta));
+        e.Handled = true;
     }
 
     private void AttachSearchLayout()

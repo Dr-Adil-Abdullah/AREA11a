@@ -153,6 +153,20 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>The owner's own bill questions (Portion 18). Saved with the bill, cleared after it.</summary>
     public CustomFieldsEditorViewModel DocEditor { get; }
 
+    private static readonly IReadOnlyDictionary<int, double> NoMargins = new Dictionary<int, double>();
+    public IReadOnlyDictionary<int, double> GridMargins { get; private set; } = NoMargins;
+
+    private void SetGridMargins(IReadOnlyDictionary<int, double> next)
+    {
+        if (next.Count == GridMargins.Count && next.All(pair => GridMargins.TryGetValue(pair.Key, out var value) && value == pair.Value)) return;
+        GridMargins = next;
+        OnPropertyChanged(nameof(GridMargins));
+    }
+
+    private void RefreshGridMargins() => SetGridMargins(CounterAccessAllowed && IsSearchResultsOpen
+        && Products.Count > 0 && SearchLayout == "fullscreen"
+        ? _services.Products.CounterGridMargins(_user, Products.Select(p => p.Id)) : NoMargins);
+
     public ObservableCollection<Product> Products { get; } = new();
 
     public ObservableCollection<PosCartLine> Cart { get; } = new();
@@ -193,7 +207,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public bool IsSearchResultsOpen
     {
         get => _isSearchResultsOpen;
-        private set => SetProperty(ref _isSearchResultsOpen, value);
+        private set { if (SetProperty(ref _isSearchResultsOpen, value) && !value) SetGridMargins(NoMargins); }
     }
 
     /// <summary>
@@ -223,12 +237,14 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void OnSettingsSaved()
     {
+        RefreshGridMargins();
         SearchLayoutChanged?.Invoke();
     }
 
     /// <summary>Called when the view unloads; the view is recreated on every navigation.</summary>
     internal void DetachSearchLayout()
     {
+        SetGridMargins(NoMargins);
         _services.SettingsSaved -= OnSettingsSaved;
         SearchLayoutChanged = null;
     }
@@ -1137,6 +1153,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Products.Add(product);
         }
 
+        RefreshGridMargins();
         if (SelectedProduct is null || !Products.Contains(SelectedProduct))
         {
             SelectedProduct = Products.FirstOrDefault();
@@ -2022,6 +2039,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services.CheckInteractiveSession();
         if (!EnsureCounterAccess()) return;
+        RefreshGridMargins();
         OnPropertyChanged(nameof(CanEditRates));
         OnPropertyChanged(nameof(MaxDiscountPercent));
         OnPropertyChanged(nameof(CanAddCustomer));
