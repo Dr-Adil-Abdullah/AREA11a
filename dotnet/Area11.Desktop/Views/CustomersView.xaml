@@ -216,13 +216,10 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Money received" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Rupees, for example 500. More than the udhaar is refused." />
+                                             ToolTip="Rupees, for example 500. An excess is kept as a customer advance." />
                                 </StackPanel>
 
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="How" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding Method, Mode=TwoWay}" />
-                                </StackPanel>
+                                <views:AccountPaymentView Grid.Column="2" x:Name="LedgerChoice" DataContext="{Binding PaymentChoice}" />
 
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" />

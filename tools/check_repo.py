@@ -88,6 +88,7 @@ VIEW_MODEL_OF = {
     "StockMinusView.xaml": "StockMinusViewModel",
     "PhotoGalleryWindow.xaml": "PhotoGalleryViewModel",
     "CustomFieldsView.xaml": "CustomFieldsViewModel",
+    "AccountPaymentView.xaml": "AccountPaymentChoice",
     "CustomFieldsEditorView.xaml": "CustomFieldsEditorViewModel",
     "BarcodeWindow.xaml": "BarcodeListViewModel",
     "CatalogWindow.xaml": "CatalogWindowViewModel",

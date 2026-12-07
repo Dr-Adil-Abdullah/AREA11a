@@ -13,7 +13,7 @@ namespace Area11.Desktop.ViewModels;
 /// **"Books match"**. Right: the two things a person actually does here - pay money, and send goods
 /// back under `SR-nnnn`.
 ///
-/// No rule lives here. SupplierLedgerService refuses a payment bigger than the debt, lowers the
+/// No rule lives here. SupplierLedgerService records a payment bigger than the debt as an advance, lowers the
 /// payable by a credit note, and refuses stock below zero under D-93.
 /// D-114 keeps accounting amounts readable under the Supplier module, not direct cost previews.
 /// </summary>
@@ -39,7 +39,6 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private string _searchText = string.Empty;
     private string _amountText = string.Empty;
-    private string _method = "cash";
     private string _payNote = string.Empty;
     private bool _payInProgress;
     private readonly PostingAttemptGuard _paymentPosting = new();
@@ -169,8 +168,6 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public IReadOnlyList<string> Reasons { get; } = SupplierLedgerService.ReturnReasons;
 
-    public IReadOnlyList<string> Methods { get; } = SupplierLedgerService.PaymentMethods;
-
     public RelayCommand RefreshCommand { get; }
 
     /// <summary>The photo gallery of the supplier on the page (F-41, D-21) - the licence, the card.</summary>
@@ -250,11 +247,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _amountText, value);
     }
 
-    public string Method
-    {
-        get => _method;
-        set => SetProperty(ref _method, value);
-    }
+    public AccountPaymentChoice PaymentChoice { get; } = new(SupplierLedgerService.PaymentMethods, "Paying wallet");
 
     public string PayNote
     {
@@ -317,6 +310,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             {
                 if (differentSupplier)
                 {
+                    PaymentChoice.Wallet = null;
                     ClearTray();
                 }
 
@@ -907,6 +901,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Suppliers.Add(row);
         }
 
+        PaymentChoice.Load(_services.Sales.KnownOnlineTags());
         _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == keep) ?? Suppliers.FirstOrDefault();
         OnPropertyChanged(nameof(ShowEmptyListDoor));
@@ -1002,8 +997,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             var supplierId = Selected.Id;
             var name = Selected.Name;
 
+            if (PaymentChoice.IsOnline && PaymentChoice.Wallet is null)
+            {
+                SetStatus("Select the paying wallet before recording this payment.", true);
+                return;
+            }
             if (!_paymentPosting.TryBegin()) return;
-            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote, _paymentOperationId);
+            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), PaymentChoice.Method, PayNote, _paymentOperationId, tag: PaymentChoice.Wallet);
 
             if (!result.Ok)
             {
@@ -1016,6 +1016,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             _paymentPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
             // The committed identity is consumed; the next payment is a fresh request.
             _paymentOperationId = Guid.NewGuid().ToString("N");
+            PaymentChoice.Wallet = null;
             var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var payment = result.Value!;
             try
@@ -1669,6 +1670,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private void ClearSensitiveData()
     {
+        PaymentChoice.Clear();
         AmountText = PayNote = string.Empty;
         _lastSupplierLoadSucceeded = false;
         StatusText = string.Empty;

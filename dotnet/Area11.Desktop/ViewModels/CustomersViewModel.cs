@@ -16,7 +16,7 @@ namespace Area11.Desktop.ViewModels;
 /// stored khata equals its own history. When it does not, the page says so in red and prints the
 /// difference - a balance the app cannot explain is worse than no balance at all.
 ///
-/// No rule lives here. CustomerLedgerService refuses an over-payment, writes the collection into
+/// No rule lives here. CustomerLedgerService explains an advance, writes the collection into
 /// `payments`, and rebuilds the running balance with the same clamps the rest of the app uses.
 /// </summary>
 public sealed class CustomersViewModel : ObservableObject, IEmptyPage
@@ -46,7 +46,6 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private string _searchText = string.Empty;
     private string _amountText = string.Empty;
-    private string _method = "cash";
     private string _note = string.Empty;
 
     // The month box starts at the month we are in: the commonest statement is "this month".
@@ -145,8 +144,6 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<LedgerLine> Lines { get; } = new();
 
-    public IReadOnlyList<string> Methods { get; } = CustomerLedgerService.CollectionMethods;
-
     public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
@@ -235,11 +232,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _amountText, value);
     }
 
-    public string Method
-    {
-        get => _method;
-        set => SetProperty(ref _method, value);
-    }
+    public AccountPaymentChoice PaymentChoice { get; } = new(CustomerLedgerService.CollectionMethods, "Receiving wallet");
 
     public string Note
     {
@@ -277,6 +270,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             {
                 if (differentCustomer)
                 {
+                    PaymentChoice.Wallet = null;
                     LastPaymentId = 0;
                     CanPrintReceipt = false;
                 }
@@ -690,6 +684,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Customers.Add(row);
         }
 
+        PaymentChoice.Load(_services.Sales.KnownOnlineTags());
         _lastCustomerLoadSucceeded = true;
         Selected = Customers.FirstOrDefault(row => row.Id == keep) ?? Customers.FirstOrDefault();
         OnPropertyChanged(nameof(ShowEmptyListDoor));
@@ -800,8 +795,13 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             var customerId = Selected.Id;
             var name = Selected.Name;
 
+            if (PaymentChoice.IsOnline && PaymentChoice.Wallet is null)
+            {
+                SetStatus("Select the receiving wallet before recording this collection.", true);
+                return;
+            }
             if (!_collectionPosting.TryBegin()) return;
-            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note, _collectionOperationId);
+            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), PaymentChoice.Method, Note, _collectionOperationId, tag: PaymentChoice.Wallet);
 
             if (!result.Ok)
             {
@@ -814,6 +814,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             _collectionPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
             // The committed identity is consumed; the next collection is a fresh request.
             _collectionOperationId = Guid.NewGuid().ToString("N");
+            PaymentChoice.Wallet = null;
             var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var collection = result.Value!;
             // Clear the authored amount immediately after commit, before callbacks/printing.
@@ -1360,6 +1361,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private void ClearSensitiveData()
     {
+        PaymentChoice.Clear();
         AmountText = Note = string.Empty;
         _lastCustomerLoadSucceeded = false;
         ClearEditForm();

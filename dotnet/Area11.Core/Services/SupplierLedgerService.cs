@@ -391,7 +391,8 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                     if (!sent.Ok)
                     {
                         throw new ValidationException(
-                            "The supplier payment could not be written to the online book. " + sent.Error
+                            "The supplier payment could not be written to the online book. "
+                            + (_permissions.Can(reader, Modules.Cash) ? sent.Error : "Check the selected wallet with the owner.")
                             + " Nothing was paid.");
                     }
                 }
