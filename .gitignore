@@ -47,3 +47,5 @@ __pycache__/
 # Encrypted shop backups and protected automatic credentials are never source.
 *.a11bak
 *.dpapi
+.venv-design/
+__pycache__/
