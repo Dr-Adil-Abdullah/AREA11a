@@ -25,6 +25,10 @@ public sealed class PurchaseLineInput
 
 public sealed class PurchaseInput
 {
+    // A direct caller retains this request (including its id) until the outcome is known.
+    // Desktop uses the already-persisted draft id instead, across both posting doors.
+    public Guid RequestId { get; init; } = Guid.NewGuid();
+
     public int SupplierId { get; set; }
 
     public string? SupplierInvoiceNo { get; set; }

@@ -8168,7 +8168,7 @@ def check_purchase_preparation():
     if 'if (includePayload && type == DraftType.Purchase)' not in drafts or 'return _purchases.RequireEntryReader(connection, user);' not in drafts:
         FAILURES.append('Shared draft reader must retain current purchase Cost/main payload gate')
     posted = drafts.split('public ServiceResult<PurchaseResult> PostPurchase(', 1)[-1].split('private ServiceResult<TResult> Post<', 1)[0]
-    for token in ('_purchases.CheckEntryAccess(user)', 'payload => _purchases.Create(payload, user!)',
+    for token in ('_purchases.CheckEntryAccess(user)', 'payload => _purchases.CreateFromDraft(payload, user!, draftId)',
                   'connection =>\n            {\n                _purchases.RequireEntryReader(connection, user);'):
         if token not in posted: FAILURES.append(f'Purchase draft post must guard current payload and premark/Create: {token}')
     post = drafts.split('private ServiceResult<TResult> Post<', 1)[-1].split('private EditVersion? RestoreAfterFailure', 1)[0]

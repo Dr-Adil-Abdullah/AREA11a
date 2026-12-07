@@ -472,7 +472,7 @@ WHERE id = @id;",
         }
 
         return Post(draftId, DraftType.Purchase, input,
-            payload => _purchases.Create(payload, user!),
+            payload => _purchases.CreateFromDraft(payload, user!, draftId),
             (connection, id) => Finalize(connection, _purchases.RequireEntryReader(connection, user), draftId, DraftType.Purchase, id),
             connection =>
             {

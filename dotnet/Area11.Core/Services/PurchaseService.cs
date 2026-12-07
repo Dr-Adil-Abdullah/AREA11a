@@ -12,6 +12,7 @@ namespace Area11.Core.Services;
 /// </summary>
 public sealed class PurchaseService
 {
+    private readonly OperationIdentityService _identity;
     private readonly Database _db;
     private readonly AuditService _audit;
     private readonly NumberingService _numbering;
@@ -25,8 +26,9 @@ public sealed class PurchaseService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log, OperationIdentityService? identity = null)
     {
+        _identity = identity ?? new OperationIdentityService(db, audit, log);
         _db = db;
         _audit = audit;
         _numbering = numbering;
@@ -35,7 +37,14 @@ public sealed class PurchaseService
         _log = log;
     }
 
-    public ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user)
+    public ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user) =>
+        input.RequestId == Guid.Empty ? ServiceResult<PurchaseResult>.Fail("A purchase request id is required.")
+        : Create(input, user, "purchase.request." + input.RequestId.ToString("N"));
+
+    internal ServiceResult<PurchaseResult> CreateFromDraft(PurchaseInput input, User? user, int draftId) =>
+        Create(input, user, "purchase.post." + draftId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    private ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user, string operationId)
     {
         var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Purchases))
@@ -53,8 +62,32 @@ public sealed class PurchaseService
             var result = _db.Tx(connection =>
             {
                 RequireEntryReader(connection, user);
+                var content = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
+                    Method = NormalizePaidMethod(input.PaidMethod), input.Lines,
+                    Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
+                }, Json.WriterOptions);
+                var begin = _identity.BeginInPostingTransaction(connection, operationId,
+                    OperationIdentityService.OperationPurchaseCreate, content, "Purchase posting");
+                if (begin.Kind == OperationIdentityBeginKind.AlreadyCommitted)
+                {
+                    // Authorization above also gates the stored cost-bearing receipt. Never return a
+                    // placeholder success (or restore a terminal draft) for a damaged receipt.
+                    PurchaseResult? prior = null;
+                    try { prior = System.Text.Json.JsonSerializer.Deserialize<PurchaseResult>(begin.ResultJson ?? "null", Json.ReadOptions); }
+                    catch (System.Text.Json.JsonException) { }
+                    if (prior is not { PurchaseId: > 0, Warnings: not null, CostKnown: true } || string.IsNullOrWhiteSpace(prior.Code))
+                        return ServiceResult<PurchaseResult>.Fail("Already posted; verify purchase history. The saved receipt is unavailable.");
+                    prior.Warnings.Add("Already posted; the original invoice was returned without receiving again.");
+                    return ServiceResult<PurchaseResult>.Success(prior, prior.Warnings.ToArray());
+                }
+                if (begin.Kind != OperationIdentityBeginKind.Proceed)
+                    return ServiceResult<PurchaseResult>.Fail(begin.Error ?? "Verify the earlier purchase before posting again.");
                 var saved = Save(connection, input, user!);
                 if (saved.Value is { } value) value.CostKnown = true;
+                if (!saved.Ok || saved.Value is null) throw new ValidationException("Purchase posting returned no invoice.");
+                _identity.Complete(connection, operationId, System.Text.Json.JsonSerializer.Serialize(saved.Value, Json.WriterOptions));
                 return saved;
             }, outcome);
             return result;

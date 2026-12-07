@@ -44,6 +44,9 @@ public sealed class OperationIdentityService
     /// </summary>
     public const string OperationSaleCreate = "sale.create";
 
+    public const string OperationPurchaseCreate = "purchase.create";
+    public const string OperationStockTakeApply = "stocktake.apply";
+
     /// <summary>
     /// Part 6 (حصہ ۶): moving money from one wallet to another. Two halves and a fee are written
     /// under one id, so a lost answer would otherwise be the worst kind - money gone from one wallet
@@ -64,6 +67,8 @@ public sealed class OperationIdentityService
         OperationSupplierPaymentCreate => "کیا یہ ادائیگی سپلائر کے کھاتے میں درج ہے؟",
         OperationExpenseCreate => "کیا یہ خرچ خرچوں کی لسٹ میں درج ہے؟",
         OperationDrawingCreate => "کیا یہ مال نکلنا ریکارڈ میں درج ہے؟",
+        OperationPurchaseCreate => "کیا یہ خرید اپنے انوائس نمبر کے ساتھ خریداری میں درج ہے؟",
+        OperationStockTakeApply => "کیا یہ گنتی والی شیٹ پہلے ہی اپلائی ہو چکی ہے؟",
         OperationSaleCreate => "کیا یہ بل بلوں کی تاریخ میں درج ہے؟",
         OperationOnlineTransferCreate => "کیا یہ ٹرانسفر دونوں والٹس کے حساب میں درج ہے (ایک سے نکلا، دوسرے میں پہنچا)؟",
         _ => "کیا یہ عمل ریکارڈ میں مکمل درج ہے؟"
@@ -139,8 +144,18 @@ public sealed class OperationIdentityService
     public BeginOutcome BeginComposed(string operationId, string operation, string canonicalPayload, string? note) =>
         _db.Tx(connection => Begin(connection, operationId, operation, canonicalPayload, note));
 
+    // A saved draft / count sheet already names the logical request. Reserve and complete its
+    // receipt under the business write lock: rollback leaves neither stock nor receipt. No
+    // second connection, startup sweep or gap between a committed write and its result.
+    internal BeginOutcome BeginInPostingTransaction(SqliteConnection connection, string operationId,
+        string operation, string canonicalPayload, string note)
+    {
+        _db.RequireWriteTransaction(connection);
+        return Begin(connection, operationId, operation, canonicalPayload, note, takeOverPending: false);
+    }
+
     private BeginOutcome Begin(SqliteConnection connection, string operationId, string operation,
-        string canonicalPayload, string? note)
+        string canonicalPayload, string? note, bool takeOverPending = true)
     {
         if (string.IsNullOrWhiteSpace(operationId) ||
             string.IsNullOrWhiteSpace(operation) ||
@@ -204,6 +219,7 @@ VALUES (@operationId, @shopKey, @operation, @hash, 'pending', @note, @at);",
             // that left it also rolled its transaction back - only the row survived. Treating it as
             // live would refuse this identity for ever (and on the counter, every future bill).
             // Taking it over is safe precisely because nothing was ever written for it.
+            "pending" when !takeOverPending => BeginOutcome.VerificationRequired(),
             "pending" => BeginOutcome.Proceed(),
             _ => BeginOutcome.Proceed()
         };

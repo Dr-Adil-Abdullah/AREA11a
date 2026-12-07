@@ -50,7 +50,7 @@ public sealed class AppServices
         SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Pricing = new PricingAllowanceService(Database, Audit, Log);
         Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
-        Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
         Holds = new HoldCartService(Database, Audit, Numbering, Permissions, Sales, Log);
         Drafts = new DraftService(Database, Audit, Sales, Purchases, Permissions, Log);
         Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
@@ -61,7 +61,7 @@ public sealed class AppServices
         Alert = new AlertService(Database, Settings, Audit, Permissions, Log);
         Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
-        StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
+        StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
         Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth, Settings);
         WalletTransfers = new OnlineTransferService(Database, Audit, Log,
             new OnlineLedgerService(Database, Audit, Log), OperationIdentity);
