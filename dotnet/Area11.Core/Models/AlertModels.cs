@@ -65,6 +65,21 @@ public sealed class AlertItem
         _ => AlertSeverity.Green
     };
 
+    // Destination, not dismissal authority: even an expired-stock line with a red severity
+    // strip belongs to the stock/expiry information bell, and still requires a reason to end.
+    public bool IsUrgentBell => Type is not ("lowstock" or "expiry_soon" or "expired" or "supplier_cutoff"
+        or "shift_open" or "provisional_linked");
+
+    // Set only on live shelf rows; history has no reliable historical quantity to classify.
+    public int StockLevel { get; init; }
+    public static int ShelfLevel(string type, double quantity) => type switch
+    {
+        "negstock" when quantity < 0 => 3,
+        "lowstock" when quantity == 0 => 2,
+        "lowstock" when quantity > 0 => 1,
+        _ => 0
+    };
+
     public bool IsCritical => Severity == AlertSeverity.Red;
 
     public bool IsAmber => Severity == AlertSeverity.Yellow;
@@ -145,6 +160,9 @@ public sealed class AlertReport
     public int CutoffCount => Live.Count(alert => alert.Type == "supplier_cutoff");
 
     public int LiveCount => Live.Count;
+
+    public int UrgentCount => Live.Count(alert => alert.IsUrgentBell);
+    public int InformationCount => LiveCount - UrgentCount;
 
     public bool HasLive => Live.Count > 0;
 

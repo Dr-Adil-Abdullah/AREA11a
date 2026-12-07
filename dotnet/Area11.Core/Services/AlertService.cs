@@ -180,11 +180,12 @@ ORDER BY IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id
                     ProductId = shelf.ProductId,
                     ProductIds = new List<int> { shelf.ProductId },
                     Count = 1,
+                    Qty = shelf.Qty,
                     Type = TypeLowStock,
                     Title = (shelf.Name ?? "This medicine") + " is below its reorder level",
                     Detail = "on the shelf: " + Qty.Format(shelf.Qty)
                              + " - reorder level: " + Qty.Format(shelf.ReorderQty)
-                             + " - buy it before the shelf is empty"
+                             + (shelf.Qty == 0 ? " - shelf is empty" : " - buy it before the shelf is empty")
                 });
             }
 
@@ -334,6 +335,7 @@ WHERE id IN (SELECT MAX(id) FROM alert_dismissals GROUP BY alert_key) AND restor
                 {
                     Key = key,
                     Type = kind,
+                    StockLevel = AlertItem.ShelfLevel(kind, problem.Qty),
                     EntityId = problem.EntityId,
                     ProductId = problem.ProductId,
                     Title = !string.IsNullOrWhiteSpace(problem.Title)

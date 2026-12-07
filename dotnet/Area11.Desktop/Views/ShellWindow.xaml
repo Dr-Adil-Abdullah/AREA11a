@@ -214,63 +214,27 @@
                         </DockPanel>
                     </Button>
 
-                    <Button x:Name="Bell" Command="{Binding OpenAlertsCommand}"
-                            ToolTip="{Binding BellSummaryText}" Width="44" Height="44" Padding="0"
-                            VerticalAlignment="Center" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="Alerts"
-                            AutomationProperties.HelpText="{Binding BellSummaryText}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource SidebarBrandButton}">
-                                <Setter Property="Padding" Value="0" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsShowingAlerts}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource BrandBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <Grid Width="34" Height="34">
-                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#E2E8F0" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Red">
-                                                <Setter Property="Foreground" Value="#F87171" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Yellow">
-                                                <Setter Property="Foreground" Value="#FCD34D" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Green">
-                                                <Setter Property="Foreground" Value="#4ADE80" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <Border CornerRadius="9" MinWidth="18" Height="18" Padding="4,0"
-                                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-2,0"
-                                    Visibility="{Binding HasBellAlerts, Converter={StaticResource BoolToVis}}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#FCD34D" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Red">
-                                                <Setter Property="Background" Value="#F87171" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Yellow">
-                                                <Setter Property="Background" Value="#FCD34D" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Green">
-                                                <Setter Property="Background" Value="#4ADE80" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="{Binding BellBadgeText}" Foreground="#111827" FontSize="9.5"
-                                           FontWeight="Bold" HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                    <Button x:Name="InformationBell" Command="{Binding OpenInformationAlertsCommand}" Width="44" Height="44"
+                            Style="{StaticResource SidebarBrandButton}" Padding="0" AutomationProperties.Name="Information alerts"
+                            ToolTip="{Binding InformationCount, StringFormat='Information alerts: {0}'}">
+                        <Grid Width="38" Height="34">
+                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#93C5FD"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <Border Background="#93C5FD" CornerRadius="8" MinWidth="16" Padding="2,0"
+                                    VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding InformationCount}" Foreground="#111827" FontSize="10" TextAlignment="Center" FontWeight="Bold" />
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="Bell" Command="{Binding OpenAlertsCommand}" Width="44" Height="44"
+                            Style="{StaticResource SidebarBrandButton}" Padding="0" AutomationProperties.Name="Urgent alerts"
+                            ToolTip="{Binding UrgentCount, StringFormat='Urgent alerts: {0}'}">
+                        <Grid Width="38" Height="34">
+                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#F87171"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <Border Background="#F87171" CornerRadius="8" MinWidth="16" Padding="2,0"
+                                    VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding UrgentCount}" Foreground="#111827" FontSize="10" TextAlignment="Center" FontWeight="Bold" />
                             </Border>
                         </Grid>
                     </Button>

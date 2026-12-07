@@ -38,10 +38,6 @@ public sealed class ShellViewModel : ObservableObject
     private string _currentPageTitle = string.Empty;
     private bool _showingDrawingFault;
     private bool _userMenuOpen;
-    private bool _hasBellAlerts;
-    private AlertSeverity _bellSeverity = AlertSeverity.None;
-    private string _bellBadgeText = string.Empty;
-    private string _bellSummaryText = "Nothing needs attention.";
     private string _faultBanner = string.Empty;
     private bool _hasFaultBanner;
     private readonly DispatcherTimer _sessionTimer;
@@ -58,7 +54,8 @@ public sealed class ShellViewModel : ObservableObject
         // "My settings" opens the Staff & permissions tab (owner's word, Nov 2026): the number is
         // a true SettingsView tab index - kept in step with the section list below, tab for tab.
         OpenOwnerSettingsCommand = new RelayCommand(() => ShowSettings(5));
-        OpenAlertsCommand = new RelayCommand(ShowAlerts);
+        OpenAlertsCommand = new RelayCommand(() => OpenAlertBoard(AlertsViewModel.UrgentFilter, false));
+        OpenInformationAlertsCommand = new RelayCommand(() => OpenAlertBoard(AlertsViewModel.InformationFilter, false));
         GoHomeCommand = new RelayCommand(GoHome);
         OpenModuleCommand = new RelayCommand<NavItem>(OpenModule);
         OpenPageCommand = new RelayCommand<NavItem>(OpenContextPage);
@@ -335,6 +332,7 @@ public sealed class ShellViewModel : ObservableObject
 
     /// <summary>The bell: it opens the alerts PAGE, not a side panel (D-51).</summary>
     public RelayCommand OpenAlertsCommand { get; }
+    public RelayCommand OpenInformationAlertsCommand { get; }
 
     /// <summary>The small logo: back to the dashboard from anywhere.</summary>
     public RelayCommand GoHomeCommand { get; }
@@ -383,33 +381,8 @@ public sealed class ShellViewModel : ObservableObject
         set => SetProperty(ref _userMenuOpen, value);
     }
 
-    /// <summary>True = draw the count badge on the bell.</summary>
-    public bool HasBellAlerts
-    {
-        get => _hasBellAlerts;
-        private set => SetProperty(ref _hasBellAlerts, value);
-    }
-
-    /// <summary>Most severe active alert: red financial, yellow warning, green reminder.</summary>
-    public AlertSeverity BellSeverity
-    {
-        get => _bellSeverity;
-        private set => SetProperty(ref _bellSeverity, value);
-    }
-
-    /// <summary>The number in the badge, capped at "9+" so it never widens the bell.</summary>
-    public string BellBadgeText
-    {
-        get => _bellBadgeText;
-        private set => SetProperty(ref _bellBadgeText, value);
-    }
-
-    /// <summary>The bell's tooltip: "3 need the owner · 1 reminder".</summary>
-    public string BellSummaryText
-    {
-        get => _bellSummaryText;
-        private set => SetProperty(ref _bellSummaryText, value);
-    }
+    public int UrgentCount { get; private set; }
+    public int InformationCount { get; private set; }
 
     private BitmapImage? _userPhoto;
 
@@ -1224,7 +1197,7 @@ public sealed class ShellViewModel : ObservableObject
                 OpenNavPage("stockMinus");
                 break;
             case DashboardLink.Expiry:
-                ShowAlerts();
+                OpenAlertBoard(0, true);
                 break;
         }
     }
@@ -1306,7 +1279,9 @@ public sealed class ShellViewModel : ObservableObject
     /// The bell. Alerts are an ordinary page now (D-51): nothing slides in over the work, and the
     /// owner can read the reason, the history and the two kinds side by side.
     /// </summary>
-    private void ShowAlerts()
+    private void ShowAlerts() => OpenAlertBoard(0, false);
+
+    private void OpenAlertBoard(int filter, bool expiryDiary)
     {
         UserMenuOpen = false;
         RefreshAlerts();
@@ -1327,7 +1302,10 @@ public sealed class ShellViewModel : ObservableObject
             }
 
             var page = _alertsPage;
+            page.SelectedTab = 0;
+            page.SelectedFilterIndex = filter;
             page.Load();
+            if (expiryDiary) page.SelectedTab = 1;
             return page;
         }, _services.Log, RecordPageFault);
 
@@ -1377,10 +1355,10 @@ public sealed class ShellViewModel : ObservableObject
     {
         var report = _services.Alert.Report(_user);
 
-        HasBellAlerts = report.HasLive;
-        BellSeverity = report.BellSeverity;
-        BellBadgeText = report.LiveCount > 9 ? "9+" : report.LiveCount.ToString();
-        BellSummaryText = report.BellText;
+        UrgentCount = report.UrgentCount;
+        InformationCount = report.InformationCount;
+        OnPropertyChanged(nameof(UrgentCount));
+        OnPropertyChanged(nameof(InformationCount));
     }
 
     /// <summary>Owner's word (Nov 2026, reverses D-77): the window title carries his app name.</summary>

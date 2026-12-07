@@ -24,7 +24,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     /// Uses the full live list, not the filtered view, so a filter that hides everything
     /// never claims the board itself is empty.
     /// </summary>
-    public EmptyHint? EmptyHint => EmptyPage.When(_allLive.Count + Ended.Count == 0, "Alerts");
+    public EmptyHint? EmptyHint => EmptyPage.When(SelectedTab == 0 && _allLive.Count + Ended.Count == 0, "Alerts");
 
     private readonly AppServices _services;
     private readonly User _user;
@@ -64,7 +64,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         _openAudit = openAudit;
         _openStock = openStock;
 
-        RefreshCommand = new RelayCommand(Load);
+        RefreshCommand = new RelayCommand(() => { Load(); _onChanged?.Invoke(); });
         DismissCommand = new RelayCommand(Dismiss);
         DismissLightCommand = new RelayCommand(DismissLight);
         RestoreCommand = new RelayCommand(Restore);
@@ -116,7 +116,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
         get => _selectedFilterIndex;
         set
         {
-            var wanted = value < 0 || value > 3 ? 0 : value;
+            var wanted = value < 0 || value > InformationFilter ? 0 : value;
 
             if (SetProperty(ref _selectedFilterIndex, wanted))
             {
@@ -125,6 +125,8 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
                 OnPropertyChanged(nameof(IsCashShiftFilter));
                 OnPropertyChanged(nameof(IsStockFilter));
                 OnPropertyChanged(nameof(IsRestFilter));
+                OnPropertyChanged(nameof(IsUrgentFilter));
+                OnPropertyChanged(nameof(IsInformationFilter));
             }
         }
     }
@@ -152,6 +154,42 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
     {
         get => _selectedFilterIndex == 3;
         set { if (value) SelectedFilterIndex = 3; }
+    }
+
+    public const int UrgentFilter = 4;
+    public const int InformationFilter = 5;
+    public bool IsUrgentFilter
+    {
+        get => SelectedFilterIndex == UrgentFilter;
+        set { if (value) SelectedFilterIndex = UrgentFilter; }
+    }
+    public bool IsInformationFilter
+    {
+        get => SelectedFilterIndex == InformationFilter;
+        set { if (value) SelectedFilterIndex = InformationFilter; }
+    }
+
+    private int _selectedTab;
+    public int SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            if (!SetProperty(ref _selectedTab, value)) return;
+            if (value == 1) LoadExpiryDiary();
+            OnPropertyChanged(nameof(EmptyHint));
+        }
+    }
+    public IReadOnlyList<ExpiryDiaryRow> ExpiryDiary { get; private set; } = Array.Empty<ExpiryDiaryRow>();
+    public string ExpiryMessage { get; private set; } = string.Empty;
+    private void LoadExpiryDiary()
+    {
+        var result = _services.Stock.ExpiryDiary(_user);
+        ExpiryDiary = result.Value is { } rows && result.Ok ? rows : Array.Empty<ExpiryDiaryRow>();
+        ExpiryMessage = !result.Ok ? result.Error ?? "Expiry dates unavailable."
+            : ExpiryDiary.Count == 0 ? "No dated batches on the shelf." : "Dated batches on the shelf, earliest expiry first.";
+        OnPropertyChanged(nameof(ExpiryDiary));
+        OnPropertyChanged(nameof(ExpiryMessage));
     }
 
     public bool IsOwner => _user.IsOwner;
@@ -218,6 +256,7 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
 
     public void Load()
     {
+        if (SelectedTab == 1) LoadExpiryDiary();
         var report = _services.Alert.Report(_user);
 
         _allLive.Clear();
@@ -273,6 +312,8 @@ public sealed class AlertsViewModel : ObservableObject, IEmptyPage
             if (_selectedFilterIndex == 1 && !IsCashShift(row)) continue;
             if (_selectedFilterIndex == 2 && !IsStockExpiry(row)) continue;
             if (_selectedFilterIndex == 3 && (IsCashShift(row) || IsStockExpiry(row))) continue;
+            if (_selectedFilterIndex == UrgentFilter && !row.IsUrgentBell) continue;
+            if (_selectedFilterIndex == InformationFilter && row.IsUrgentBell) continue;
             Live.Add(row);
         }
 
@@ -457,7 +498,12 @@ public sealed class AlertRow
         EntityId = alert.EntityId;
         ProductId = alert.ProductId;
         ProductIds = alert.ProductIds.ToList();
-        TypeLabel = alert.TypeLabel;
+        IsUrgentBell = alert.IsUrgentBell;
+        StockLevel = alert.StockLevel;
+        TypeLabel = StockLevel switch
+        {
+            1 => "L1 · Low stock", 2 => "L2 · Out of stock", 3 => "L3 · Minus stock", _ => alert.TypeLabel
+        };
         Title = alert.Title;
         Detail = alert.Detail;
         IsEnded = alert.Ended;
@@ -487,6 +533,8 @@ public sealed class AlertRow
     /// </summary>
     public IReadOnlyList<int> ProductIds { get; }
 
+    public bool IsUrgentBell { get; }
+    public int StockLevel { get; }
     public string TypeLabel { get; }
 
     public string Title { get; }

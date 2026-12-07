@@ -57,6 +57,31 @@ public sealed class StockService
         _log = log;
     }
 
+    // Separate from live/ended alerts: dismissing a bell must never hide a dated shelf batch.
+    public ServiceResult<List<ExpiryDiaryRow>> ExpiryDiary(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Catalog);
+            var rows = _db.Query<ExpiryDiaryRow>(connection, @"
+SELECT b.id AS batchId, p.name AS medicine, b.batch_no AS batchNo, b.qty_base AS quantity,
+       COALESCE(NULLIF(b.expiry_date, ''), date(b.expiry_ym || '-01', '+1 month', '-1 day')) AS expiryDate
+FROM batches b JOIN products p ON p.id = b.product_id
+WHERE b.active = 1 AND p.active = 1 AND b.qty_base > 0 AND julianday(expiryDate) IS NOT NULL
+ORDER BY expiryDate, p.name COLLATE NOCASE, b.id;");
+            var levels = _settings.ExpiryBands;
+            foreach (var row in rows) row.Band = levels.LabelFor(row.ExpiryDate);
+            return ServiceResult<List<ExpiryDiaryRow>>.Success(rows);
+        }
+        catch (ValidationException ex) { return ServiceResult<List<ExpiryDiaryRow>>.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("Expiry diary could not be read.", ex);
+            return ServiceResult<List<ExpiryDiaryRow>>.Fail("Expiry dates could not be loaded. Refresh to retry.");
+        }
+    }
+
     /// <summary>The live batches of one medicine, oldest expiry first - where the medicine actually is.</summary>
     public ServiceResult<List<BatchRow>> Batches(User? user, int productId,
         ProductReadPurpose purpose = ProductReadPurpose.WriteOff)
