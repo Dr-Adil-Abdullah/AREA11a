@@ -1163,6 +1163,9 @@ public sealed class ShellViewModel : ObservableObject
     {
         switch (link)
         {
+            case DashboardLink.LayoutSettings:
+                ShowSettings(0);
+                break;
             case DashboardLink.Audit:
                 OpenNavPage("audit");
                 break;

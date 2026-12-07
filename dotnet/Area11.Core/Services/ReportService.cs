@@ -247,6 +247,22 @@ public sealed class ReportService
         }
     }
 
+    public ServiceResult<List<ReportItemRow>> TopToday(User user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Reports);
+            return ServiceResult<List<ReportItemRow>>.Success(ReadTop(connection, Period(ReportRange.Today), false, false));
+        }
+        catch (ValidationException ex) { return ServiceResult<List<ReportItemRow>>.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("Today's top sellers could not be read.", ex);
+            return ServiceResult<List<ReportItemRow>>.Fail("Top sellers unavailable");
+        }
+    }
+
     // Dashboard comparisons need totals, not the report's charts and product lists.
     public ServiceResult<ReportTotals> PeriodTotals(ReportRange range, User user)
     {

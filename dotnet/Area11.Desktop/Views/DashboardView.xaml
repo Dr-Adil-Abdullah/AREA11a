@@ -7,6 +7,12 @@
         <Style TargetType="ContentControl">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
+        <Style x:Key="RailIcon" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="Margin" Value="2,3" />
+        </Style>
         <Style x:Key="MetricButton" TargetType="Button">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Background" Value="Transparent" />
@@ -68,6 +74,8 @@
                     <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ShiftText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
                 </DockPanel>
             </Button>
+                <TextBlock Text="{Binding TodayBilledCreditText, StringFormat='Due on today’s bills: {0}'}" Style="{StaticResource FieldHint}" Margin="8,0" TextWrapping="Wrap"
+                           Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="{Binding WalletText}" TextWrapping="Wrap" Style="{StaticResource FieldHint}" Margin="8,0" />
                 <Button Style="{StaticResource MetricButton}" Content="{Binding ParkedText}" ContentStringFormat="Parked bills: {0}" Command="{Binding OpenCounterCommand}" />
             </StackPanel>
@@ -165,36 +173,29 @@
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="CleanGrid">
-            <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Card}" Margin="4" >
-                        <StackPanel>
-                            <StackPanel>
-                                <TextBlock Text="TODAY" Style="{StaticResource MetricLabel}" Margin="8,6" />
-                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Today}" />
-                            </StackPanel>
-                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ExtendedPeriods}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}" Margin="4" Grid.Column="1">
-                        <StackPanel>
-                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Balances}" />
-                            <Separator Margin="8,4" />
-                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Drawer}" />
-                        </StackPanel>
-                    </Border>
-                </Grid>
-                <Border Style="{StaticResource Card}" Margin="4" >
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Margin="4">
+                    <StackPanel>
+                        <TextBlock Text="TODAY" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Today}" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ExtendedPeriods}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="4">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Balances}" />
+                </Border>
+                <Border Grid.Row="1" Style="{StaticResource Card}" Margin="4">
                     <StackPanel>
                         <TextBlock Text="STOCK" Style="{StaticResource MetricLabel}" Margin="8,6" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StockGrid}" />
                     </StackPanel>
                 </Border>
-            </StackPanel>
+                <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Card}" Margin="4">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Drawer}" />
+                </Border>
+            </Grid>
         </DataTemplate>
         <DataTemplate x:Key="Segmented">
             <Grid>
@@ -202,7 +203,7 @@
                     <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Card}" Margin="4" >
+                <Border Style="{StaticResource Card}" Margin="4">
                     <StackPanel>
                         <TextBlock Text="PERIOD OVERVIEW" Style="{StaticResource MetricLabel}" Margin="8,6" />
                         <TabControl SelectedIndex="{Binding PeriodIndex, Mode=TwoWay}">
@@ -247,11 +248,28 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel>
-            <DockPanel Margin="0,0,0,14">
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Grid.RowSpan="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Margin="0,0,8,0">
+            <StackPanel>
+                <Button Style="{StaticResource RailIcon}" Content="&#xE80F;" ToolTip="Refresh dashboard" AutomationProperties.Name="Refresh dashboard"
+                        Command="{Binding RefreshCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE8BC;" ToolTip="Bills" AutomationProperties.Name="Bills"
+                        Command="{Binding OpenBillsCommand}" Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE8C7;" ToolTip="Drawer" AutomationProperties.Name="Drawer"
+                        Command="{Binding OpenShiftCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE787;" ToolTip="Expiry alerts" AutomationProperties.Name="Expiry alerts"
+                        Command="{Binding OpenExpiryCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE82D;" ToolTip="Urdu guide" AutomationProperties.Name="Urdu guide"
+                        Click="OnGuidelines" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE713;" ToolTip="Layout settings" AutomationProperties.Name="Layout settings"
+                        Command="{Binding OpenLayoutSettingsCommand}" Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </Border>
+        <DockPanel Grid.Column="1" Margin="0,0,0,14">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource GhostButton}" />
+
                     <ToggleButton Content="Extend" Margin="6,0" Padding="12,4" IsChecked="{Binding Extended}" IsEnabled="{Binding CanReadPeriods}"
                                   ToolTip="Keep week and month in view; press again for today" />
                     <Button Content="→" Command="{Binding OpenCounterCommand}" Style="{StaticResource GhostButton}" AutomationProperties.Name="New bill" ToolTip="Open the counter" />
@@ -261,6 +279,8 @@
                     <TextBlock Text="{Binding TodayText}" Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
             </DockPanel>
+        <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
             <Border Background="{StaticResource DangerSoftBrush}" BorderBrush="{StaticResource DangerBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,14">
                 <Border.Style>
@@ -277,7 +297,7 @@
                            FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch" Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
+            <ContentControl x:Name="LayoutHost" Content="{Binding}" HorizontalContentAlignment="Stretch" Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
                 <ContentControl.Style>
                     <Style TargetType="ContentControl">
                         <Setter Property="ContentTemplate" Value="{StaticResource CleanGrid}" />
@@ -305,6 +325,22 @@
                                         <TextBlock Text="{Binding MethodLabel}" />
                                         <TextBlock Text="{Binding TotalLabel}" HorizontalAlignment="Right" />
                                     </UniformGrid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="4" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding TopSellersHint}" Style="{StaticResource SectionTitle}" />
+                        <ItemsControl ItemsSource="{Binding TopSellers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,4">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SalesLabel}" FontWeight="SemiBold" />
+                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,18,0" Text="{Binding QtyLabel, StringFormat='{}{0} units'}" />
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                    </DockPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -341,6 +377,7 @@
                     </StackPanel>
                 </Button>
             </Border>
-        </StackPanel>
-    </ScrollViewer>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

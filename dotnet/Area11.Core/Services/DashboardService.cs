@@ -32,6 +32,8 @@ public sealed class DashboardSnapshot
     public bool CanSeeBills { get; init; }
     public List<ShiftWallet> Wallets { get; init; } = new();
 
+    public long TodayBilledCreditPaisa { get; init; }
+
     public int TodayBills { get; init; }
 
     public long TodaySalesPaisa { get; init; }
@@ -298,6 +300,9 @@ ORDER BY date DESC, id DESC LIMIT 5;") : new List<SaleHistoryRow>();
                 ExpiringSoon = expiring,
                 Expired = expired,
                 Wallets = wallets,
+                TodayBilledCreditPaisa = canSeeBills ? Convert.ToInt64(_db.Scalar(connection, @"
+SELECT IFNULL(SUM(due_paisa), 0) FROM sales WHERE date(date) = date('now','localtime')
+AND status IN ('paid','partial','credit');")) : 0,
                 RecentBills = recent,
                 CanSeeBills = canSeeBills,
                 TodayExpensesPaisa = _permissions.Can(reader, Modules.Reports)

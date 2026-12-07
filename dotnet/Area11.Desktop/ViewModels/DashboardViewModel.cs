@@ -6,6 +6,7 @@ namespace Area11.Desktop.ViewModels;
 
 public enum DashboardLink
 {
+    LayoutSettings,
     Audit,
     Counter,
     Bills,
@@ -46,6 +47,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         _services = services;
         _user = user;
         _navigate = navigate;
+        OpenLayoutSettingsCommand = new RelayCommand(() => Open(DashboardLink.LayoutSettings));
         OpenAuditCommand = new RelayCommand(() => Open(DashboardLink.Audit));
         OpenCounterCommand = new RelayCommand(() => Open(DashboardLink.Counter), () => _services.Permissions.Can(_user, Modules.Pos));
         RefreshCommand = new RelayCommand(Load);
@@ -62,6 +64,8 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    public bool IsOwner => _user.IsOwner;
+    public RelayCommand OpenLayoutSettingsCommand { get; }
     public RelayCommand OpenAuditCommand { get; }
     public bool CanSeeAudit => _services.AuditHistory.CheckAccess(_user) is { Ok: true, Value: true };
     public bool SnapshotLoaded { get; private set; }
@@ -69,6 +73,9 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     public string RecentHint { get; private set; } = string.Empty;
     public IReadOnlyList<SaleHistoryRow> RecentBills { get; private set; } = Array.Empty<SaleHistoryRow>();
     public string ParkedText { get; private set; } = "—";
+    public string TodayBilledCreditText { get; private set; } = "—";
+    public IReadOnlyList<ReportItemRow> TopSellers { get; private set; } = Array.Empty<ReportItemRow>();
+    public string TopSellersHint { get; private set; } = string.Empty;
     public string WalletText { get; private set; } = string.Empty;
     public string Layout => DashboardLayouts.Normalize(_services.Settings.GetString(DashboardLayouts.Key));
     public bool CanReadPeriods { get; private set; }
@@ -79,7 +86,7 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
     public bool Extended
     {
         get => _extended;
-        set { if (SetProperty(ref _extended, value)) { if (value) ReadPeriods(); else PeriodIndex = 0; } }
+        set { if (SetProperty(ref _extended, value)) { PeriodIndex = 0; if (value) ReadPeriods(); } }
     }
     private int _periodIndex;
     public int PeriodIndex
@@ -207,6 +214,8 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         RecentBills = snapshot.RecentBills;
         RecentHint = RecentBills.Count == 0 ? "No bills yet today" : "Latest bills today";
         CanSeeBills = snapshot.CanSeeBills;
+        TodayBilledCreditText = Money.Format(snapshot.TodayBilledCreditPaisa);
+        OnPropertyChanged(nameof(TodayBilledCreditText));
         OnPropertyChanged(nameof(RecentBills));
         OnPropertyChanged(nameof(RecentHint));
         OnPropertyChanged(nameof(CanSeeBills));
@@ -225,6 +234,11 @@ public sealed class DashboardViewModel : ObservableObject, IEmptyPage
         CanSeeProfit = snapshot.CanSeeProfit;
         CanReadPeriods = snapshot.TodayExpensesPaisa.HasValue;
         ExpensesText = snapshot.TodayExpensesPaisa is long expense ? Money.Format(expense) : "—";
+        var sellers = CanReadPeriods ? _services.Reports.TopToday(_user) : null;
+        TopSellers = sellers?.Value?.Take(4).ToArray() ?? Array.Empty<ReportItemRow>();
+        TopSellersHint = sellers?.Error ?? (TopSellers.Count == 0 ? "No items sold today" : "Top sellers today");
+        OnPropertyChanged(nameof(TopSellers));
+        OnPropertyChanged(nameof(TopSellersHint));
         OnPropertyChanged(nameof(CanReadPeriods));
         OnPropertyChanged(nameof(ExpensesText));
         WeekSummary = MonthSummary = string.Empty;
