@@ -365,8 +365,8 @@ public sealed class AuditViewModel : ObservableObject, IEmptyPage
         if (_page is not null && _page.Rows.Any(row => row.DetailKnown != access.Value)) Load();
     }
 
-    private bool HasDownloadGrants => _services.Permissions.Can(_user, Modules.AuditExport)
-        && _services.Permissions.Can(_user, Modules.Import);
+    private bool HasDownloadGrants => _services.Permissions.Can(_user, Area11.Core.Services.Modules.AuditExport)
+        && _services.Permissions.Can(_user, Area11.Core.Services.Modules.Import);
 
     private void Load()
     {
