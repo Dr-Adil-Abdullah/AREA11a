@@ -97,11 +97,13 @@ public sealed class ShellViewModel : ObservableObject
             CheckSession();
             // CheckSession may have signed out/closed this frame during the same tick.
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
-            if (_nextSnoozeUntil != null && string.CompareOrdinal(Clock.Now(), _nextSnoozeUntil) >= 0)
-            {
-                RefreshAlerts();
-                if (CurrentViewModel is AlertsViewModel board) board.Load();
-            }
+            // Bell counts are live shell state, not only a snooze timer. Refresh every session tick
+            // even when nothing is snoozed, so a sale/stock/shift change while this page stays open
+            // appears without waiting for the next navigation.
+            var snoozeExpired = _nextSnoozeUntil is not null
+                                && string.CompareOrdinal(Clock.Now(), _nextSnoozeUntil) >= 0;
+            RefreshAlerts();
+            if (snoozeExpired && CurrentViewModel is AlertsViewModel board) board.Load();
             TryAutomaticSync();
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
 
