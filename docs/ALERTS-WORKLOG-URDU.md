@@ -24,6 +24,6 @@
 ## محفوظ رکھے گئے غیر متعلقہ کام اور push کی حالت
 
 - شروع میں مقامی branch `arena/5ed934d6-area11a`، `HEAD=a9145490af02631d1d296124ea6aad1f377f4dea` تھی؛ fetched `origin/arena/5ed934d6-area11a` (`81fa240b12bd754f94c325463aeb40474fe18ab1`) اس سے 216 commits آگے تھی۔ تقابل سے تصدیق ہوئی کہ باقی remote فائلیں worktree میں موجودہ remote مواد سے ملتی تھیں، سوائے ذیل کے محفوظ مقامی فرقوں کے۔
-- اسی موجودہ branch کو remote tip تک **fast-forward** کیا؛ worktree files تبدیل نہیں کی گئیں۔ اب local `HEAD` اور `origin/arena/5ed934d6-area11a` دونوں `81fa240b12bd754f94c325463aeb40474fe18ab1` ہیں۔
-- تین غیر متعلقہ docs میں مقامی فرق اور ایک غائب wheel file کو محفوظ رکھا؛ انہیں stage/restore نہیں کیا۔ کوئی staged تبدیلی نہیں تھی۔ اب صرف bell fix اور یہ worklog targeted commit کے لیے منتخب کیے جائیں گے۔
-- اس اندراج کے وقت fix کا commit/push ابھی باقی ہے؛ staged diff، commit اور push سے پہلے دوبارہ محدود فائلوں تک جانچے جائیں گے۔
+- اسی موجودہ branch کو remote tip تک **fast-forward** کیا؛ worktree files تبدیل نہیں کی گئیں۔ fast-forward کے بعد baseline `81fa240b12bd754f94c325463aeb40474fe18ab1` تھا۔
+- تین غیر متعلقہ docs میں مقامی فرق اور ایک غائب wheel file کو محفوظ رکھا؛ انہیں stage/restore نہیں کیا۔ fix commit میں صرف `ShellViewModel.cs` اور یہ worklog شامل تھے۔
+- fix اور worklog کی پہلی نقل commit `8126af2` (`fix alerts bell counts refresh on session tick`) میں اسی branch پر commit اور push ہوئے؛ `git push origin arena/5ed934d6-area11a` کامیاب ہوا۔ اس ریکارڈ کی یہ push-نتیجے والی تازہ کاری الگ follow-up commit کے طور پر جائے گی۔
