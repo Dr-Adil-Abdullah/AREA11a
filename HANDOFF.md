@@ -39,7 +39,7 @@
 ## ۱۔ شناخت
 
 - ریپو: https://github.com/Dr-Adil-Abdullah/AREA11a
-- واحد موجودہ برانچ: `arena/5ed934d6-area11a` (اس سیشن کی مقرر کردہ برانچ)؛ اس commit کا release identity **v0.175.0 — Dogwood**, visible wordmark `Area11 Dogwood`, brand `#6C3483` ہے۔ دوسری برانچ پر کام/پش نہیں۔ Windows/runtime/owner-PC قبولیت کو اس شناخت یا static checks سے مکمل نہ سمجھیں۔
+- واحد موجودہ برانچ: `arena/5ed934d6-area11a` (اس سیشن کی مقرر کردہ برانچ)؛ اس build کا release identity **v0.175.0 — Dogwood**, visible wordmark `Area11 Dogwood`, brand `#6C3483` ہے۔ Windows CI رن [47982499555](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/47982499555) (code commit `6292e17`) نے Release build، 4695/4695 synthetic tests اور WPF page-renderer smoke پاس کیا۔ پوائنٹ ۱۲ کے Core cases CI میں چلے؛ owner-PC/manual POS workflow اور مکمل WPF/runtime قبولیت اب بھی کھلی ہے۔ دوسری برانچ پر کام/پش نہیں۔
 - اس حوالگی سے پہلے آخری محفوظ کمٹ: `3e55cd362483ae3583752542cfda676b7d701276`۔ اس دستاویز سمیت آخری حقیقی حوالگی کمٹ **`git rev-parse HEAD`** سے لیں اور **`git ls-remote origin refs/heads/arena/5ed934d6-area11a`** سے ملائیں؛ کمٹ اپنی ہی فائل میں اپنا حتمی hash نہیں رکھ سکتا، اس لیے پچھلے نمبر کو موجودہ HEAD نہ سمجھیں۔
 - اصل جانچا اطلاقی کمٹ: `3ca46eba2a46c25f5f660d7c85190545b22ddde5`؛ اس کے بعد صرف دستاویز، ایپ/ٹیسٹ/ورژن اصل۔ [اجرا شناخت، سطر۲۲](dotnet/Area11.Core/Utils/BuildInfo.cs#L22)۔
 
