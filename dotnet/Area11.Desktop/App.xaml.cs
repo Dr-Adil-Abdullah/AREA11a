@@ -57,9 +57,9 @@ public partial class App : Application
             // BEFORE the database exists, and opening the shop's file from a refused copy just to
             // read its app name would risk a lock on the copy that is already selling.
             MessageBox.Show(
-                "Area11 is already running on this Windows account. Use the open window - " +
+                BuildInfo.WindowTitle + " is already running on this Windows account. Use the open window - " +
                 "a second copy is not allowed, because two copies would sell from the same shelf.",
-                "Area11", MessageBoxButton.OK, MessageBoxImage.Information);
+                BuildInfo.WindowTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -83,7 +83,7 @@ public partial class App : Application
             LabelResources.Apply(_services.AppLabels);
             IconAssets.Apply(_services);
             // D-126 / حصہ ۶: the owner's saved appearance re-tints the shared brushes before the
-            // first window exists, so nobody ever sees the default colours and then a flash of Poppy.
+            // first window exists, so nobody ever sees the default colours and then a flash of Dogwood.
             AppThemePainter.ApplySaved(_services.Settings, _services.Log);
 
             // The Shift-at-startup recovery (Portion 16, owner's word): protection off, back to

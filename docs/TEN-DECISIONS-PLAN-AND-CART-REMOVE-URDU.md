@@ -100,4 +100,3 @@
 - Manage units میں نیا خانہ «Quantity step» — مالک ہماری ضرورت کے مطابق قدم بدلتا ہے (Finite، > 0، ≤ ۱ ارب؛ whole-only ⇒ پوری عدد ≥ 1)۔
 
 **نئے 17 public cases** (`QuantityStepTests.cs`)؛ **کل 4368** (4351 + 17؛ CI رن 46683906821 سبز)۔ مالی فارمولے/quote/posting/تاریخی بل غیر متاثر۔ **Windows قبولیت کھلی** — [فیصلہ۱۲۵](OWNER-DECISIONS.md#decision-d-125) · [رپورٹ](CART-QUANTITY-EDIT-URDU.md) · نسخہ ۵ کا تقاضا: [حصہ ۵ عہدہ](REMAINING-16-PORTIONS-URDU.md#L50)
-

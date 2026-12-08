@@ -1,5 +1,7 @@
 # AGENTS.md - how to work in this repository
 
+**موجودہ release identity (۳۰ نومبر ۲۰۲۶): v0.175.0 Dogwood · visible wordmark `Area11 Dogwood` · brand `#6C3483`.** Owner instruction: ہر نئی feature/test release میں version، visible app wordmark اور brand color/hex اپ ڈیٹ کریں، current branch پر commit/push کریں؛ existing owner-customized `brand.appName` values کبھی overwrite نہ ہوں۔ اس release کا suite expectation 4695 ہے؛ static/source checks Windows/WPF/runtime acceptance کا بدل نہیں۔
+
 **✅ آن لائن پیسہ — حصہ ۱: بنیاد (2026-12-06، v0.174.0 Hibiscus برقرار؛ مائیگریشنز 050+051):** مالک کے تئیس نکات، صرف ڈھانچہ/سیٹنگ/پرمیشن — کوئی حساب نہیں بدلا۔ نئی `online_entries` (**`balance` کالم نہیں**)، `payments.online_entry_id` آئینہ، `sale_returns.online_refund_paisa`+`refund_method`، `expenses`/`owner_drawings` کا `paid_method` (پرانا `type` اچھوتا)، `customers.is_owner` (**VIP نہیں**)، نیا `shift_difference_settlements` + `shift_notes` (030 کا `difference<>0` CHECK **اچھوتا**؛ CI نے ثابت کیا کہ 050+ 030 کی میز چھو نہیں سکتا)، حوالگی میں ٹرانسفر کے دو کالم (051)؛ `credit.blockOverLimit` ڈیفالٹ **true**، `reconcile.cashLimit=500`/`onlineLimit=500` **الگ**؛ چار نئی پرمیشنز (پورا متن، **عہدے سے نہیں**، اسٹاف میں الگ حصہ)۔ ۱۶ نئے facts؛ **4540 → 4556**؛ گیٹ **174 OK**۔ CI ہری `47603751719` (4556/4556)؛ مالک کے ۳ PC چیک باقی۔ [رپورٹ](docs/PHASE-01-ONLINE-FOUNDATION-URDU.md) · [فیصلہ۱۵۴](docs/OWNER-DECISIONS.md#decision-d-154)۔
 
 **🔧 آن لائن پیسہ — حصہ ۲: ایک راستہ (2026-12-06، v0.174.0 برقرار):** `OnlineLedgerService` — `online_entries` کی سطر، `payments` کا آئینہ (`online_entry_id`) اور فیس کی الگ سطر، **سب کالر کی ٹرانزیکشن** میں (بغیر Tx انکار)۔ بیلنس کبھی محفوظ نہیں؛ «کبھی منفی نہیں» **رقم اور فیس دونوں کے بعد** کے بیلنس پر۔ فروخت کا آن لائن حصہ اسی دروازے سے (ناکامی = پورا بل رول بیک)؛ `SalePaymentInput.Tag` + کاؤنٹر کا «Wallet (online part)» (فہرست `SaleService.KnownOnlineTags()` سے)؛ رسید «Online, Easypaisa» — **گاہک کا نام/نمبر نہیں**؛ **وقت درستی اب `online_entries` کو بھی ہلاتی ہے** (پہلے ایک روپیہ دو دنوں میں گنتی)؛ BookCheck کا ۱۲واں قاعدہ «An online payment is in the book and on the bill» (دونوں سمت، پرانی بغیر ٹیگ سطریں دانستہ باہر)۔ **دو بگ اسی حصے میں پکڑے/بند:** فیس دو بار گھٹنا؛ بیلنس کا خاموشی سے منفی ہونا۔ ۱۵ نئے facts؛ **4556 → 4571**؛ گیٹ **174 OK**؛ پرانا `BookCheckTests` 11 → 12 وجہ کے ساتھ (کوئی قاعدہ ہٹایا نہیں)۔ **CI ہری `47605917747` — 4571/4571، 15/15** (پہلی رن `47605453058` سرخ: میری ٹیسٹ غلطی — `Money.Format` «Rs 100» لکھتا ہے نہ کہ «100.00»؛ کوڈ درست تھا)۔ [رپورٹ](docs/PHASE-02-ONLINE-ONE-ROAD-URDU.md) · [فیصلہ۱۵۵](docs/OWNER-DECISIONS.md#decision-d-155)۔
@@ -544,8 +546,12 @@ rejected even if it "works".
 9. **Never modify the original Next.js app** (`Dr-Adil-Abdullah/Area11`) - it is only a behaviour
    reference.
 10. **Everything editable** (E-01): no hard-coded shop name, discount limit, printer width, wording or
-    colour. Settings come from the `settings` table via `SettingsService`. **D-96 exception:** the product
-    title is fixed to **Area11** in the shell/login; the shop's own receipt/settings branding remains editable.
+    colour. Settings come from the `settings` table via `SettingsService`. **Release identity:** the shell
+    wordmark and sign-in build label must visibly identify each release; `BuildInfo.WindowTitle` is the
+    release wordmark (`Area11` + code name), not the shop alias. D-96 originally fixed the wordmark to
+    `Area11`; the owner's later standing instruction to change the visible release name supersedes that
+    fixed-label rule. `brand.appName` remains owner-customizable: seed new shops from the release wordmark,
+    but never overwrite an existing shop's saved alias during a release bump.
 
 ## 3. Layout you must respect
 

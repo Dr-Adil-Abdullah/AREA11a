@@ -20,6 +20,7 @@
 
                 <TextBlock Text="{Binding AppName}" FontSize="24" FontWeight="Bold"
                            Foreground="{StaticResource TextBrush}" Margin="0,16,0,0" />
+                <TextBlock Text="{x:Static utils:BuildInfo.FullLabel}" Style="{StaticResource FieldHint}" Margin="0,3,0,0" />
                 <TextBlock Text="{Binding StoreName}" Style="{StaticResource PageSubtitle}" />
 
                 <TextBlock x:Name="StartupModeNotice" Foreground="{StaticResource WarningBrush}"

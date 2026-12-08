@@ -5,11 +5,10 @@ namespace Area11.Core.Utils;
 /// <summary>
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
-/// Four palettes × two modes (light / dark) = eight choices. Poppy (the 0.171.0 identity) and the
-/// Marigold and the release colour Poppy are both here, and the release default is
-/// <see cref="DefaultKey"/> (Poppy — Light; owner's ruling 2026-12-01: Poppy stays the
-/// release colour and the default, with Marigold/Neem/Neel as new coordinated choices). Receipt / PDF output, the guide's own theme and
-/// the fixed dark sidebar are deliberately out of scope.
+/// Four palettes × two modes (light / dark) = eight choices. Dogwood is this release's default;
+/// Marigold, Neem and Neel remain available. The retired Poppy keys are read as Dogwood equivalents
+/// so existing settings keep their light/dark mode without a database rewrite. Receipt / PDF output,
+/// the guide's own theme and the fixed dark sidebar are deliberately out of scope.
 ///
 /// The registry carries the hex colours as plain text so this file stays framework-free (Core has
 /// no WPF). The desktop shell applies them by mutating the shared SolidColorBrush instances in
@@ -33,8 +32,8 @@ public static class AppThemes
     /// <summary>The settings key that stores the choice. Owner-only, audited (the Settings path).</summary>
     public const string ThemeKey = "appearance.theme";
 
-    /// <summary>The shipped default: the release colour (Poppy), light appearance — owner's ruling 2026-12-01.</summary>
-    public const string DefaultKey = "poppy-light";
+    /// <summary>The shipped default: this release's Dogwood palette in Light mode.</summary>
+    public const string DefaultKey = "dogwood-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent) => new(
@@ -64,8 +63,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent Poppy = new(
-        "poppy", "Poppy", "#8A3324", "#57200F", "#F6EFEC", "#F2A68C", "#2E1811");
+    private static readonly AppThemeAccent Dogwood = new(
+        "dogwood", "Dogwood", "#6C3483", "#4C225E", "#F3EBF6", "#DDBCEB", "#2B1830");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -73,8 +72,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("poppy-light", "poppy", "Poppy — Light", "Light", Light(Poppy)),
-        new("poppy-dark", "poppy", "Poppy — Dark", "Dark", Dark(Poppy)),
+        new("dogwood-light", "dogwood", "Dogwood — Light", "Light", Light(Dogwood)),
+        new("dogwood-dark", "dogwood", "Dogwood — Dark", "Dark", Dark(Dogwood)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -107,13 +106,19 @@ public static class AppThemes
             return Default;
         }
 
-        var found = Find(value.ToLowerInvariant());
+        var normalised = value.ToLowerInvariant();
+        // The previous shipped release palette used these exact canonical keys. Keep old shop
+        // settings readable, preserving Light/Dark, while presenting the new release colour.
+        if (normalised == "poppy-light") return Find("dogwood-light")!;
+        if (normalised == "poppy-dark") return Find("dogwood-dark")!;
+
+        var found = Find(normalised);
         if (found is not null)
         {
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Poppy Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Dogwood Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 

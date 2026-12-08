@@ -1,4 +1,4 @@
-﻿using Area11.Core.Utils;
+using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -55,6 +55,9 @@ public sealed class CustomerSummary
     public string? Phone { get; set; }
 
     public string? Category { get; set; }
+
+    /// <summary>True for the owner's customer account; the flag never means VIP pricing.</summary>
+    public bool IsOwner { get; set; }
 
     public long CreditLimitPaisa { get; set; }
 

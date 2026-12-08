@@ -1,4 +1,4 @@
-﻿using Area11.Core.Data;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -538,7 +538,7 @@ ORDER BY l.id DESC LIMIT 1;");
         // clock was wrong, TimeCorrectionService moves exactly the bills stamped under that drift.
         var timeOffsetSeconds = Calc.Round(TimeSource.Offset.TotalSeconds);
 
-        var customer = ResolveCustomer(connection, input.CustomerId);
+        var customer = ResolveCustomer(connection, input.CustomerId, user);
         var doctor = ResolveDoctor(connection, input.DoctorId);
         var plan = Plan(input, computed.TotalPaisa);
 
@@ -826,7 +826,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
         if (input.ExtraDiscountPaisa > 0 && (!pricing.ExtraDiscount || input.ExtraDiscountPaisa > pricing.ExtraLimitPaisa))
             throw new ValidationException($"Your Extra Discount limit is {Money.Format(pricing.ExtraDiscount ? pricing.ExtraLimitPaisa : 0)} per bill. Ask the owner to configure your allowance.");
 
-        var customer = ResolveCustomer(connection, input.CustomerId);
+        var customer = ResolveCustomer(connection, input.CustomerId, user);
         var warnings = new List<string>();
         var lines = new List<SaleDraftLine>();
 
@@ -1158,18 +1158,29 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
         }
     }
 
-    private Customer? ResolveCustomer(SqliteConnection connection, int? customerId)
+    private Customer? ResolveCustomer(SqliteConnection connection, int? customerId, User user)
     {
         if (customerId is not > 0)
         {
             return null;
         }
 
-        return _db.QuerySingle<Customer>(connection, @"
-SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active
+        var customer = _db.QuerySingle<Customer>(connection, @"
+SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active,
+       IFNULL(is_owner, 0) AS isOwner
 FROM customers WHERE id = @id AND active = 1;",
             new { id = customerId.Value })
             ?? throw new ValidationException("The selected customer no longer exists.");
+
+        // The marked account is only selectable through the owner's explicit route. The actor here
+        // is the current reader resolved inside the quote/post transaction, not a UI-supplied role.
+        if (customer.IsOwner && !user.IsOwner)
+            throw new ValidationException("Only the owner can place a sale on the owner's khata.");
+
+        // The owner is a customer for the ordinary khata arithmetic, but the separate owner mark
+        // must never become a VIP/Doctor selling tier. Treat even a stale category value as normal.
+        if (customer.IsOwner) customer.Category = "normal";
+        return customer;
     }
 
     /// <summary>
@@ -1186,7 +1197,8 @@ FROM customers WHERE id = @id AND active = 1;",
         return _db.QuerySingle<Customer>(connection, @"
 SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active
 FROM customers
-WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
+WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
+  AND LOWER(IFNULL(category, '')) = 'doctor';",
             new { id = doctorId.Value })
             ?? throw new ValidationException(
                 "The selected doctor is not on the doctor list any more. Pick him again, or clear the doctor.");

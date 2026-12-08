@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -97,6 +97,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private bool _checkingCounterAccess;
     private bool _counterNeedsRequote;
     private int _restoreCustomerId;
+    private bool _restoreCustomerWasOwner;
     private int _restoreDoctorId;
     private bool _shiftClosed;
     private string _handoverNote = string.Empty;
@@ -136,6 +137,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         SaveDraftCommand = new RelayCommand(SaveSaleDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
         RefreshHeldCommand = new RelayCommand(LoadHeldCarts);
+        OwnerKhataCommand = new RelayCommand(UseOwnerKhata);
         BeginAddCustomerCommand = new RelayCommand(BeginAddCustomer);
         CancelAddCustomerCommand = new RelayCommand(CancelAddCustomer);
         SaveCustomerCommand = new RelayCommand(SaveNewCustomer);
@@ -331,6 +333,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public bool IsBlocked => !_counterAccessAllowed || ShiftClosed || _handoverNote.Length > 0;
     public bool CounterAccessAllowed => _counterAccessAllowed;
     public bool CounterAccessDenied => !_counterAccessAllowed;
+
+    /// <summary>Owner-only explicit selection of the separate owner-marked customer account.</summary>
+    public RelayCommand OwnerKhataCommand { get; }
 
     /// <summary>Open the small "new customer" card under the customer box (F-11).</summary>
     public RelayCommand BeginAddCustomerCommand { get; }
@@ -935,6 +940,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>Only a person who may see the khata book may add a name to it.</summary>
     public bool CanAddCustomer => _services.Permissions.Can(_user, Modules.Customers);
 
+    /// <summary>Only the signed-in owner sees the explicit owner-khata action.</summary>
+    public bool IsOwner => _user.IsOwner;
+
     public string CustomerHint => SelectedCustomer is null || SelectedCustomer.Id == 0
         ? "Cash customer"
         : $"{SelectedCustomer.Category} · balance {Money.Format(SelectedCustomer.BalancePaisa)}";
@@ -1000,6 +1008,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void LoadLookups()
     {
+        var previousOwner = SelectedCustomer is { IsOwner: true } selectedOwner ? selectedOwner : null;
+        var restoreOwnerId = previousOwner?.Id ?? (_restoreCustomerWasOwner ? _restoreCustomerId : 0);
         _lastLookupsSucceeded = false;
         var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Counter);
         _catalog.Clear();
@@ -1036,7 +1046,31 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             }
         }
 
-        SelectedCustomer = Customers[0];
+        var ownerLookupSucceeded = true;
+        Customer? ownerToRestore = null;
+        if (restoreOwnerId > 0)
+        {
+            var owner = _services.Partners.GetOwnerCustomer(_user);
+            if (owner.Ok && owner.Value is { } currentOwner && currentOwner.Id == restoreOwnerId)
+            {
+                ownerToRestore = currentOwner;
+            }
+            else if (previousOwner is not null && previousOwner.Id == restoreOwnerId)
+            {
+                // Keep the explicit target instead of silently switching to walk-in on a failed refresh.
+                ownerToRestore = previousOwner;
+                ownerLookupSucceeded = false;
+            }
+            else
+            {
+                ownerLookupSucceeded = false;
+            }
+
+            if (ownerToRestore is not null && Customers.All(row => row.Id != ownerToRestore.Id))
+                Customers.Add(ownerToRestore);
+        }
+
+        SelectedCustomer = ownerToRestore ?? Customers[0];
 
         // The doctors come from the same customer list - one phone book, one rate tier (Spec 17.1).
         Doctors.Clear();
@@ -1057,6 +1091,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         Recalculate();
         _lastLookupsSucceeded = products.Ok && products.Value is not null
             && customers.Ok && customers.Value is not null && _lastBarcodeLoadSucceeded;
+        _lastLookupsSucceeded = _lastLookupsSucceeded && ownerLookupSucceeded;
     }
 
     /// <summary>
@@ -1525,6 +1560,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                        (sale.DuePaisa > 0 ? $" · due {Money.Format(sale.DuePaisa)}" : string.Empty);
             PrintLastCommand.RaiseCanExecuteChanged();
             DocEditor.LoadNew();
+            // A committed bill must never leave the same customer selected for the next queue entry.
+            SelectedCustomer = Customers.FirstOrDefault(row => row.Id == 0);
             LoadLookups();
             if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)
             {
@@ -1903,15 +1940,22 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
 
         var input = opened.Value;
+        var draftCustomer = input.CustomerId is > 0
+            ? ResolveCounterCustomer(input.CustomerId.Value)
+            : null;
+        if (input.CustomerId is > 0 && draftCustomer is null)
+        {
+            SetStatus("The draft's customer is no longer available. Nothing was posted; refresh or review the saved draft before completing it.", true);
+            return;
+        }
+
         _openDraftId = draftId;
         _openDraftVersion = opened.EditVersion;
         _savedDraftNotes = input.Notes;
         _draftReconstructionFailed = true;
         try
         {
-            SelectedCustomer = input.CustomerId is > 0
-                ? Customers.FirstOrDefault(customer => customer.Id == input.CustomerId)
-                : null;
+            SelectedCustomer = draftCustomer;
             SelectedDoctor = input.DoctorId is > 0
                 ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
                 : null;
@@ -2066,6 +2110,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 if (_counterAccessAllowed)
                 {
                     _restoreCustomerId = SelectedCustomer?.Id ?? 0;
+                    _restoreCustomerWasOwner = SelectedCustomer?.IsOwner == true;
                     _restoreDoctorId = SelectedDoctor?.Id ?? 0;
                 }
                 _counterAccessAllowed = false;
@@ -2092,6 +2137,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                     SetStatus("Counter access returned, but fresh data could not load. Outputs remain hidden; refresh and review before saving.", true);
                     return false;
                 }
+                _restoreCustomerId = 0;
+                _restoreCustomerWasOwner = false;
+                _restoreDoctorId = 0;
                 _counterNeedsRequote = true;
                 SetStatus("Counter access returned. Lists were read afresh;review retained lines,customer and extra answers before saving.", false);
             }
@@ -2200,6 +2248,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (_openDraftId <= 0) throw new InvalidOperationException("Resumed cart has no recovery draft.");
             OnPropertyChanged(nameof(HasOpenDraft));
+            var parkedCustomer = cart.CustomerId is int customerId
+                ? ResolveCounterCustomer(customerId)
+                : null;
+            if (cart.CustomerId is > 0 && parkedCustomer is null)
+            {
+                LoadHeldCarts();
+                SetStatus("The parked customer's account could not be verified for this operator. Its recovery draft remains saved; nothing was posted. Clear only the counter, then reopen the draft with the authorized account.", true);
+                return;
+            }
             foreach (var line in cart.Lines)
             {
                 // The parked cart already stores integer-paisa custom rates; do not silently replace
@@ -2213,13 +2270,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             RestoreBillBasis(cart.DiscountBasis);
             DiscountPercent = cart.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
 
-            // A parked customer may have been switched off since. Fall back to the walk-in line rather
-            // than binding the bill to somebody the shop no longer serves.
             var walkIn = Customers.Count > 0 ? Customers[0] : null;
-            var parkedCustomer = cart.CustomerId is int customerId
-                ? Customers.FirstOrDefault(person => person.Id == customerId)
-                : null;
-
             SelectedCustomer = parkedCustomer ?? walkIn;
 
             Recalculate();
@@ -2252,6 +2303,47 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
         LoadHeldCarts();
         SetStatus($"{row.Code} thrown away - nothing was sold.", false);
+    }
+
+    private void UseOwnerKhata()
+    {
+        if (_isCompletingSale || !EnsureCounterAccess()) return;
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can select the owner's khata.", true);
+            return;
+        }
+        if (!_lastLookupsSucceeded)
+        {
+            SetStatus("The counter lists could not be verified. Refresh before selecting an account.", true);
+            return;
+        }
+
+        var result = _services.Partners.EnsureOwnerCustomer(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The owner's khata could not be selected. Verify before retrying.", true);
+            return;
+        }
+
+        var existing = Customers.FirstOrDefault(row => row.Id == result.Value.Id);
+        if (existing is not null) Customers.Remove(existing);
+        Customers.Add(result.Value);
+        SelectedCustomer = result.Value;
+        SetStatus("Owner's khata selected. This bill uses the normal customer ledger, not VIP pricing.", false);
+    }
+
+    /// <summary>Resolve an ordinary picker row, or explicitly load the hidden owner row for its owner.</summary>
+    private Customer? ResolveCounterCustomer(int customerId)
+    {
+        var customer = Customers.FirstOrDefault(row => row.Id == customerId);
+        if (customer is not null) return customer;
+        if (!_user.IsOwner) return null;
+
+        var owner = _services.Partners.GetOwnerCustomer(_user);
+        if (!owner.Ok || owner.Value is null || owner.Value.Id != customerId) return null;
+        Customers.Add(owner.Value);
+        return owner.Value;
     }
 
     private void BeginAddCustomer()

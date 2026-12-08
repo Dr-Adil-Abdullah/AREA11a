@@ -9,7 +9,7 @@
         Background="{StaticResource CanvasBrush}"
         PreviewMouseDown="OnActivity" PreviewKeyDown="OnActivity">
 
-    <!-- Phase-1 frame: fixed Area11 wordmark, permission-filtered modules, a large top-right bell,
+    <!-- Phase-1 frame: release-specific wordmark, permission-filtered modules, a large top-right bell,
          and one contextual row for module pages / Settings sections / Product categories. There is
          no left sidebar. Existing page templates, alert state, session notice and fault cards stay. -->
     <Window.Resources>
@@ -159,12 +159,12 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- The application title is deliberately fixed: no shop name or editable alias. -->
+                <!-- Release-specific product wordmark. The shop's editable alias remains in window titles. -->
                 <Button Grid.Column="0" Style="{StaticResource SidebarBrandButton}"
                         Command="{Binding GoHomeCommand}" ToolTip="{DynamicResource AppLabel.dashboard}"
                         Padding="6,3" Margin="0,0,12,0" VerticalAlignment="Center"
-                        AutomationProperties.Name="Area11 - Dashboard">
-                    <TextBlock Text="Area11" Foreground="White" FontSize="22"
+                        AutomationProperties.Name="{x:Static utils:BuildInfo.DashboardAutomationName}">
+                    <TextBlock Text="{x:Static utils:BuildInfo.WindowTitle}" Foreground="White" FontSize="22"
                                FontWeight="Bold" VerticalAlignment="Center" />
                 </Button>
 

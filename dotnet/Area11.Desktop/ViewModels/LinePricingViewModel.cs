@@ -20,7 +20,7 @@ public sealed class LinePricingViewModel : ObservableObject
         MasterRetailPaisa = masterRetailPaisa;
         CanSavePermanently = canSavePermanently;
         SaveBlockedReason = saveBlockedReason;
-        WindowTitle = (string.IsNullOrWhiteSpace(appName) ? "Area11" : appName) + " — Item price / discount";
+        WindowTitle = (string.IsNullOrWhiteSpace(appName) ? BuildInfo.WindowTitle : appName) + " — Item price / discount";
         Title = title;
         SavedRatePaisa = savedRatePaisa;
         Quantity = quantity;

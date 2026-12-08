@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -83,6 +83,7 @@ public sealed class CustomerLedgerService
             // a poor name for a value, and one reader once mistook it for the operator.
             var rows = _db.Query<CustomerSummary>(connection, @"
 SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
+       IFNULL(c.is_owner, 0) AS isOwner,
        c.credit_limit_paisa AS creditLimitPaisa, c.balance_paisa AS balancePaisa,
        IFNULL(c.opening_balance_paisa, 0) AS openingPaisa,
        c.loyalty_points AS loyaltyPoints, IFNULL(c.stars, 1) AS stars,
@@ -101,6 +102,7 @@ SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
 FROM customers c
 LEFT JOIN places p ON p.id = c.place_id
 WHERE c.active = 1
+  AND IFNULL(c.is_owner, 0) = 0
   AND (@term = '' OR c.name LIKE @pattern OR IFNULL(c.phone, '') LIKE @pattern)
   AND (@onlyCredit = 0 OR c.balance_paisa > 0)
 ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
@@ -140,6 +142,7 @@ ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
 
             var summary = _db.QuerySingle<CustomerSummary>(connection, @"
 SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
+       IFNULL(c.is_owner, 0) AS isOwner,
        c.credit_limit_paisa AS creditLimitPaisa, c.balance_paisa AS balancePaisa,
        IFNULL(c.opening_balance_paisa, 0) AS openingPaisa,
        c.loyalty_points AS loyaltyPoints, IFNULL(c.stars, 1) AS stars,
@@ -161,6 +164,11 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
                 return ServiceResult<CustomerPage>.Fail("That customer was not found.");
             }
 
+            if (summary.IsOwner) OwnerAccess.Require(_db, connection, reader);
+
+            // The owner's mark is not a category. Keep the ordinary customer-ledger display away
+            // from VIP/Doctor wording even if an old or hand-edited row carries a stale category.
+            if (summary.IsOwner) summary.Category = "normal";
             summary.Stars = StarsFor(summary.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
             summary.ProfitKnown = ProfitPolicy.CanSee(_permissions, _settings, reader);
             if (!summary.ProfitKnown) summary.ProfitPaisa = 0;
@@ -302,9 +310,10 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
                 }
 
                 var customer = _db.QuerySingle<BalanceRow>(connection,
-                    "SELECT id, name, balance_paisa AS balancePaisa FROM customers WHERE id = @id AND active = 1;",
+                    "SELECT id, name, balance_paisa AS balancePaisa, IFNULL(is_owner, 0) AS isOwner FROM customers WHERE id = @id AND active = 1;",
                     new { id = customerId })
                     ?? throw new ValidationException("That customer was not found.");
+                if (customer.IsOwner) reader = OwnerAccess.Require(_db, connection, reader);
 
                 // The owner's decision for Part 5, and it reverses an old refusal on purpose:
                 // a customer MAY pay more than is owed. The extra is not an error - it is his own
@@ -695,7 +704,8 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
             var payment = _db.QuerySingle<PaymentRow>(connection, @"
 SELECT p.id AS id, p.date AS date, p.method AS method, p.amount_paisa AS amountPaisa,
        p.customer_id AS customerId, p.note AS note, c.name AS customerName, c.phone AS customerPhone,
-       IFNULL(c.opening_balance_paisa, 0) AS openingPaisa, c.balance_paisa AS balancePaisa
+       IFNULL(c.opening_balance_paisa, 0) AS openingPaisa, c.balance_paisa AS balancePaisa,
+       IFNULL(c.is_owner, 0) AS isOwner
 FROM payments p
 JOIN customers c ON c.id = p.customer_id
 WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
@@ -706,6 +716,7 @@ WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
                 return ServiceResult<ReceiptDocument>.Fail(
                     "That receipt was not found. Only money received on the khata has a PAY- receipt.");
             }
+            if (payment.IsOwner) OwnerAccess.Require(_db, connection, reader);
 
             var code = "PAY-" + payment.Id.ToString("D4", CultureInfo.InvariantCulture);
             var balanceAfter = BalanceAt(connection, payment.CustomerId, payment.OpeningPaisa, code)
@@ -1012,6 +1023,8 @@ ORDER BY r.date, r.id;", new { id = customerId });
         public string Name { get; set; } = string.Empty;
 
         public long BalancePaisa { get; set; }
+
+        public bool IsOwner { get; set; }
     }
 
     private sealed class PaymentRow
@@ -1035,6 +1048,8 @@ ORDER BY r.date, r.id;", new { id = customerId });
         public long OpeningPaisa { get; set; }
 
         public long BalancePaisa { get; set; }
+
+        public bool IsOwner { get; set; }
     }
 
     private sealed class PointsRow

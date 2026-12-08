@@ -2655,10 +2655,10 @@ def check_readonly_members() -> None:
 
 
 def check_version_colour() -> None:
-    """The owner identifies a build by its colour, so the three places that describe it must agree.
+    """A release's version, visible wordmark, product metadata, theme, and history must agree.
 
-    Why this is a hard failure: if the theme and the label disagree, the owner sees "purple" in the
-    sidebar while the app is painted pink, and he cannot tell which copy of the folder is running.
+    The owner distinguishes downloaded copies from the UI itself. A matching code constant alone is
+    not enough: the shell must render the wordmark and the compiled product/theme/scripts must match.
     """
     build_info = (DOTNET / "Area11.Core/Utils/BuildInfo.cs").read_text(encoding="utf-8")
     theme = (DOTNET / "Area11.Desktop/Resources/Theme.xaml").read_text(encoding="utf-8")
@@ -2666,15 +2666,26 @@ def check_version_colour() -> None:
 
     version = re.search(r'Version\s*=\s*"([^"]+)"', build_info)
     code_name = re.search(r'CodeName\s*=\s*"([^"]+)"', build_info)
+    window_title = re.search(r'WindowTitle\s*=\s*"([^"]+)"', build_info)
     brand = re.search(r'BrandHex\s*=\s*"([^"]+)"', build_info)
     dark = re.search(r'BrandDarkHex\s*=\s*"([^"]+)"', build_info)
     soft = re.search(r'BrandSoftHex\s*=\s*"([^"]+)"', build_info)
 
-    for match, label in ((version, "Version"), (code_name, "CodeName"), (brand, "BrandHex"),
-                         (dark, "BrandDarkHex"), (soft, "BrandSoftHex")):
+    for match, label in ((version, "Version"), (code_name, "CodeName"), (window_title, "WindowTitle"),
+                         (brand, "BrandHex"), (dark, "BrandDarkHex"), (soft, "BrandSoftHex")):
         if match is None:
             fail(f"BuildInfo.cs is missing {label}")
             return
+
+    wanted_wordmark = "Area11 " + code_name.group(1)
+    if window_title.group(1) != wanted_wordmark:
+        fail(f"BuildInfo.WindowTitle is '{window_title.group(1)}' but the visible release wordmark must be '{wanted_wordmark}'")
+
+    props = (DOTNET / "Directory.Build.props").read_text(encoding="utf-8")
+    product = re.search(r'<Product>([^<]+)</Product>', props)
+    if product is None or product.group(1) != window_title.group(1):
+        actual = "missing" if product is None else product.group(1)
+        fail(f"Directory.Build.props Product is '{actual}' but BuildInfo.WindowTitle is '{window_title.group(1)}'")
 
     theme_brand = re.search(r'x:Key="BrandBrush"\s+Color="([^"]+)"', theme)
     theme_dark = re.search(r'x:Key="BrandDarkBrush"\s+Color="([^"]+)"', theme)
@@ -2725,7 +2736,7 @@ def check_version_colour() -> None:
     if released_hex.strip("`").lower() != brand.group(1).lower():
         fail(f"docs/VERSIONS.md colour is {released_hex} but BuildInfo.BrandHex is {brand.group(1)}")
 
-    REPORT.append(f"Version: v{version.group(1)} ({code_name.group(1)}, {brand.group(1)}) - theme and VERSIONS.md agree")
+    REPORT.append(f"Version: v{version.group(1)} ({code_name.group(1)}, {brand.group(1)}), visible wordmark '{window_title.group(1)}' - theme, product and VERSIONS.md agree")
 
 
 # ---------------------------------------------------------------------------
@@ -4903,7 +4914,9 @@ def check_phase_one_shell() -> None:
     nav = nav_path.read_text(encoding="utf-8-sig")
 
     for needle, reason in (
-        ('Text="Area11"', "the fixed Area11 wordmark is missing"),
+        ('Text="{x:Static utils:BuildInfo.WindowTitle}"', "the release-specific product wordmark is missing"),
+        ('AutomationProperties.Name="{x:Static utils:BuildInfo.DashboardAutomationName}"',
+         "the product wordmark has no matching accessible dashboard name"),
         ('ItemsSource="{Binding ModuleItems}"', "top-row modules are not bound"),
         ('ItemsSource="{Binding SubNavItems}"', "contextual module pages are not bound"),
         ('ItemsSource="{Binding SettingsTabItems}"', "Settings sections are not in the shell"),
@@ -4920,7 +4933,7 @@ def check_phase_one_shell() -> None:
     for forbidden, reason in (
         ('Width="176"', "the old fixed sidebar width has returned"),
         ('{Binding StoreName}', "the shop name is again a second application title"),
-        ('{Binding AppName}', "the application title is editable again instead of fixed Area11"),
+        ('{Binding AppName}', "the release wordmark is incorrectly bound to an editable shop alias"),
     ):
         if forbidden in window:
             fail(f"Phase-1 ShellWindow: {reason}")
@@ -5092,9 +5105,9 @@ def check_phase_one_shell() -> None:
                 fail(f"Lockdown chrome: {reason} ({needle})")
 
     REPORT.append(
-        "Shell: fixed Area11, 44px bell, permission-filtered modules, Counter-first startup, "
+        "Shell: release-specific BuildInfo wordmark, 44px bell, permission-filtered modules, Counter-first startup, "
         "contextual pages, six shell-owned Settings sections and a separate Products category filter; "
-        "no left-sidebar fold or editable application title")
+        "no left-sidebar fold, and the editable shop alias stays separate from the release wordmark")
 
 
 # ---------------------------------------------------------------------------
@@ -11552,6 +11565,80 @@ def check_sale_identity_portion3_placeholder() -> None:
     pass
 
 
+def check_owner_khata_point12() -> None:
+    """Point 12: the owner is an ordinary khata customer, never an ordinary-list or doctor row.
+
+    The Core facts cover the service boundary. The POS source check additionally pins the
+    consequential recovery rule: if a non-owner cannot resolve a parked owner's customer id, the
+    recovery draft remains linked and no partial cart is reconstructed for a walk-in sale.
+    """
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    ledger = (DOTNET / "Area11.Core/Services/CustomerLedgerService.cs").read_text(encoding="utf-8-sig")
+    sales = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/OwnerCustomerKhataTests.cs").read_text(encoding="utf-8-sig")
+
+    customer_list = partner.split("public ServiceResult<List<Customer>> GetCustomers(", 1)[-1].split(
+        "public ServiceResult<Customer> GetOwnerCustomer(", 1)[0]
+    ledger_list = ledger.split("public ServiceResult<List<CustomerSummary>> List(", 1)[-1].split(
+        "public ServiceResult<CustomerPage> Page(", 1)[0]
+    if "IFNULL(is_owner, 0) = 0" not in customer_list:
+        fail("Point 12: the owner's khata is visible in the ordinary customer picker")
+    if "IFNULL(c.is_owner, 0) = 0" not in ledger_list:
+        fail("Point 12: the owner's khata is visible in the ordinary customer ledger list")
+
+    owner_route = partner.split("public ServiceResult<Customer> GetOwnerCustomer(", 1)[-1].split(
+        "public ServiceResult<Customer> EnsureOwnerCustomer(", 1)[0]
+    ensure_route = partner.split("public ServiceResult<Customer> EnsureOwnerCustomer(", 1)[-1].split(
+        "private List<Customer> ReadOwnerCustomers(", 1)[0]
+    if "OwnerAccess.Require(_db, connection, actor);" not in owner_route + ensure_route:
+        fail("Point 12: the explicit owner-khata route no longer checks the active owner")
+
+    resolve_customer = sales.split("private Customer? ResolveCustomer(", 1)[-1].split(
+        "private Customer? ResolveDoctor(", 1)[0]
+    resolve_doctor = sales.split("private Customer? ResolveDoctor(", 1)[-1].split(
+        "private void EnforceCreditLimit(", 1)[0]
+    if "customer.IsOwner && !user.IsOwner" not in resolve_customer:
+        fail("Point 12: a non-owner can post against the marked account")
+    if "if (customer.IsOwner) customer.Category = \"normal\";" not in resolve_customer:
+        fail("Point 12: the owner mark can still select a VIP/Doctor price tier")
+    if "IFNULL(is_owner, 0) = 0" not in resolve_doctor:
+        fail("Point 12: the marked account can still be resolved as a bill doctor")
+
+    resume = pos.split("private void ResumeHeld(HeldCartRow row)", 1)[-1].split(
+        "private void DiscardHeld(", 1)[0]
+    guard_order = (
+        "_openDraftId = cart.RecoveryDraftId;",
+        "_draftReconstructionFailed = true;",
+        "OnPropertyChanged(nameof(HasOpenDraft));",
+        "var parkedCustomer = cart.CustomerId is int customerId",
+        "if (cart.CustomerId is > 0 && parkedCustomer is null)",
+        "Its recovery draft remains saved; nothing was posted.",
+        "return;\n            }\n            foreach (var line in cart.Lines)",
+    )
+    positions = [resume.find(token) for token in guard_order]
+    if any(position < 0 for position in positions) or positions != sorted(positions):
+        fail("Point 12: an unresolved parked owner account can lose its linked draft or rebuild a partial cart")
+
+    resolve_counter = pos.split("private Customer? ResolveCounterCustomer(", 1)[-1].split(
+        "private void BeginAddCustomer(", 1)[0]
+    if "if (!_user.IsOwner) return null;" not in resolve_counter:
+        fail("Point 12: a non-owner can resolve the hidden owner account in the counter")
+
+    for fact in (
+        "OwnerCreditSaleUsesRetailAndTheOrdinaryLedgerReadsItBackAsMatching",
+        "NonOwnerCannotPostOrReadOrCollectOnTheMarkedAccount",
+        "AStaleDoctorCategoryCannotTurnTheOwnerKhataIntoADoctor",
+        "UnauthorizedParkedOwnerKhataKeepsItsRecoveryDraftAndCannotPost",
+    ):
+        if fact not in tests:
+            fail("Point 12: the regression fact '" + fact + "' is missing")
+
+    REPORT.append("Point 12 - owner khata stays off ordinary lists and doctor lookup, posts at retail "
+                  "only for the owner, and an unresolved parked-owner cart retains its linked draft; "
+                  "six Core facts plus the POS recovery source guard")
+
+
 def check_company_multi_reps_b3() -> None:
     """The owner's B3: two reps of one company, each with his own day and his own week.
 
@@ -12411,7 +12498,7 @@ def check_multi_photo_and_edit_point_g() -> None:
             fail("Point G: " + why)
     if "public string? Notes { get; set; }" not in edit_input:
         fail("Point G: the customer correction cannot carry a note")
-    if "IFNULL(place_id,0) AS placeId, notes FROM customers" not in partner:
+    if "IFNULL(place_id,0) AS placeId, notes, IFNULL(is_owner,0) AS isOwner FROM customers" not in partner:
         fail("Point G: the customer edit form still does not read the note back")
     if 'SET name = @name, phone = @phone, category = @category, credit_limit_paisa = @limit,\n    place_id = @place, notes = @notes' not in partner:
         fail("Point G: the customer save does not write the note on the place branch")
@@ -13499,6 +13586,7 @@ def main() -> int:
     check_add_supplier_and_customer_buttons()
     check_company_multi_reps_b3()
     check_sale_identity_portion3()
+    check_owner_khata_point12()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()

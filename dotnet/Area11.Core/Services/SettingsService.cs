@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using Area11.Core.Data;
 using Area11.Core.Models;
@@ -1029,7 +1029,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             case "appearance.theme":
                 // Stored canonically: exactly one of the eight registry keys, no silent re-casing.
                 return AppThemes.IsKnownKey(TextValue(value))
-                    ? null : "Choose one of the available appearances (Marigold, Poppy, Neem or Neel; Light or Dark).";
+                    ? null : "Choose one of the available appearances (Dogwood, Marigold, Neem or Neel; Light or Dark).";
 
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
@@ -1298,9 +1298,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Medium and large are deliberately bounded so product grids remain usable.
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
-        // The owner-chosen appearance (v0.172.0, D-126). One of the eight AppTheme keys; the phone
-        // home is the registry in Area11.Core/Utils/AppTheme.cs. Poppy Light keeps the release look.
-        Text("appearance.theme", "poppy-light");
+        // The owner-chosen appearance. Dogwood Light is the current release default; older
+        // "poppy-light/dark" rows remain readable through AppThemes.Normalize without a migration.
+        Text("appearance.theme", "dogwood-light");
         // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
         // (the shipping default). The two top-search choices are owner-selected at runtime and are
         // read fresh every time the counter view loads, so a saved choice survives a restart.
@@ -1317,7 +1317,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("store.phone", string.Empty);
         Text("store.footerNote", "Thank you for your visit.");
         Text("store.terms", "Medicines are returnable within 7 days with the original receipt.");
-        Text("brand.appName", "Area11");
+        // Seed only for a new shop. Existing customized values are never replaced by a release bump.
+        Text("brand.appName", BuildInfo.WindowTitle);
 
         // ---- Billing and numbering (Spec 12.5.12) ----
         Text("bill.purchasePrefix", "PINV-");

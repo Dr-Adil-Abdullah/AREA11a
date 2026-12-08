@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.Win32;
@@ -33,7 +33,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action? _onSaved;
 
     private string _storeName = string.Empty;
-    private string _appDisplayName = "Area11";
+    private string _appDisplayName = BuildInfo.WindowTitle;
     private string _productPhotoSize = "medium";
 
     private string _stockView = "list";
@@ -266,7 +266,7 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public string AppearanceSummary =>
-        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Poppy — Light");
+        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Dogwood — Light");
 
     public bool CanChangePosSearchLayout => _user?.IsOwner == true;
 
@@ -1000,7 +1000,7 @@ public sealed class SettingsViewModel : ObservableObject
         _savedAppearanceKey = themeVariant.Key;
         _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
         // Re-applying the saved theme is deliberate: a preview on this screen must never survive a
-        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Poppy Light.
+        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Dogwood Light.
         AppThemePainter.Apply(themeVariant, _services.Log);
         OnPropertyChanged(nameof(SelectedAppearanceChoice));
         OnPropertyChanged(nameof(AppearanceSummary));

@@ -8,9 +8,9 @@ namespace Area11.Tests;
 
 /// <summary>
 /// D-126 / حصہ ۶ — the owner's four palettes × Light/Dark are the whole appearance surface.
-/// These tests pin: the registry is exactly eight known choices, the default is the release colour,
-/// junk in the DB can never do more than fall back to the default (and never blocks startup),
-/// and every text/background pair the app paints clears WCAG AA (4.5:1).
+/// These tests pin: the registry is exactly eight known choices, Dogwood is the current release
+/// colour/wordmark, legacy Poppy settings keep their mode without a read-side rewrite, junk in the DB
+/// falls back safely, and every painted text/background pair clears WCAG AA (4.5:1).
 /// </summary>
 public sealed class AppThemeTests
 {
@@ -32,14 +32,16 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void DefaultIsPoppyLightWithTheReleaseBrandHex()
+    public void DefaultIsDogwoodLightWithTheReleaseBrandHexAndWordmark()
     {
-        Assert.Equal("poppy-light", AppThemes.DefaultKey);
+        Assert.Equal("dogwood-light", AppThemes.DefaultKey);
         Assert.Equal(AppThemes.DefaultKey, AppThemes.Default.Key);
-        Assert.Equal("#8A3324", AppThemes.Default.Colors.Brand);
-        Assert.Equal("#8A3324", BuildInfo.BrandHex);
-        Assert.Equal("#57200F", AppThemes.Default.Colors.BrandDark);
-        Assert.Equal("#F6EFEC", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("#6C3483", AppThemes.Default.Colors.Brand);
+        Assert.Equal("#6C3483", BuildInfo.BrandHex);
+        Assert.Equal("#4C225E", AppThemes.Default.Colors.BrandDark);
+        Assert.Equal("#F3EBF6", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("Area11 Dogwood", BuildInfo.WindowTitle);
+        Assert.Equal("Area11 Dogwood - Dashboard", BuildInfo.DashboardAutomationName);
     }
 
     [Fact]
@@ -73,6 +75,10 @@ public sealed class AppThemeTests
         Assert.Null(b);
         Assert.Equal("neem-dark", AppThemes.Normalize("neem-dark", out var c).Key);
         Assert.Null(c);
+        Assert.Equal("dogwood-light", AppThemes.Normalize("poppy-light", out var legacyLight).Key);
+        Assert.Null(legacyLight);
+        Assert.Equal("dogwood-dark", AppThemes.Normalize("poppy-dark", out var legacyDark).Key);
+        Assert.Null(legacyDark);
     }
 
     [Fact]
@@ -108,11 +114,11 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void SettingsDefaultsKnowAppearanceThemeAsPoppyLight()
+    public void SettingsDefaultsKnowAppearanceThemeAsDogwoodLight()
     {
         using var test = new TestDatabase();
         Assert.Contains("appearance.theme", SettingsService.KnownKeys);
-        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("dogwood-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -122,9 +128,9 @@ public sealed class AppThemeTests
         Assert.True(test.Settings.Set("appearance.theme", "neel-dark", Owner).Ok);
         test.Settings.Reload();
         Assert.Equal("neel-dark", test.Settings.GetString("appearance.theme"));
-        Assert.True(test.Settings.Set("appearance.theme", "poppy-light", Owner).Ok);
+        Assert.True(test.Settings.Set("appearance.theme", "dogwood-light", Owner).Ok);
         test.Settings.Reload();
-        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("dogwood-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -134,7 +140,7 @@ public sealed class AppThemeTests
         var manager = TestData.AddUser(test, "manager");
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", manager).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", TestData.Cashier(test)).Ok);
-        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("dogwood-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -144,7 +150,7 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "banana", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "MARIGOLD-DARK ", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "popy-light", Owner).Ok);
-        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("dogwood-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -152,7 +158,7 @@ public sealed class AppThemeTests
     {
         using var test = new TestDatabase();
         Assert.False(test.Settings.SetUiOnly("appearance.theme", "neem-dark").Ok);
-        Assert.Equal("poppy-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("dogwood-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]

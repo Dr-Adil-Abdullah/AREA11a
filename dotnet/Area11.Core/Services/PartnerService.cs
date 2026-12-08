@@ -40,9 +40,10 @@ public sealed class PartnerService
             using var connection = _db.Open();
             var rows = _db.Query<Customer>(connection, @"
 SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, photo, active,
-       IFNULL(place_id, 0) AS placeId, notes
+       IFNULL(place_id, 0) AS placeId, notes, IFNULL(is_owner, 0) AS isOwner
 FROM customers
 WHERE active = 1
+  AND IFNULL(is_owner, 0) = 0
   AND (@term = '' OR name LIKE @like OR IFNULL(phone, '') LIKE @like)
 ORDER BY name COLLATE NOCASE;",
                 new { term, like = $"%{term}%" });
@@ -55,6 +56,121 @@ ORDER BY name COLLATE NOCASE;",
             return ServiceResult<List<Customer>>.Fail("Customers could not be loaded.");
         }
     }
+
+    /// <summary>
+    /// Reads the owner's separately marked account. It is intentionally absent from ordinary customer
+    /// pickers; the owner opens it through an explicit desktop action instead.
+    /// </summary>
+    public ServiceResult<Customer> GetOwnerCustomer(User actor)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                OwnerAccess.Require(_db, connection, actor);
+                var rows = ReadOwnerCustomers(connection);
+                if (rows.Count == 0)
+                    return ServiceResult<Customer>.Fail("The owner's khata has not been set up yet.");
+                if (rows.Count > 1)
+                    return ServiceResult<Customer>.Fail("More than one customer is marked as the owner's khata. Review the marked rows before billing.");
+                if (!rows[0].Active)
+                    return ServiceResult<Customer>.Fail("The owner's khata is inactive. Review it on the Customers page before billing.");
+
+                // The mark is not a price tier, even if an old row has a stale category value.
+                rows[0].Category = "normal";
+                return ServiceResult<Customer>.Success(rows[0]);
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<Customer>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The owner's khata could not be loaded.", exception);
+            return ServiceResult<Customer>.Fail("The owner's khata could not be loaded. Refresh and try again.");
+        }
+    }
+
+    /// <summary>
+    /// Opens or creates the single owner-marked customer row. The row is a normal customer for
+    /// ledger arithmetic; ordinary lists stay clear, and this explicit owner-only route supplies it
+    /// to the POS or khata page when needed.
+    /// </summary>
+    public ServiceResult<Customer> EnsureOwnerCustomer(User actor)
+    {
+        var outcome = new TransactionOutcome();
+        try
+        {
+            var customer = _db.Tx(connection =>
+            {
+                var current = OwnerAccess.Require(_db, connection, actor);
+                var rows = ReadOwnerCustomers(connection);
+                if (rows.Count > 1)
+                    throw new ValidationException("More than one customer is marked as the owner's khata. Review the marked rows before using this account.");
+
+                if (rows.Count == 1)
+                {
+                    var existing = rows[0];
+                    if (!existing.Active)
+                        throw new ValidationException("The owner's khata is inactive. Review it on the Customers page before using it.");
+                    if (!string.Equals(existing.Category, "normal", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _db.Execute(connection, "UPDATE customers SET category = 'normal' WHERE id = @id;", new { id = existing.Id });
+                        _audit.RecordChange(connection, current, "Customers", "owner_khata_normalized", "customers",
+                            existing.Id.ToString(), new { category = existing.Category }, new { category = "normal" });
+                        existing.Category = "normal";
+                    }
+                    return existing;
+                }
+
+                var name = (current.Name ?? string.Empty).Trim();
+                if (name.Length < 2)
+                    throw new ValidationException("Set a name on the owner account before creating the owner's customer khata.");
+
+                _db.Execute(connection, @"
+INSERT INTO customers(name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points,
+                      stars, active, created_at, is_owner)
+VALUES(@name, NULL, 'normal', 0, 0, 0, 1, 1, @at, 1);",
+                    new { name, at = Clock.Now() });
+                var id = (int)_db.NextId(connection);
+                _audit.Record(connection, current, "Customers", "create", "customers", id.ToString(),
+                    newValue: System.Text.Json.JsonSerializer.Serialize(
+                        new { name, category = "normal", isOwner = true }, Json.WriterOptions));
+
+                return ReadOwnerCustomers(connection).FirstOrDefault(row => row.Id == id)
+                    ?? throw new ValidationException("The owner's khata row could not be read back after creation.");
+            }, outcome);
+
+            return ServiceResult<Customer>.Success(customer);
+        }
+        catch (ValidationException exception)
+        {
+            return new ServiceResult<Customer>
+            {
+                Error = outcome.NoCommitConfirmed ? exception.Message
+                    : "The owner's khata result is unconfirmed. Verify the marked customer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed
+            };
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The owner's khata could not be prepared.", exception);
+            return new ServiceResult<Customer>
+            {
+                Error = outcome.NoCommitConfirmed ? "The owner's khata could not be saved. Refresh before retrying."
+                    : "The owner's khata result is unconfirmed. Verify the marked customer before retrying.",
+                NoCommitConfirmed = outcome.NoCommitConfirmed
+            };
+        }
+    }
+
+    private List<Customer> ReadOwnerCustomers(Microsoft.Data.Sqlite.SqliteConnection connection) =>
+        _db.Query<Customer>(connection, @"
+SELECT id, name, phone, category, credit_limit_paisa AS creditLimitPaisa,
+       balance_paisa AS balancePaisa, loyalty_points AS loyaltyPoints, photo, active,
+       IFNULL(place_id, 0) AS placeId, notes, IFNULL(is_owner, 0) AS isOwner
+FROM customers WHERE IFNULL(is_owner, 0) = 1 ORDER BY id;");
 
     /// <summary>
     /// A new customer with its answers and, optionally, a photo chosen on the same form. The photo
@@ -140,8 +256,8 @@ LIMIT 1;",
                 }
 
                 _db.Execute(connection, @"
-INSERT INTO customers(name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, stars, active, created_at, place_id, notes)
-VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
+INSERT INTO customers(name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, stars, active, created_at, place_id, notes, is_owner)
+VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes, 0);",
                     new
                     {
                         name = clean,
@@ -266,11 +382,12 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
             return _db.Snapshot(connection =>
             {
                 var permissions = new PermissionService(_db, _log, _audit);
-                SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Customers);
+                var reader = SnapshotReadAccess.Require(_db, connection, permissions, actor, Modules.Customers);
                 var record = _db.QuerySingle<Customer>(connection,
-                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active,IFNULL(place_id,0) AS placeId, notes FROM customers WHERE id=@id AND active=1;", new { id });
+                    "SELECT id,name,phone,category,credit_limit_paisa,photo,active,IFNULL(place_id,0) AS placeId, notes, IFNULL(is_owner,0) AS isOwner FROM customers WHERE id=@id AND active=1;", new { id });
                 if (record is null) return ServiceResult<RecordEditForm<Customer>>.Fail("That customer is no longer active. Refresh the list.");
-                var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(actor, CustomFieldEntity.Customer, id);
+                if (record.IsOwner) OwnerAccess.Require(_db, connection, reader);
+                var extra = new CustomFieldService(_db, _audit, permissions, _log).EditorSnapshot(reader, CustomFieldEntity.Customer, id);
                 if (!extra.Ok || extra.Value is null) return ServiceResult<RecordEditForm<Customer>>.Fail(extra.Error ?? "Extra fields could not be loaded.");
                 return ServiceResult<RecordEditForm<Customer>>.Success(new RecordEditForm<Customer>
                 { Record = record, Extra = extra.Value, Version = EditConcurrency.Capture(_db, connection, EditConcurrency.Customer, id) });
@@ -297,7 +414,8 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, 1, @at, @place, @notes);",
         // there is no second row class to keep in step with the schema.
         var row = _db.QuerySingle<Customer>(connection, @"
 SELECT id AS id, name AS name, phone AS phone, category AS category,
-       credit_limit_paisa AS creditLimitPaisa, balance_paisa AS balancePaisa, notes AS notes
+       credit_limit_paisa AS creditLimitPaisa, balance_paisa AS balancePaisa, notes AS notes,
+       IFNULL(is_owner, 0) AS isOwner
 FROM customers
 WHERE id = @id AND active = 1;",
             new { id = input.Id });
@@ -306,6 +424,9 @@ WHERE id = @id AND active = 1;",
         {
             return Refuse("That customer no longer exists - refresh the list.");
         }
+        if (row.IsOwner) OwnerAccess.Require(_db, connection, actor);
+        if (row.IsOwner && category != "normal")
+            return Refuse("The owner's khata must stay a normal customer account, not a VIP or Doctor price tier.");
 
         // Preserve old customers who already lack a phone on an unrelated edit, but do not allow
         // an existing phone to be removed once the owner has made the field required.

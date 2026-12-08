@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -113,6 +113,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _onChanged = onChanged;
 
         RefreshCommand = new RelayCommand(Load);
+        OwnerKhataCommand = new RelayCommand(OpenOwnerKhata, () => CanOpenOwnerKhata);
         PhotosCommand = new RelayCommand(OpenPhotos);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer);
@@ -147,6 +148,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
+
+    /// <summary>Owner-only explicit route to the marked account; it is not an ordinary list entry.</summary>
+    public RelayCommand OwnerKhataCommand { get; }
+
+    public bool CanOpenOwnerKhata => _user.IsOwner && _accessAllowed;
 
     /// <summary>The photo gallery of the customer on the page (F-41, D-21).</summary>
     public RelayCommand PhotosCommand { get; }
@@ -667,6 +673,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _lastCustomerLoadSucceeded = false;
         if (!UpdateAccess()) return;
         var keep = Selected?.Id;
+        var previousOwner = Selected is { IsOwner: true } selectedOwner ? selectedOwner : null;
 
         var result = _services.Ledger.List(_user, SearchText, OnlyCredit);
 
@@ -684,8 +691,25 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Customers.Add(row);
         }
 
+        var ownerLoadSucceeded = true;
+        if (previousOwner is not null)
+        {
+            var owner = _services.Partners.GetOwnerCustomer(_user);
+            if (owner.Ok && owner.Value is { } currentOwner && currentOwner.Id == previousOwner.Id)
+            {
+                Customers.Add(SummaryOf(currentOwner));
+            }
+            else
+            {
+                // Keep the displayed target instead of silently switching a refreshed account page
+                // to an unrelated customer. The failed re-read blocks another collection.
+                Customers.Add(previousOwner);
+                ownerLoadSucceeded = false;
+            }
+        }
+
         PaymentChoice.Load(_services.Sales.KnownOnlineTags());
-        _lastCustomerLoadSucceeded = true;
+        _lastCustomerLoadSucceeded = ownerLoadSucceeded;
         Selected = Customers.FirstOrDefault(row => row.Id == keep) ?? Customers.FirstOrDefault();
         OnPropertyChanged(nameof(ShowEmptyListDoor));
 
@@ -696,6 +720,49 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
                 : "No customer matches that search.", false);
         }
     }
+
+    private void OpenOwnerKhata()
+    {
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can open the owner's khata.", true);
+            return;
+        }
+        if (_collectInProgress || IsAdding || IsEditing)
+        {
+            SetStatus("Finish or cancel the current customer form or collection before opening the owner's khata.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+
+        var result = _services.Partners.EnsureOwnerCustomer(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The owner's khata could not be opened. Refresh and verify before retrying.", true);
+            return;
+        }
+
+        var summary = SummaryOf(result.Value);
+        var previous = Customers.FirstOrDefault(row => row.Id == summary.Id);
+        if (previous is not null) Customers.Remove(previous);
+        Customers.Add(summary);
+        Selected = summary;
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
+        SetStatus("Owner's khata is open in the regular customer ledger. Its mark does not apply VIP pricing.", false);
+    }
+
+    private static CustomerSummary SummaryOf(Customer customer) => new()
+    {
+        Id = customer.Id,
+        Name = customer.Name,
+        Phone = customer.Phone,
+        Category = "normal",
+        CreditLimitPaisa = customer.CreditLimitPaisa,
+        BalancePaisa = customer.BalancePaisa,
+        LoyaltyPoints = customer.LoyaltyPoints,
+        IsOwner = true
+    };
 
     /// <summary>Fills the page from the service - the numbers and the whole history.</summary>
     private void PrintWindows()
@@ -1332,7 +1399,11 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void SetAccessAllowed(bool allowed)
     {
         if (SetProperty(ref _accessAllowed, allowed, nameof(CanCollect)))
+        {
             OnPropertyChanged(nameof(IsNotAllowed));
+            OnPropertyChanged(nameof(CanOpenOwnerKhata));
+            OwnerKhataCommand.RaiseCanExecuteChanged();
+        }
     }
 
     private void ClearAccount()

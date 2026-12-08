@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Area11.Desktop.Views.PosView"
+<UserControl x:Class="Area11.Desktop.Views.PosView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="sales.pos"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -693,6 +693,9 @@
                     <Button Content="Parked carts" Command="{Binding ToggleParkedCartsCommand}" Style="{StaticResource CounterActionButton}" />
                     <Button Content="Reprint" Command="{Binding PrintLastCommand}" Style="{StaticResource CounterActionButton}" ToolTip="Print last bill again; never a new sale." />
                     <Button Content="More / split" Command="{Binding ToggleCheckoutDetailsCommand}" Style="{StaticResource CounterActionButton}" ToolTip="Extra Discount, doctor, points, split payment and extra answers. Closing this panel does not reset answers." />
+                    <Button Content="Owner khata" Command="{Binding OwnerKhataCommand}" Style="{StaticResource CounterActionButton}"
+                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}"
+                            ToolTip="Explicitly select or create the owner's separate customer account; it uses the ordinary khata, not VIP pricing." />
                     <Button Content="New customer" Command="{Binding BeginAddCustomerCommand}" Style="{StaticResource CounterActionButton}" Visibility="{Binding CanAddCustomer, Converter={StaticResource BoolToVis}}" />
                     <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource CounterActionButton}" />
                     <CheckBox Content="Print automatically" IsChecked="{Binding AutoPrint, Mode=TwoWay}"

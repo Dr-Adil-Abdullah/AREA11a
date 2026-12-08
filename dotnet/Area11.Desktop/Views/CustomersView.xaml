@@ -24,6 +24,10 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Content="Refresh" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
                         Command="{Binding RefreshCommand}" />
+                <Button Content="Owner khata" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                        Command="{Binding OwnerKhataCommand}"
+                        Visibility="{Binding CanOpenOwnerKhata, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Open or create the owner's separate customer account in the ordinary khata ledger." />
                 <Button x:Name="NewCustomerButton" Content="+  New customer" FontSize="15" FontWeight="SemiBold"
                         Padding="18,8" Margin="8,0,0,0"
                         Style="{StaticResource PrimaryButton}"
