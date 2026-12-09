@@ -9,6 +9,7 @@ on:
       - '.github/workflows/windows-validation.yml'
       - 'Area11.sln'
       - 'dotnet/**'
+      - 'tools/WindowsPrintSmoke/**'
       - 'tools/check_repo.py'
       - 'tools/build_rules_matrix.py'
   workflow_dispatch:

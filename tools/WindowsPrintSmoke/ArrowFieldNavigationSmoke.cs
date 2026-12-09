@@ -18,16 +18,13 @@ internal static class ArrowFieldNavigationSmoke
 
     private static bool Target(UIElement root, DependencyObject source, Key key, Control? expected)
     {
-        Console.WriteLine($"ARROW target request: {source.GetType().Name} + {key}; expected {expected?.GetType().Name ?? "none"}");
         var found = ArrowFieldNavigation.TryGetNextField(root, source, key, out var target);
-        Console.WriteLine($"ARROW target result: {found}; {target?.GetType().Name ?? "none"}");
         return found == (expected is not null) && ReferenceEquals(target, expected);
     }
 
     public static void Run()
     {
         _checks = 0;
-        Console.WriteLine("WPF ARROW NAVIGATION SMOKE: starting");
 
         var form = new StackPanel();
         ArrowFieldNavigation.SetIsActive(form, true);
@@ -48,8 +45,6 @@ internal static class ArrowFieldNavigationSmoke
         foreach (var child in new UIElement[]
                  { name, disabled, address, hidden, middle, expiry, save, finalField, results, history })
             form.Children.Add(child);
-        Console.WriteLine("WPF ARROW NAVIGATION SMOKE: text fields and native lists constructed");
-
         Check(Target(form, name, Key.Down, middle), "Down skips disabled, hidden and multiline fields");
         Check(Target(form, middle, Key.Down, expiry), "CheckBox is a navigable form field");
         Check(Target(form, expiry, Key.Down, finalField), "actions are skipped, never arrow destinations");
@@ -107,7 +102,6 @@ internal static class ArrowFieldNavigationSmoke
             pickerWindow.Show();
             pickerWindow.Dispatcher.Invoke(() => pickerWindow.UpdateLayout(), DispatcherPriority.ApplicationIdle);
             Check(Target(pickerForm, beforeChoice, Key.Down, choice), "closed ComboBox remains a field destination");
-            Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening ComboBox for native-key check");
             choice.IsDropDownOpen = true;
             pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             Check(!ArrowFieldNavigation.TryGetNextField(pickerForm, choice, Key.Down, out _), "open ComboBox keeps native arrows");
@@ -116,7 +110,6 @@ internal static class ArrowFieldNavigationSmoke
 
             Check(date.Focusable && !date.IsTabStop, "DatePicker is a focusable composite without an outer tab stop");
             Check(Target(dateForm, beforeDate, Key.Down, date), "DatePicker is a field destination");
-            Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening DatePicker for native-key check");
             date.IsDropDownOpen = true;
             pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             Check(!ArrowFieldNavigation.TryGetNextField(dateForm, date, Key.Down, out _), "open date picker keeps native arrows");
