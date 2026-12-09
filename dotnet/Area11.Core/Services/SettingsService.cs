@@ -1029,7 +1029,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             case "appearance.theme":
                 // Stored canonically: exactly one of the eight registry keys, no silent re-casing.
                 return AppThemes.IsKnownKey(TextValue(value))
-                    ? null : "Choose one of the available appearances (Sodalite, Marigold, Neem or Neel; Light or Dark).";
+                    ? null : "Choose one of the available appearances (Lagoon, Marigold, Neem or Neel; Light or Dark).";
 
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
@@ -1298,9 +1298,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Medium and large are deliberately bounded so product grids remain usable.
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
-        // The owner-chosen appearance. Sodalite Light is the current release default; older
-        // "dogwood-light/dark" and "poppy-light/dark" rows remain readable without a migration.
-        Text("appearance.theme", "sodalite-light");
+        // The owner-chosen appearance. Lagoon Light is the current release default; older
+        // Sodalite/Poppy/Dogwood keys remain readable without a migration or read-side rewrite.
+        Text("appearance.theme", "lagoon-light");
         // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
         // (the shipping default). The two top-search choices are owner-selected at runtime and are
         // read fresh every time the counter view loads, so a saved choice survives a restart.

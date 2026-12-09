@@ -1,12 +1,12 @@
 # حصہ ۶ — پوری ایپ تھیم (ابتدائی نفاذ v0.172.0 Poppy) — PT-132 / D-126
 
 **تاریخی نفاذ:** برانچ `arena/5ed934d6-area11a` · D-126 میں Poppy (`#8A3324`) ابتدائی default تھا۔
-**موجودہ release alignment (v0.175.1، ۳۰ نومبر ۲۰۲۶):** Sodalite Light (`#315D7F`) default اور visible wordmark `Area11 Sodalite` ہے؛ محفوظ پرانے `dogwood-light/dark` اور `poppy-light/dark` values اسی Light/Dark mode کے Sodalite keys کے طور پر پڑھے جاتے ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ یہ شناختی bump پہلے سے موجود arrow-navigation کام کے بعد ہے؛ Windows CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) (commit `1868048`) میں Release build 0 errors/46 warnings، 4729/4729 tests اور WPF page-renderer smoke پاس ہوئے؛ اصل PC پر عملی قبولیت ابھی باقی ہے۔
+**موجودہ release alignment (v0.175.2، ۳۰ نومبر ۲۰۲۶):** Lagoon Light (`#286E76`) default اور visible wordmark `Area11 Lagoon` ہے؛ محفوظ Sodalite/Dogwood/Poppy Light/Dark keys اپنے mode کے ساتھ in-memory Lagoon میں پڑھی جاتی ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ Theme registry میں ۴ palettes × Light/Dark (۸ انتخاب) برقرار ہیں۔ v0.175.2 UI/identity کی Windows CI ابھی pending ہے؛ static checks runtime proof نہیں، اصل PC پر عملی قبولیت بھی باقی ہے۔ گزشتہ v0.175.1 CI کا historical ثبوت ذیل میں برقرار ہے۔
 **اصل مالک اجازت:** «نیکسٹ» — حصہ ۶؛ چار palette/mode فیصلے D-126 میں درج:
 
-1. **رنگ:** چار palette — موجودہ release کا **Sodalite** (`#315D7F`; release/default v0.175.1)، **Marigold** (`#B45309`)، **Neem** (`#047857`)، **Neel** (`#1D4ED8`) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**؛ سابق Dogwood (`#6C3483`) اور Poppy (`#8A3324`) کی محفوظ keys نئے Sodalite کے اسی Light/Dark mode میں normalize ہوتی ہیں؛ dark rail مستقل dark۔
+1. **رنگ:** چار palette — موجودہ release کا **Lagoon** (`#286E76`; release/default v0.175.2)، **Marigold** (`#B45309`)، **Neem** (`#047857`)، **Neel** (`#1D4ED8`) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**؛ سابق Sodalite (`#315D7F`), Dogwood (`#6C3483`) اور Poppy (`#8A3324`) کی محفوظ keys نئے Lagoon کے اسی Light/Dark mode میں normalize ہوتی ہیں؛ dark rail مستقل dark۔
 2. **شکل:** مکمل **Dark mode** شامل (تمام صفحے، گرڈ، ڈائیلاگ، بٹن، منتخب قطار theme-aware) — رسید/پی ڈی ایف اب بھی white paper۔
-3. **محفوظ بحالی:** ترجیح کاروباری DB میں (`appearance.theme`)؛ **صرف مالک**؛ ری اسٹارٹ پر محفوظ انتخاب بحال؛ corrupt/گم row ⇒ ڈیفالٹ (Sodalite Light)، **row کبھی read پر rewrite نہیں ہوتی**۔
+3. **محفوظ بحالی:** ترجیح کاروباری DB میں (`appearance.theme`)؛ **صرف مالک**؛ ری اسٹارٹ پر محفوظ انتخاب بحال؛ corrupt/گم row ⇒ ڈیفالٹ (Lagoon Light)، **row کبھی read پر rewrite نہیں ہوتی**۔
 4. **Scope:** spec جیسا + مکمل گرڈ/ہیڈر/منتخب قطار/field/hover/scrim/ghost کی ہارڈ کوڈڈ hexes نئے theme tokens میں بدلیاں — WCAG AA (≥4.5) har pair پر test-pinned۔
 
 ---
@@ -14,13 +14,13 @@
 ## کیا بنایا گیا؟
 
 ### ۱) نیا Core projection — `AppTheme.cs`
-- ۸ variants کا registry (`AppThemes.All`)، canonical keys (`sodalite-light` … `neel-dark`)، `IsKnownKey`، `Normalize` (trim + JSON quotes ہٹا کر lowercase؛ junk ⇒ DefaultKey + warning; row کبھی rewrite نہیں)، `ContrastRatio` (public، tests کی پین)۔
+- ۸ variants کا registry (`AppThemes.All`)، canonical keys (`lagoon-light` … `neel-dark`)، `IsKnownKey`، `Normalize` (trim + JSON quotes ہٹا کر lowercase؛ junk ⇒ DefaultKey + warning; row کبھی rewrite نہیں)، `ContrastRatio` (public، tests کی پین)۔
 - Light اور Dark دونوں شکلوں کے مکمل token tables (canvas/surface/sidebar/text/muted/line/brand ×3/field/grid/semantic ×3 جوڑوں ×2 + GhostHover/Scrim/SelectedRow)۔
 - نیا Constant `AppThemes.ThemeKey = "appearance.theme"`۔
 
 ### ۲) Theme.xaml — tokens + implicit styles
 - نئے brushes: `GridHeaderBrush`, `GridHeaderTextBrush`, `GridHoverBrush`, `FieldBrush`, `GhostHoverBrush`, `ScrimBrush`, `SelectedRowBrush`, `SelectedRowTextBrush`۔
-- موجودہ release palette Sodalite Light (`#315D7F`) ہے؛ `Theme.xaml`, `BuildInfo` اور `VERSIONS.md` checker کے ذریعے aligned رہتے ہیں۔
+- موجودہ release palette Lagoon Light (`#286E76`) ہے؛ `Theme.xaml`, `BuildInfo` اور `VERSIONS.md` checker کے ذریعے aligned رہتے ہیں۔
 - `MutedBrush` #6B7280 → **#5F6873** (contrast 4.42 → 5.17 on canvas)؛ `DangerBrush` #DC2626 → **#B91C1C** (4.41 → 5.91 on soft)۔
 - نئی implicit styles: `DataGridColumnHeader` (header رنگ/حد)، `DataGridRow` (hover + selected)، `DataGridCell` (selected foreground)، `ListBoxItem` (hover + selected) — تمام ہارڈ کوڈڈ hexes ختم۔
 - **BrandDark بمقابلہ BrandEmphasis الگ:** hover کے پر white AA (deep shade, دونوں modes)، soft پر emphasis کے لیے Light میں گہرا / Dark میں ہلکا shade — دونوں chips کی AA برقرار؛ light mode میں دونوں ایک ہی رنگ (pixel-identical)۔
@@ -32,7 +32,7 @@
 - `ApplySaved`: row corrupt/گم ⇒ `Normalize` warning + Default؛ read exception ⇒ log + Default؛ **read کبھی row نہیں لکھتا**۔
 
 ### ۴) Settings (مالک-صرف، audited)
-- نئی key `appearance.theme` (v0.175.1 default `sodalite-light`; سابقہ `dogwood-light/dark` اور `poppy-light/dark` values صرف پڑھتے وقت Sodalite سے map ہوتے ہیں؛ ابتدائی D-126 نفاذ میں `marigold-light`) — `Defaults` میں، **RequiresOwner** میں، **SetMany** کا owner-only gate، **Guard** میں canonical-8-keys validation، **SetUiOnly سے منع** (audited path only) — بالکل iconFileName/billBasis والے pattern پر۔
+- نئی key `appearance.theme` (v0.175.2 default `lagoon-light`; سابقہ `sodalite`, `dogwood` اور `poppy` Light/Dark keys صرف پڑھتے وقت Lagoon سے map ہوتے ہیں؛ ابتدائی D-126 نفاذ میں `marigold-light`) — `Defaults` میں، **RequiresOwner** میں، **SetMany** کا owner-only gate، **Guard** میں canonical-8-keys validation، **SetUiOnly سے منع** (audited path only) — بالکل iconFileName/billBasis والے pattern پر۔
 - Settings screen: **App name & icon** tab میں نیا **Appearance** گروپ — ListBox (8 rows، swatches + نام)، live preview، owner-not-owner ⇒ disabled + guard in setter، «Save» پر atomic main settings کے ساتھ persist (manager کی save values کو چھیڑے بغیر)، AppearanceSummary line («Saved: …»)؛ **Settings کے کھلنے پر محفوظ theme دوبارہ لاگو** (unsaved preview کبھی survive نہیں کرتا)۔
 - XAML constraint برقرار: ۸ top-level tabs (anchor/clamp/inventory contracts) — کوئی نیا TabItem نہیں؛ bindings `check_repo` سبز (row type = class)۔
 
@@ -42,17 +42,17 @@
 ### ۶) نیا Core projection کے ۱۳ public cases (`AppThemeTests.cs`)
 (`BrandEmphasis` chips اور status lines کا foreground ہے — owner-visible text کبھی button-hover shade پر نہیں لیٹا۔)
 
-ابتدائی D-126 tests میں registry کے ۸ unique canonical choices، default marigold-light، Normalize (missing/junk/quotes/case)، **WCAG AA (≥4.5)** ہر annotated pair×8 variants، owner save/reload اور non-owner refusal شامل تھے (**اس نفاذ کا تاریخی کل 4381**؛ موجودہ repository suite کی گنتی الگ ہے)۔ v0.175.1 tests Sodalite default/color/wordmark اور legacy Poppy + Dogwood mapping کو pin کرتے ہیں۔
+ابتدائی D-126 tests میں registry کے ۸ unique canonical choices، default marigold-light، Normalize (missing/junk/quotes/case)، **WCAG AA (≥4.5)** ہر annotated pair×8 variants، owner save/reload اور non-owner refusal شامل تھے (**اس نفاذ کا تاریخی کل 4381**؛ موجودہ repository suite کی گنتی الگ ہے)۔ v0.175.2 tests Lagoon default/color/wordmark اور legacy Sodalite + Dogwood + Poppy mapping کو pin کرتے ہیں۔
 
 ---
 
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
-- **v0.175.1 Windows CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) — کامیاب** (commit `1868048`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke)؛ اس میں Sodalite palette کے WCAG AA اور legacy-key mapping tests بھی شامل ہیں۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
+- **v0.175.2 Lagoon CI: ابھی pending**؛ v0.175.1 historical CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) — کامیاب (commit `1868048`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke)؛ اس میں Sodalite palette کے WCAG AA اور legacy-key mapping tests شامل تھے۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - مقامی **Linux sandbox** میں `dotnet` CLI نہیں؛ نئی شناخت کا compile/build/test اور WPF smoke Windows CI 48365203825 میں پاس ہوا۔ حقیقی PC کی مکمل appearance/physical acceptance الگ باقی ہے۔
-- **Physical acceptance آپ کے PC پر ابھی باقی:** v0.175.1 کے Sodalite Light default سمیت تمام ۸ swatches، live flip، restart restore، dark mode کے صفحے/گرڈ/ڈائیلاگ، receipt white paper، Settings refresh اور corrupt-row fallback پر اصل Windows app چلا کر دیکھیں؛ static checks اسے ثابت نہیں کرتے۔
+- **Physical acceptance آپ کے PC پر ابھی باقی:** v0.175.2 کے Lagoon Light default سمیت تمام ۸ swatches، live flip، restart restore، dark mode کے صفحے/گرڈ/ڈائیلاگ، receipt white paper، Settings refresh اور corrupt-row fallback پر اصل Windows app چلا کر دیکھیں؛ static checks اسے ثابت نہیں کرتے۔
 
 **مالی فارمولے/quote/posting/D-93/تاریخی بل/ڈرافٹس — سب اصل۔** Installer Phase 6 غیر مجاز۔ حصہ ۷ (کاؤنٹر/پروفائل/سپلائر چھانٹی/تاریخ) کا نیا «کاروباری تاریخ کا محفوظ منظور شدہ مستقل رویہ» اپنا الگ مالک فیصلہ مانگتا ہے — **پوچھے بغیر شروع نہیں ہوگا۔**
 
@@ -60,5 +60,5 @@
 
 - Dark rail (sidebar) ہمیشہ dark رہتا ہے — دونوں modes میں مستقل (design فیصلہ، "پہلے کا theme" انجن مستقل)۔
 - ComboBox کے dropdown popup کا background OS پیش کرتا ہے (WPF limitation، pure dark نہیں ہوگا) — اگلا revision میں ضرور دیکھیں؛ contrast مشف ہے کیونکہ item text FieldBrush پر ہے۔
-- ہر نئی feature/test release → version، code name، visible wordmark، brand colour اور icon ساتھ بدلیں؛ موجودہ v0.175.1 appearance default Sodalite Light ہے۔ D-126 کا Poppy اور v0.175.0 کا Dogwood دونوں تاریخی defaults ہیں، موجودہ release کی ترتیب نہیں۔
+- ہر نئی feature/test release → version، code name، visible wordmark، brand colour اور icon ساتھ بدلیں؛ موجودہ v0.175.2 appearance default Lagoon Light ہے۔ Poppy، Dogwood اور Sodalite تاریخی defaults ہیں، موجودہ release کی ترتیب نہیں۔
 - ۰٫۱۶۳٫۰ کا پرانے release note میں DB fallback (v0.163.0 کا قدیمی claim) دیکھ کر دھیان رکھیں — AppThemes.Normalize warnings صرف logs میں، UI میں نہیں۔

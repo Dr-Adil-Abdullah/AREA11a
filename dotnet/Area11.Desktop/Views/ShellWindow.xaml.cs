@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -419,15 +419,19 @@ public partial class ShellWindow : Window
 
     private TabControl? _headerTabs;
 
-    public ObservableCollection<HeaderSectionItem> HeaderSections { get; } = new();
+    public ObservableCollection<HeaderSectionItem> HeaderSectionsTopRow { get; } = new();
+    public ObservableCollection<HeaderSectionItem> HeaderSectionsSecondRow { get; } = new();
 
     internal void ShowHeaderSections(TabControl tabs)
     {
         _headerTabs = tabs;
-        HeaderSections.Clear();
+        HeaderSectionsTopRow.Clear();
+        HeaderSectionsSecondRow.Clear();
         foreach (var item in tabs.Items)
         {
-            if (item is TabItem tab) HeaderSections.Add(new HeaderSectionItem(tab));
+            if (item is not TabItem tab) continue;
+            var section = new HeaderSectionItem(tab);
+            (HeaderSectionTabs.GetHeaderRow(tab) == 1 ? HeaderSectionsSecondRow : HeaderSectionsTopRow).Add(section);
         }
     }
 
@@ -436,7 +440,8 @@ public partial class ShellWindow : Window
         // An old page can unload after the next page loaded; never clear the new page's controls.
         if (!ReferenceEquals(_headerTabs, tabs)) return;
         _headerTabs = null;
-        HeaderSections.Clear();
+        HeaderSectionsTopRow.Clear();
+        HeaderSectionsSecondRow.Clear();
     }
 
     private void OnHeaderSectionClick(object sender, RoutedEventArgs e)

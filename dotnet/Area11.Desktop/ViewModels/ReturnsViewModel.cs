@@ -54,6 +54,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private bool _postingAllowed = true;
     private bool _checkingPostingAccess;
     private bool _lastQuarantineLoadSucceeded;
+    private int _selectedTab;
 
     public ReturnsViewModel(AppServices services, User user)
     {
@@ -97,6 +98,13 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     public RelayCommand RefreshQuarantineCommand { get; }
 
     public RelayCommand ClearCommand { get; }
+
+    /// <summary>Returns opens on "Take a return"; Quarantine remains selectable in the shell header.</summary>
+    public int SelectedTab
+    {
+        get => _selectedTab;
+        set => SetProperty(ref _selectedTab, value is 0 or 1 ? value : 0);
+    }
 
     public string BillCode
     {

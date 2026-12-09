@@ -53,7 +53,7 @@ ITEM_PROPERTIES = {
     "BatchNo", "ExpiryDate", "ExpiryLabel", "ValueLabel", "QtyLabel", "SignedQtyLabel",
     "ReasonLabel", "ProductName", "DateLabel", "UserName",
     "BookLabel", "CountedLabel", "DiffLabel", "WhereLabel", "CountedByLabel",
-    "ShortLabel", "ExtraLabel", "ProgressLabel", "StatusLabel", "SessionCaption",
+    "ShortLabel", "ExtraLabel", "ProgressLabel", "StatusLabel", "SessionCaption", "LastBillLabel",
 }
 
 VIEW_MODEL_OF = {
@@ -93,6 +93,7 @@ VIEW_MODEL_OF = {
     "BarcodeWindow.xaml": "BarcodeListViewModel",
     "CatalogWindow.xaml": "CatalogWindowViewModel",
     "DoctorsView.xaml": "DoctorsViewModel",
+    "CustomerLifetimeProfitView.xaml": "DoctorsViewModel",
     "PersonCardView.xaml": None,
     "LanView.xaml": "LanViewModel",
     "TaxView.xaml": "TaxViewModel",
@@ -1359,13 +1360,25 @@ def check_app_labels() -> None:
     if unknown_headers:
         fail("navigation groups have no application-label definition: " + ", ".join(unknown_headers))
 
-    # Partners is deliberately a three-tab container: it has a menu title but no PageTitle of its
-    # own. Do not add a duplicate heading merely to make this set uniform.
+    # Partners is deliberately a titleless five-section container: its release/group name is in the
+    # shell and section buttons live in two header rows. Do not add a duplicate heading here.
     # Owner removed Counter's duplicate in-page heading in v0.76.0; its selected shell label stays.
     titleless = {"partners", "counter"}
     partners_text = partners_view.read_text(encoding="utf-8-sig")
     if "PageTitle" in partners_text or "<views:CustomersView" not in partners_text:
         fail("PartnersView is no longer the known titleless tab container; update the label route check")
+    people_tabs = ET.parse(partners_view).getroot().findall(
+        './{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabControl/'
+        '{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabItem')
+    people_headers = [tab.attrib.get("Header", "") for tab in people_tabs]
+    expected_people_headers = ["Customers", "Udhaar recovery", "Suppliers",
+                               "Doctors & Prescriptions", "Customer lifetime profit"]
+    if people_headers != expected_people_headers:
+        fail("PartnersView must expose the five requested People sections in the approved order")
+    header_row_key = "{clr-namespace:Area11.Desktop.Views}HeaderSectionTabs.HeaderRow"
+    people_rows = [int(tab.attrib.get(header_row_key, "0")) for tab in people_tabs]
+    if people_rows != [0, 0, 0, 1, 1]:
+        fail("PartnersView must put Customers/Udhaar/Suppliers first and Doctors/Profit on the second header row")
 
     expected_live = set(catalog) - header_keys - titleless
     if headings != expected_live:
@@ -1867,7 +1880,10 @@ def check_bindings() -> None:
         # These bindings deliberately target ShellWindow and its HeaderSectionItem wrappers,
         # not the ShellViewModel. Their exact implementation is guarded by check_phase_one_shell.
         if view_name == "ShellWindow.xaml":
-            legal |= {"HeaderSections", "Tab"}
+            legal |= {"HeaderSectionsTopRow", "HeaderSectionsSecondRow", "Tab"}
+        elif view_name == "DoctorsView.xaml":
+            # One RelativeSource binding intentionally targets DoctorsView.Embedded, not its VM.
+            legal.add("Embedded")
 
         for _, collection in _bindings_in(text):
             if not re.fullmatch(r"[A-Za-z_]\w*", collection):
@@ -4986,12 +5002,29 @@ def check_phase_one_shell() -> None:
                        "item.Tab.IsEnabled", "_headerTabs.Items.Contains(item.Tab)"):
             if needle not in code_text:
                 fail(f"Header section-tab selection guard missing {needle}")
-    for name in ("PartnersView.xaml", "ReturnsView.xaml", "DoctorsView.xaml", "ImportExportView.xaml"):
+    for name in ("PartnersView.xaml", "ReturnsView.xaml", "ImportExportView.xaml"):
         page = (DOTNET / "Area11.Desktop/Views" / name).read_text(encoding="utf-8-sig")
         if 'HeaderSectionTabs.InHeader="True"' not in page or 'ContentSource="SelectedContent"' not in page:
             fail(f"{name} must host its existing tab contents with shell header controls")
-    for needle in ("HeaderSections, ElementName=ShellRoot", "Tab.Visibility", "Tab.IsEnabled",
-                   "Tab.IsSelected", "OnHeaderSectionClick"):
+    doctors_view = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml").read_text(encoding="utf-8-sig")
+    doctors_code = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml.cs").read_text(encoding="utf-8-sig")
+    profit_view_code = (DOTNET / "Area11.Desktop/Views/CustomerLifetimeProfitView.xaml.cs").read_text(encoding="utf-8-sig")
+    if 'public partial class CustomerLifetimeProfitView : UserControl' not in profit_view_code or 'InitializeComponent();' not in profit_view_code:
+        fail("CustomerLifetimeProfitView must load its XAML before the shell hosts it")
+    if ('ContentSource="SelectedContent"' not in doctors_view
+            or 'HeaderSectionTabs.SetInHeader(DoctorTabs, !Embedded)' not in doctors_code
+            or 'DependencyProperty.Register(' not in doctors_code or 'nameof(Embedded)' not in doctors_code):
+        fail("DoctorsView must register its tab strip only when standalone, not inside the five-section People hub")
+    if 'Command="{Binding RefreshCommand}"' not in doctors_view or 'PageHeader.Visibility = Visibility.Visible;' not in doctors_code:
+        fail("Embedding DoctorsView must retain its page refresh action")
+    if 'Visibility="{Binding CanSeeDoctors, Converter={StaticResource BoolToVis}}"' not in doctors_view:
+        fail("DoctorsView must hide the doctor list when its independent Customers permission is absent")
+    if ('Binding CanSeeProfit, Converter={StaticResource BoolToVis}' not in doctors_view
+            or 'Binding Embedded, RelativeSource={RelativeSource AncestorType={x:Type views:DoctorsView}}' not in doctors_view
+            or '<Setter Property="Visibility" Value="Collapsed" />' not in doctors_view):
+        fail("The standalone lifetime-profit tab must retain its independent Profit gate and hide only when embedded")
+    for needle in ("HeaderSectionsTopRow, ElementName=ShellRoot", "HeaderSectionsSecondRow, ElementName=ShellRoot",
+                   "Tab.Visibility", "Tab.IsEnabled", "Tab.IsSelected", "OnHeaderSectionClick"):
         if needle not in window:
             fail(f"Shell header section binding missing {needle}")
 
@@ -8648,8 +8681,11 @@ def check_parent_roster_boundaries():
     parent = (DOTNET / 'Area11.Desktop/ViewModels/PartnersViewModel.cs').read_text()
     need(parent, ['public void RefreshAccess()', '_services.PartnerAccess.Read(_user)', 'result.Value : new PartnerAccess()',
                   'if (!next.Customers', 'if (!next.Suppliers', '_customers = null;', '_recovery = null;', '_suppliers = null;',
-                  'Unwatch(_customers);', 'Unwatch(_recovery);', 'Unwatch(_suppliers);', '_access.SelectTab(value)',
-                  '0 when HasCustomers', '1 when HasRecovery', '2 when HasSuppliers', 'if (_customers is null)', 'if (_recovery is null)', 'if (next.Suppliers && _suppliers is null)'], 'Parent detach/retain/fallback')
+                  'Unwatch(_customers);', 'Unwatch(_recovery);', 'Unwatch(_suppliers);', 'private int SelectAllowedTab(int requested)',
+                  '0 => HasCustomers', '1 => HasRecovery', '2 => HasSuppliers', '3 => HasDoctorsAndReps', '4 => HasCustomerProfit',
+                  'if (_customers is null)', 'if (_recovery is null)', 'if (next.Suppliers && _suppliers is null)',
+                  '_doctors = new DoctorsViewModel(_services, _user)', 'OnPropertyChanged(nameof(HasDoctorsAndReps))',
+                  'OnPropertyChanged(nameof(HasCustomerProfit))'], 'Five-section parent detach/retain/fallback')
     settings = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
     need(settings, ['public void RefreshStaffAccess()', '_services.Auth.CheckStaffAccess(_user)', '_services.Auth.ListUsers(_user)',
                     'public bool CanManageStaff => _staffAccessAllowed;', 'public bool CanManageFinancialVisibility => _staffAccessAllowed;',
@@ -9259,7 +9295,14 @@ def check_counter_current_access():
     view = (DOTNET / 'Area11.Desktop/Views/ReturnsView.xaml.cs').read_text()
     for token in ('TimeSpan.FromSeconds(3)', '_accessTimer.Start();', 'Unloaded += (_, _) => _accessTimer.Stop();', 'model.RefreshPostingAccess();'):
         if token not in view: FAILURES.append('Return access timer lifecycle missing '+token)
-    if 'IsEnabled="{Binding CanWork}"' not in (DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text(): FAILURES.append('Denied Return editing must disable')
+    returns_view = (DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text()
+    if 'IsEnabled="{Binding CanWork}"' not in returns_view: FAILURES.append('Denied Return editing must disable')
+    if 'SelectedIndex="{Binding SelectedTab, Mode=TwoWay}"' not in returns_view or 'private int _selectedTab;' not in vm:
+        FAILURES.append('Returns must explicitly open on its first tab and keep Quarantine selectable')
+    returns_tabs = ET.parse(DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').getroot().findall(
+        './/{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabItem')
+    if [tab.attrib.get('Header') for tab in returns_tabs] != ['Take a return', 'Quarantine']:
+        FAILURES.append('Returns must keep Take a return first and retain the Quarantine tab')
     pos = (DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
     for token in ('_services.Sales.CounterWarnings(input, _user)', '_services.Sales.CheckPostingAccess(_user)',
                   'CashPartText = CreditPartText = "—";'):

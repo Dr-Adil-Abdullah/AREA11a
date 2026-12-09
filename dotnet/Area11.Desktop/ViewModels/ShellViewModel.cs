@@ -377,7 +377,12 @@ public sealed class ShellViewModel : ObservableObject
         !IsShowingAlerts && CurrentViewModel is ProductsViewModel
         && string.Equals(_selectedNav?.LabelKey, "products", StringComparison.Ordinal);
 
+    public bool IsShowingPeopleHub =>
+        !IsShowingAlerts && string.Equals(_selectedNav?.LabelKey, "partners", StringComparison.Ordinal);
+
     public bool HasSubNavigation => SubNavItems.Count > 0 && !IsShowingAlerts;
+
+    public bool ShowSubNavigation => HasSubNavigation && !IsShowingPeopleHub;
 
     public bool HasContextNavigation => HasSubNavigation || IsShowingSettings;
 
@@ -690,24 +695,23 @@ public sealed class ShellViewModel : ObservableObject
             }
         }
 
-        // ---- PEOPLE: one entry, three tabs - the owner's grouping (D-50) ----
+        // ---- PEOPLE: one page, five permission-filtered sections (D-50, expanded v0.175.2) ----
         if (canCustomers || canSuppliers || canProducts)
         {
             AddGroup("people");
 
             if (canCustomers || canSuppliers)
             {
-                // The tabs each person may open are decided by PartnersViewModel from the same two
-                // permissions, so the menu and the page can never disagree.
-                AddPage("people", "partners", "Khata, udhaar recovery, payables",
+                // Customers, recovery, suppliers, doctors/prescriptions and lifetime profit share
+                // one destination. Each child view still checks its own live permission in Core.
+                AddPage("people", "partners", "Customers, recovery, suppliers, doctors and lifetime profit",
                     () => new PartnersViewModel(_services, _user, RefreshAlerts));
             }
-
-            // Reps need the products permission, the doctors need customers; each block of the page
-            // hides itself when its own permission is missing (F-44).
-            if (canProducts || canCustomers)
+            else if (canProducts)
             {
-                AddPage("people", "doctors", "Prescriptions, reps and lifetime profit",
+                // A products-only login still needs the existing medical-rep page; it has no
+                // Customers/Suppliers tabs to combine, so keep its standalone route.
+                AddPage("people", "doctors", "Medical reps",
                     () => new DoctorsViewModel(_services, _user));
             }
         }
@@ -1032,7 +1036,9 @@ public sealed class ShellViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsShowingSettings));
         OnPropertyChanged(nameof(IsShowingProducts));
+        OnPropertyChanged(nameof(IsShowingPeopleHub));
         OnPropertyChanged(nameof(HasSubNavigation));
+        OnPropertyChanged(nameof(ShowSubNavigation));
         OnPropertyChanged(nameof(HasContextNavigation));
     }
 

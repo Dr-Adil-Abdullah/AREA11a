@@ -253,7 +253,7 @@
 
                 <StackPanel Grid.Column="0">
                     <ItemsControl ItemsSource="{Binding SubNavItems}"
-                                  Visibility="{Binding HasSubNavigation, Converter={StaticResource BoolToVis}}">
+                                  Visibility="{Binding ShowSubNavigation, Converter={StaticResource BoolToVis}}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel Orientation="Horizontal" />
@@ -270,8 +270,34 @@
                     </ItemsControl>
 
                     <!-- Existing page tabs remain in their own TabControl; only these header
-                         buttons select them. Their visibility/enabled state follows the real tab. -->
-                    <ItemsControl ItemsSource="{Binding HeaderSections, ElementName=ShellRoot}" Margin="0,3,0,0">
+                         buttons select them. People uses both rows (three everyday sections, then
+                         doctors and lifetime profit); all other pages default to the first row. -->
+                    <ItemsControl ItemsSource="{Binding HeaderSectionsTopRow, ElementName=ShellRoot}" Margin="0,3,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button views:GuideContext.Topic="{Binding Tab.(views:GuideContext.Topic)}" Content="{Binding Tab.Header}" Visibility="{Binding Tab.Visibility}"
+                                        IsEnabled="{Binding Tab.IsEnabled}" Click="OnHeaderSectionClick">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource HeaderNavButton}">
+                                            <Setter Property="Padding" Value="10,6" />
+                                            <Setter Property="MinHeight" Value="32" />
+                                            <Setter Property="FontSize" Value="11.5" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Tab.IsSelected}" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource BrandBrush}" />
+                                                    <Setter Property="Foreground" Value="White" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding HeaderSectionsSecondRow, ElementName=ShellRoot}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>

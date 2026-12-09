@@ -612,7 +612,7 @@ and the quiet UI-only writer refuses labels. A damaged blank stored value falls 
 Stable `LabelKey` values, not editable titles, drive navigation, permissions, Shift/Settings
 shortcuts and page resolution. Saving applies WPF dynamic resources and refreshes existing NavItems,
 so the menu, all 26 real page headings, the Dashboard tooltip, the Cloud sync Settings tab
-and the Own fields record-panel heading use the saved words without a shell rebuild. Partners remains a titleless three-tab container by design. The two-click reset
+and the Own fields record-panel heading use the saved words without a shell rebuild. Partners remains a titleless five-section container by design: three sections on the first header row and Doctors/Profit on the second. The two-click reset
 restores only these 32 labels. Receipts, arbitrary sentences, historical audit text and document
 numbers are not rewrite targets.
 

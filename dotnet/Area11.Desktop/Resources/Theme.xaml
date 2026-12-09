@@ -8,15 +8,15 @@
 
     <!-- ============ Palette (release colour fixed by BuildInfo; owner can re-tint at runtime) ============ -->
     <!-- Brand colour = THE COLOUR OF THIS VERSION (see Area11.Core/Utils/BuildInfo.cs and
-         docs/VERSIONS.md). This release ships Sodalite Light; since v0.172.0 the owner may re-tint
+         docs/VERSIONS.md). This release ships Lagoon Light; since v0.172.0 the owner may re-tint
          the app in Settings → Appearance (four palettes × Light/Dark, owner-only, saved as
          appearance.theme; see AppTheme.cs). The brushes are mutated in place, so every open window
          follows instantly. White text sits on these brushes - keep every shade at 4.5:1 or better
          (tests pin this). -->
-    <SolidColorBrush x:Key="BrandBrush" Color="#315D7F" />
-    <SolidColorBrush x:Key="BrandDarkBrush" Color="#254860" />
-    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#254860" />
-    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E6EFF6" />
+    <SolidColorBrush x:Key="BrandBrush" Color="#286E76" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="#20575C" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#20575C" />
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E7F3F2" />
     <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SidebarBrush" Color="#0F172A" />
@@ -37,8 +37,8 @@
     <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="GhostHoverBrush" Color="#F8FAFC" />
     <SolidColorBrush x:Key="ScrimBrush" Color="#B3FFFFFF" />
-    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E6EFF6" />
-    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#254860" />
+    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E7F3F2" />
+    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#20575C" />
 
     <!-- ============ Application section labels (E-12/S-05) ============ -->
     <!-- LabelResources replaces these strings from the validated settings catalog. DynamicResource
