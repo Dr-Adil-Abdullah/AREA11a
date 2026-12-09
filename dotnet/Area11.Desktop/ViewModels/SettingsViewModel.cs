@@ -266,7 +266,7 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public string AppearanceSummary =>
-        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Dogwood — Light");
+        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Sodalite — Light");
 
     public bool CanChangePosSearchLayout => _user?.IsOwner == true;
 
@@ -1000,7 +1000,7 @@ public sealed class SettingsViewModel : ObservableObject
         _savedAppearanceKey = themeVariant.Key;
         _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
         // Re-applying the saved theme is deliberate: a preview on this screen must never survive a
-        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Dogwood Light.
+        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Sodalite Light.
         AppThemePainter.Apply(themeVariant, _services.Log);
         OnPropertyChanged(nameof(SelectedAppearanceChoice));
         OnPropertyChanged(nameof(AppearanceSummary));

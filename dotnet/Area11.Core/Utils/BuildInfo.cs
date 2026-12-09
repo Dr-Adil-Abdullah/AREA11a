@@ -17,19 +17,19 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the sign-in label, window title, and build reports.</summary>
-    public const string Version = "0.175.0";
+    public const string Version = "0.175.1";
 
     /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
-    public const string CodeName = "Dogwood";
+    public const string CodeName = "Sodalite";
 
     /// <summary>The exact brand colour of this release (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#6C3483";
+    public const string BrandHex = "#315D7F";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#4C225E";
+    public const string BrandDarkHex = "#254860";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F3EBF6";
+    public const string BrandSoftHex = "#E6EFF6";
 
     public const string ReleasedOn = "2026-11-30";
 
@@ -37,7 +37,7 @@ public static class BuildInfo
     public static string Label => $"v{Version} · {CodeName}";
 
     /// <summary>The visible release-specific product wordmark; distinct from the shop's editable alias.</summary>
-    public const string WindowTitle = "Area11 Dogwood";
+    public const string WindowTitle = "Area11 Sodalite";
 
     /// <summary>Accessible name for the wordmark button that routes to the dashboard.</summary>
     public static string DashboardAutomationName => WindowTitle + " - Dashboard";

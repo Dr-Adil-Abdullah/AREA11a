@@ -1,6 +1,10 @@
-# موجودہ حالت اور اصل ثبوت — ۰٫۱۷۵٫۰ Dogwood
+# موجودہ حالت اور اصل ثبوت — ۰٫۱۷۵٫۱ Sodalite
 
-## تازہ ریلیز شناخت — v0.175.0 Dogwood (۳۰ نومبر ۲۰۲۶)
+## موجودہ identity correction — v0.175.1 Sodalite (۳۰ نومبر ۲۰۲۶)
+
+Arrow-navigation implementation پہلے v0.175.0 Dogwood شناخت کے تحت آگے گئی تھی؛ اس follow-up میں وہ کمی درست کی گئی ہے۔ اب `BuildInfo`، assembly/product metadata، `Theme.xaml`، Sodalite Light/Dark default palette، icon، launcher/test/report banners اور `docs/VERSIONS.md` ایک ہی v0.175.1 identity پر ہیں۔ محفوظ پرانے Dogwood اور Poppy appearance keys اسی Light/Dark mode میں Sodalite پر map ہوتے ہیں، read-side database rewrite نہیں؛ موجودہ owner-customized `brand.appName` کو نہیں چھیڑا گیا۔ گزشتہ arrow-navigation CI [48360512014](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48360512014) (`6169685`) نے **4729/4729** tests اور WPF smoke پاس کیے، مگر وہ bump سے پہلے v0.175.0 تھا، اس لیے اسے نئی identity کی validation نہیں گنا گیا؛ v0.175.1 Windows CI ابھی pending ہے۔ مالک کے اصل PC پر چھوٹی screen walkthrough بھی باقی ہے۔
+
+## تاریخی اشاعت/جانچ — v0.175.0 Dogwood (۳۰ نومبر ۲۰۲۶)
 
 `BuildInfo`، اسمبلی metadata، script banners، Dogwood Light default، shell wordmark `Area11 Dogwood`، login build label اور icon اسی شناخت پر ہیں؛ محفوظ Poppy theme keys mode برقرار رکھتے ہوئے Dogwood پر normalize ہوتے ہیں۔ نیا shop name `Area11 Dogwood` سے seed ہوتا ہے، موجودہ owner-customized `brand.appName` نہیں بدلا جاتا۔ `python tools/check_repo.py` نے **175/175 static checks** اور **4695 test cases کی static گنتی** پاس کی؛ C# grammar نے 593 فائلیں error node کے بغیر parse کیں اور 6,245 calls / 13,825 member references resolve کیے۔ مقامی workspace میں `dotnet` CLI دستیاب نہیں، مگر Windows CI [47982499555](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/47982499555) (code commit `6292e17`) کامیاب ہوا: Release build **0 errors / 38 warnings**؛ synthetic suite **4695/4695، صفر ناکام/چھوڑے گئے** (3m22s)؛ WPF page-renderer smoke پاس۔ پوائنٹ ۱۲ کے چھ Core cases اسی suite میں چلے؛ POS recovery کا اضافی source guard static ہے۔ یہ نتیجہ owner-PC/manual POS workflow، مکمل WPF interaction یا live-shop acceptance نہیں؛ وہ ابھی کھلی ہے۔
 

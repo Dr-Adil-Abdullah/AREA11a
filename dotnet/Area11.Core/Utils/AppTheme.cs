@@ -5,9 +5,9 @@ namespace Area11.Core.Utils;
 /// <summary>
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
-/// Four palettes × two modes (light / dark) = eight choices. Dogwood is this release's default;
-/// Marigold, Neem and Neel remain available. The retired Poppy keys are read as Dogwood equivalents
-/// so existing settings keep their light/dark mode without a database rewrite. Receipt / PDF output,
+/// Four palettes × two modes (light / dark) = eight choices. Sodalite is this release's default;
+/// Marigold, Neem and Neel remain available. Previous Poppy and Dogwood keys resolve to Sodalite
+/// in the same mode without a database rewrite. Receipt / PDF output,
 /// the guide's own theme and the fixed dark sidebar are deliberately out of scope.
 ///
 /// The registry carries the hex colours as plain text so this file stays framework-free (Core has
@@ -32,8 +32,8 @@ public static class AppThemes
     /// <summary>The settings key that stores the choice. Owner-only, audited (the Settings path).</summary>
     public const string ThemeKey = "appearance.theme";
 
-    /// <summary>The shipped default: this release's Dogwood palette in Light mode.</summary>
-    public const string DefaultKey = "dogwood-light";
+    /// <summary>The shipped default: this release's Sodalite palette in Light mode.</summary>
+    public const string DefaultKey = "sodalite-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent) => new(
@@ -63,8 +63,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent Dogwood = new(
-        "dogwood", "Dogwood", "#6C3483", "#4C225E", "#F3EBF6", "#DDBCEB", "#2B1830");
+    private static readonly AppThemeAccent Sodalite = new(
+        "sodalite", "Sodalite", "#315D7F", "#254860", "#E6EFF6", "#9FC4E1", "#1D2E3A");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -72,8 +72,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("dogwood-light", "dogwood", "Dogwood — Light", "Light", Light(Dogwood)),
-        new("dogwood-dark", "dogwood", "Dogwood — Dark", "Dark", Dark(Dogwood)),
+        new("sodalite-light", "sodalite", "Sodalite — Light", "Light", Light(Sodalite)),
+        new("sodalite-dark", "sodalite", "Sodalite — Dark", "Dark", Dark(Sodalite)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -107,10 +107,10 @@ public static class AppThemes
         }
 
         var normalised = value.ToLowerInvariant();
-        // The previous shipped release palette used these exact canonical keys. Keep old shop
-        // settings readable, preserving Light/Dark, while presenting the new release colour.
-        if (normalised == "poppy-light") return Find("dogwood-light")!;
-        if (normalised == "poppy-dark") return Find("dogwood-dark")!;
+        // Previous release keys remain readable, preserving Light/Dark while showing the current
+        // release palette. Reads are intentionally in-memory only; no settings row is rewritten.
+        if (normalised == "poppy-light" || normalised == "dogwood-light") return Find("sodalite-light")!;
+        if (normalised == "poppy-dark" || normalised == "dogwood-dark") return Find("sodalite-dark")!;
 
         var found = Find(normalised);
         if (found is not null)
@@ -118,7 +118,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Dogwood Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Sodalite Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 
