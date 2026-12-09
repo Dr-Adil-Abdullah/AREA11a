@@ -107,7 +107,8 @@
                      Cancel row in a FIXED footer below the scroll. The buttons are on screen whatever
                      height the window has (the owner: "the button must be there too"). -->
                 <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
-                        Visibility="{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}">
+                        Visibility="{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsAddingSupplier}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -209,7 +210,8 @@
                      fields scrolling, Save/Cancel in a fixed footer, so the buttons are on screen on any
                      window height. -->
                 <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
-                        Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}">
+                        Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsEditingSupplier}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />

@@ -312,7 +312,8 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               Focusable="False" Padding="0,0,2,0"
                               Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
-                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsEditing}">
                     <StackPanel>
                         <TextBlock Text="Edit customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The udhaar itself is history and cannot be typed over — only these details change."
@@ -388,7 +389,8 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               Focusable="False" Padding="0,0,2,0"
                               Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
-                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsAdding}">
                     <StackPanel>
                         <TextBlock Text="New customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The khata starts at zero. Nothing is owed until the first bill on credit."

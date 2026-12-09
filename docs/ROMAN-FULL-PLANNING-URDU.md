@@ -80,9 +80,11 @@ POS پر پہلے سے ماؤس وہیل کا رویہ ہے (اسکرول)۔ و�
 
 **اصل مسئلہ:** آپ نے کہا «نام سے نیچے، پھر کیٹیگری، پھر پلیسز، پھر سیو»۔ یہ **کسی ایک فارم کے اندر** کی ترتیب ہے۔ مگر کسٹمر/سپلائر/ایکسپنس **فہرست + فارم ایک ہی اسکرین** پر ہیں — لہٰذا **پہلے فیصلہ** چاہیے: ایرو کب **فہرست** میں چلے اور کب **فارم** میں؟ ورنہ آدمی گم ہو جائے گا۔ (سوال ۴)
 
-**میرا مشورہ:** ایرو کیز **صرف ڈبوں** پر (ProductEditor) — اور باقی چاروں پر **Tab** جیسے ہیں ویسے رہنے دیں۔ وجہ: صفحے پر دو حصے ہیں، ایرو کا رویہ پیچیدہ اور غلط ہونے کا خطرہ زیادہ ہے۔ اگر آپ چاہیں کہ چاروں پر بھی ہو، تو میں «صرف فارم کھلا ہو تب» کی شرط لگاؤں گا — یہ محفوظ ہے۔
+**اُس وقت کا مشورہ (اب اس کام کے لیے superseded):** ایرو کیز **صرف ڈبوں** پر (ProductEditor) — اور باقی چاروں پر **Tab** جیسے ہیں ویسے رہنے دیں۔ وجہ: صفحے پر دو حصے ہیں، ایرو کا رویہ پیچیدہ اور غلط ہونے کا خطرہ زیادہ ہے۔
 
-**ٹیسٹ:** `KeyboardNavTests` — ۵ ٹیسٹ (ایک فی فارم): آخری خانے سے Enter ⇒ Save چلا۔ منفی ٹیسٹ: پڑھنے والی اسکرین پر Enter ⇒ کچھ نہیں ہوتا۔
+**تازہ owner choice:** Customer، Supplier، Product Editor، Expense اور Stock Take کے **صرف فعال فارم** میں **صرف Up/Down** سے fields کے درمیان جائیں۔ Customer/Supplier کی فہرست اور ہر ListBox/DataGrid کے arrows native رہیں؛ **کھلا ComboBox** اپنا native selection رکھے۔ Multiline text میں caret movement بھی native رہے۔ Save/Cancel یا کوئی action arrow-navigation کا target نہیں؛ **Enter ⇒ Save نہیں**، اور Product Editor کا fixed-footer Save اس navigation کا substitute نہیں۔ یہ انتخاب D-153 کے arrow-specific «keys نہ بدلیں» والے حصے کو اس scope تک supersede کرتا ہے۔
+
+**تازہ ٹیسٹ:** Windows WPF `ArrowFieldNavigationSmoke` میں پانچ view scopes، Up/Down، active/inactive، native list/grid/open-picker behavior، multiline، actions اور no-wrap منفی صورتیں؛ repository static gate XAML wiring بھی پکڑتا ہے۔ چھوٹی screen/مالک-PC walkthrough الگ باقی ہے۔
 
 ---
 

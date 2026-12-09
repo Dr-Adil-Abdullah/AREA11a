@@ -5,17 +5,16 @@
         xmlns:views="clr-namespace:Area11.Desktop.Views"
         Title="{Binding WindowTitle}" Width="560" Height="720" MinWidth="420" MinHeight="400"
         WindowStartupLocation="CenterOwner" Background="{StaticResource CanvasBrush}">
-    <!-- Roman I.I (owner, Dec 2026): Save used to live at the bottom of the scrolling column, so on
-         a short screen it was reached only after scrolling past every field - and the arrows could
-         not "go to Save" because Save was somewhere in the middle of the flow. It now sits in a
-         fixed footer under the form, exactly like the counter's Complete-sale row: the fields
-         scroll, the decision does not. -->
+    <!-- Roman I.I: Up/Down now moves only among active form fields in the scrolling body. Save and
+         Cancel stay in their fixed footer as separate actions and are never arrow destinations; the
+         footer's reachability does not replace or alter field navigation. -->
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14">
+            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14"
+                    views:ArrowFieldNavigation.IsActive="True">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="{Binding HeaderText}" Style="{StaticResource SectionTitle}" />

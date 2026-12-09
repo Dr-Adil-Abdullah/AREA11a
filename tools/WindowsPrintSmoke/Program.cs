@@ -79,6 +79,7 @@ internal static class Program
             AuditLayoutSmoke.Run();
             PosGridSmoke.Run();
             AccountWalletSmoke.Run();
+            ArrowFieldNavigationSmoke.Run();
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }

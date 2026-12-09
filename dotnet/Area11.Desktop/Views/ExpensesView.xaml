@@ -41,7 +41,8 @@
 
                     <!-- 1. what the shop spent -->
                     <Border Style="{StaticResource Card}" Padding="16"
-                            Visibility="{Binding CanRecord, Converter={StaticResource BoolToVis}}">
+                            Visibility="{Binding CanRecord, Converter={StaticResource BoolToVis}}"
+                            views:ArrowFieldNavigation.IsActive="{Binding CanRecord}">
                         <StackPanel>
                             <TextBlock Text="Money the shop spent" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="No stock arrives and no supplier's account moves — the money simply leaves the till."
@@ -76,7 +77,8 @@
 
                     <!-- 2. what the owner took -->
                     <Border Style="{StaticResource Card}" Padding="16" Margin="0,12,0,0"
-                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}">
+                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}"
+                            views:ArrowFieldNavigation.IsActive="{Binding IsOwner}">
                         <StackPanel>
                             <TextBlock Text="Owner took money or goods" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="Cash lowers the drawer count. Goods lower the shelf at purchase cost and leave the cash alone."

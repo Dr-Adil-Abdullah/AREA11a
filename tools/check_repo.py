@@ -13329,6 +13329,77 @@ def check_direct_windows_print_boundaries():
 
 
 
+def check_roman_arrow_navigation() -> None:
+    """Keep Roman I.I arrow navigation bound to the five approved active form areas only."""
+    import xml.etree.ElementTree as ET
+
+    attached = "{clr-namespace:Area11.Desktop.Views}ArrowFieldNavigation.IsActive"
+    expected = {
+        "CustomersView.xaml": ["{Binding IsAdding}", "{Binding IsEditing}"],
+        "SuppliersView.xaml": ["{Binding IsAddingSupplier}", "{Binding IsEditingSupplier}"],
+        "ProductEditorWindow.xaml": ["True"],
+        "ExpensesView.xaml": ["{Binding CanRecord}", "{Binding IsOwner}"],
+        "StockTakeView.xaml": ["{Binding IsOpen}", "{Binding IsOpen}", "True"],
+    }
+    views = DOTNET / "Area11.Desktop/Views"
+
+    for name, wanted in expected.items():
+        path = views / name
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError) as error:
+            fail(f"Roman I.I arrow navigation: {name} is not readable XAML ({error})")
+            continue
+
+        nodes = [(node, node.attrib[attached]) for node in root.iter() if attached in node.attrib]
+        actual = sorted(value for _, value in nodes)
+        if actual != sorted(wanted):
+            fail(f"Roman I.I arrow navigation: {name} scopes must be {sorted(wanted)}, found {actual}")
+        for node, _ in nodes:
+            local_name = node.tag.rsplit("}", 1)[-1]
+            if local_name in ("ListBox", "DataGrid"):
+                fail(f"Roman I.I arrow navigation: {name} must not install the form behavior on a {local_name}")
+        if 'xmlns:views="clr-namespace:Area11.Desktop.Views"' not in path.read_text(encoding="utf-8-sig"):
+            fail(f"Roman I.I arrow navigation: {name} is missing the views namespace for its active-form binding")
+
+    behavior_path = views / "ArrowFieldNavigation.cs"
+    behavior = behavior_path.read_text(encoding="utf-8-sig") if behavior_path.exists() else ""
+    for token in (
+        "IsActiveProperty", "Keyboard.PreviewKeyDownEvent", "Key.Up or Key.Down",
+        "args.KeyboardDevice.Modifiers != ModifierKeys.None", "ComboBox { IsDropDownOpen: true }",
+        "DatePicker { IsDropDownOpen: true }", "current is Selector and not ComboBox",
+        "textBox.AcceptsReturn", "TextWrapping.NoWrap", "if (!next.Focus()) return;", "next.BringIntoView();",
+    ):
+        if token not in behavior:
+            fail("Roman I.I arrow navigation: implementation is missing " + token)
+    field_declaration = behavior.split("private static bool IsFieldControl", 1)[-1].split("private static bool IsMultiline", 1)[0]
+    if "Key.Enter" in behavior or "SaveCommand" in behavior or re.search(r"\bor\s+Button(?:Base)?\b", field_declaration):
+        fail("Roman I.I arrow navigation: Enter/Save/buttons must not be part of arrow traversal")
+
+    smoke_path = ROOT / "tools/WindowsPrintSmoke/ArrowFieldNavigationSmoke.cs"
+    smoke = smoke_path.read_text(encoding="utf-8-sig") if smoke_path.exists() else ""
+    for case in (
+        "Down skips disabled, hidden and multiline fields", "closed ComboBox is an adjacent form field",
+        "CheckBox is a navigable form field", "Up moves to the preceding field", "first field does not wrap", "last field does not wrap",
+        "multiline text keeps caret arrows", "Enter is not remapped", "open ComboBox keeps native arrows",
+        "ListBox item keeps its native selection arrows", "ListBox keeps its native selection arrows",
+        "DataGrid keeps its native selection arrows", "inactive form does not navigate",
+    ):
+        if case not in smoke:
+            fail("Roman I.I arrow navigation: WPF smoke case is missing '" + case + "'")
+
+    program = (ROOT / "tools/WindowsPrintSmoke/Program.cs").read_text(encoding="utf-8-sig")
+    if "ArrowFieldNavigationSmoke.Run();" not in program:
+        fail("Roman I.I arrow navigation: Windows WPF smoke runner does not execute the policy tests")
+
+    plan = (ROOT / "docs/ROMAN-FULL-PLANNING-URDU.md").read_text(encoding="utf-8-sig")
+    for token in ("D-153", "صرف Up/Down", "کھلا ComboBox", "Enter ⇒ Save نہیں"):
+        if token not in plan:
+            fail("Roman I.I arrow navigation: the updated owner scope is not recorded (missing " + token + ")")
+
+    REPORT.append("Roman I.I arrows: active forms only in Customers, Suppliers, Product Editor, Expenses and Stock Take; Up/Down skips actions/multiline inputs while lists, grids and expanded pickers keep native keys; Windows WPF smoke covers the traversal contract")
+
+
 def check_dialog_save_reachable() -> None:
     """Roman I.I: a Save button that scrolls away is a Save button a shop cannot press.
 
@@ -13710,6 +13781,7 @@ def main() -> int:
     check_windows_page_print_boundaries()
     check_direct_windows_print_boundaries()
     check_dialog_save_reachable()
+    check_roman_arrow_navigation()
     check_pos_search_layout_options()
     check_no_element_percent_length()
     check_csharp_grammar()
