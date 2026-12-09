@@ -658,7 +658,9 @@ VALUES(@key, @type, @entityId, @reason, @userId, @userName, @at);",
                 continue;
             }
 
-            var identity = AlertIdentityKeys.StockProduct(type, row.ProductId);
+            var identity = type is TypeExpired or TypeExpirySoon
+                ? AlertIdentityKeys.ExpiryProduct(type, row.ProductId)
+                : AlertIdentityKeys.StockProduct(type, row.ProductId);
             if (!byIdentity.TryGetValue(identity, out var item))
             {
                 row.Count = 1;

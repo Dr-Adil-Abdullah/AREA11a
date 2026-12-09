@@ -19,7 +19,11 @@ rem  the owner is never told an old tree is the new one. Reading the number out 
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
 set "BUILD=v0.175.0 (Dogwood)"
-
+set "COMMIT=unavailable"
+where git >nul 2>nul
+if not errorlevel 1 (
+    for /f "delims=" %%C in ('git rev-parse HEAD 2^>nul') do set "COMMIT=%%C"
+)
 
 echo.
 echo  ==========================================================
@@ -27,6 +31,7 @@ echo    AREA11 - running the tests
 echo  ==========================================================
 echo.
 echo    Build under test : %BUILD%
+echo    Commit under test: %COMMIT%
 echo    Expect at the end: total: %EXPECTED%, failed: 0
 echo.
 echo    If the total below is SMALLER than %EXPECTED%, this folder was not
@@ -69,7 +74,13 @@ del /q "%ERRLOG%" 2>nul
 del /q "%FAILEDLOG%" 2>nul
 del /q "%TOTALFILE%" 2>nul
 
-dotnet test "dotnet\Area11.Tests\Area11.Tests.csproj" -v minimal > "%TESTLOG%" 2>&1
+(
+    echo Commit under test: %COMMIT%
+    echo Build under test: %BUILD%
+    echo Expected test cases: %EXPECTED%
+    echo.
+) > "%TESTLOG%"
+dotnet test "dotnet\Area11.Tests\Area11.Tests.csproj" -v minimal >> "%TESTLOG%" 2>&1
 set "TESTEXIT=%errorlevel%"
 
 findstr /i /c:": error " /c:" error CS" /c:" error MC" /c:" error MSB" "%TESTLOG%" > "%ERRLOG%" 2>nul

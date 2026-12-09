@@ -3,43 +3,40 @@ using System.Globalization;
 namespace Area11.Core.Models;
 
 /// <summary>
-/// Canonical identities for product-level alert items. Every supported Stock alert is keyed by
-/// its exact type and product, so source-row counts and other alert types cannot change the key.
+/// Canonical identities for product-level alert items. Generic Stock and expiry identities use
+/// separate builders so expired and near-expiry conditions cannot enter the generic Stock namespace.
 /// </summary>
 public static class AlertIdentityKeys
 {
+    // Expiry states have their own namespace and must never be routed through StockProduct.
     private static readonly HashSet<string> ProductStockTypes = new(StringComparer.Ordinal)
     {
-        "negstock", "quarantine", "lowstock", "expired", "expiry_soon", "supplier_cutoff", "stock_mismatch"
+        "negstock", "quarantine", "lowstock", "supplier_cutoff", "stock_mismatch"
     };
 
     /// <summary>Former shared expiry-family namespace, retained only to identify old local keys.</summary>
     public const string ExpiryFamily = "expiry";
 
     /// <summary>
-    /// Builds the stable identity for one product-level Stock alert type and product. Supplier cutoff
+    /// Builds the stable identity for one non-expiry product-level Stock alert type. Supplier cutoff
     /// inserts an explicit product segment so its key cannot collide with legacy batch history.
+    /// Expired and near-expiry types are rejected here and must use <see cref="ExpiryProduct"/>.
     /// </summary>
     public static string StockProduct(string type, int productId)
     {
         var cleanType = NormalizeType(type);
-        if (productId <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(productId), "A product identity must be positive.");
-        }
-
+        RequirePositiveProductId(productId);
         if (!ProductStockTypes.Contains(cleanType))
         {
-            throw new ArgumentException("That alert type has no approved product identity.", nameof(type));
+            throw new ArgumentException("That alert type has no approved generic Stock identity.", nameof(type));
         }
 
-        var prefix = cleanType == "supplier_cutoff" ? "supplier_cutoff:product:" : cleanType + ":";
-        return prefix + productId.ToString(CultureInfo.InvariantCulture);
+        return FormatProductIdentity(cleanType, productId);
     }
 
     /// <summary>
-    /// Builds one expiry identity. Expired and near-expiry items deliberately keep their own type
-    /// namespace, even when they belong to the same product.
+    /// Builds one dedicated expiry identity. Expired and near-expiry items deliberately keep their
+    /// own type namespace, even when they belong to the same product; this never calls StockProduct.
     /// </summary>
     public static string ExpiryProduct(string type, int productId)
     {
@@ -48,18 +45,29 @@ public static class AlertIdentityKeys
             throw new ArgumentException("Expiry identities must use the expired or expiry_soon type.", nameof(type));
         }
 
-        return StockProduct(type, productId);
+        RequirePositiveProductId(productId);
+        return FormatProductIdentity(type, productId);
     }
 
     /// <summary>Formats the former product-family key for legacy local-state compatibility only.</summary>
     public static string LegacyExpiryFamilyProduct(int productId)
     {
+        RequirePositiveProductId(productId);
+        return ExpiryFamily + ":" + productId.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static void RequirePositiveProductId(int productId)
+    {
         if (productId <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(productId), "A product identity must be positive.");
         }
+    }
 
-        return ExpiryFamily + ":" + productId.ToString(CultureInfo.InvariantCulture);
+    private static string FormatProductIdentity(string cleanType, int productId)
+    {
+        var prefix = cleanType == "supplier_cutoff" ? "supplier_cutoff:product:" : cleanType + ":";
+        return prefix + productId.ToString(CultureInfo.InvariantCulture);
     }
 
     private static string NormalizeType(string type)

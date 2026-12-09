@@ -177,11 +177,13 @@ VALUES(@id,'B-2','2030-01-29',40,10,1);", new { id });
         t.Database.Tx(c => t.Database.Execute(c,
             "UPDATE batches SET expiry_date='2030-01-31' WHERE product_id=@id AND batch_no='B-2';",
             new { id = productId }));
-        var now = new DateTime(2030, 1, 29, 12, 30, 0);
+        // Seed both records while their deadlines are valid, then advance the test clock so the
+        // type-specific deadline is stale while the legacy family deadline remains live.
+        var now = new DateTime(2030, 1, 27, 12, 30, 0);
         var state = LocalState(t, "counter-upgraded-alerts.db", () => now);
-        state.SetSnoozeUntil(AlertIdentityKeys.LegacyExpiryFamilyProduct(productId), now.AddDays(2));
-        // A stale type-specific record must not shorten the still-live legacy family snooze.
-        state.SetSnoozeUntil(AlertIdentityKeys.ExpiryProduct("expired", productId), now.AddDays(-1));
+        state.SetSnoozeUntil(AlertIdentityKeys.LegacyExpiryFamilyProduct(productId), now.AddDays(4));
+        state.SetSnoozeUntil(AlertIdentityKeys.ExpiryProduct("expired", productId), now.AddDays(1));
+        now = now.AddDays(2);
         var alerts = Service(t, () => now, state);
 
         Assert.Empty(alerts.Report().Live);
