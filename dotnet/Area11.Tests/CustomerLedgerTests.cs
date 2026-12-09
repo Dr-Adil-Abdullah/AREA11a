@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
