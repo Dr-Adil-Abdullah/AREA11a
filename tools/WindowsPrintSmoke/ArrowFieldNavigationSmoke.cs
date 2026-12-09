@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Area11.Desktop.Views;
 
 /// <summary>Exercises the real WPF form-navigation policy without opening the shop app or a database.</summary>
@@ -62,6 +63,7 @@ internal static class ArrowFieldNavigationSmoke
         Check(!ArrowFieldNavigation.TryGetNextField(form, results, Key.Down, out _), "ListBox keeps its native selection arrows");
         Check(!ArrowFieldNavigation.TryGetNextField(form, history, Key.Down, out _), "DataGrid keeps its native selection arrows");
 
+        var pickerHost = new StackPanel();
         var pickerForm = new StackPanel();
         ArrowFieldNavigation.SetIsActive(pickerForm, true);
         var beforeChoice = new TextBox();
@@ -72,11 +74,7 @@ internal static class ArrowFieldNavigationSmoke
         pickerForm.Children.Add(beforeChoice);
         pickerForm.Children.Add(choice);
         pickerForm.Children.Add(afterChoice);
-        Check(Target(pickerForm, beforeChoice, Key.Down, choice), "closed ComboBox remains a field destination");
-        Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening ComboBox for native-key check");
-        choice.IsDropDownOpen = true;
-        Check(!ArrowFieldNavigation.TryGetNextField(pickerForm, choice, Key.Down, out _), "open ComboBox keeps native arrows");
-        choice.IsDropDownOpen = false;
+        pickerHost.Children.Add(pickerForm);
 
         var dateForm = new StackPanel();
         ArrowFieldNavigation.SetIsActive(dateForm, true);
@@ -84,10 +82,52 @@ internal static class ArrowFieldNavigationSmoke
         var date = new DatePicker();
         dateForm.Children.Add(beforeDate);
         dateForm.Children.Add(date);
-        Check(Target(dateForm, beforeDate, Key.Down, date), "DatePicker is a field destination");
-        Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening DatePicker for native-key check");
-        date.IsDropDownOpen = true;
-        Check(!ArrowFieldNavigation.TryGetNextField(dateForm, date, Key.Down, out _), "open date picker keeps native arrows");
+        pickerHost.Children.Add(dateForm);
+
+        // Expanded WPF pickers create Popup windows. Host these controls in an invisible real Window
+        // so the smoke exercises the open state with a valid PresentationSource instead of asking
+        // WPF to open a detached ComboBox/DatePicker.
+        var application = Application.Current;
+        var previousShutdownMode = application?.ShutdownMode;
+        if (application is not null) application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var pickerWindow = new Window
+        {
+            Width = 320,
+            Height = 180,
+            Left = -10000,
+            Top = -10000,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Opacity = 0,
+            Content = pickerHost
+        };
+        try
+        {
+            pickerWindow.Show();
+            pickerWindow.Dispatcher.Invoke(() => pickerWindow.UpdateLayout(), DispatcherPriority.ApplicationIdle);
+            Check(Target(pickerForm, beforeChoice, Key.Down, choice), "closed ComboBox remains a field destination");
+            Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening ComboBox for native-key check");
+            choice.IsDropDownOpen = true;
+            pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Check(!ArrowFieldNavigation.TryGetNextField(pickerForm, choice, Key.Down, out _), "open ComboBox keeps native arrows");
+            choice.IsDropDownOpen = false;
+            pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+            Check(Target(dateForm, beforeDate, Key.Down, date), "DatePicker is a field destination");
+            Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening DatePicker for native-key check");
+            date.IsDropDownOpen = true;
+            pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Check(!ArrowFieldNavigation.TryGetNextField(dateForm, date, Key.Down, out _), "open date picker keeps native arrows");
+            date.IsDropDownOpen = false;
+            pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+        finally
+        {
+            if (pickerWindow.IsVisible) pickerWindow.Close();
+            if (application is not null && previousShutdownMode is { } shutdownMode)
+                application.ShutdownMode = shutdownMode;
+        }
 
         ArrowFieldNavigation.SetIsActive(form, false);
         Check(!ArrowFieldNavigation.TryGetNextField(form, name, Key.Down, out _), "inactive form does not navigate");
