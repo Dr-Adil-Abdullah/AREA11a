@@ -296,7 +296,7 @@ public static class ArrowFieldNavigation
         {
             try
             {
-                if (ContentOperations.GetParent(content) is { } contentParent) return contentParent;
+                if (ContentOperations.GetParent(content) is { } logicalContentParent) return logicalContentParent;
             }
             catch (InvalidOperationException)
             {
