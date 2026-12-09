@@ -1,7 +1,7 @@
 # حصہ ۶ — پوری ایپ تھیم (ابتدائی نفاذ v0.172.0 Poppy) — PT-132 / D-126
 
 **تاریخی نفاذ:** برانچ `arena/5ed934d6-area11a` · D-126 میں Poppy (`#8A3324`) ابتدائی default تھا۔
-**موجودہ release alignment (v0.175.2، ۳۰ نومبر ۲۰۲۶):** Lagoon Light (`#286E76`) default اور visible wordmark `Area11 Lagoon` ہے؛ محفوظ Sodalite/Dogwood/Poppy Light/Dark keys اپنے mode کے ساتھ in-memory Lagoon میں پڑھی جاتی ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ Theme registry میں ۴ palettes × Light/Dark (۸ انتخاب) برقرار ہیں۔ v0.175.2 UI/identity کی Windows CI ابھی pending ہے؛ static checks runtime proof نہیں، اصل PC پر عملی قبولیت بھی باقی ہے۔ گزشتہ v0.175.1 CI کا historical ثبوت ذیل میں برقرار ہے۔
+**موجودہ release alignment (v0.175.2، ۳۰ نومبر ۲۰۲۶):** Lagoon Light (`#286E76`) default اور visible wordmark `Area11 Lagoon` ہے؛ محفوظ Sodalite/Dogwood/Poppy Light/Dark keys اپنے mode کے ساتھ in-memory Lagoon میں پڑھی جاتی ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ Theme registry میں ۴ palettes × Light/Dark (۸ انتخاب) برقرار ہیں۔ v0.175.2 Windows CI [48372335582](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48372335582) (`3cda4fc`) نے Release build، 4729/4729 tests اور WPF page-renderer smoke پاس کیے؛ یہ اصل PC پر عملی appearance acceptance کا ثبوت نہیں۔ گزشتہ v0.175.1 CI کا historical ثبوت ذیل میں برقرار ہے۔
 **اصل مالک اجازت:** «نیکسٹ» — حصہ ۶؛ چار palette/mode فیصلے D-126 میں درج:
 
 1. **رنگ:** چار palette — موجودہ release کا **Lagoon** (`#286E76`; release/default v0.175.2)، **Marigold** (`#B45309`)، **Neem** (`#047857`)، **Neel** (`#1D4ED8`) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**؛ سابق Sodalite (`#315D7F`), Dogwood (`#6C3483`) اور Poppy (`#8A3324`) کی محفوظ keys نئے Lagoon کے اسی Light/Dark mode میں normalize ہوتی ہیں؛ dark rail مستقل dark۔
@@ -48,7 +48,7 @@
 
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
-- **v0.175.2 Lagoon CI: ابھی pending**؛ v0.175.1 historical CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) — کامیاب (commit `1868048`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke)؛ اس میں Sodalite palette کے WCAG AA اور legacy-key mapping tests شامل تھے۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
+- **v0.175.2 Lagoon CI [48372335582](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48372335582) — کامیاب** (`3cda4fc`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke). v0.175.1 historical CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) اسی suite میں Sodalite palette کے WCAG AA اور legacy-key mapping tests کے لیے تھا۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - مقامی **Linux sandbox** میں `dotnet` CLI نہیں؛ نئی شناخت کا compile/build/test اور WPF smoke Windows CI 48365203825 میں پاس ہوا۔ حقیقی PC کی مکمل appearance/physical acceptance الگ باقی ہے۔
