@@ -13368,7 +13368,7 @@ def check_roman_arrow_navigation() -> None:
         "IsActiveProperty", "Keyboard.PreviewKeyDownEvent", "Key.Up or Key.Down",
         "args.KeyboardDevice.Modifiers != ModifierKeys.None", "ComboBox { IsDropDownOpen: true }",
         "DatePicker { IsDropDownOpen: true }", "current is Selector and not ComboBox",
-        "textBox.AcceptsReturn", "TextWrapping.NoWrap", "if (!next.Focus()) return;", "next.BringIntoView();",
+        "textBox.AcceptsReturn", "TextWrapping.NoWrap", "control is not DatePicker", "if (!next.Focus()) return;", "next.BringIntoView();",
     ):
         if token not in behavior:
             fail("Roman I.I arrow navigation: implementation is missing " + token)
@@ -13383,7 +13383,8 @@ def check_roman_arrow_navigation() -> None:
         "CheckBox is a navigable form field", "Up moves to the preceding field", "first field does not wrap", "last field does not wrap",
         "multiline text keeps caret arrows", "Enter is not remapped", "open ComboBox keeps native arrows",
         "ListBox item keeps its native selection arrows", "ListBox keeps its native selection arrows",
-        "DataGrid keeps its native selection arrows", "inactive form does not navigate",
+        "DataGrid keeps its native selection arrows", "DatePicker is a focusable composite without an outer tab stop",
+        "inactive form does not navigate",
     ):
         if case not in smoke:
             fail("Roman I.I arrow navigation: WPF smoke case is missing '" + case + "'")

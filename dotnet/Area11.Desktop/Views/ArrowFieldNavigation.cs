@@ -95,7 +95,10 @@ public static class ArrowFieldNavigation
 
     private static bool IsNavigableField(Control control, UIElement root)
     {
-        if (!IsFieldControl(control) || !control.Focusable || !control.IsTabStop || !control.IsEnabled
+        // WPF DatePicker deliberately sets IsTabStop=false because its template has internal tab stops;
+        // the composite itself is still focusable and redirects focus to its date text box.
+        if (!IsFieldControl(control) || !control.Focusable
+            || (!control.IsTabStop && control is not DatePicker) || !control.IsEnabled
             || !IsVisibleWithin(control, root) || IsNestedInNonFieldContainer(control, root)
             || IsMultiline(control))
         {

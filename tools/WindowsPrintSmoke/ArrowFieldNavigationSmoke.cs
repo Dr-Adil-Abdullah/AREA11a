@@ -114,6 +114,7 @@ internal static class ArrowFieldNavigationSmoke
             choice.IsDropDownOpen = false;
             pickerWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
+            Check(date.Focusable && !date.IsTabStop, "DatePicker is a focusable composite without an outer tab stop");
             Check(Target(dateForm, beforeDate, Key.Down, date), "DatePicker is a field destination");
             Console.WriteLine("WPF ARROW NAVIGATION SMOKE: opening DatePicker for native-key check");
             date.IsDropDownOpen = true;
