@@ -107,10 +107,18 @@ jobs:
         run: |
           dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
-          $report | Select-Object -Last 16 | ForEach-Object {
-            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            if ($code -ne 0) { Write-Host "::error::$message" }
-            else { Write-Host "::notice::$message" }
+          if ($code -ne 0) {
+            # Keep the complete failure tail in one annotation; GitHub limits the number of annotations
+            # exposed for a step, which can otherwise hide the actual exception behind pass diagnostics.
+            $diagnostics = @($report | Select-Object -Last 24) -join "`n"
+            $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=WPF_smoke_failure::$message"
+          }
+          else {
+            $report | Select-Object -Last 16 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::notice::$message"
+            }
           }
           exit $code
       - name: Retain test results
