@@ -1,4 +1,4 @@
-<UserControl x:Class="Area11.Desktop.Views.SettingsView"
+﻿<UserControl x:Class="Area11.Desktop.Views.SettingsView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="system.settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -56,9 +56,71 @@
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
+
+            <!-- ============================ APPEARANCE (PT-132 / D-126) ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: re-tint the whole application — pages, grids, dialogs, buttons and selected rows. Four palettes, each in Light and Dark. Picking one previews instantly; press Save below to keep it. The saved choice returns whenever the application starts, and receipts always print on white paper."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AppearanceSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,4" />
+                                <ListBox ItemsSource="{Binding AppearanceChoices}"
+                                         SelectedItem="{Binding SelectedAppearanceChoice, Mode=TwoWay}"
+                                         IsEnabled="{Binding CanChangeAppearance}"
+                                         Width="320" HorizontalAlignment="Left"
+                                         MinHeight="286"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         AutomationProperties.Name="Application appearance">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
+                                                <Border Width="34" Height="20" CornerRadius="4" Margin="0,0,10,0"
+                                                        Background="{Binding Key, Converter={StaticResource ThemeSwatchBrush}}"
+                                                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                                <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Text="Not seeing the Save effect everywhere? The preview is immediate for this and every open window. A window opened earlier from before the preview keeps whatever bitmap it already drew; reopen it once."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- ============================ POS LAYOUT ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="POS layout" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: where the counter search shows medicines. The cart is the same cart in all three - only the search placement changes. Changing the choice applies at once; press Save to keep it. The stock, rate and formula always stay visible, in every layout."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding PosLayoutChoices}"
+                                          SelectedItem="{Binding SelectedPosLayout, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangePosSearchLayout}"
+                                          HorizontalAlignment="Left" MinWidth="330" Margin="0,8,0,0"
+                                          AutomationProperties.Name="POS layout">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Detail, StringFormat='  —  {0}'}"
+                                                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding PosLayoutSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                                <TextBlock Text="Dashboard layout" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
+                                <TextBlock Text="Same shop figures in all three layouts. Press Save to keep your choice."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding DashboardLayoutChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Key"
+                                          SelectedValue="{Binding SelectedDashboardLayout, Mode=TwoWay}" IsEnabled="{Binding CanChangeAppearance}"
+                                          HorizontalAlignment="Left" MinWidth="240" Margin="0,8,0,0" AutomationProperties.Name="Dashboard layout" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+
             <TabItem guide:GuideContext.Topic="system.settings.shop" Header="Shop">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -69,6 +131,12 @@
                                 <TextBlock Text="Choose the thumbnail size in Counter and the Products list. Open a photo to see its gallery."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                 <ComboBox ItemsSource="{Binding ProductPhotoSizes}" SelectedItem="{Binding ProductPhotoSize, Mode=TwoWay}"
+                                          HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
+
+                                <TextBlock Text="Medicine list" Style="{StaticResource SectionTitle}" Margin="0,14,0,0" />
+                                <TextBlock Text="Owner: the stock page can open as the full table or as boxes. A box shows the photo, stock, rack and the three prices; double-click or right-click it for the whole detail (batches, expiry, supplier, margin). The table keeps every column either way."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding StockViews}" SelectedItem="{Binding StockView, Mode=TwoWay}"
                                           HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>
@@ -172,6 +240,12 @@
                                 <TextBlock Text="When ticked, Area11 tries to bring the signed-in screen back after you switch programs; × asks for an authorized password or PIN on the shop and sign-in windows. The shop screen stays maximized without a minimize box and asks Windows to hide the taskbar. Away episodes and unclean exits are best-effort black-box records, not guaranteed evidence. This is not a Windows security lock."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <TextBlock Text="Area11 checks the saved screen-lock switch at window events and about every 5 seconds while idle. A read problem shows a warning and keeps the last verified choice; before the first verification it uses ON. It does not change the saved switch or your unsaved Settings form."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+                                <CheckBox Content="Full screen (kiosk) - not the screen lock"
+                                          IsChecked="{Binding FullscreenEnabled, Mode=TwoWay}"
+                                          Margin="0,12,0,0" />
+                                <TextBlock Text="When ticked, the shop window stays maximized and the taskbar stays hidden - and nothing else: no away detection, no prompts. It does not imply the screen lock, and the screen lock does not imply it. Tick both for a locked kiosk. The full screen takes effect when the shop window opens and at once when Settings saves."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
@@ -610,6 +684,39 @@
                                             </ItemsControl>
                                             <TextBlock Text="Rollout is not complete: supplier accounts, other outputs and stale objects still need review; encrypted password backup is next, not implemented. Details lists current limits; this panel does not certify all-route cost secrecy."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Owner, point 8: online-money ticks get their own heading. Each one moves
+                                         money, reveals a number or hands over a file, so the hover text says exactly
+                                         what a tick allows before the tick is made. -->
+                                    <Border Background="{StaticResource BrandSoftBrush}" BorderBrush="{StaticResource BrandBrush}"
+                                            BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Online money" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock Text="Settling a money difference, revealing a whole number, downloading the black box, and moving a credit limit. The owner always may; anybody else needs the tick. Rank never hands these out."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Hover a tick for the full rule. Details shows who currently holds it. Nothing here changes an existing tick or grants a page by itself."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                            <ItemsControl ItemsSource="{Binding OnlineMoneyPermissions}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,5,0,5">
+                                                            <Button DockPanel.Dock="Right" Content="Details…" Click="PermissionDetailsClick"
+                                                                    Style="{StaticResource GhostButton}" Padding="8,3" Margin="8,0,0,0"
+                                                                    ToolTip="Read scope and current assignments without changing the checkbox." />
+                                                            <CheckBox Content="{Binding Label}"
+                                                                      IsChecked="{Binding Allowed, Mode=TwoWay}"
+                                                                      IsEnabled="{Binding CanEdit}"
+                                                                      PreviewMouseLeftButtonDown="PermissionMouseDown"
+                                                                      PreviewMouseLeftButtonUp="PermissionMouseUp"
+                                                                      ToolTipService.ShowOnDisabled="True">
+                                                                <CheckBox.ToolTip><ToolTip><TextBlock Text="{Binding Summary}" MaxWidth="360" TextWrapping="Wrap" /></ToolTip></CheckBox.ToolTip>
+                                                            </CheckBox>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Border>
 

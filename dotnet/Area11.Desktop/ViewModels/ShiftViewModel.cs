@@ -1,7 +1,8 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
+using Area11.Desktop.Views;
 
 namespace Area11.Desktop.ViewModels;
 
@@ -43,6 +44,15 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     private string _actualText = string.Empty;
     private string _noteText = string.Empty;
     private string _handoverNote = string.Empty;
+
+    /// <summary>
+    /// The drawer that was walked away from and is still open (owner's answers 4A/6A). The Shift page
+    /// is where it is dealt with: the banner names the person and the money, and the takeover button
+    /// appears only for somebody who holds Cash and only while the evidence row exists.
+    /// </summary>
+    private ShiftLeaveRecord? _leftOpen;
+
+    private string _takeoverCountText = string.Empty;
     private string _statusText = "Open the drawer with the cash you start with.";
     private bool _isStatusError;
     private User? _selectedPerson;
@@ -55,9 +65,17 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         _services = services;
         _user = user;
 
+        WalletsCommand = new RelayCommand(() =>
+        {
+            if (!CanOpenWallets) return;
+            var viewModel = new WalletsViewModel(_services, _user);
+            new WalletsWindow(viewModel) { Owner = System.Windows.Application.Current.MainWindow }.ShowDialog();
+            Load();
+        });
         OpenCommand = new RelayCommand(OpenShift);
         CloseCommand = new RelayCommand(CloseShift);
         HandoverCommand = new RelayCommand(HandOver);
+        TakeOverCommand = new RelayCommand(TakeOverDrawer);
         PrintWindowsCommand = new RelayCommand(PrintWindows);
         PrintSlipCommand = new RelayCommand(PrintSlip);
         WhatsAppCommand = new RelayCommand(SendSlipOnWhatsApp);
@@ -77,6 +95,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     /// <summary>Who counted a drawer in the last 30 days and how far each one landed (F-56).</summary>
     public ObservableCollection<ShiftPersonSummary> PeopleSummary { get; } = new();
 
+    public bool CanOpenWallets => _services.Permissions.Can(_user, Modules.PaymentsReconcile)
+        && _services.Shifts.CheckAccess(_user).Ok;
+    public RelayCommand WalletsCommand { get; }
     public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand OpenCommand { get; }
@@ -85,6 +106,9 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
     /// <summary>Count the drawer, choose the next person, and print the slip (F-55).</summary>
     public RelayCommand HandoverCommand { get; }
+
+    /// <summary>Takes over a drawer somebody walked away from (answer 4A) - Cash holders only.</summary>
+    public RelayCommand TakeOverCommand { get; }
 
     /// <summary>Print the last handover slip again - the paper gets lost, the record does not.</summary>
     public RelayCommand PrintSlipCommand { get; }
@@ -111,6 +135,38 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
     }
 
     public bool HasHandoverNote => _handoverNote.Length > 0;
+
+    /// <summary>The drawer somebody walked away from, or null (answer 4A). Read on every load.</summary>
+    public ShiftLeaveRecord? LeftOpen
+    {
+        get => _leftOpen;
+        private set
+        {
+            if (SetProperty(ref _leftOpen, value))
+            {
+                OnPropertyChanged(nameof(HasLeftOpenDrawer));
+                OnPropertyChanged(nameof(LeftOpenText));
+                OnPropertyChanged(nameof(CanTakeOver));
+            }
+        }
+    }
+
+    public bool HasLeftOpenDrawer => _leftOpen is not null;
+
+    /// <summary>One sentence naming the person, the door and the money - the same words the bell uses.</summary>
+    public string LeftOpenText => _leftOpen?.SummaryLabel ?? string.Empty;
+
+    /// <summary>
+    /// Only a Cash holder who is not the leaving person sees the takeover controls (answer 4A: any
+    /// Cash holder). The service checks both again - the button is a door, not the rule.
+    /// </summary>
+    public bool CanTakeOver => _leftOpen is not null && _leftOpen.UserId != _user.Id && CanWork;
+
+    public string TakeoverCountText
+    {
+        get => _takeoverCountText;
+        set => SetProperty(ref _takeoverCountText, value);
+    }
 
     public bool HasShift
     {
@@ -267,6 +323,12 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         }
         SetAccess(true, page.Value.CanSeePeople);
         HandoverNote = SessionHandover.Read(_services.Settings);
+
+        // Answer 4A: the drawer somebody walked away from, read with the page so the banner and the
+        // takeover button appear in the same breath as the drawer's numbers.
+        LeftOpen = _services.Shifts.LiveLeaves(_user) is { Ok: true, Value: { } leaves }
+            ? leaves.FirstOrDefault()
+            : null;
         OnPropertyChanged(nameof(HasHandoverNote));
 
         var current = page.Value.Current;
@@ -353,14 +415,21 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
         if (!UpdateAccess()) return;
         var handover = _lastHandover;
         if (handover is null) { SetStatus("Hand the drawer over first.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services, () =>
+        ServiceResult<ReceiptDocument> BuildFresh()
         {
             var access = _services.Shifts.CheckAccess(_user);
             return !access.Ok
                 ? ServiceResult<ReceiptDocument>.Fail(access.Error ?? "Current Cash access is required.")
                 : ServiceResult<ReceiptDocument>.Success(_services.HandoverSlips.Build(handover));
-        });
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        }
+        var built = BuildFresh();
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The handover slip could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, BuildFresh);
+        SetStatus("Print preview closed.", false);
     }
 
     private void LoadPeople()
@@ -432,7 +501,44 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var result = _services.Shifts.Handover(_user, SelectedPerson, Money.ToPaisa(rupees), NoteText);
+        // Roman point 1 (owner, 2026-12-03): the numbers first, then the receiver's own password.
+        // The snapshot comes from the service, not from this page, so the box shows the same money
+        // the handover will move. A read failure never opens the box at all.
+        var preview = _services.Shifts.HandoverPreview(_user, SelectedPerson);
+
+        if (!preview.Ok || preview.Value is null)
+        {
+            SetStatus(preview.Error ?? "The drawer could not be read. Refresh before handing it over.", true);
+            return;
+        }
+
+        var accept = new HandoverAcceptWindow(_services, preview.Value, SelectedPerson.Name)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+
+        string secret;
+
+        if (accept.ShowDialog() == true && accept.Accepted)
+        {
+            secret = accept.Secret;
+        }
+        else
+        {
+            // A refusal is an answer, so it is written down - never silently dropped (owner's rule).
+            // Nothing has moved: no shift closed, no drawer opened, no password asked for. If the row
+            // itself cannot be written the sentence says so instead of pretending it was kept.
+            var refusal = _services.Shifts.DeclineHandover(_user, SelectedPerson, "The receiver did not accept the drawer.");
+
+            SetStatus(refusal.Ok
+                    ? SelectedPerson.Name + " did not accept the drawer. Nothing changed; the refusal is recorded."
+                    : SelectedPerson.Name + " did not accept the drawer. Nothing changed, but the refusal could not be recorded: "
+                      + (refusal.Error ?? "unknown reason."),
+                true);
+            return;
+        }
+
+        var result = _services.Shifts.Handover(_user, SelectedPerson, Money.ToPaisa(rupees), NoteText, secret);
 
         if (!result.Ok || result.Value is null)
         {
@@ -498,7 +604,7 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
         var document = _services.HandoverSlips.Build(_lastHandover);
         var sent = WhatsAppFlow.Send(_services, null, document.PlainText,
-            document.Title, document.Lines.Select(line => line.Text), "handover-slip.pdf");
+            document);
         SetStatus(sent.Message, !sent.Ok);
     }
 
@@ -526,6 +632,54 @@ public sealed class ShiftViewModel : ObservableObject, IEmptyPage
 
         SetStatus(_pageLoaded ? "Shift opened with " + result.Value.FloatLabel + "."
             : "Opening SAVED, but the drawer page could not refresh. Do not open again; refresh to check.", !_pageLoaded);
+    }
+
+    /// <summary>
+    /// Takes over the drawer somebody walked away from (owner's answer 4A). The count is mandatory
+    /// here for the same reason it is mandatory in the leave box: an empty box is not a count, and
+    /// <c>Money.TryParse("")</c> would quietly turn it into zero - "the drawer was empty" is a claim,
+    /// not a default.
+    /// </summary>
+    private void TakeOverDrawer()
+    {
+        if (!UpdateAccess()) return;
+
+        if (_leftOpen is null)
+        {
+            SetStatus("There is no drawer to take over.", true);
+            return;
+        }
+
+        var typed = (TakeoverCountText ?? string.Empty).Trim();
+
+        if (typed.Length == 0)
+        {
+            SetStatus("Write the count. If the drawer is empty write 0 - an empty box is not a count.", true);
+            return;
+        }
+
+        if (!Money.TryParse(typed, out var rupees) || rupees < 0)
+        {
+            SetStatus("Type the cash you counted, for example 500 or 0.", true);
+            return;
+        }
+
+        var result = _services.Shifts.TakeOver(_user, Money.ToPaisa(rupees), string.Empty);
+
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The drawer could not be taken over.", true);
+            return;
+        }
+
+        var taken = result.Value;
+        TakeoverCountText = string.Empty;
+        SessionHandover.Clear(_services.Settings);
+        Load();
+
+        SetStatus("Drawer " + taken.From.Id + " closed at " + taken.From.ActualLabel + " (" +
+                  taken.From.DifferenceLabel + ") and your own drawer " + taken.To.Id + " is open from " +
+                  taken.To.FloatLabel + ".", !taken.From.IsExact);
     }
 
     private void CloseShift()

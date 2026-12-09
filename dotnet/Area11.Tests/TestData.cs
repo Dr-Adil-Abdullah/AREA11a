@@ -1,3 +1,5 @@
+using System.IO;
+using System.Linq;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -11,7 +13,46 @@ namespace Area11.Tests;
 /// </summary>
 internal static class TestData
 {
+    public static void FundWallet(TestDatabase t, long paisa, string tag = OnlineLedgerService.Bank)
+    {
+        var result = t.Database.Tx(c => new OnlineLedgerService(t.Database, t.Audit, t.Log).Write(c, Owner,
+            new OnlineLedgerService.Line { Tag = tag, Direction = "opening", Cause = "opening", AmountPaisa = paisa }));
+        Xunit.Assert.True(result.Ok, result.Error);
+    }
+
     public static readonly User Owner = new() { Id = 1, Name = "Owner", Role = "owner" };
+
+    /// <summary>
+    /// Minimal byte sequences that pass the photo integrity gate (magic bytes + end marker). They are
+    /// not decodable pictures - they exist so service tests can walk the Add path the same way a real
+    /// photo does. An explicit text payload means "not a picture on purpose".
+    /// </summary>
+    public static byte[] MinimalImageBytes(string extension)
+    {
+        switch (extension.ToLowerInvariant())
+        {
+            case ".jpg":
+            case ".jpeg":
+                return new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9 };
+            case ".png":
+                return new byte[]
+                {
+                    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // signature
+                    0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR length+type
+                    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, // 1x1 RGBA
+                    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 // IEND + CRC
+                };
+            case ".gif":
+                return new byte[] { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x3B };
+            case ".bmp":
+                return new byte[] { 0x42, 0x4D }
+                    .Concat(BitConverter.GetBytes((uint)26))
+                    .Concat(new byte[20])
+                    .ToArray();
+            default:
+                return System.Text.Encoding.ASCII.GetBytes("not a picture");
+        }
+    }
 
     /// <summary>
     /// The name the seed gives the owner-role account (SeedService + migration 033). Tests that read
@@ -20,6 +61,13 @@ internal static class TestData
     /// services resolve the stored name by id.
     /// </summary>
     public const string SeedOwnerName = "admin";
+
+    /// <summary>
+    /// Roman point 1: the seeded owner's own password. The drawer proof checks the RECEIVER's
+    /// secret, so a test that hands the drawer to the owner as well as to staff needs this one -
+    /// and a test that must fail with "not the giver's password" uses it deliberately.
+    /// </summary>
+    public const string OwnerSecret = "area11";
 
     /// <summary>Adds a medicine that has stock sitting on one batch (expiry far away).</summary>
     public static int AddProduct(
@@ -126,9 +174,13 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
     /// The alert board. One factory, so a service constructor that gains a dependency is fixed here
     /// and not in three test files (CS7036 at v0.4.3 came from exactly that copy-paste).
     /// </summary>
+    public static AlertLocalStateStore AlertLocalState(TestDatabase test) =>
+        new(Path.Combine(Path.GetDirectoryName(test.Database.FilePath)!, "alert-local-state.db"));
+
     public static AlertService Alerts(TestDatabase test) =>
         new(test.Database, test.Settings, test.Audit,
-            new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+            new PermissionService(test.Database, test.Log, test.Audit), test.Log,
+            localState: AlertLocalState(test));
 
     /// <summary>Expenses and owner drawings (F-32). One factory: a constructor change is fixed here once.</summary>
     public static ExpenseService CashOut(TestDatabase test) =>
@@ -163,7 +215,8 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
 
     /// <summary>The drawer (galla), one constructor in one place (v0.35.0, D-92).</summary>
     public static ShiftService Shifts(TestDatabase test) =>
-        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log);
+        new(test.Database, test.Audit, new PermissionService(test.Database, test.Log, test.Audit), test.Log,
+            new AuthService(test.Database, test.Audit, test.Settings, test.Log));
 
     /// <summary>
     /// A shop that is allowed to make a bill. Since v0.35.0 a bill needs an **open drawer** - the

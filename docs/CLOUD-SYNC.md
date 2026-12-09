@@ -115,6 +115,8 @@ Supabase کا ٹیبل `area11_sync` ایک ہی قطار رکھتا ہے، او
 **Bring سے پہلے نیا Push** کریں: پرانی copy میں ضروری parent پہلے سے missing ہو تو نیا reader اُسے ظاہر
 کر سکتا ہے مگر missing row ایجاد نہیں کر سکتا؛ format 1/2 پڑھنا managed links خود بنانا نہیں ہے۔
 
+> **والٹ کی حد — D-163:** موجودہ ۱۹-table payload میں `online_entries` شامل نہیں۔ migration 050 کے بعد synced `payments` row میں `online_entry_id` ہو سکتا ہے؛ لہٰذا ایسے payload کو ایسے target پر Apply نہ کریں جہاں وہی wallet-entry ID موجود نہ ہو — foreign key پوری transaction رد کر سکتی ہے۔ ID موجود ہو تب بھی wallet کی مکمل history/balance cloud سے restore نہیں ہوتی۔ یہ zip backup کا بدل نہیں۔ مالک نے wallet-ledger/linked-record توسیع اور live remote acceptance کو scope/code واضح ہونے تک مؤخر کیا ہے؛ یہ حد اٹھنے تک Supabase پر عملی ٹیسٹ نہ کریں۔
+
 ---
 
 ## 4. خطرہ — یہ بات سمجھ لینا ضروری ہے
@@ -162,9 +164,9 @@ Key کبھی آڈٹ میں نہیں لکھی جاتی؛ صفحہ بھی اُس �
 
 ## 7. اصل Supabase پر محتاط جانچ (v0.39.0)
 
-پہلے Windows پر `tools\RUN-TESTS.cmd` چلائیں: مطلوبہ نتیجہ **`ALL GREEN - 1144 of 1144`** ہے۔
-پھر اصل cloud جانچ کے لیے الگ **test Shop id / table** اور آزمائشی database نقل استعمال کریں۔ اصل دکان کا
-ڈیٹا یا key چیٹ میں نہ بھیجیں؛ key صرف Settings کے خانے میں لکھیں۔
+پہلے Windows پر `tools\RUN-TESTS.cmd` چلائیں؛ موجودہ worktree runner کا `EXPECTED=4717` ہے اور اسے `ALL GREEN` کہنا چاہیے۔ یہ source count ہے، موجودہ alert changes کی Windows/xUnit validation کا ثبوت نہیں۔
+
+> **D-163 کی روک:** نیچے دی گئی live-remote فہرست محفوظ شدہ آئندہ checklist ہے، ابھی نہ چلائیں۔ Wallet sync scope اور `payments.online_entry_id` کا حل code/test کے ساتھ طے ہونے کے بعد ہی اسے الگ test project/table پر چلائیں۔ اصل دکان، اصل Shop ID یا اصل راز ہرگز استعمال نہ کریں؛ key چیٹ میں نہ بھیجیں۔
 
 1. 90 دن سے پرانا credit بل بنائیں اور آج اُس کی payment کریں؛ ایسی ہی پرانی خریداری پر آج supplier payment کریں۔
 2. پرانے بل سے منسلک no-bill return reconciliation رکھیں جس میں PR payment، PR line اور sale-line allocation موجود ہو۔

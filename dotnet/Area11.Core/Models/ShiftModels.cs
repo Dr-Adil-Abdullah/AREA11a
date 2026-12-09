@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -55,6 +55,112 @@ public static class ShiftWords
 ///
 /// Cards and online money are **not** here: they never entered the drawer.
 /// </summary>
+/// <summary>
+/// One wallet's half of a shift: what the book says moved while the shift was open, and - when
+/// the shift is being closed - what the counter counted and the difference between them.
+///
+/// **Why a movement and not a balance.** The wallet's balance is a lifetime total; a shift asks
+/// what THESE hours changed. Money that sat in Easypaisa before the shift began is not this
+/// shift's money, and counting it would make every close look wrong by the size of the float.
+/// The movement is read from the same CASE that computes the balance (never a second formula).
+/// </summary>
+public sealed class ShiftWallet
+{
+    public string Tag { get; set; } = string.Empty;
+
+    /// <summary>What the book says moved in this wallet during the shift (can be negative).</summary>
+    public long MovedPaisa { get; set; }
+
+    /// <summary>What the counter counted. Null until somebody counts it.</summary>
+    public long? CountedPaisa { get; set; }
+
+    /// <summary>
+    /// Which door this wallet's difference went through - `count`, `real`, or null when it has not
+    /// been settled yet (migration 055). The page needs this: a settled wallet must not show an
+    /// empty Counted box, because an empty box invites the same shortfall to be settled twice.
+    /// </summary>
+    public string? SettledKind { get; set; }
+
+    /// <summary>True when this wallet's half of the shift already has a decision on it.</summary>
+    public bool IsSettled => !string.IsNullOrWhiteSpace(SettledKind);
+
+    /// <summary>counted - moved. Positive = more money than the book says, negative = short.</summary>
+    public long? DifferencePaisa => CountedPaisa is null ? null : CountedPaisa - MovedPaisa;
+
+    /// <summary>The limit that applies to this half, in paisa, for this person (owner may settle freely).</summary>
+    public long LimitPaisa { get; set; }
+
+    /// <summary>The wallet's live balance, so the page can show it beside the shift's own figure.</summary>
+    public long BalancePaisa { get; set; }
+
+    public string MovedText => Area11.Core.Utils.Money.Format(MovedPaisa);
+
+    public string CountedText => CountedPaisa is null ? "-" : Area11.Core.Utils.Money.Format(CountedPaisa.Value);
+
+    public string DifferenceText => DifferencePaisa is null ? "-" : Area11.Core.Utils.Money.Format(DifferencePaisa.Value);
+
+    public string BalanceText => Area11.Core.Utils.Money.Format(BalancePaisa);
+}
+
+/// <summary>
+/// One settled difference - the owner's own record of a decision made after a recount (points 8,
+/// 20 and 21). It never edits a past bill, a past shift or a printed slip: it is a NEW witness line.
+///
+/// `kind = count` means "the money was there after all": nothing moves, and the row exists so the
+/// recount leaves a trace. `kind = real` means the money is gone, and only then does the balance
+/// follow - up to the limit that belongs to this half, which is why `limit_paisa` is stored with it:
+/// a decision is only honest if the paper shows the limit it was made under.
+/// </summary>
+public sealed class ShiftDifferenceSettlement
+{
+    public int Id { get; set; }
+
+    public int ShiftId { get; set; }
+
+    /// <summary>opening | closing - which count decided it.</summary>
+    public string Stage { get; set; } = "closing";
+
+    /// <summary>cash | online - the two halves are counted separately and never share a limit.</summary>
+    public string Side { get; set; } = "cash";
+
+    /// <summary>
+    /// WHICH WALLET, for an online settlement (migration 055). Empty for cash - the drawer is one
+    /// drawer. Without this word, "online: real, -300" cannot be read back: Easypaisa can be short
+    /// while JazzCash is exact, and the two answers must never blur into one.
+    /// </summary>
+    public string Tag { get; set; } = string.Empty;
+
+    /// <summary>count | real.</summary>
+    public string Kind { get; set; } = "count";
+
+    public long ExpectedPaisa { get; set; }
+
+    public long CountedPaisa { get; set; }
+
+    public long DifferencePaisa { get; set; }
+
+    /// <summary>The limit that applied when it was settled; 0 for the owner (no limit).</summary>
+    public long LimitPaisa { get; set; }
+
+    public string Reason { get; set; } = string.Empty;
+
+    public string? UserName { get; set; }
+
+    public string CreatedAt { get; set; } = string.Empty;
+
+    public bool MovesMoney => Kind == "real";
+
+    public string SideLabel => Side == "online" ? "Online" : "Cash";
+
+    public string KindLabel => Kind == "real" ? "Real difference - the money is gone" : "Counting mistake - nothing moved";
+
+    public string DifferenceText => Area11.Core.Utils.Money.Format(DifferencePaisa);
+
+    public string ExpectedText => Area11.Core.Utils.Money.Format(ExpectedPaisa);
+
+    public string CountedText => Area11.Core.Utils.Money.Format(CountedPaisa);
+}
+
 public sealed class ShiftMoney
 {
     public int Id { get; set; }
@@ -83,6 +189,24 @@ public sealed class ShiftMoney
 
     /// <summary>Cash the owner took for himself. A goods drawing is NOT here: no money moved.</summary>
     public long DrawingsPaisa { get; set; }
+
+    /// <summary>
+    /// The online half of this shift, one line per wallet (Part 6b; owner, points 8, 20 and 21).
+    /// Cash and online are counted SEPARATELY, so a wallet's answer never mixes with the drawer's.
+    /// Empty until the shift's hours are read, which is the same rule the cash figures follow.
+    /// </summary>
+    public List<ShiftWallet> Wallets { get; set; } = new();
+
+    /// <summary>The drawer's own reconciliation limit in paisa (owner settles freely; others within it).</summary>
+    public long CashLimitPaisa { get; set; }
+
+    /// <summary>
+    /// What real cash settlements have already put back into (or taken out of) this shift's figure
+    /// (migration 055). A shortfall is negative, an overage positive, and a counting mistake is
+    /// zero - because a counting mistake moves nothing at all. The page shows the drawer's answer as
+    /// `ExpectedPaisa + CashSettledPaisa`, which is what Close compares the count against.
+    /// </summary>
+    public long CashSettledPaisa { get; set; }
 
     /// <summary>What the drawer should hold: float + everything in - everything out.</summary>
     public long ExpectedPaisa { get; set; }
@@ -359,4 +483,58 @@ public sealed class ShiftPage
     public List<ShiftMoney> History { get; init; } = new();
     public List<ShiftDiscrepancy> Discrepancies { get; init; } = new();
     public bool CanSeePeople { get; init; }
+}
+
+/// <summary>
+/// What the leave-warning box shows (Roman point 1, owner's answer 1A): the **caller's own** open
+/// drawer, the money expected in it, and - when one exists - the live leave record for it.
+///
+/// Empty is the normal case: no drawer open, or the open drawer belongs to somebody else, and then
+/// the box never appears. That guard is the privacy half of "every person sees his own box": a
+/// cashier is never shown another person's number.
+/// </summary>
+public sealed class ShiftLeaveView
+{
+    /// <summary>The caller's own open drawer, or null when there is nothing to warn about.</summary>
+    public ShiftMoney? Open { get; set; }
+
+    /// <summary>The leave evidence for this drawer, when a previous press already wrote it.</summary>
+    public ShiftLeaveRecord? LiveEvidence { get; set; }
+
+    public string OwnerName { get; set; } = string.Empty;
+
+    /// <summary>True only when the open drawer belongs to the caller.</summary>
+    public bool IsMine { get; set; }
+
+    public bool HasWarning => Open is not null && IsMine;
+
+    public long ExpectedPaisa => Open?.ExpectedPaisa ?? 0;
+
+    public string ExpectedLabel => Open?.ExpectedLabel ?? Money.Format(0);
+
+    /// <summary>"Bilal opened this drawer at 12:40, expected Rs 500" - the one sentence the box shows.</summary>
+    public string WarningLabel => Open is null
+        ? string.Empty
+        : OwnerName + " opened this drawer at " + Open.OpenedLabel + " - " + ExpectedLabel + " expected";
+}
+
+/// <summary>
+/// A drawer taken over after its person walked away (owner's answer 4A). Both halves are returned so
+/// the page can show what was closed and what was opened, and <see cref="Evidence"/> is the leave row
+/// that justified the takeover - the same row, now saying who dealt with the drawer and at what count.
+/// </summary>
+public sealed class ShiftTakeover
+{
+    /// <summary>The drawer that was left open, now closed with the new count.</summary>
+    public ShiftMoney From { get; set; } = new();
+
+    /// <summary>The new person's own drawer, opened with the counted money as its float.</summary>
+    public ShiftMoney To { get; set; } = new();
+
+    public string TakenBy { get; set; } = string.Empty;
+
+    public string TakenAt { get; set; } = string.Empty;
+
+    /// <summary>The evidence row, as it stood after the takeover columns were added.</summary>
+    public ShiftLeaveRecord Evidence { get; set; } = new();
 }

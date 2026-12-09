@@ -18,6 +18,10 @@ public sealed class PrintPreviewViewModel : ObservableObject
     private readonly Func<ServiceResult<ReceiptDocument>>? _rebuildDocument;
     private string _previewText = string.Empty;
 
+    /// <summary>Wired by PrintPreviewDoor: opens the page-by-page preview of the FRESH documents
+    /// (same rebuild law as printing). Never holds cached pages.</summary>
+    public Action<IReadOnlyList<ReceiptDocument>>? PagesRequested { get; set; }
+
     private string _statusText = string.Empty;
     private bool _isStatusError;
 
@@ -33,6 +37,7 @@ public sealed class PrintPreviewViewModel : ObservableObject
         PreviewText = _document.PlainText;
         PrintCommand = new RelayCommand(Print);
         PrintWindowsCommand = new RelayCommand(PrintWindows);
+        PagesCommand = new RelayCommand(Pages);
     }
 
     public PrintPreviewViewModel(AppServices services, BulkPrintJob job, Func<ServiceResult<BulkPrintJob>>? rebuildExternal = null)
@@ -45,6 +50,7 @@ public sealed class PrintPreviewViewModel : ObservableObject
         PreviewText = Combine(job);
         PrintCommand = new RelayCommand(Print);
         PrintWindowsCommand = new RelayCommand(PrintWindows);
+        PagesCommand = new RelayCommand(Pages);
     }
 
     public string Title { get; }
@@ -67,6 +73,9 @@ public sealed class PrintPreviewViewModel : ObservableObject
     public RelayCommand PrintCommand { get; }
 
     public RelayCommand PrintWindowsCommand { get; }
+
+    /// <summary>The same printable document, page by page (ISOA4 reference) - not the plain text.</summary>
+    public RelayCommand PagesCommand { get; }
 
     public string StatusText
     {
@@ -95,21 +104,34 @@ public sealed class PrintPreviewViewModel : ObservableObject
             PrintWindows();
             return;
         }
+        ReceiptDocument? freshSingle = null;
         if (_rebuildExternal is not null)
         {
             var fresh = _rebuildExternal(); // New period confirmation and current authorization for EVERY click.
             if (!fresh.Ok || fresh.Value is null)
             {
                 _job = null;
-                PreviewText = string.Empty;
+                ClearPreview();
                 SetStatus(fresh.Error ?? "The external statements could not be rebuilt. Nothing was printed.", true);
                 return; // Never fall back to the cached document after cancellation/access failure.
             }
             _job = fresh.Value;
             PreviewText = Combine(_job);
         }
+        else if (_rebuildDocument is not null)
+        {
+            var rebuilt = _rebuildDocument();
+            if (!rebuilt.Ok || rebuilt.Value is null)
+            {
+                ClearPreview();
+                SetStatus(rebuilt.Error ?? "The bill could not be rebuilt. Nothing was printed.", true);
+                return; // Never fall back to a stale bill after cancellation/access failure.
+            }
+            PreviewText = rebuilt.Value.PlainText;
+            freshSingle = rebuilt.Value; // Paper == fresh preview; a thermal reprint never spools a stale copy.
+        }
         var printed = _job is null
-            ? _services.Printer.Print(_document!)
+            ? _services.Printer.Print(freshSingle ?? _document!)
             : _services.Printer.PrintBulk(_job);
 
         if (printed.Ok)
@@ -120,6 +142,53 @@ public sealed class PrintPreviewViewModel : ObservableObject
 
         SetStatus(printed.Error ?? "The printer did not answer.", true);
     }
+
+    private void Pages()
+    {
+        // The page preview shows EXACTLY what Print() would put on paper. The rebuild code is kept
+        // deliberately identical to Print()'s (the source contract pins that shape there); the small
+        // duplication is the price of not weakening that contract.
+        if (_rebuildExternal is not null)
+        {
+            var rebuilt = _rebuildExternal(); // New period confirmation and current authorization for EVERY click.
+            if (!rebuilt.Ok || rebuilt.Value is null)
+            {
+                _job = null;
+                ClearPreview();
+                SetStatus(rebuilt.Error ?? "The external statements could not be rebuilt. Nothing was prepared.", true);
+                return; // Never fall back to the cached document after cancellation/access failure.
+            }
+            _job = rebuilt.Value;
+            PreviewText = Combine(_job);
+            var picked = DocumentPrintService.Select(_job, PrintPreviewDoor.UsesA4(_services));
+            if (picked.Ok && picked.Value is not null) PagesRequested?.Invoke(picked.Value);
+            else SetStatus(picked.Error ?? "There is nothing to print.", true);
+            return;
+        }
+        if (_rebuildDocument is not null)
+        {
+            var rebuilt = _rebuildDocument();
+            if (!rebuilt.Ok || rebuilt.Value is null)
+            {
+                ClearPreview();
+                SetStatus(rebuilt.Error ?? "The bill could not be rebuilt. Nothing was prepared.", true);
+                return; // Never fall back to a stale bill after cancellation/access failure.
+            }
+            PreviewText = rebuilt.Value.PlainText;
+            PagesRequested?.Invoke(new List<ReceiptDocument> { rebuilt.Value });
+            return;
+        }
+        if (_job is not null)
+        {
+            var picked = DocumentPrintService.Select(_job, PrintPreviewDoor.UsesA4(_services));
+            if (picked.Ok && picked.Value is not null) PagesRequested?.Invoke(picked.Value);
+            else SetStatus(picked.Error ?? "There is nothing to print.", true);
+            return;
+        }
+        PagesRequested?.Invoke(new List<ReceiptDocument> { _document! });
+    }
+
+    private void ClearPreview() => PreviewText = string.Empty; // Fresh state: never show a cached document after a failed rebuild.
 
     private void PrintWindows()
     {

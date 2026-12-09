@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -290,8 +290,12 @@ UPDATE sales SET date = @date, time_offset_seconds = @offset WHERE id = @id;",
 
                     // The money moves with its bill: a payment left on the wrong day would put the
                     // day's collection and the day's sales in different days.
+                    // The online line travels with its mirror. Moving `payments` alone would put the
+                    // bill's collection on the new day while the online balance still counted it on
+                    // the old one - the two books would disagree for ever (Part 2, time correction).
                     var payments = _db.Query<PaymentRow>(connection, @"
-SELECT id AS Id, date AS Date FROM payments WHERE sale_id = @id ORDER BY id;",
+SELECT id AS Id, date AS Date, online_entry_id AS OnlineEntryId
+FROM payments WHERE sale_id = @id ORDER BY id;",
                         new { id = row.Id });
 
                     foreach (var payment in payments)
@@ -303,12 +307,27 @@ SELECT id AS Id, date AS Date FROM payments WHERE sale_id = @id ORDER BY id;",
                                 (payment.Date ?? "empty") + "). Nothing was changed.");
                         }
 
+                        var movedTo = (paidAt + shift).ToString(StampFormat, CultureInfo.InvariantCulture);
+
                         _db.Execute(connection, "UPDATE payments SET date = @date WHERE id = @id;",
-                            new
-                            {
-                                date = (paidAt + shift).ToString(StampFormat, CultureInfo.InvariantCulture),
-                                id = payment.Id
-                            });
+                            new { date = movedTo, id = payment.Id });
+
+                        if (payment.OnlineEntryId is int entryId)
+                        {
+                            _db.Execute(connection, "UPDATE online_entries SET date = @date WHERE id = @id;",
+                                new { date = movedTo, id = entryId });
+
+                            // The fee of a transfer is its own row, linked by transfer_id rather than
+                            // by the payment; on a bill there is none, and the guard makes that
+                            // explicit instead of silent.
+                            _db.Execute(connection, @"
+UPDATE online_entries SET date = @date
+WHERE id IN (SELECT e.id FROM online_entries e
+             WHERE e.id <> @entryId AND e.transfer_id IS NOT NULL
+               AND e.transfer_id = (SELECT o.transfer_id FROM online_entries o WHERE o.id = @entryId)
+               AND e.direction = 'fee');",
+                                new { date = movedTo, entryId });
+                        }
                     }
 
                     // Both times, for ever: the wrong stamp is the old value, the corrected reporting
@@ -394,5 +413,8 @@ SELECT id AS Id, date AS Date FROM payments WHERE sale_id = @id ORDER BY id;",
         public int Id { get; set; }
 
         public string? Date { get; set; }
+
+        /// <summary>The online line this payment mirrors, when it mirrors one (Part 2).</summary>
+        public int? OnlineEntryId { get; set; }
     }
 }

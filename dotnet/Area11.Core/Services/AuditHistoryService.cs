@@ -53,9 +53,21 @@ public sealed class AuditHistoryService
             var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Audit);
             var detailsKnown = CanReadDetails(reader);
 
+            var target = wanted.ShiftTarget;
+            if (target is not null && !detailsKnown)
+                return ServiceResult<AuditPage>.Fail("Audit detail access is required to locate a drawer event.");
+
+            // Same predicate for list and total; apply before LIMIT so a busy day cannot displace it.
+            const string exactCashEvent = @" AND module = 'Cash' AND entity = @entity AND entity_id = @entityId
+  AND action IN (@eventAction, @alternative) ";
+            var scope = target is null ? string.Empty : exactCashEvent;
             var window = new
             {
                 detailsKnown,
+                entity = target?.Entity,
+                entityId = target?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                eventAction = target?.Action,
+                alternative = target?.Alternative,
                 search = wanted.Search,
                 pattern = "%" + wanted.Search + "%",
                 module = wanted.Module,
@@ -84,7 +96,7 @@ WHERE (@search = ''
   AND (@module = '' OR IFNULL(module, '') = @module)
   AND (@action = '' OR action = @action)
   AND (@from = '' OR at >= @from)
-  AND (@until = '' OR at < @until)
+  AND (@until = '' OR at < @until)" + scope + @"
 ORDER BY id DESC
 LIMIT @limit;", window);
 
@@ -101,7 +113,7 @@ WHERE (@search = ''
   AND (@module = '' OR IFNULL(module, '') = @module)
   AND (@action = '' OR action = @action)
   AND (@from = '' OR at >= @from)
-  AND (@until = '' OR at < @until);", window) ?? 0);
+  AND (@until = '' OR at < @until)" + scope + ";", window) ?? 0);
 
             foreach (var row in rows) row.DetailKnown = detailsKnown;
             return ServiceResult<AuditPage>.Success(new AuditPage
@@ -168,7 +180,9 @@ FROM audit_logs WHERE id = @id;", new { id });
         try
         {
             using var connection = _db.Open();
-            BulkDataAccess.Require(_db, connection, _permissions, _settings, user);
+            var reader = BulkDataAccess.Require(_db, connection, _permissions, _settings, user);
+            if (!_permissions.Can(reader, Modules.AuditExport))
+                return ServiceResult<string>.Fail("Black-box download permission is required.");
             var page = Read(filter, user);
             return page.Ok && page.Value is not null ? ServiceResult<string>.Success(page.Value.ToCsv())
                 : ServiceResult<string>.Fail(page.Error ?? "The audit CSV could not be prepared.");

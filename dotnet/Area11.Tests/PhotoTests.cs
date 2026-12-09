@@ -496,11 +496,19 @@ public sealed class PhotoTests
             new(test.Database, test.Audit,
                 new PermissionService(test.Database, test.Log, test.Audit), test.Log, PhotoFolder);
 
-        /// <summary>A file in the "owner's phone" folder. The bytes do not matter - the name does.</summary>
-        public string SourceFile(string name, string text = "pretend this is a picture")
+        /// <summary>A file in the "owner's phone" folder. A picture name gets minimal valid bytes;
+        /// explicit text means "not a picture on purpose".</summary>
+        public string SourceFile(string name, string? text = null)
         {
             var path = Path.Combine(SourceFolder, name);
-            File.WriteAllText(path, text);
+            if (text is not null)
+            {
+                File.WriteAllText(path, text);
+            }
+            else
+            {
+                File.WriteAllBytes(path, TestData.MinimalImageBytes(Path.GetExtension(name)));
+            }
 
             return path;
         }

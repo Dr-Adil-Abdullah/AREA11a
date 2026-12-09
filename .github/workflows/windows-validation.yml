@@ -4,7 +4,7 @@ name: Windows validation
 # Keep push scope on the Arena working branch, not other owner branches.
 on:
   push:
-    branches: [arena/b4b7bf7b-area11a]
+    branches: [arena/5ed934d6-area11a]
     paths:
       - '.github/workflows/windows-validation.yml'
       - 'Area11.sln'

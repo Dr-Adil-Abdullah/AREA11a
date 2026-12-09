@@ -1,6 +1,45 @@
 # AGENTS.md - how to work in this repository
 
+**موجودہ release identity (۳۰ نومبر ۲۰۲۶): v0.175.0 Dogwood · visible wordmark `Area11 Dogwood` · brand `#6C3483`.** Owner instruction: ہر نئی feature/test release میں version، visible app wordmark اور brand color/hex اپ ڈیٹ کریں، current branch پر commit/push کریں؛ existing owner-customized `brand.appName` values کبھی overwrite نہ ہوں۔ v0.175.0 کی اصل اشاعت/CI میں suite **4695** تھا؛ موجودہ worktree کا `RUN-TESTS.cmd` اور static checker **4717** expect/count کرتے ہیں۔ یہ صرف source-level count ہے، Windows build/xUnit/WPF acceptance نہیں؛ تازہ فرق کی تفصیل `docs/VERSIONS.md` میں ہے۔
+
+**✅ آن لائن پیسہ — حصہ ۱: بنیاد (2026-12-06، v0.174.0 Hibiscus برقرار؛ مائیگریشنز 050+051):** مالک کے تئیس نکات، صرف ڈھانچہ/سیٹنگ/پرمیشن — کوئی حساب نہیں بدلا۔ نئی `online_entries` (**`balance` کالم نہیں**)، `payments.online_entry_id` آئینہ، `sale_returns.online_refund_paisa`+`refund_method`، `expenses`/`owner_drawings` کا `paid_method` (پرانا `type` اچھوتا)، `customers.is_owner` (**VIP نہیں**)، نیا `shift_difference_settlements` + `shift_notes` (030 کا `difference<>0` CHECK **اچھوتا**؛ CI نے ثابت کیا کہ 050+ 030 کی میز چھو نہیں سکتا)، حوالگی میں ٹرانسفر کے دو کالم (051)؛ `credit.blockOverLimit` ڈیفالٹ **true**، `reconcile.cashLimit=500`/`onlineLimit=500` **الگ**؛ چار نئی پرمیشنز (پورا متن، **عہدے سے نہیں**، اسٹاف میں الگ حصہ)۔ ۱۶ نئے facts؛ **4540 → 4556**؛ گیٹ **174 OK**۔ CI ہری `47603751719` (4556/4556)؛ مالک کے ۳ PC چیک باقی۔ [رپورٹ](docs/PHASE-01-ONLINE-FOUNDATION-URDU.md) · [فیصلہ۱۵۴](docs/OWNER-DECISIONS.md#decision-d-154)۔
+
+**🔧 آن لائن پیسہ — حصہ ۲: ایک راستہ (2026-12-06، v0.174.0 برقرار):** `OnlineLedgerService` — `online_entries` کی سطر، `payments` کا آئینہ (`online_entry_id`) اور فیس کی الگ سطر، **سب کالر کی ٹرانزیکشن** میں (بغیر Tx انکار)۔ بیلنس کبھی محفوظ نہیں؛ «کبھی منفی نہیں» **رقم اور فیس دونوں کے بعد** کے بیلنس پر۔ فروخت کا آن لائن حصہ اسی دروازے سے (ناکامی = پورا بل رول بیک)؛ `SalePaymentInput.Tag` + کاؤنٹر کا «Wallet (online part)» (فہرست `SaleService.KnownOnlineTags()` سے)؛ رسید «Online, Easypaisa» — **گاہک کا نام/نمبر نہیں**؛ **وقت درستی اب `online_entries` کو بھی ہلاتی ہے** (پہلے ایک روپیہ دو دنوں میں گنتی)؛ BookCheck کا ۱۲واں قاعدہ «An online payment is in the book and on the bill» (دونوں سمت، پرانی بغیر ٹیگ سطریں دانستہ باہر)۔ **دو بگ اسی حصے میں پکڑے/بند:** فیس دو بار گھٹنا؛ بیلنس کا خاموشی سے منفی ہونا۔ ۱۵ نئے facts؛ **4556 → 4571**؛ گیٹ **174 OK**؛ پرانا `BookCheckTests` 11 → 12 وجہ کے ساتھ (کوئی قاعدہ ہٹایا نہیں)۔ **CI ہری `47605917747` — 4571/4571، 15/15** (پہلی رن `47605453058` سرخ: میری ٹیسٹ غلطی — `Money.Format` «Rs 100» لکھتا ہے نہ کہ «100.00»؛ کوڈ درست تھا)۔ [رپورٹ](docs/PHASE-02-ONLINE-ONE-ROAD-URDU.md) · [فیصلہ۱۵۵](docs/OWNER-DECISIONS.md#decision-d-155)۔
+
+**🔧 آن لائن پیسہ — حصہ ۳: ٹرانزیکشن آئی ڈی (2026-12-06، v0.174.0 برقرار):** مالک کا **دو قدمی اصول**: پہلے **نرم** وارننگ (ٹائپ کرتے ہی خانے کے نیچے، بل نہیں رکتا)، Save پر **سخت** (بل نہیں بچتا، **وجہ + حل**، ٹوکری سلامت) — «600+400» ٹھیک، «600+600» غلط۔ `OnlineReference` ریفرنس کے **ہندسے** پڑھتا ہے (`,` `+` `|` `-` سب ایک)، محض حروف کا کوڈ ایک ریفرنس، ۴۰ حرف کی حد، دہرا ہندسہ کبھی محفوظ نہیں۔ **اصل خلا بند:** `BillIdentity` میں `Tag`/`TransactionRef` شامل (ورنہ درست شدہ آئی ڈی پر پرانا بل ری پلے ہوتا)۔ **دائرہ مالک نے خود مقرر کیا:** حصہ ۳ = **صرف آن لائن فروخت**؛ واپسی (`online_refund`+`refund_method`) حصہ ۴۔ **۱۷ نئے ٹیسٹ؛ 4571 → 4588؛ گیٹ 174 OK؛ CI `47609354460` — 4588/4588، 15/15۔** [چیک لسٹ](docs/PHASE-03-PC-THREE-TESTS-URDU.md) · [فیصلہ۱۵۶](docs/OWNER-DECISIONS.md#decision-d-156)۔
+
+**✅ پوائنٹ B — ترتیب کا آخری نقطہ (2026-12-03، v0.174.0 Hibiscus برقرار؛ مائیگریشن 047):** Companies ٹیب میں کمپنی کی اپنی **ریپ** اور **ڈاکٹر** فہرستیں (دن + ہر ہفتہ/دوسرا/تیسرا؛ ڈاکٹر = Customers کی قسم Doctor، نئی `company_doctors` جدول، ہٹانا صرف غیر فعال)؛ ایک ہی دن = **انتباہ نہ کہ انکار** (`SameDayWords`، دونوں طرف سے سچ)؛ Doctors صفحہ اچھوتا۔ `check_repo.py` **171/171** (+`check_company_sheet_point_b`، دو منفی probes)، ۱۰ نئے کیس — **متوقع 4507**، **CI ہری: 47205942436 (6d58222) — 4507/4507**۔ [رپورٹ](docs/PART-B-COMPANY-SHEET-URDU.md)۔
+
+**✅ پوائنٹ G (2026-12-03، v0.174.0 Hibiscus برقرار):** گیلری «Add several…» — ایک Core اصول `MultiPhotoAdd` (ترتیب، حد، باقیوں کی گنتی، خراب فائل باقیوں کو نہیں روکتی، تین جملے)؛ کسٹمر کا نوٹ Edit میں + «مزید»؛ سپلائر کا پتہ نئے و Edit کارڈ پر؛ دوائی کا ایکسپائری ٹک؛ نئے کسٹمر کا «— no place —»۔ `check_repo.py` **170/170** (+`check_multi_photo_and_edit_point_g`، آٹھ منفی probes)، ۹ نئے کیس — **متوقع 4497**، **CI ہری: 47199988429 (4232063)**۔ [رپورٹ](docs/PART-G-MULTI-PHOTO-AND-EDIT-URDU.md)۔
+
+**✅ پوائنٹ F (2026-12-03، v0.174.0 Hibiscus برقرار):** مائیگریشن 046 مالک کے پانچ شہر (`WHERE NOT EXISTS` — ہٹایا نام واپس نہیں آتا)؛ خریداری صفحے پر بھی شہر ڈراپ ڈاؤن + Add؛ دونوں صفحے ایک `PlaceService.Ensure`؛ «پرانا نام منتخب» پیغام؛ `places` `SyncTables.Seeds` میں (خالی دکان خود push نہ کرے)۔ `check_repo.py` **169/169** (+`check_supplier_city_point_f`، چار منفی probes)، ۶ نئے کیس — **متوقع 4488**، **CI ہری: 47193893112 (38a4e36)**۔ [رپورٹ](docs/PART-F-SUPPLIER-CITY-URDU.md)۔
+
+**✅ پوائنٹ E (2026-12-03، v0.174.0 Hibiscus برقرار):** مائیگریشن 045 (`suppliers.place_id` + `credit_limit_paisa`)؛ **`UpdateSupplier` نیا** (اجازت/موازنہ/جگہ/UPDATE/آڈٹ ایک Tx میں؛ بیلنس کو چھو ہی نہیں سکتا؛ null=چھیڑو نہیں، 0=صاف)؛ نام دوہرا ہو تو **انتباہ** نہ کہ پابندی (UNIQUE index ہٹایا — آپ کی ڈیٹابیس تک روک دیتا)؛ صفحے پر Edit کارڈ + شہر/لِمیٹ/نوٹ+مزید؛ تصاویر سپلائر 6۔ `check_repo.py` **168/168** (+`check_supplier_edit_point_e`، چار منفی probes)، ۸ نئے کیس — **متوقع 4482**، **CI ہری: 47188423443 (9d1c85f)**۔ [رپورٹ](docs/PART-E-SUPPLIER-EDIT-URDU.md)۔
+
+**✅ پوائنٹ D (2026-12-03، v0.174.0 Hibiscus برقرار):** نئی جدول `places` (مائیگریشن 044) + `customers.place_id`؛ `PlaceService.Ensure` ایک اصول (reuse / put-away واپس / دونوں فہرستوں میں کھلا، کبھی حذف نہیں)؛ نیا کسٹمر کارڈ: جگہ+Add، لِمیٹ (انتباہ، F-11 اجازت)، نوٹ+مزید؛ `UpdateCustomer` null=چھیڑو نہیں/0=صاف؛ تصاویر کسٹمر ۳ دوائی ۶ (پرانی نہیں ہٹتیں)؛ `places` کلاؤڈ میں۔ `check_repo.py` **167/167** (+`check_customer_place_point_d`، پانچ منفی probes)، ۱۴ نئے کیس — **متوقع 4474**، **CI ہری: 47182598149 (a2dec56)**۔ [رپورٹ](docs/PART-D-CUSTOMER-PLACE-URDU.md)۔
+
+**✅ پوائنٹ C (2026-12-03، v0.174.0 Hibiscus برقرار):** Customers/Suppliers کے عنوان پر **ایک ہی** New — قطار میں Refresh پہلے، New آخر (RTL میں آخری = سب سے دائیں/سرے پر)؛ دوسرا بڑا بٹن صرف واقعی خالی فہرست پر `ShowEmptyListDoor` سے؛ اصول Core `OneNewButton.OnlyWhenNothingMatches` (تلاش/ٹک دروازہ واپس نہیں لاتے)؛ `Load()` کے بعد اطلاع۔ `check_repo.py` **166/166** (+`check_one_new_button_point_c`، تین منفی probes)، ۴ نئے کیس — **متوقع 4460**، **CI ہری: 47067427169 (43ed4e7)**۔ [رپورٹ](docs/PART-C-ONE-NEW-BUTTON-URDU.md)۔
+
+**✅ پوائنٹ H (2026-12-03، v0.174.0 Hibiscus برقرار):** تاریخ والی ونڈو — شروع کا ڈبہ **کبھی بند نہیں** (بند ڈبے کا پرانا متن ہی جھوٹی «دونوں درست تاریخیں» کی وجہ تھا)؛ ایک دن/سات دن میں اختتام سے خود لکھا جاتا ہے؛ تین صورتوں کے تین جملے `ExternalPeriodWords` (Core)؛ ڈیفالٹ ایک دن = آج، سات دن = آخری سات، مہینہ = ۱ تاریخ سے آج (الگ بٹن)؛ خالی مدت پر «کوئی پرچیز/سیل نہیں» (`NothingInPeriod`)؛ فیصلہ `ExternalDocumentPeriod.FromBoxes`/`Defaults`/`MonthDefaults`۔ `check_repo.py` **165/165** (+`check_external_period_point_h`، چار منفی probes)؛ ۷ نئے کیس — **متوقع 4454**، **CI ہری: 47052579253 (908b45f)**۔ [رپورٹ](docs/PART-H-STATEMENT-DATES-URDU.md)۔
+
+**✅ پوائنٹ A آخری حصہ (2026-12-03، v0.174.0 Hibiscus برقرار):** `LinePricingWindow` میں «Save this price permanently?» **ڈیفالٹ بند**؛ `LineMoneyDisplay.ShelfPriceFromUnitRate` (Core) منتخب اکائی → فی بیس یونٹ؛ `ProductService.SetRetailPrice` صرف retail_paisa، Tx میں اجازت + `product_edit`/`price_change` آڈٹ؛ `PosViewModel` میں `canSaveShelf = CanManage && CurrentAllowance.EditRate` اور **پہلے شیلف سیو، پھر کارٹ**؛ چار خانے الگ سطروں پر، Original ہمیشہ `SavedRatePaisa`۔ `check_repo.py` **164/164** (+`check_shelf_price_save_part_a`، تین منفی probes)؛ ۷ نئے کیس — **متوقع 4447**، **CI ہری: 47033905982 (01244a3)**۔ باقی H/C/D/E/F/G/B مالک کی ترتیب سے باقی۔ [رپورٹ](docs/PART-A-SHELF-PRICE-SAVE-URDU.md)۔
+
+**⏳ پوائنٹ ۳ / حصہ ۳ (2026-12-02، v0.174.0 Hibiscus برقرار):** کاؤنٹر بِل کو مستقل شناخت — `SaleService.Create(..., operationId)` + نیا عمل `sale.create`؛ Tx A pending، Tx B میں بل + committed **ایک ساتھ**؛ وہی شناخت = وہی بل نمبر (نیا بل نہیں)، مواد بدلا = انکار، interrupted = مالک کی تصدیق تک انکار۔ `DraftService.PostSale` شناخت اپنے ٹرمینل draft سے (`sale.post.<draftId>`)؛ **UI/API اور save-link-post/CAS جوں کے توں** (پرانی چوکیاں `Save` کے اندر شناخت مکمل کرنے سے برقرار)۔ `check_repo.py` **163/163** (`check_sale_identity_portion3`، دو منفی probes)؛ پہلی CI کے دو حقیقی نقص درست (پرانی pending سطر کی بازیابی؛ دو بل ایک ساتھ کا انکار)؛ ۶ نئے کیس — **متوقع 4440**، **CI ہری: 47023177629 (af8154b)**؛ خریداری/اسٹاک گنتی باقی۔ [رپورٹ](docs/PART-P3-BILL-IDENTITY-URDU.md)۔
+
+**⏳ پوائنٹ B3 (2026-12-02، v0.174.0 Hibiscus برقرار):** کمپنی کے کئی REPs — نئی جدول `company_reps` (مائیگریشن `043`: `visit_day` + `visit_weeks` ۱/۲/۳ یا NULL + `note` + `active`)۔ `RepService.ListCompanyReps/SaveCompanyRep/RemoveCompanyRep` — ایک ہی نام دوبارہ = اُسی سطر کی اصلاح، نیا نام = دوسرا REP، ہٹانا = **غیر فعال نہ کہ حذف** (`DELETE` گیٹ سے منع)، audits `company_rep_update/remove`؛ **پرانا `SaveRep` + تینوں `companies` کالم بدستور** (Excel/CSV درآمد، پروڈکٹس صفحہ)۔ Doctors صفحہ: «All reps of this company» (نام·نوٹ·`Monday · every 2nd week`·فون) + Remove + چھوٹا فارم (Visits on/How often/+ Add this rep)؛ دایاں کالم اسکرول + ۴۰۰ چوڑا۔ `check_repo.py` **162/162** (نئی `check_company_multi_reps_b3`، دو منفی probes)؛ ۶ نئے کیس — **متوقع 4434**؛ **CI 47017613381 سبز** (پہلی 47016724573 سرخ تھی: نئے REP پر audit سطر غائب)۔ [رپورٹ](docs/PART-B3-MULTI-REPS-URDU.md)۔
+
+**⏳ پوائنٹ B1/B2 (2026-12-02، v0.174.0 Hibiscus برقرار):** سپلائرز میں **«+  Add supplier»** سرے پر اور فہرست کے اوپر (FontSize 15، Primary) + درمیان میں «New supplier» کارڈ (Name/Phone/Agency، `CustomFieldsEditorView`، Add/Cancel)؛ محفوظ کرنا وہی `Partners.CreateSupplier` + `PostingAttemptGuard`؛ `CanAddSupplier => _user.CanManage && CanWork` (ناجائز شخص کو بٹن نظر نہیں آتا)؛ کھلتے ہی کھاتہ/SR چھپتے ہیں۔ کسٹمر کا «+  New customer» کھاتہ کے عنوان پر (FontSize 15) اور فہرست میں 11→14۔ `check_repo.py` **161/161** (نئی `check_add_supplier_and_customer_buttons`، دو منفی probes سرخ)؛ کوئی نیا C# کیس نہیں، **متوقع 4428** برقرار؛ **B3 (کئی REPs + الگ دن/ہفتے) باقی — نئی جدول درکار**۔ [رپورٹ](docs/PART-B-SUPPLIER-CUSTOMER-BUTTONS-URDU.md)۔
+
+**⏳ پوائنٹ A (2026-12-02، v0.174.0 Hibiscus برقرار، کوئی نئی ریلیز نہیں):** کاؤنٹر پر ریٹ بدلنے سے **اصل قیمت نہ بدلے**۔ `PosCartLine.SavedRatePaisa` (لینے کے وقت کاپی، held/recovery دونوں راستوں میں قائم، کیٹلاگ سے دوا نکلے تو park شدہ ریٹ)؛ `Area11.Core/Utils/LineMoneyDisplay` میں `OriginalPaisa`/`DiscountPaisa`/`DiscountPercentText`؛ `Recalculate` اب `priced.GrossPaisa` **استعمال نہیں** کرتا (۵۰۰ بگ)؛ گرڈ میں نیا **Discount %** کالم (`PosView.xaml`)؛ ایڈٹ ڈائلاگ Apply سے پہلے «Original · Discount (%) · Final»؛ بِل پر «Below shelf price: −Rs N» صرف ٹائپ ڈاؤن ہونے پر — بِل کا Discount خانہ ۰ ہی رہتا ہے۔ `check_repo.py` **160/160** (نئی `check_pos_original_price_part_a`)؛ ۶ نئے کیس — **متوقع 4428**؛ مالک کی مثال Original 300 · −50 · 16.7% · 250؛ **عملی قبولیت کھلی**۔ [رپورٹ](docs/PART-A-ORIGINAL-PRICE-URDU.md)۔
+
+> **⏳ پوائنٹ ۲ کی تین اصلاحیں (2026-12-02، v0.174.0 Hibiscus برقرار، کوئی نئی ریلیز نہیں):** مالک نے پوائنٹ ۲ قبول نہیں کیا۔ (۱) اکٹھی لائن پر **ساری دوائیں** (نیا `AlertItem.ProductIds`، `AlertService.Distinct`، `ProductsViewModel.FocusProductGroup` گروپ کو اوپر لاتا ہے — کچھ حذف نہیں، صرف ترتیب + سب سے خراب منتخب)؛ (۲) لائیو قطار کے رائٹ کلک مینو میں **صرف** «End this alert (owner, with a reason)» — «put away» اور «open» نکلے، «واپس لائیں» برقرار، کھولنا ڈبل کلک/دائیں بٹن سے؛ (۳) «بلیک باکس» **آخری ۳۰ دن** پر کھلتا ہے، اوپر `RangeLabel` (جملہ) اور دو `DatePicker` (سے/تک، nullable؛ خالی = کوئی حد)، «Show these dates»/Enter؛ چار پرانے بٹن اُنہی خانوں کو بھرتے ہیں؛ الٹی تاریخیں کوئی پڑھائی نہیں۔ ۴ نئے C# کیس — **متوقع 4422**; `check_repo.py` **159/159** (نئی `check_alert_point2_corrections`)؛ **Windows CI 46958511185 سبز (4422/4422)**؛ پہلی سرخ داڑ 46957482938 کی وجہ صرف میرے نئے ٹیسٹ (بیچ گنتی، seed سطریں) — `37f6792` میں درست؛ **عملی قبولیت کھلی**؛ **پوائنٹ ۳/۶ نہیں چھیڑے**۔ [رپورٹ](docs/POINT-2-CORRECTIONS-URDU.md)۔
 > **تازہ داخلی مرجع:** پہلے [HANDOFF.md](HANDOFF.md) پڑھیں؛موجودہ اجازت/برانچ/اگلاکام صرف وہاں سے۔ آئندہ ترتیب [۱۶حصوںکےمنصوبے](docs/REMAINING-16-PORTIONS-URDU.md)،حالت/ثبوت [مخصوص رپورٹ](docs/CURRENT-STATUS-AND-EVIDENCE-URDU.md)،فیصلے [رجسٹر۱۲۴](docs/OWNER-DECISIONS.md#decision-d-124) میں ہیں۔ **عمومی قواعد برقرار؛نیچےپرانےورژن/دوسریبرانچ/next/UNRUN/ورکفلونہہونےکیعبارتاپنےتاریخیوقتکیہے،موجودہحکمنہیں۔** اصل تاریخ/متن برقرار؛غیرحل شدہ تضاد پر پہلے پوچھیں۔ اس دستاویزی حوالگی سے کوئی نیا حصہ شروع نہیں۔
+
+> **⏳ تین POS سرچ لے آؤٹ (PT-137 / D-131) — ۲ دسمبر ۲۰۲۶، v0.174.0 Hibiscus برقرار (کوئی نئی ریلیز نہیں):** مالک کا فرمان — تینوں لے آؤٹ بنانے ہیں، Settings میں owner-only «POS layout» چناؤ؛ `side` موجودہ reserved pane (ڈیفالٹ، منظور شدہ رویہ برقرار)، `dropdown` فل کارٹ+ٹاپ سرچ 50% تفصیلی لسٹ، `fullscreen` فل کارٹ+ٹاپ سرچ پوری اسکرین فوٹو-کارڈ گرڈ؛ choice فوری لاگو + Save کے بعد persist (reopen پر بھی)؛ غیر مالک save dictionary میں key owner-gate؛ corrupt/missing⇒side؛ migration 042؛ cart rebuild نہیں — in-flight bill محفوظ؛ پرافٹ میتھڈ/ڈسکاؤنٹ/کارٹ کالم reorder/رسید·PDF **برقرار**؛ ہر لے آؤٹ میں photo/نام/Generic/strength/pack/موجودہ اسٹاک (ReorderLevel پر WarningBrush)/ریٹ/فارمولا/کارٹ؛ check_repo **157/157** (1 additive pin)؛ کوئی نیا C# assertion نہیں — **متوقع کل 4383 برقرار**؛ **Windows CI رن 46805982782 سبز** (`26c3081`)؛ **عملی قبولیت کھلی**۔ [رپورٹ](docs/POS-SEARCH-LAYOUTS-URDU.md)۔
+> **⏳ پوائنٹس ۴ و ۵ (PT-136 / D-130) — ۲ دسمبر ۲۰۲۶، v0.174.0 Hibiscus برقرار (کوئی نئی ریلیز نہیں):** مالک کے براہِ راست دو نمبر والے پوائنٹس؛کارٹ ڈائیلاگ کا باگ درست — Rate/Percent خانے میں ٹائپ کی گئی رقم Mode dropdown «normal» رہنے پر **خاموشی سے بے اثر** (`RatePaisa`/`DiscountPercent` صرف متعلقہ mode پر بھرتے تھے) — اب ٹائپ کرتے ہی mode خود `manual`/`discount`؛ Preview «Saved as: …» سطر؛ **کارٹ میں Qty کے بعد تین نئے کالمز** (Original/Discount/Final — فی سطر کل؛ نارمل لائنوں پر بل ڈسکاؤنٹ کا فی لائن حصہ)؛ counter-access loss پر «—»؛ کالمز دائیں-بائیں drag **برقرار**؛ پرافٹ میتھڈ/allowed-basis/below-cost رولز **برقرار**؛ رسید/PDF نہیں چھیڑی گئیں؛ `check_repo.py` 156/156؛ کوئی نیا C# assertion نہیں — **متوقع کل 4383 برقرار**؛ **Windows CI رن 46796505484 سبز** (`4862043`)؛ **عملی قبولیت کھلی**۔ [رپورٹ](docs/CART-ITEM-PRICING-COLUMNS-URDU.md)۔ حصہ ۷ قبولیت اب بھی کھلی۔
+
+> **✅ حصہ ۱ — ۳۰ نومبر ۲۰۲۶ — وینڈوز تصدیق:** مالک کے «نیکسٹ» پر صرف حصہ ۱؛کوئی کوڈ/ورژن/گائیڈ تبدیلی نہیں۔ محفوظ تقابل `3ca46eb→a914549` = صرف دستاویزی فائلیں؛۹۴ فائل/سطر حوالے ۰ غلط؛۱۲ محفوظ/حساس فائلوں کے SHA-256 ریکارڈ؛compiler warnings مقامی محفوظ نقل میں ۱۴، تازہ رن کے ساتھ اتحاد ۱۶ (≈۱۶ اب بھی غائب)؛بندش راستے درج۔ اسی درخت پر اصل وینڈوز رن **46480810277** (جاب 142067302085،head `be00e72`):۰ خرابیاں/۳۲ انتباہات؛۴۲۹۳ کامیاب/۰ ناکام/۰ چھوڑے گئے (۱m۴۲s)؛۱۱/۱۱ WPF صفحہ ساز PASS؛کل ۳m۲۲s؛Repository checks کامیاب۔ [حصہ ۱ رپورٹ](docs/PORTION-1-SAFE-FOUNDATION-URDU.md)۔ ⏳ عملی قبولیت (row-click/دوسرا کاؤنٹر/اصل پرنٹر اورآلات) کھلی برقرار؛حصہ ۲ صرف مالک کے «نیکسٹ» پر۔
+
 
 > **✅ حصہ۵ کے نئے براہِ راست راستوں کی خودکار تصدیق — نسخہ۰٫۱۶۶٫۰:** بارہ الگ ونڈوز/اے فور اعمال،منتخب شناختیں محفوظ،ڈائیلاگ کے بعد تازہ اجازت/ریڈر؛رپورٹ/ہسٹری میں لازمی بیرونی مدت+انتباہ۔ اصل ونڈوز رن۴۶۴۵۴۳۴۴۱۰۶: صفر خرابیاں/۳۲ انتباہات؛۴۲۹۳ کامیاب،صفر ناکام/چھوڑے گئے،۲ منٹ۱۵ سیکنڈ؛الگ۱۱جانچوں والا صفحہ ساز قدم کامیاب۔ ۱۴۱پائتھن/۱۵۶سورس جانچیں،۳۲نئی منفی تبدیلیاں مسترد۔ [اصل ثبوت،فہرست اورحدود](docs/WINDOWS-DIRECT-PRINT-PART5-CONTINUATION-URDU.md)۔ ⏳ اصل بٹن/پرنٹر/ڈرائیور کی عملی قبولیت باقی؛پرانے۳۱۵سروس/ٹیسٹ/SQL اور۲۰۲ڈیسک ٹاپ طریقے اصل؛تھرمل/مالی حساب محفوظ۔ اس قدم کے بعد رک گئے؛حصہ۶/مقدار/انسٹالرنہیں۔
 
@@ -507,8 +546,12 @@ rejected even if it "works".
 9. **Never modify the original Next.js app** (`Dr-Adil-Abdullah/Area11`) - it is only a behaviour
    reference.
 10. **Everything editable** (E-01): no hard-coded shop name, discount limit, printer width, wording or
-    colour. Settings come from the `settings` table via `SettingsService`. **D-96 exception:** the product
-    title is fixed to **Area11** in the shell/login; the shop's own receipt/settings branding remains editable.
+    colour. Settings come from the `settings` table via `SettingsService`. **Release identity:** the shell
+    wordmark and sign-in build label must visibly identify each release; `BuildInfo.WindowTitle` is the
+    release wordmark (`Area11` + code name), not the shop alias. D-96 originally fixed the wordmark to
+    `Area11`; the owner's later standing instruction to change the visible release name supersedes that
+    fixed-label rule. `brand.appName` remains owner-customizable: seed new shops from the release wordmark,
+    but never overwrite an existing shop's saved alias during a release bump.
 
 ## 3. Layout you must respect
 
@@ -591,6 +634,80 @@ sandbox cannot compile, so a CS0122 would otherwise reach the owner's PC (it did
 tests through the public service methods and a real bill in `TestDatabase`.
 
 ## 8. Current state (update this line if you finish a phase)
+
+> **v0.171.0 (Poppy `#8A3324`) — حصہ ۵ (کارٹ مقدار) — PT-131 / D-125 (owner «نیکسٹ», 2026-11-30): counter cart quantity editing.**
+>
+> * Scope by owner's decision, nothing more: type any decimal; +/- buttons step only by the managed
+>   unit's stored step (`units.qty_step`, migration 041; default 0.25; whole-only rows default and require a whole step ≥ 1);
+>   zero quantity needs confirmation (typed or button) before a row is removed; an empty/partial/negative box never becomes zero;
+>   a line may never exceed on-hand stock (base units); whole-only base demand must stay whole.
+> * Manage units gained the step field (core `ProductService.AddUnit/UpdateUnit` accept `qtyStep`, default 0.25; D-125 validation).
+>   Box/strip move as whole packs (step 1); the typed box is unrestricted decimals. No financial formula, quote or posting path changed.
+> * New Core projection `QuantityStep` (pure logic); 17 new public cases (`QuantityStepTests.cs`) — expected total 4368;
+>   lexical contracts (cart selection, unit edit-concurrency) kept green; static checks 156/156.
+>   Windows CI run 46683906821 = SUCCESS (Release build + 4368/4368 cases, SKIP: 0). Physical-Windows acceptance is still open, as always.
+>
+> **v0.174.0 (Hibiscus `#8A3324`, Poppy) — حصہ ۹ پہلا حصہ (صرف فیصلہ-آزاد صفحہ وار پیش نظارہ) — PT-134 (owner «نیکسٹ», 2026-12-01):** new `PagePreviewWindow` hosts the exact same `FlowDocument` the Windows driver gets (`WindowsDocumentPrinter.Build`, ISOA4 reference 740×1040); «Pages / صفحہ وار» button in the print preview window (three doors); every click rebuilds (cancel/revoke ⇒ nothing previewed); thermal stale-copy bug fixed (`freshSingle`); WindowsPrintSmoke 11→16 checks; no financial/receipt/PDF/export changes; **expected total stays 4383**. Windows CI **46768614525 green** (run on `413f551`; Release build + synthetic tests + extended 16-check WPF page smoke). PDF/export Urdu and the remaining privacy closings are NOT in this slice — owner decisions A/B open; Part 9 is NOT complete. Physical acceptance open.
+>
+> **v0.173.0 (Lantana `#8A3324`, Poppy) — حصہ ۷ (کاؤنٹر/پروفائل/چھانٹی/کاروباری تاریخ) — PT-133 / D-127 (owner «نیکسٹ», 2026-12-01; name Lantana, Poppy stays the release colour per D-126): the counter gain, the uniform person card, the supplier ordering and the business-date ruling.**
+>
+> * Scope by owner's decision, nothing more: **«Full screen»** is its own Settings tick (`lockdown.fullscreen`) - plain maximize + taskbar hide only,
+>   zero away detection/prompts/telemetry, fully decoupled from the screen lock (`lockdown.focusGuard`); both may run, both are owner-only audited switches (receipt-verified, `SetUiOnly` refuses, silent writes refused); off until the owner opts in;
+>   applies at window open and at once on Settings Save; a fullscreen-only minimize is pulled back with no episode.
+> * **POS:** the approved cart columns (Item/Unit/Qty/Rate Rs/Pricing) were already there - unchanged; the search box gained a clear (×) button, visible only when the box has text, button in shared English style.
+> * **Purchases:** the supplier picker is ordered - directory-related suppliers on top (preferred first, freshest genuine purchase first), the rest below in the usual name order. **Nobody is hidden and nothing is refused; only the order changes.**
+>   New Core `GetSupplierDirectoryRanks()` + `SupplierDirectoryRank`; on a read failure the old alphabetical list stays. The «Add supplier» path is unchanged.
+> * **Uniform person card** (`PersonCardView.xaml`): photo or initials, name, ≤3 muted lines, one big metric on the right - now on the Customers and Suppliers heads, and on the Doctors tab for the selected row (new grid row; card collapses until a row is picked - called out for the owner's review).
+>   **Edit/Photos… buttons stay exactly where they were - never inside the card (owner's word).** F-42 extra fields unchanged; receipt/PDF, layout and financial logic untouched.
+> * **Every button** (all four shared styles: Primary/Ghost/SidebarBrand/HeaderNav) dipped with an `IsPressed` trigger - 0.96 scale + opacity dip; no glow/tick/shake; success/failure stays with the existing status text.
+> * **Business date:** stays **the current local date** (`Clock.Today()` -> `TimeSource.Now`, D-92 rules; online-checked when reachable, PC clock otherwise). No owner-settable business date, no override key - verified none exists; nothing changed.
+> * New Part-7 pure-static story only: Linux sandbox has no dotnet; **`tools/check_repo.py` 156/156 PASS**; 60/60 focus-guard + 53/53 main-settings negative probes PASS;
+>   **2 new public assertions** (full-screen gate in QuietSettingsTests; FullscreenKey case in FullscreenSaveOutcomeTests) -> expected total **4383** (RUN-TESTS EXPECTED updated). Windows CI 46711014159 green - never claim green before the run; physical-Windows acceptance is open, as always.
+>   Owner rulings (2026-12-01, in reply to "next"): the `check_repo.py` PersonCardView DependencyProperty-aware edit is **kept with owner approval**; Part 7 physical acceptance happens BEFORE Part 9; Part 9 starts only after the open-limits list is answered — see `docs/PART-7-ACCEPTANCE-URDU.md` and `docs/PART-9-OPEN-LIMITS-URDU.md`.
+>
+> **v0.172.0 (Poppy `#8A3324`) — حصہ ۶ (پوری ایپ تھیم) — PT-132 / D-126 (owner «نیکسٹ», 2026-12-01; owner ruled 2026-12-01: Poppy stays the release colour and the default): the owner can now re-tint the whole app.**
+>
+> * Scope by owner's decision, nothing more: four palettes (Poppy = release colour/default — owner's 2026-12-01 ruling; Marigold, Neem, Neel = new coordinated choices),
+>   each in Light AND Dark (eight choices); dark mode covers every page/grid/dialog/button/selected row; receipts stay white paper;
+>   the guide's own theme and the fixed dark sidebar rail are untouched.
+> * Settings → "App name & icon" tab gained an owner-only Appearance group (8-row ListBox, live apply, no new tab);
+>   selection saves with the main Settings atomic transaction as owner-only `appearance.theme` (registry-validated;
+>   SetUiOnly refuses it). Opening Settings re-applies the saved theme, so an unsaved preview never survives.
+> * Runtime switch = mutating the shared SolidColorBrush instances from Application.Resources (`AppThemePainter.cs`);
+>   applied BEFORE the first window (App.OnStartup). Corrupt/missing row → Poppy Light + one log line; the row is NEVER rewritten by reads.
+> * All hard-coded page hexes converted to new/existing theme tokens (grid headers, selected row, field, hover, scrim, ghost, ListBoxItem).
+> * New Core projection `AppTheme`; 13 new public cases (`AppThemeTests.cs`) — expected total 4381. WCAG AA (≥ 4.5) pinned per pair per variant.
+> * Windows CI run 46711014159 is green for this release (Release build + synthetic tests); physical-Windows acceptance is open, as always.
+>
+> **v0.170.0 (Gardenia `#215967`) - گائیڈ فیچر — فیصلے ۶+۷ (owner «نیکسٹ»): reading-order previous/next buttons and a breadcrumb context menu.**
+>
+> * Decision 6 (گائیڈ دو بٹن) — implemented only as scoped: a bottom reading bar with «پچھلا»/«اگلا» follows the authored
+>   depth-first reading order (new read-only Core projection `GuideReadingOrder`; structural Back untouched; Back Button
+>   stays the only Back). Bounds: first topic disables «پچھلا», last topic disables «اگلا»; Home shows both disabled.
+>   Reading order tests: 8 new public cases (candidate total 4351). Focus stays on the invoked button (or Back/reader at the boundary).
+> * Decision 7 (راستہ کا مینو) — implemented only as scoped: each breadcrumb chip keeps its exact left-click route; a separate
+>   ContextMenu (right-click, Shift+F10 or Application key) offers «یہاں جائیں» (same route), «عنوان کاپی کریں» and
+>   «راستہ (path) کاپی کریں»; clipboard failure degrades to a status message, never a crash. The FlowDocument/Reader copy/paste code path is unchanged by this change.
+> * Colour/theme/content of the app are unchanged apart from the mandated per-release brand colour: Gardenia `#215967`,
+>   dark `#163C47`, soft `#E7F1F3` (icon regenerated via tools/make_icon.py). No financial formula, SQL migration or business
+>   rule changed. Windows CI green (run 46676105222, conclusion success); physical acceptance (owner's PC, DPI/layout/focus)
+>   and the reading bar measurements are open, as always.
+>
+> **v0.169.0 (Heliotrope `#463D63`) - حصہ ۴ (Portion 4) — cash routes only: durable identity on واپسی/وصولی/سپلائر ادائیگی/خرچ/مال نکلنا; 4343 expected cases; Windows CI green (runs 46631066984 + 46631077159, conclusion success).**
+>
+> * Scope by owner's decision («نیکسٹ»): the DIRECT money routes only — ReturnService.Create, CustomerLedgerService.Collect,
+>   SupplierLedgerService.Pay, ExpenseService.AddExpense, ExpenseService.AddDrawing (cash + goods). Sale, purchase, stock-take
+>   and stock-minus review are **not** in this portion (deferred). Document drafts untouched and still authoritative; the
+>   durable identity runs alongside, never instead of them; financial formulas, historical bills and committed identities
+>   are unchanged.
+> * Every wired route: BeginComposed (own Tx A) before the business transaction; the write + `Complete` commit atomically
+>   in that same transaction; the stored result replays (original code/receipt, "not saved again" warning) on any retry with
+>   the same identity; different details are refused; confirmed rollback marks the identity `failed` (retry allowed) — rollback leaves it pending, it never lies about committed data; the startup sweep (part 3) marks it `unknown` and only
+>   the owner/manager resolves it — with per-operation wording in the sign-in prompt now.
+> * The checker is unchanged: the counter-integrity gate keeps its literal `return Save(connection, input, reader);` requirement —
+>   a local bridge in `ReturnService.Create` forwards the operation identity into `SaveCore` so the Tx → RequirePostingReader → Save order is intact.
+> * Sale = Build 0.169.0 Heliotrope (colour/icon/Theme/Directory.Build.props/RUN-TESTS/SEND-REPORT/START-AREA11.bat all bumped together).
+>   §8's Tourmaline line below remains the historical Phase-1 record.
 
 > **v0.39.0 (Tourmaline `#7A1F5C`) - D-99 master checklist Phase 1 schema/data contracts; 918 written cases in 71 files and 57 static checks.**
 >
@@ -1283,3 +1400,5 @@ tests through the public service methods and a real bill in `TestDatabase`.
 > (D-77), F-46's printer half confirmed by the owner on 23 Oct 2026. §8 at the top of this file is
 > the only place that says what is current; the bullets below it are history.
 > Details: `HANDOFF.md` §4.
+
+- **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔

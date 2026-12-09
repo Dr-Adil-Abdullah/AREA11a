@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Area11.Core.Models;
 using Area11.Core.Utils;
 using Area11.Core.Services;
 using Area11.Desktop.ViewModels;
@@ -62,15 +63,32 @@ public partial class ShellWindow : Window
             return;
         }
 
-        // The screen lock implies a protected close (owner's word, Nov 2026): with the lock on,
-        // × asks for the password even when the startup mode itself is not protected.
-        if (DataContext is not ShellViewModel shell
-            || (!ReadStartupStatus(shell).IsProtected && !ReadFocusGuard(shell)))
+        if (DataContext is not ShellViewModel shell)
         {
             return;
         }
 
+        // Roman point 1, second half (answers 1A/2A/7A): the FIRST question on the way out is the
+        // person's own open drawer. It comes before the password prompt on purpose - the person is
+        // told about his own money in plain words, and a warning hidden behind a password would be
+        // skipped by exactly the person it is for.
         e.Cancel = true;
+
+        if (!WarnAboutOpenDrawer(shell))
+        {
+            return;  // he chose to stay (or the warning could not be satisfied) - nothing else is asked
+        }
+
+        // The screen lock implies a protected close (owner's word, Nov 2026): with the lock on,
+        // × asks for the password even when the startup mode itself is not protected.
+        if (!ReadStartupStatus(shell).IsProtected && !ReadFocusGuard(shell))
+        {
+            // Nothing protected to unlock: the warned close proceeds, deferred past this event - the
+            // same WPF repair as the protected path below (never Close() inside Closing).
+            AllowClose = true;
+            Dispatcher.BeginInvoke(new Action(Close));
+            return;
+        }
 
         var dialog = new CloseUnlockWindow(shell.Services) { Owner = this };
 
@@ -83,6 +101,36 @@ public partial class ShellWindow : Window
             AllowClose = true;
             Dispatcher.BeginInvoke(new Action(Close));
         }
+    }
+
+    /// <summary>
+    /// The leave warning for this window's own drawer (owner's answers 1A/2A/3A). Returns true when
+    /// the exit may continue - including when there was nothing to warn about.
+    ///
+    /// The person counts and closes **his own** drawer from the box, or leaves anyway (which writes
+    /// the evidence row in the same press). A drawer belonging to somebody else is not his to warn
+    /// about and not his to close here; the next sign-in and the Alerts page deal with that.
+    /// </summary>
+    private bool WarnAboutOpenDrawer(ShellViewModel shell)
+    {
+        var user = shell.Services.CurrentUser;
+
+        var pending = shell.Services.Shifts.PendingLeave(user);
+
+        // No own drawer open, or the drawer could not be read: the warning has nothing to say. A
+        // drawer that cannot be read must not stop the person (answer 1A: the shop never stops);
+        // the shift page and the next sign-in still show the open drawer.
+        if (!pending.Ok || pending.Value is not { HasWarning: true } view)
+        {
+            return true;
+        }
+
+        var dialog = new DrawerLeaveWindow(shell.Services, user, view, ShiftLeaveRecord.DoorClose)
+        {
+            Owner = this
+        };
+
+        return dialog.ShowDialog() == true;
     }
 
     private readonly DispatcherTimer _focusGuardTimer = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -276,6 +324,18 @@ public partial class ShellWindow : Window
                 TaskbarHider.Hide();
             }
         }
+        else if (WantFullscreen(shell))
+        {
+            // Portion 7 (D-127): the ordinary full screen - identical chrome, no away handling.
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+
+            if (!_chromeHidden)
+            {
+                _chromeHidden = true;
+                TaskbarHider.Hide();
+            }
+        }
         else if (_chromeHidden)
         {
             _chromeHidden = false;
@@ -327,6 +387,33 @@ public partial class ShellWindow : Window
         {
             _skipInstantEpisode = true;
             WindowState = WindowState.Maximized;
+            return;
+        }
+
+        // Same pull-back for the ordinary full screen alone (no screen lock): a kiosk frame must
+        // not stay minimized. No episode, no box - the flag simply keeps the frame in front.
+        if (!App.IsSystemShutdown && !AllowClose && WindowState == WindowState.Minimized
+            && DataContext is ShellViewModel fullscreenShell && WantFullscreen(fullscreenShell))
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    /// <summary>
+    /// Portion 7 (D-127): the ordinary full screen is its own switch - no away detection, no
+    /// prompts, no kiosk coupling to the screen lock. A read problem falls back to OFF, so the
+    /// taskbar can never disappear silently.
+    /// </summary>
+    private static bool WantFullscreen(ShellViewModel shell)
+    {
+        try
+        {
+            return shell.Services.Settings.GetBool(FocusGuardService.FullscreenKey);
+        }
+        catch (Exception exception)
+        {
+            shell.Services.Log.Error("The full screen setting could not be read; the ordinary full screen is OFF.", exception);
+            return false;
         }
     }
 

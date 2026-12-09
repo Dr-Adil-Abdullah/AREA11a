@@ -60,6 +60,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         ExportProductsCommand = new RelayCommand(() => Export("Products"));
         ExportCustomersCommand = new RelayCommand(() => Export("Customers"));
         ExportSuppliersCommand = new RelayCommand(() => Export("Suppliers"));
+        ExportPlacesCommand = new RelayCommand(() => Export("Places"));
         DownloadAllCommand = new RelayCommand(DownloadAll);
         ChooseBulkFileCommand = new RelayCommand(ChooseBulkFile);
         ApplyBulkCommand = new RelayCommand(ApplyBulk);
@@ -83,6 +84,8 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     public RelayCommand ExportCustomersCommand { get; }
 
     public RelayCommand ExportSuppliersCommand { get; }
+
+    public RelayCommand ExportPlacesCommand { get; }
 
     public RelayCommand DownloadAllCommand { get; }
 
@@ -111,7 +114,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _tab, Math.Clamp(value, 0, 3));
     }
 
-    public IReadOnlyList<string> Kinds { get; } = new[] { "Products", "Customers", "Suppliers" };
+    public IReadOnlyList<string> Kinds { get; } = new[] { "Products", "Customers", "Suppliers", "Places" };
 
     /// <summary>Which list is being imported. Changing it throws away the preview of the old one.</summary>
     public string Kind
@@ -129,8 +132,9 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
 
     public string KindHint => Kind switch
     {
-        "Customers" => "Name, Phone, Category, Opening udhaar, Credit limit. The udhaar becomes the first line of the khata.",
-        "Suppliers" => "Name, Phone, Agency, Opening payable. The payable is what the shop already owes him.",
+        "Customers" => "Name, Phone, Phone 2, Address, Place External ID, Category, Opening udhaar, Credit limit. External IDs link to customer-area Catalog entries.",
+        "Suppliers" => "Name, Phone, Agency, Address, Place External ID, Opening payable. External IDs link to supplier-city Catalog entries.",
+        "Places" => "External ID, Name, Type. Import the Places sheet first to carry customer-area and supplier-city links between shops; names are never matched automatically.",
         _ => "Name, Retail, Cost, Opening qty, Batch no, Expiry. A medicine with opening stock must have an expiry date."
     };
 
@@ -298,6 +302,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
                 {
                     "Customers" => _services.Import.PreviewCustomers(_user, text),
                     "Suppliers" => _services.Import.PreviewSuppliers(_user, text),
+                    "Places" => _services.Import.PreviewPlaces(_user, text),
                     _ => _services.Import.PreviewProducts(_user, text)
                 };
             }
@@ -351,6 +356,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         {
             "Customers" => Wrap(_services.Import.ApplyCustomers(_user, _preview)),
             "Suppliers" => Wrap(_services.Import.ApplySuppliers(_user, _preview)),
+            "Places" => Wrap(_services.Import.ApplyPlaces(_user, _preview)),
             _ => Wrap(_services.Import.ApplyProducts(_user, _preview))
         };
 
@@ -413,7 +419,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         {
             if (!RequireBulkAccess()) return;
             File.WriteAllBytes(dialog.FileName, WorkbookService.Template());
-            SetStatus("Workbook saved. Fill the Products, Customers and/or Suppliers sheets, then choose it here.", false);
+            SetStatus("Workbook saved. Fill the Products, Customers, Suppliers and/or Places sheets, then choose it here.", false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

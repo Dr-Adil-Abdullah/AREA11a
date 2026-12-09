@@ -222,7 +222,9 @@ ORDER BY date, code;", new { id, from = period.FromDate, until = period.UntilDat
         writer.Pair("Brought forward", Money.Fixed(data.PreviousBalancePaisa));
         writer.Separate(); writer.Add("2. SELECTED PERIOD");
         writer.Add("Bill totals are final. Item amounts are before bill adjustments.");
-        if (data.Entries.Count == 0) writer.Add("No entries in this period.");
+        // Part H: an empty period is NOT a date error. The words follow the book being read - the
+        // owner's own sentence: "no purchase in this period" / "no sale in this period".
+        if (data.Entries.Count == 0) writer.Add(ExternalPeriodWords.NothingInPeriod(data.IsSupplier));
         foreach (var entry in data.Entries)
         {
             writer.Add(entry.Date + " " + entry.Code + " " + entry.Kind);

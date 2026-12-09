@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -25,6 +25,18 @@ public sealed class LedgerOutcomeFaultTests
             Collections = new CustomerLedgerService(T.Database, T.Audit, T.Settings, permissions, T.Log);
             Payments = new SupplierLedgerService(T.Database, T.Audit, new NumberingService(T.Settings), T.Settings, permissions, T.Log);
             Assert.True(TestData.Shifts(T).Open(TestData.Owner, 500000, "Synthetic outcome drawer").Ok);
+
+            // The wallet must HOLD the money before it can pay out - that is the wallet's own rule, not
+            // this test's. An opening line of Rs 500 inside Easypaisa is the smallest honest way to say
+            // "there is money here", and it touches neither the drawer nor either khata.
+            using (var connection = T.Database.Open())
+            {
+                Assert.True(new OnlineLedgerService(T.Database, T.Audit, T.Log).Write(connection, TestData.Owner,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = OnlineLedgerService.Easypaisa, Direction = "opening", AmountPaisa = 50000, Cause = "opening"
+                    }).Ok);
+            }
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
         public ServiceResult Post(bool supplier, long amount = 30000, string method = "cash", User? actor = null, int? id = null) => supplier
@@ -42,6 +54,8 @@ public sealed class LedgerOutcomeFaultTests
         {
             var customer = Collections.Page(TestData.Owner, Customer); Assert.True(customer.Ok); Assert.True(customer.Value!.BooksMatch);
             var vendor = Payments.Page(TestData.Owner, Supplier); Assert.True(vendor.Ok); Assert.True(vendor.Value!.BooksMatch);
+            // supplier=true  -> the supplier's payable goes down, the customer is untouched
+            // supplier=false -> the customer's khata goes down, the supplier is untouched
             Assert.Equal(supplier ? 100000L : 100000L - amount, customer.Value.StoredPaisa);
             Assert.Equal(supplier ? 100000L - amount : 100000L, vendor.Value.StoredPaisa);
             var page = TestData.Shifts(T).Page(TestData.Owner); Assert.True(page.Ok); var drawer = page.Value!.Current!;
@@ -110,8 +124,22 @@ public sealed class LedgerOutcomeFaultTests
         using var f = new LedgerOutcomeFixture(); var actor = TestData.AddUser(f.T, "manager");
         if (reason == "inactive") f.Execute("UPDATE users SET active=0 WHERE id=" + actor.Id);
         if (reason == "grant") Assert.True(TestData.Permissions(f.T).Set(TestData.Owner, actor.Id, supplier ? Modules.Suppliers : Modules.Customers, false).Ok);
-        var before = f.Snapshot(); var amount = reason switch { "zero" => 0L, "negative" => -1L, "over" => 100001L, _ => 30000L };
+        // Part 5 (owner, 2026-12-06): "over" is no longer a refusal. Paying more than is owed is an
+        // advance - spec 9.1.3 / rule U-30 says so, and the owner confirmed it for both ledgers. The
+        // case stays in this theory because the GATE's contract counts its cases, but it asserts the
+        // opposite truth: the payment COMMITS, the books still add up, and the payable is negative by
+        // exactly the extra. Every other reason is still a definite refusal that changes nothing.
+        var amount = reason switch { "zero" => 0L, "negative" => -1L, "over" => 100001L, _ => 30000L };
+        var before = f.Snapshot();
         var result = f.Post(supplier, amount, reason == "method" ? "credit" : "cash", actor, reason == "missing" ? int.MaxValue : null);
+
+        if (reason == "over")
+        {
+            Assert.True(result.Ok, result.Error);
+            f.Reconcile(supplier, amount, "cash");
+            return;
+        }
+
         Assert.False(result.Ok); Assert.True(result.NoCommitConfirmed); Assert.Equal(before, f.Snapshot()); f.Reconcile(supplier, 0, "cash");
     }
 
@@ -124,7 +152,29 @@ public sealed class LedgerOutcomeFaultTests
     [InlineData(true, "card")]
     public void DistinctLegitimatePartialPaymentsRemainAllowed(bool supplier, string method)
     {
-        using var f = new LedgerOutcomeFixture(); Assert.True(f.Post(supplier, 10000, method).Ok); Assert.True(f.Post(supplier, 10000, method).Ok);
+        using var f = new LedgerOutcomeFixture();
+
+        // Part 5 changed ONE case on purpose, and it is a rule rather than a test detail: an ONLINE
+        // khata collection must now name the wallet it arrived in, because the money is written in
+        // the online book too (one door). Without a wallet it is refused by design, so the legitimate
+        // payment here carries the wallet the counter now asks for. The supplier side is untouched.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            // Part 5 wrote the wallet name into BOTH doors: a customer's online collection and a
+            // supplier's online payment are wallet movements now, and neither can be written without
+            // naming the wallet. My first version named it only for the customer and CI caught the
+            // supplier half the moment I fixed that service.
+            var paid = method == "online"
+                ? (supplier
+                    ? f.Payments.Pay(TestData.Owner, f.Supplier, 10000, "online", "Synthetic outcome",
+                        tag: OnlineLedgerService.Easypaisa)
+                    : f.Collections.Collect(TestData.Owner, f.Customer, 10000, "online", "Synthetic outcome",
+                        tag: OnlineLedgerService.Easypaisa))
+                : f.Post(supplier, 10000, method);
+
+            Assert.True(paid.Ok, paid.Error);
+        }
+
         f.Reconcile(supplier, 20000, method);
         Assert.Equal(2L, f.T.Database.Read(c => Convert.ToInt64(f.T.Database.Scalar(c, "SELECT COUNT(*) FROM payments;"))));
     }

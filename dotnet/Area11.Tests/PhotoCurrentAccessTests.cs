@@ -18,7 +18,7 @@ public sealed class PhotoCurrentAccessTests
         public PhotoAccessFixture()
         {
             var root = Path.GetDirectoryName(T.Database.FilePath)!;
-            Source = Path.Combine(root, "synthetic-source.jpg"); File.WriteAllText(Source, "synthetic photo bytes, not an image decode fixture");
+            Source = Path.Combine(root, "synthetic-source.jpg"); File.WriteAllBytes(Source, TestData.MinimalImageBytes(".jpg"));
             Photos = new PhotoService(T.Database, T.Audit, TestData.Permissions(T), T.Log, Path.Combine(root, "synthetic-photos"));
             Customer = TestData.AddCustomer(T); var added = Photos.Add(TestData.Owner, PhotoEntity.Customer, Customer, Source);
             Assert.True(added.Ok, added.Error); Item = added.Value!;

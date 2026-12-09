@@ -16,16 +16,21 @@ namespace Area11.Tests;
 /// </summary>
 public sealed class ShiftDiscrepancyTests
 {
+    // Roman point 1 (owner, 2026-12-03): a handover now needs the receiver's own password, so the
+    // service carries the real proof door here too and every cashier below has a PIN.
+    private const string ReceiverPin = "4321";
+
     private static ShiftService Shifts(TestDatabase test) =>
-        new(test.Database, test.Audit, TestData.Permissions(test), test.Log);
+        new(test.Database, test.Audit, TestData.Permissions(test), test.Log,
+            new AuthService(test.Database, test.Audit, test.Settings, test.Log));
 
     private static User AddCashier(TestDatabase test, string name)
     {
         var id = test.Database.Tx(connection =>
         {
             test.Database.Execute(connection, @"
-INSERT INTO users(name, role, active, created_at) VALUES(@name, 'cashier', 1, @at);",
-                new { name, at = Clock.Now() });
+INSERT INTO users(name, role, active, created_at, pin_hash) VALUES(@name, 'cashier', 1, @at, @pin);",
+                new { name, at = Clock.Now(), pin = Area11.Core.Utils.PasswordHasher.Hash(ReceiverPin) });
 
             return (int)test.Database.NextId(connection);
         });
@@ -156,7 +161,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, 'cashier', 1, @a
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, "morning").Ok);
 
-        var handed = Shifts(test).Handover(TestData.Owner, bilal, 50000, "going home");
+        var handed = Shifts(test).Handover(TestData.Owner, bilal, 50000, "going home", ReceiverPin);
 
         Assert.True(handed.Ok, handed.Error);
         Assert.Empty(Shifts(test).Page(TestData.Owner).Value!.Discrepancies);
@@ -173,7 +178,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, 'cashier', 1, @a
         Assert.True(TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash"), TestData.Owner).Ok);
 
         // Rs 800 expected; the owner hands over Rs 780.
-        var handed = Shifts(test).Handover(TestData.Owner, bilal, 78000, "short at handover");
+        var handed = Shifts(test).Handover(TestData.Owner, bilal, 78000, "short at handover", ReceiverPin);
 
         Assert.True(handed.Ok, handed.Error);
 
@@ -198,7 +203,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, 'cashier', 1, @a
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
-        var handed = Shifts(test).Handover(TestData.Owner, bilal, 50500, "extra coin in the drawer");
+        var handed = Shifts(test).Handover(TestData.Owner, bilal, 50500, "extra coin in the drawer", ReceiverPin);
 
         Assert.True(handed.Ok, handed.Error);
 

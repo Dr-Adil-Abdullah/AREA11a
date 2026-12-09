@@ -50,6 +50,7 @@ public sealed class SupplierLedgerService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
 
     public SupplierLedgerService(
         Database db,
@@ -57,7 +58,8 @@ public sealed class SupplierLedgerService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -65,6 +67,7 @@ public sealed class SupplierLedgerService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     // --------------------------------------------------------------------- reads
@@ -81,10 +84,15 @@ public sealed class SupplierLedgerService
 
             var rows = _db.Query<SupplierSummary>(connection, SummarySql + @"
 WHERE s.active = 1
-  AND (@term = '' OR s.name LIKE @like OR IFNULL(s.agency, '') LIKE @like OR IFNULL(s.phone, '') LIKE @like)
+  AND (@term = '' OR s.name LIKE @like OR IFNULL(s.agency, '') LIKE @like
+       OR IFNULL(s.phone, '') LIKE @like OR IFNULL(s.address, '') LIKE @like
+       OR IFNULL(pl.name, '') LIKE @like)
   AND (@onlyOwing = 0 OR s.balance_paisa <> 0)
 ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
                 new { term, like = "%" + term + "%", onlyOwing = onlyOwing ? 1 : 0 });
+
+            foreach (var row in rows)
+                row.PlaceText = PlaceWords.Text(row.PlaceName, row.PlaceActive != 0);
 
             return ServiceResult<List<SupplierSummary>>.Success(rows);
         }
@@ -110,6 +118,8 @@ ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
 
             var summary = _db.QuerySingle<SupplierSummary>(connection, SummarySql + @"
 WHERE s.id = @id;", new { id = supplierId });
+            if (summary is not null)
+                summary.PlaceText = PlaceWords.Text(summary.PlaceName, summary.PlaceActive != 0);
 
             if (summary is null)
             {
@@ -255,11 +265,19 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
     // -------------------------------------------------------------------- paying
 
     /// <summary>
-    /// Money paid to a supplier. Refused when it is more than the shop owes - the account may go
-    /// negative only through a credit note (goods sent back), never through a payment.
+    /// Money paid to a supplier.
+    ///
+    /// Part 5 (owner, 2026-12-06) changed the old rule: paying MORE than the shop owes is allowed and
+    /// the account goes negative as an advance (spec 9.1.3 / U-30 - an alert, never a block). The
+    /// result carries <see cref="SupplierPayment.AdvanceNote"/> so the slip says it in words.
+    ///
+    /// An ONLINE payment leaves a wallet, so it is written in the online book through the same door
+    /// as every other wallet movement (the Part 2 rule). Until Part 5 it existed only in `payments`,
+    /// so a wallet the shop pays from was short by money it really sent.
     /// </summary>
     public ServiceResult<SupplierPayment> Pay(
-        User? user, int supplierId, long amountPaisa, string? method, string? note)
+        User? user, int supplierId, long amountPaisa, string? method, string? note,
+        string? operationId = null, string? tag = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -273,35 +291,72 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
             return new ServiceResult<SupplierPayment> { Error = "Choose cash, online or card.", NoCommitConfirmed = true };
         }
 
+        var canonicalNote = (note ?? string.Empty).Trim();
+
+        // Part 5, one door: an ONLINE supplier payment leaves a wallet, so it is written in the online
+        // book too. The name is read here because the identity needs it; the refusal itself stays
+        // INSIDE the transaction (so the attempt is marked failed) rather than in the pre-flight,
+        // where the gate's P42 contract allows exactly two definite refusals.
+        var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSupplierPaymentCreate,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    supplierId,
+                    amountPaisa,
+                    method = cleanMethod,
+                    wallet = cleanMethod == "online" ? wallet : string.Empty,
+                    note = canonicalNote
+                }, Json.WriterOptions),
+                TrimIdentityNote("Payment to supplier " + supplierId));
+            var replay = ReplayCommitted(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return Refused(identity);
+            }
+        }
+
         try
         {
             return _db.Tx(connection =>
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
+
+                if (cleanMethod == "online" && wallet.Length == 0)
+                {
+                    throw new ValidationException(
+                        "Choose which wallet the supplier was paid from (Easypaisa, JazzCash, a bank) - "
+                        + "an online payment without a wallet is money nobody can find again. Nothing was paid.");
+                }
+
                 var supplier = _db.QuerySingle<SupplierBalanceRow>(connection, @"
 SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND active = 1;",
                     new { id = supplierId })
                     ?? throw new ValidationException("That supplier was not found.");
 
-                if (supplier.PayablePaisa < 0)
-                {
-                    throw new ValidationException(
-                        supplier.Name + " owes the shop " + Money.Format(-supplier.PayablePaisa)
-                        + " (a credit), so there is nothing to pay. Use a purchase to set it off.");
-                }
-
-                if (supplier.PayablePaisa == 0)
-                {
-                    throw new ValidationException(supplier.Name + " is settled - there is nothing to pay.");
-                }
-
-                if (amountPaisa > supplier.PayablePaisa)
-                {
-                    throw new ValidationException(
-                        supplier.Name + " has to be paid " + Money.Format(supplier.PayablePaisa) + " only. "
-                        + "Paying " + Money.Format(amountPaisa) + " would leave the account in credit, "
-                        + "so it is refused.");
-                }
+                // The owner's decision for Part 5, and it replaces three refusals on purpose: paying a
+                // supplier before the goods arrive is normal trade (spec 9.1.3 / rule U-30 - allowed,
+                // only an alert). Nothing is blocked here; the sentence says what the number means.
+                //
+                // The shop's book is NOT guessed at: the payable simply goes negative, which is the
+                // spec's own convention ("negative = the supplier owes the shop"), and every reader
+                // already shows it that way.
+                var paidAhead = amountPaisa > supplier.PayablePaisa && supplier.PayablePaisa >= 0;
+                var payingACredit = supplier.PayablePaisa < 0;
+                var advanceNote = paidAhead
+                    ? supplier.Name + " is being paid " + Money.Format(amountPaisa - supplier.PayablePaisa)
+                      + " ahead of any goods - this is an advance (credit), not a mistake."
+                    : payingACredit
+                        ? supplier.Name + " already owes the shop " + Money.Format(-supplier.PayablePaisa)
+                          + "; this payment adds " + Money.Format(amountPaisa) + " to that credit."
+                        : null;
 
                 var stamp = Clock.Now();
                 var cleanNote = string.IsNullOrWhiteSpace(note) ? "Supplier payment" : note!.Trim();
@@ -320,6 +375,30 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                     });
 
                 var paymentId = (int)_db.NextId(connection);
+
+                if (cleanMethod == "online")
+                {
+                    var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "out",
+                            AmountPaisa = amountPaisa,
+                            Cause = "purchase",
+                            SupplierId = supplierId,
+                            Date = stamp,
+                            Note = cleanNote
+                        });
+
+                    if (!sent.Ok)
+                    {
+                        throw new ValidationException(
+                            "The supplier payment could not be written to the online book. "
+                            + (_permissions.Can(reader, Modules.Cash) ? sent.Error : "Check the selected wallet with the owner.")
+                            + " Nothing was paid.");
+                    }
+                }
+
                 var newBalance = supplier.PayablePaisa - amountPaisa;
 
                 _db.Execute(connection, "UPDATE suppliers SET balance_paisa = @balance WHERE id = @id;",
@@ -328,19 +407,29 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
                 _audit.Record(connection, reader, "Suppliers", "supplier_pay", "suppliers", supplierId.ToString(),
                     oldValue: supplier.PayablePaisa.ToString(CultureInfo.InvariantCulture),
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
-                    details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
+                    details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote
+                             + (advanceNote is null ? string.Empty : " [" + advanceNote + "]"));
 
-                return ServiceResult<SupplierPayment>.Success(new SupplierPayment
+                var saved = new SupplierPayment
                 {
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
-                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
-                });
+                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture),
+                    AdvanceNote = advanceNote
+                };
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+                return ServiceResult<SupplierPayment>.Success(saved);
             }, outcome);
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -348,12 +437,44 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note);",
         catch (Exception exception)
         {
             _log.Error("A supplier payment for " + supplierId + " could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<SupplierPayment> { Error = outcome.NoCommitConfirmed
                 ? "The supplier payment was not recorded. Refresh before retrying."
                 : "The supplier payment outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationSupplierPaymentCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>The stored result of an earlier committed request, if this identity already won.</summary>
+    private static ServiceResult<SupplierPayment>? ReplayCommitted(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        SupplierPayment? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<SupplierPayment>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This supplier payment was already saved earlier; it was not paid again.";
+        return ServiceResult<SupplierPayment>.Success(value ?? new SupplierPayment(), new[] { message });
+    }
+
+    private static ServiceResult<SupplierPayment> Refused(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<SupplierPayment> { Error = "An interrupted save of this payment was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<SupplierPayment> { Error = "An interrupted save of this payment was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<SupplierPayment> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
 
     // ------------------------------------------------------------------ returning
 
@@ -776,7 +897,7 @@ ORDER BY r.date, r.id;", new { id = supplierId });
     }
 
     private const string SummarySql = @"
-SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone,
+SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone, s.address AS address,
        s.balance_paisa AS payablePaisa, s.opening_balance_paisa AS openingPaisa,
        IFNULL((SELECT SUM(p.total_paisa) FROM purchases p WHERE p.supplier_id = s.id), 0) AS purchasesPaisa,
        IFNULL((SELECT SUM(pm.amount_paisa) FROM payments pm
@@ -789,8 +910,11 @@ SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone,
                WHERE r.supplier_id = s.id AND r.settled = 1), 0) AS refundedPaisa,
        (SELECT COUNT(1) FROM purchases p WHERE p.supplier_id = s.id) AS purchasesCount,
        (SELECT COUNT(1) FROM supplier_returns r WHERE r.supplier_id = s.id) AS returnsCount,
-       (SELECT MAX(p.date) FROM purchases p WHERE p.supplier_id = s.id) AS lastPurchaseDate
+       (SELECT MAX(p.date) FROM purchases p WHERE p.supplier_id = s.id) AS lastPurchaseDate,
+       IFNULL(s.place_id, 0) AS placeId, pl.name AS placeName, IFNULL(pl.active, 1) AS placeActive,
+       IFNULL(s.credit_limit_paisa, 0) AS creditLimitPaisa
 FROM suppliers s
+LEFT JOIN places pl ON pl.id = s.place_id
 ";
 
     private static string ReasonLabel(string reason) => reason switch

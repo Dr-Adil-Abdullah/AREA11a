@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -90,8 +90,10 @@ FROM sale_items WHERE sale_id = @id ORDER BY id;", new { id = saleId });
             // One row per method that actually received money (split payment, Spec 13.3). Credit is
             // deliberately absent: it is not money in the drawer, it is the khata.
             var payments = _db.Query<PaymentRow>(connection, @"
-SELECT method, amount_paisa FROM payments
-WHERE sale_id = @id AND method <> 'credit' ORDER BY id;", new { id = saleId });
+SELECT p.method AS Method, p.amount_paisa AS AmountPaisa, e.tag AS Tag
+FROM payments p
+LEFT JOIN online_entries e ON e.id = p.online_entry_id
+WHERE p.sale_id = @id AND p.method <> 'credit' ORDER BY p.id;", new { id = saleId });
 
             return ServiceResult<ReceiptDocument>.Success(Compose(sale, items, payments, cashier, customer));
         }
@@ -226,7 +228,10 @@ WHERE sale_id = @id AND method <> 'credit' ORDER BY id;", new { id = saleId });
                     continue;
                 }
 
-                Pair(MethodLabel(part.Method), Money.Fixed(part.AmountPaisa));
+                // Owner's wording: "Online 500, Easypaisa". The paper names the wallet the money
+                // actually went through, read from the one book row behind this payment - and never
+                // the customer's name or number, which belong on no receipt (Part 2).
+                Pair(MethodLabel(part.Method, part.Tag), Money.Fixed(part.AmountPaisa));
             }
         }
         else if (string.Equals(sale.PaymentMethod, "credit", StringComparison.OrdinalIgnoreCase))
@@ -319,21 +324,44 @@ WHERE sale_id = @id AND method <> 'credit' ORDER BY id;", new { id = saleId });
         values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 
     /// <summary>"cash" -> "Cash": the paper says a word a customer understands.</summary>
-    private static string MethodLabel(string? method) => (method ?? string.Empty).Trim().ToLowerInvariant() switch
+    private static string MethodLabel(string? method, string? tag = null)
     {
-        "cash" => "Cash",
-        "online" => "Online",
-        "card" => "Card",
-        "credit" => "On credit",
-        "loyalty" => "Points",
-        _ => "Paid"
-    };
+        var label = (method ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "cash" => "Cash",
+            "online" => "Online",
+            "card" => "Card",
+            "credit" => "On credit",
+            "loyalty" => "Points",
+            _ => "Paid"
+        };
+
+        // Only an online rupee has a wallet behind it, and only a known tag earns a second word -
+        // "Online, Easypaisa". An older bill has no tag, and prints exactly as it did before. The
+        // paper is the customer's, so the wallet's own name is written the way he reads it, not the
+        // way the database keys it; a tag this program has never heard of is printed as the owner
+        // typed it, because inventing a prettier name would be a guess.
+        var cleanTag = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        var wallet = cleanTag switch
+        {
+            "easypaisa" => "Easypaisa",
+            "jazzcash" => "JazzCash",
+            "bank" => "Bank",
+            _ => (tag ?? string.Empty).Trim()
+        };
+
+        return label == "Online" && wallet.Length > 0 ? label + ", " + wallet : label;
+    }
 
     internal sealed class PaymentRow
     {
         public string Method { get; set; } = "cash";
 
         public long AmountPaisa { get; set; }
+
+        /// <summary>The wallet behind an online payment (owner, point 5); null on older bills.</summary>
+        public string? Tag { get; set; }
     }
 
     internal sealed class SaleRow

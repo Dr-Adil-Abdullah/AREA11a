@@ -36,7 +36,7 @@
                     <StackPanel>
                         <TextBlock Text="GIVE THIS CASH BACK" FontWeight="Bold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding ChangeText}" FontSize="42" FontWeight="Bold" TextWrapping="Wrap"
-                                   Foreground="{StaticResource BrandDarkBrush}" />
+                                   Foreground="{StaticResource BrandEmphasisBrush}" />
                     </StackPanel>
                 </Border>
                 <Grid>

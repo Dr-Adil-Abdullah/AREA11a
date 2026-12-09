@@ -11,14 +11,14 @@ cd /d "%~dp0.."
 
 rem How many cases this build should run. tools\check_repo.py fails if this number
 rem and the suite disagree, so it cannot quietly go stale.
-set "EXPECTED=4293"
+set "EXPECTED=4729"
 
 rem  Which build is about to run? The line below is the ONLY place this script names a version,
 rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it cannot go stale, and
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v0.166.0 (Begonia)"
+set "BUILD=v0.175.0 (Dogwood)"
 
 
 echo.
@@ -31,6 +31,10 @@ echo    Expect at the end: total: %EXPECTED%, failed: 0
 echo.
 echo    If the total below is SMALLER than %EXPECTED%, this folder was not
 echo    pulled (an older build), and a green run proves nothing about this one.
+echo.
+echo    The verdict at the bottom is the one that counts: it compares the real total
+echo    with %EXPECTED% and says "GREEN, BUT THIS IS AN OLD FOLDER" when the total is
+echo    short. A summary copied from the middle of a log is not that verdict.
 echo.
 
 if not exist "Area11.sln" (

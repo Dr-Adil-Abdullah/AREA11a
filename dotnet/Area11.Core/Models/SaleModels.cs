@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -28,6 +28,20 @@ public sealed class SalePaymentInput
     public string Method { get; set; } = "cash";
 
     public long AmountPaisa { get; set; }
+
+    /// <summary>
+    /// Which wallet an online part went through (Easypaisa, JazzCash, a bank...) - owner, point 5.
+    /// Empty means "the tag this shop uses first"; the counter sets it when the shop keeps more
+    /// than one. Ignored for cash, card and credit, which have no wallet behind them.
+    /// </summary>
+    public string? Tag { get; set; }
+
+    /// <summary>
+    /// The wallet's own transaction id for this part (Part 3). One id, or two joined the way the
+    /// cashier types them ("600+400") when one bill was paid by two real transfers. It is kept on
+    /// the online line and printed nowhere; a repeated id is a warning, never a block.
+    /// </summary>
+    public string? TransactionRef { get; set; }
 }
 
 public sealed class SaleInput

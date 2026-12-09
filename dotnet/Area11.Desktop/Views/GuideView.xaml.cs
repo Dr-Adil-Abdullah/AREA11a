@@ -20,6 +20,7 @@ public partial class GuideView : UserControl
     private bool _changing;
     private bool _homePinned;
     private ContextMenu? _breadcrumbMenu;
+    private IReadOnlyList<GuideTopic>? _flatReadingOrder;
     public event EventHandler? CloseRequested;
 
     public GuideView()
@@ -30,6 +31,7 @@ public partial class GuideView : UserControl
         {
             _library = GuideLibrary.Load(Path.Combine(AppContext.BaseDirectory, "Guide", "guide.json"));
             _navigation = new GuideNavigation(_library);
+            _flatReadingOrder = GuideReadingOrder.Flatten(_library);
             MetadataText.Text = $"Docs {_library.Version} · {_library.Date} · چھ حصے؛ 96 موضوعات";
             foreach (var root in _library.Roots)
             {
@@ -178,6 +180,7 @@ public partial class GuideView : UserControl
             DirectoryIntroduction.Tag = null;
             Reader.Document = BuildArticle(page);
         }
+        UpdateReadingNav();
     }
 
     private Button DirectoryButton(GuideTopic topic, int number)
@@ -368,6 +371,57 @@ public partial class GuideView : UserControl
         if (e.WidthChanged && _navigation?.Current is { } topic) ShowBreadcrumbs(topic);
     }
 
+    // Decision 6: previous/next along the authored reading order. Structural Back remains untouched.
+    private void UpdateReadingNav()
+    {
+        var current = _navigation?.Current;
+        if (_library is null || _flatReadingOrder is null || current is null)
+        {
+            ApplyReadingNeighbour(PrevTopicButton, PrevTopicTitle, null, "پچھلا", "پہلے کوئی موضوع منتخب کریں");
+            ApplyReadingNeighbour(NextTopicButton, NextTopicTitle, null, "اگلا", "پہلے کوئی موضوع منتخب کریں");
+            return;
+        }
+        var flat = _flatReadingOrder;
+        var (_, previous, next) = GuideReadingOrder.Neighbours(_library, current.Id);
+        ApplyReadingNeighbour(PrevTopicButton, PrevTopicTitle, previous >= 0 ? flat[previous] : null, "پچھلا", "یہ پہلا موضوع ہے");
+        ApplyReadingNeighbour(NextTopicButton, NextTopicTitle, next >= 0 ? flat[next] : null, "اگلا", "یہ آخری موضوع ہے");
+    }
+
+    private void ApplyReadingNeighbour(Button button, TextBlock title, GuideTopic? neighbour, string label, string emptyHint)
+    {
+        button.IsEnabled = neighbour is not null;
+        title.Text = neighbour?.Title ?? emptyHint;
+        button.ToolTip = neighbour is null ? emptyHint : label + " موضوع: " + neighbour.Title;
+        AutomationProperties.SetName(button, neighbour is null
+            ? label + " موضوع — " + emptyHint
+            : label + " موضوع: " + neighbour.Title);
+    }
+
+    private void OnPreviousTopic(object sender, RoutedEventArgs e) => GoToReadingNeighbour(-1);
+    private void OnNextTopic(object sender, RoutedEventArgs e) => GoToReadingNeighbour(+1);
+
+    private void GoToReadingNeighbour(int step)
+    {
+        var flat = _flatReadingOrder;
+        var current = _navigation?.Current;
+        if (flat is null || current is null) return;
+        var index = -1;
+        for (var i = 0; i < flat.Count; i++)
+            if (string.Equals(flat[i].Id, current.Id, StringComparison.Ordinal)) { index = i; break; }
+        var target = index < 0 ? -1 : index + step;
+        if (target < 0 || target >= flat.Count) return;
+        ShowTopic(flat[target].Id);
+        var invoked = step < 0 ? PrevTopicButton : NextTopicButton;
+        var fallback = step < 0 ? NextTopicButton : PrevTopicButton;
+        if (invoked.IsEnabled) invoked.Focus(); else if (fallback.IsEnabled) fallback.Focus(); else Reader.Focus();
+    }
+
+    private void CopyToClipboard(string text, string success)
+    {
+        try { Clipboard.SetText(text); StatusText.Text = success; }
+        catch (Exception) { StatusText.Text = "کاپی نہیں ہو سکی؛ دوبارہ کوشش کریں۔"; }
+    }
+
     private void ShowBreadcrumbs(GuideTopic topic)
     {
         var focused = (Keyboard.FocusedElement as Button)?.Tag as string;
@@ -442,6 +496,31 @@ public partial class GuideView : UserControl
         }
         AutomationProperties.SetName(button, topic.Title + (current ? " — موجودہ موضوع" : " — یہاں جائیں"));
         button.Click += (_, _) => { ShowTopic(topic.Id); BackButton.Focus(); };
+        // Decision 7: separate context menu with keyboard access; left-click keeps its route.
+        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, Placement = PlacementMode.Bottom };
+        var jump = new MenuItem { Header = "یہاں جائیں" };
+        jump.Click += (_, _) => { ShowTopic(topic.Id); BackButton.Focus(); };
+        var copyTitle = new MenuItem { Header = "عنوان کاپی کریں" };
+        copyTitle.Click += (_, _) => CopyToClipboard(topic.Title, "عنوان کاپی ہو گیا۔");
+        var copyPath = new MenuItem { Header = "راستہ (path) کاپی کریں" };
+        copyPath.Click += (_, _) => CopyToClipboard(topic.Path, "راستہ کاپی ہو گیا۔");
+        AutomationProperties.SetName(jump, "منتخب موضوع پر جائیں");
+        AutomationProperties.SetName(copyTitle, "موضوع کا عنوان کاپی کریں");
+        AutomationProperties.SetName(copyPath, "موضوع کا راستہ کاپی کریں");
+        menu.Items.Add(jump);
+        menu.Items.Add(copyTitle);
+        menu.Items.Add(copyPath);
+        button.ContextMenu = menu;
+        // Native equivalents: Shift+F10 or the Application key opens the context menu.
+        button.PreviewKeyDown += (_, args) =>
+        {
+            if ((args.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift) || args.Key == Key.Apps)
+            {
+                args.Handled = true;
+                menu.PlacementTarget = button;
+                menu.IsOpen = true;
+            }
+        };
         return button;
     }
 
@@ -540,6 +619,7 @@ public partial class GuideView : UserControl
         Landing.Visibility = Visibility.Visible;
         Landing.ScrollToTop();
         StatusText.Text = "حصہ منتخب کریں؛ تیر سے اس کی ذیلی فہرست کھولیں۔";
+        UpdateReadingNav();
     }
 
     private void GoBack()

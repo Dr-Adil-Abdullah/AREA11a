@@ -1,6 +1,7 @@
 using System.Dynamic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using Area11.Core.Data;
@@ -36,6 +37,31 @@ public sealed class PhotoService
     /// <summary>The owner asked for two or three; six is room to spare and still a short list.</summary>
     public const int MaxPerRecord = 6;
 
+    /// <summary>
+    /// The owner's point D (2026-12-03): a **customer** keeps at most three pictures, while the
+    /// medicine list stays at six and the four-to-six pictures already stored are NOT deleted. The
+    /// limit only decides whether a NEW picture may be added - nothing here removes a photo, so a
+    /// customer who already has five keeps all five and is simply told to put one away first.
+    /// </summary>
+    public static int LimitFor(string entity) => PhotoEntity.Clean(entity) == PhotoEntity.Customer
+        ? 3
+        : MaxPerRecord;
+
+    /// <summary>
+    /// Point G: the exact sentence <see cref="Add"/> returns when the record is full, built here so
+    /// the multi-picture run can recognise it without a second copy of the number or the wording.
+    /// One builder, two readers - the window and <c>MultiPhotoAdd</c>.
+    /// </summary>
+    public static string LimitMessage(string? entity, int limit) =>
+        "This " + PhotoEntity.LabelFor(entity).ToLowerInvariant() + " already has "
+        + limit + " photos. Put one away first.";
+
+    /// <summary>True for the one refusal that means "nothing more fits" (see <see cref="LimitMessage"/>).</summary>
+    public static bool IsLimitMessage(string? message) =>
+        !string.IsNullOrWhiteSpace(message)
+        && message.Contains("already has", StringComparison.OrdinalIgnoreCase)
+        && message.EndsWith("Put one away first.", StringComparison.OrdinalIgnoreCase);
+
     // No .webp: Windows' own picture reader (WPF) cannot decode it without an extra codec pack, and
     // a photo the shop can add but not look at is worse than one it cannot add at all.
     private static readonly string[] Allowed =
@@ -62,7 +88,16 @@ public sealed class PhotoService
         _log = log;
 
         PhotosFolder = string.IsNullOrWhiteSpace(photosFolder) ? AppPaths.PhotosFolder : photosFolder;
-        Directory.CreateDirectory(PhotosFolder);
+        try
+        {
+            Directory.CreateDirectory(PhotosFolder);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // The shop must still start (حصہ ۱۰). The folder audit reports the state and Add
+            // re-creates the folder right before it copies - or refuses plainly when it cannot.
+            _log.Error("The photos folder could not be created at startup: " + PhotosFolder, exception);
+        }
     }
 
     public string PhotosFolder { get; }
@@ -267,7 +302,12 @@ ORDER BY sort_order, id;",
         }
     }
 
-    /// <summary>File checks only: the picture exists, is a picture, is not empty, fits the limit.</summary>
+    /// <summary>
+    /// File checks only: the picture exists, is a picture, is not empty, fits the limit, and its
+    /// bytes actually look like the kind the name claims (renamed documents and half-copied files
+    /// must not reach the shop's folder -حصہ ۱۰). Reads only the head and the tail; a valid
+    /// file passes without a full decode, and a lying file is refused before anything is copied.
+    /// </summary>
     internal string? ValidateSource(string? sourcePath)
     {
         var source = (sourcePath ?? string.Empty).Trim();
@@ -306,7 +346,123 @@ ORDER BY sort_order, id;",
                 + (MaxBytes / (1024 * 1024)) + " MB. Take it again at a smaller size.";
         }
 
-        return null;
+        return ValidateImageBytes(source, extension);
+    }
+
+    /// <summary>
+    /// Magic-byte and end-of-stream integrity. A store-front camera never produces a file
+    /// that fails these; a renamed document or an interrupted copy almost always does.
+    /// </summary>
+    internal static string? ValidateImageBytes(string path, string extension)
+    {
+        const int headSize = 16;
+        var head = new byte[headSize];
+        var tail = new byte[8];
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var length = stream.Length;
+            var headRead = (int)Math.Min(headSize, length);
+            stream.ReadExactly(head.AsSpan(0, headRead));
+            if (length > headRead)
+            {
+                stream.Seek(Math.Max(0, length - tail.Length), SeekOrigin.Begin);
+                stream.ReadExactly(tail);
+            }
+
+            switch (extension)
+            {
+                case ".jpg":
+                case ".jpeg":
+                    if (headRead >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF
+                        && (length >= 2 && EndsWith(head, tail, length, new byte[] { 0xFF, 0xD9 }, window: 16)))
+                    {
+                        return null;
+                    }
+
+                    return "That file is not a real JPEG picture - it may be renamed or half-copied. Take the photo again or pick the original picture file.";
+                case ".png":
+                    if (headRead >= 8
+                        && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47
+                        && head[4] == 0x0D && head[5] == 0x0A && head[6] == 0x1A && head[7] == 0x0A
+                        && Contains(head, tail, length, new byte[] { 0x49, 0x45, 0x4E, 0x44 }, window: 16)) // "IEND"
+                    {
+                        return null;
+                    }
+
+                    return "That file is not a real PNG picture - it may be renamed or half-copied. Take the photo again or pick the original picture file.";
+                case ".gif":
+                    if (headRead >= 6
+                        && head[0] == (byte)'G' && head[1] == (byte)'I' && head[2] == (byte)'F'
+                        && head[3] == (byte)'8' && (head[4] == (byte)'7' || head[4] == (byte)'9') && head[5] == (byte)'a'
+                        && EndsWithByte(head, tail, length, 0x3B, window: 4))
+                    {
+                        return null;
+                    }
+
+                    return "That file is not a real GIF picture - it may be renamed or half-copied. Take the photo again or pick the original picture file.";
+                case ".bmp":
+                    if (headRead >= 2 && head[0] == (byte)'B' && head[1] == (byte)'M' && length >= 26)
+                    {
+                        return null;
+                    }
+
+                    return "That file is not a real BMP picture - it may be renamed or half-copied. Take the photo again or pick the original picture file.";
+                default:
+                    return "Only a picture can be added (.jpg, .jpeg, .png, .bmp, .gif).";
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return "The file could not be read to check it is a picture. " + exception.Message;
+        }
+    }
+
+    // Reads head+tail together: a real image's end marker may be split across the boundary of a
+    // tiny file (length <= 16 shows up in head), and a half-copied file fails the tail check.
+    private static IEnumerable<byte> JointWindow(byte[] head, byte[] tail, long length, int window)
+    {
+        if (length <= head.Length)
+        {
+            return head.Take((int)length);
+        }
+
+        var span = new List<byte>(head.Length + tail.Length);
+        span.AddRange(head.Take((int)Math.Min(window, head.Length)));
+        span.AddRange(tail);
+        return span;
+    }
+
+    private static bool Contains(byte[] head, byte[] tail, long length, byte[] needle, int window)
+    {
+        var joint = JointWindow(head, tail, length, window).ToArray();
+        for (var i = 0; i + needle.Length <= joint.Length; i++)
+        {
+            var ok = true;
+            for (var j = 0; j < needle.Length; j++)
+            {
+                if (joint[i + j] != needle[j]) { ok = false; break; }
+            }
+
+            if (ok) return true;
+        }
+
+        return false;
+    }
+
+    private static bool EndsWith(byte[] head, byte[] tail, long length, byte[] suffix, int window)
+        => Contains(head, tail, length, suffix, window);
+
+    private static bool EndsWithByte(byte[] head, byte[] tail, long length, byte value, int window)
+    {
+        var joint = JointWindow(head, tail, length, window).ToArray();
+        for (var i = joint.Length - 1; i >= Math.Max(0, joint.Length - window); i--)
+        {
+            if (joint[i] == value) return true;
+        }
+
+        return false;
     }
 
     // Caller owns the transaction: the staged photo of a new record shares the creator's commit,
@@ -334,16 +490,22 @@ SELECT COUNT(1) FROM photos
 WHERE entity = @entity AND entity_id = @entityId AND IFNULL(active, 1) = 1;",
             new { entity = key, entityId }) ?? 0);
 
-        if (activeCount >= MaxPerRecord)
+        var limit = LimitFor(key);
+        if (activeCount >= limit)
         {
-            return new ServiceResult<PhotoItem> { Error =
-                "This " + PhotoEntity.LabelFor(key).ToLowerInvariant() + " already has "
-                + MaxPerRecord + " photos. Put one away first.", NoCommitConfirmed = true };
+            // Existing pictures are left alone on purpose (point D): over the limit is a reason to
+            // stop ADDING, never a reason to delete what the shop already has. The sentence is built
+            // once (point G) so the multi-picture run can recognise it.
+            return new ServiceResult<PhotoItem> { Error = LimitMessage(key, limit), NoCommitConfirmed = true };
         }
 
         var nextOrder = Convert.ToInt32(_db.Scalar(connection, @"
 SELECT IFNULL(MAX(sort_order), 0) + 1 FROM photos WHERE entity = @entity AND entity_id = @entityId;",
             new { entity = key, entityId }) ?? 1);
+
+        // The photos folder may have been removed from outside; recreate it before the copy so a
+        // transient wipe does not turn into a failed Add after validation already passed.
+        Directory.CreateDirectory(PhotosFolder);
 
         // Readable prefix plus a random suffix; exclusive creation, never overwrite or delete a
         // collision owned by somebody else. copiedPath is set immediately after owning the output.
@@ -420,6 +582,12 @@ VALUES(@entity, @entityId, @fileName, @sortOrder, 1, @at);",
         try { File.Delete(path); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            log.Info("A copied photo could not be removed after confirmed no-commit; verify before cleanup: " + path);
+        }
+        catch (Exception)
+        {
+            // Any other failure (permissions model quirks, sharing races) still leaves the copy
+            // for the owner to verify and remove by hand - never crash the error path.
             log.Info("A copied photo could not be removed after confirmed no-commit; verify before cleanup: " + path);
         }
     }
@@ -550,6 +718,103 @@ ORDER BY p.sort_order, p.id LIMIT 1;", new { id = user.Id });
         "The Windows Camera app saves the picture in Pictures\\Camera Roll. Take it, then press "
         + "\"Add a photo\" and pick the newest file. The picture is copied into the shop's folder, so "
         + "deleting it from Pictures later does not lose it.";
+
+
+    /// <summary>
+    /// Owner-only, read-only accounting of the photo folder (حصہ ۱۰، «باقی فائلوں کا حساب»).
+    /// Lists what the database references, what on disk is referenced by nothing, and which
+    /// referenced files are missing. NEVER deletes anything: unknown outcomes are the owner's
+    /// call, and the historical app icons in the folder are not photos (they are kept as-is).
+    /// Writes one audit row ("photo_folder_audit") with the counts.
+    /// </summary>
+    public ServiceResult<PhotoFolderAudit> AuditFolder(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var writer = RequireActor(connection, user);
+            if (writer.Role != "owner")
+            {
+                return ServiceResult<PhotoFolderAudit>.Fail("Only the owner can audit the photo folder.");
+            }
+
+            // Every name the database knows, active or put away.
+            var allNames = _db.Query<string>(connection, "SELECT file_name FROM photos;", null);
+            var activeCount = Convert.ToInt64(_db.Scalar(connection,
+                "SELECT COUNT(1) FROM photos WHERE IFNULL(active, 1) = 1;", null) ?? 0);
+            var hiddenCount = Convert.ToInt64(_db.Scalar(connection,
+                "SELECT COUNT(1) FROM photos WHERE IFNULL(active, 1) <> 1;", null) ?? 0);
+
+            // Historical + current app icons share this folder (§PHOTOS.md); they are not photos.
+            var iconNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var raw = _db.QuerySingle<string>(connection,
+                    "SELECT value FROM settings WHERE key = 'appearance.iconFileName';", null);
+                var trimmed = (raw ?? string.Empty).Trim();
+                const char quote = '"';
+                if (trimmed.Length >= 2 && trimmed[0] == quote && trimmed[trimmed.Length - 1] == quote)
+                {
+                    trimmed = trimmed.Substring(1, trimmed.Length - 2);
+                }
+
+                if (trimmed.Length > 0) iconNames.Add(trimmed);
+            }
+            catch
+            {
+                // An unreadable setting must not sink the audit; the area11-icon- pattern below still holds.
+            }
+
+            var referencedNames = new HashSet<string>(allNames, StringComparer.OrdinalIgnoreCase);
+            var onDisk = Directory.Exists(PhotosFolder)
+                ? Directory.GetFiles(PhotosFolder).Select(Path.GetFileName).Where(n => n is not null).Cast<string>().ToList()
+                : new List<string>();
+
+            var unreferenced = onDisk
+                .Where(name => !referencedNames.Contains(name)
+                    && !iconNames.Contains(name)
+                    && !name.StartsWith("area11-icon-", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var missing = referencedNames
+                .Where(name => !File.Exists(Path.Combine(PhotosFolder, name)))
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            long unreferencedBytes = 0;
+            foreach (var name in unreferenced)
+            {
+                try { unreferencedBytes += new FileInfo(Path.Combine(PhotosFolder, name)).Length; }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // A file that cannot be measured is reported as unreferenced without a byte count.
+                }
+            }
+
+            var audit = new PhotoFolderAudit
+            {
+                ReferencedActive = (int)activeCount,
+                ReferencedHidden = (int)hiddenCount,
+                MissingFiles = missing.Take(200).ToList(),
+                UnreferencedFiles = unreferenced.Take(200).ToList(),
+                UnreferencedBytes = unreferencedBytes
+            };
+
+            _audit.Record(connection, writer, Modules.Settings, "photo_folder_audit", "photos", null,
+                details: $"active={audit.ReferencedActive}; hidden={audit.ReferencedHidden}; "
+                    + $"missing={missing.Count}; unreferenced={unreferenced.Count}; unreferencedBytes={unreferencedBytes}");
+            _log.Info($"Photo folder audit: {audit.ReferencedActive} active, {audit.ReferencedHidden} put away, {missing.Count} missing, {unreferenced.Count} unreferenced.");
+
+            return ServiceResult<PhotoFolderAudit>.Success(audit);
+        }
+        catch (ValidationException exception) { return ServiceResult<PhotoFolderAudit>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The photo folder audit could not be made.", exception);
+            return ServiceResult<PhotoFolderAudit>.Fail("The photo folder could not be checked. Refresh and try again.");
+        }
+    }
 
     // ------------------------------------------------------------------ helpers
 
@@ -703,6 +968,25 @@ FROM photos WHERE id = @id;", new { id = photoId });
     }
 
 
+}
+
+/// <summary>Owner-only, read-only accounting of the photo folder (حصہ ۱۰). Counts are complete;
+/// the name lists are capped at 200 entries each so a huge folder does not drown the report.</summary>
+public sealed class PhotoFolderAudit
+{
+    public int ReferencedActive { get; init; }
+
+    public int ReferencedHidden { get; init; }
+
+    public int MissingCount => MissingFiles.Count;
+
+    public int UnreferencedCount => UnreferencedFiles.Count;
+
+    public IReadOnlyList<string> MissingFiles { get; init; } = new List<string>();
+
+    public IReadOnlyList<string> UnreferencedFiles { get; init; } = new List<string>();
+
+    public long UnreferencedBytes { get; init; }
 }
 
 /// <summary>One cover answer: which record, and the stored file name (null when it has no active photo).</summary>

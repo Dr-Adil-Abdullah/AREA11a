@@ -250,6 +250,19 @@ public sealed class ProductSupplierDirectoryRow
     public string? LastPurchasedAt { get; set; }
 }
 
+/// <summary>
+/// One supplier's rank for ordering the purchase picker (D-127): a preferred mark anywhere in the
+/// directory, and the most recent genuine purchase (ISO date string), or null for neither.
+/// </summary>
+public sealed class SupplierDirectoryRank
+{
+    public int SupplierId { get; set; }
+
+    public bool IsPreferred { get; set; }
+
+    public string? LastPurchasedAt { get; set; }
+}
+
 /// <summary>One supplier offered by the product filter: preferred and/or genuine history (P9).</summary>
 public sealed class ProductSupplierOption
 {

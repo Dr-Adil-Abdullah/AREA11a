@@ -26,8 +26,15 @@ def contract(code, flow):
     assert 'do not attach it.' in method and 'Incomplete PDF staging cleanup failed:' in method, 'failed cleanup visible and logged'
     assert '_log.Error("The PDF file could not be prepared;' in method, 'failure log'
     assert not any(token in method for token in ('File.WriteAllBytes', 'FileMode.Create,', 'File.Exists(', '_files.Delete(path)', 'overwrite: true')), 'no destructive/preflight fallback'
-    refusal = flow.split('if (!pdf.Ok || string.IsNullOrWhiteSpace(pdf.Value))', 1)[1].split('pdfPath = pdf.Value;', 1)[0]
-    assert 'return (false, pdf.Error' in refusal, 'failed export must prevent opening WhatsApp'
+    # Portion 9 (الف, owner 2026-12-02): the WhatsApp flow no longer prepares a Courier PDF.
+    # The external A4 file is produced through the pre-decided door - page preview, then the
+    # owner's Windows printer choice (Microsoft Print to PDF) - so Urdu renders. The unique-name
+    # writer stays in Core for internal use; the WhatsApp path must not call it.
+    assert 'PrintPreviewDoor.Show(' in flow, 'WhatsApp PDF goes through the page-preview/Windows print-to-PDF door'
+    assert 'PreparePdfEnabled' in flow, 'the whatsapp.preparePdf switch still gates the PDF step'
+    assert 'PreparePdf(' not in flow, 'the in-app Courier writer is off the WhatsApp path'
+    assert 'PdfWriter' not in flow, 'Courier glyph failure stays out of WhatsApp output'
+    assert 'BuildAppLink(phone, text)' in flow, 'the text still opens as an app link, never as evidence of delivery'
 
 
 def main():
@@ -53,6 +60,18 @@ def main():
         ('do not attach it.', ''),
         ('exception is UnauthorizedAccessException', 'false'),
     ]
+    flow_mutations = [
+        ('PrintPreviewDoor.Show(', 'PrintPreviewDoor.Showing('),
+        ('PreparePdfEnabled', 'IfExternalPdfReady'),
+        ('BuildAppLink(phone, text)', 'BuildAppLink(phone)'),
+    ]
+    for old, new in flow_mutations:
+        assert old in flow, old
+        try:
+            contract(code, flow.replace(old, new, 1))
+        except (AssertionError, IndexError, ValueError):
+            continue
+        raise AssertionError('Mutation survived: ' + old)
     for old, new in mutations:
         assert old in code, old
         try:
@@ -60,7 +79,7 @@ def main():
         except (AssertionError, IndexError, ValueError):
             continue
         raise AssertionError('Mutation survived: ' + old)
-    print(f'PASS PDF export source contract; {len(mutations)} in-memory negative mutations rejected. Not runtime proof.')
+    print(f'PASS PDF export source contract; {len(mutations) + len(flow_mutations)} in-memory negative mutations rejected. Not runtime proof.')
 
 
 if __name__ == '__main__':

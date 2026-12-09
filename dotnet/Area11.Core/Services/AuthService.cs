@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -55,6 +56,156 @@ public sealed class AuthService
     public ServiceResult<User> VerifySecret(string? name, string secret) =>
         VerifyCore(name, secret, touchLogin: false, failedAction: "unlock_failed", okAction: "unlock",
             systemError: "The password could not be checked right now. Please try again.");
+
+    /// <summary>
+    /// Roman point 1 (owner, 2026-12-03): the person TAKING the drawer proves it is really him.
+    ///
+    /// Why a separate door and not <see cref="VerifySecret"/>: this proof must move nothing. It must
+    /// not touch last_login, must not mint a session lease (a lease would let the receiver's name be
+    /// used elsewhere without a real sign-in), and it must be recorded as a drawer answer, not as an
+    /// unlock. What it DOES share with the sign-in and the close prompt is the same throttle: five
+    /// wrong answers lock that name for two minutes, and every attempt is in the black box.
+    ///
+    /// The caller passes the chosen receiver's **account id**, never a name: a rename or two people
+    /// with the same name must not be able to move one person's proof onto another person's drawer.
+    /// This door answers exactly one question - "does this secret belong to that account" - and
+    /// nothing else.
+    /// </summary>
+    public ServiceResult<HandoverProof> VerifyHandoverReceiver(int userId, string secret) =>
+        VerifyHandoverCore(userId, secret);
+
+    /// <summary>
+    /// The same answer as the sign-in path, plus the exact hashes that were proved. The caller
+    /// (ShiftService) keeps that stamp and re-reads the row inside its own money transaction: a
+    /// password changed between the two reads refuses the handover, so one person's proof can never
+    /// end up on another person's drawer.
+    /// </summary>
+    /// <summary>
+    /// Roman point 1, the door's own question asked on its own: how many seconds a receiver is
+    /// still locked out for. Zero means open. ShiftService asks this BEFORE it enters a password,
+    /// because a locked door is not an answer to the offer - the five wrong answers are already
+    /// five witness rows, and a sixth "wait two minutes" row would say somebody was asked again
+    /// when nobody was.
+    /// </summary>
+    public int HandoverLockSeconds(int userId)
+    {
+        if (userId <= 0)
+        {
+            return 0;
+        }
+
+        return IsLocked(ThrottleKey(userId), out var remaining)
+            ? (int)Math.Ceiling(remaining.TotalSeconds)
+            : 0;
+    }
+
+    private ServiceResult<HandoverProof> VerifyHandoverCore(int userId, string secret)
+    {
+        if (userId <= 0)
+        {
+            return ServiceResult<HandoverProof>.Fail("Choose the person who is taking the drawer.");
+        }
+
+        if (string.IsNullOrEmpty(secret))
+        {
+            return ServiceResult<HandoverProof>.Fail("Enter the password or PIN.");
+        }
+
+        // The throttle key is the drawer's own shop plus the account's CURRENT stored name. The shop
+        // half matters: the attempt table is an in-memory static, and the Windows run proved what a
+        // name-only key does across databases - three tests whose cashier is called Bilal shared one
+        // lock, so a stranger's five wrong answers locked the sixth. Two shops (or the live file and
+        // a restored copy) must never lock each other.
+        var throttleKey = ThrottleKey(userId);
+
+        if (IsLocked(throttleKey, out var remaining))
+        {
+            return ServiceResult<HandoverProof>.Fail(
+                $"Too many attempts. Try again in {Math.Ceiling(remaining.TotalSeconds)} seconds.");
+        }
+
+        try
+        {
+            using var connection = _db.Open();
+
+            // By ID, never by name: a rename, or two people with the same name, must never put one
+            // person's proof on another person's drawer.
+            var user = _db.QuerySingle<User>(connection,
+                "SELECT id, name, role, active FROM users WHERE id = @id LIMIT 1;", new { id = userId });
+
+            if (user is not { Active: true })
+            {
+                RegisterFailure(throttleKey);
+                return ServiceResult<HandoverProof>.Fail("No such user, or the account is switched off.");
+            }
+
+            var secrets = _db.QuerySingle<SecretRow>(connection,
+                "SELECT password_hash, pin_hash FROM users WHERE id = @id;", new { id = user.Id });
+
+            var valid = PasswordHasher.Verify(secret, secrets?.PasswordHash)
+                        || PasswordHasher.Verify(secret, secrets?.PinHash);
+
+            if (!valid)
+            {
+                RegisterFailure(throttleKey);
+
+                // No audit row here: a wrong secret is a REFUSAL, and ShiftService writes refusals
+                // together with the witness row in one transaction, so the black box and the answer
+                // table can never disagree about whether Bilal was asked.
+                return ServiceResult<HandoverProof>.Fail("The password or PIN is not correct.");
+            }
+
+            ClearFailures(throttleKey);
+
+            // Nothing is written here at all - no audit row, no session lease, no last_login. A
+            // proof is a question asked of the stored hashes, and it happens BEFORE the money
+            // transaction: if it wrote a row and the handover then failed (a broken trigger, a
+            // refusal), the shop would be left with an "accepted" line for a drawer that never
+            // moved. The successful path writes its own line inside the transaction.
+
+            // No session lease and no last_login: a drawer acceptance is a proof, not a sign-in.
+            return ServiceResult<HandoverProof>.Success(new HandoverProof
+            {
+                User = user,
+                Stamp = SecretStamp(secrets?.PasswordHash, secrets?.PinHash)
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error("A drawer handover password could not be checked.", exception);
+            return ServiceResult<HandoverProof>.Fail(
+                "The password could not be checked right now. Please try again.");
+        }
+    }
+
+    /// <summary>The stored name of an account, for the throttle key only - never for identity.</summary>
+    private string ThrottleKey(int userId)
+    {
+        var shop = _db.FilePath ?? string.Empty;
+
+        try
+        {
+            using var connection = _db.Open();
+            var name = _db.Scalar(connection, "SELECT name FROM users WHERE id = @id;", new { id = userId });
+            var text = (name?.ToString() ?? string.Empty).Trim();
+            return text.Length == 0
+                ? shop + "|user " + userId.ToString(CultureInfo.InvariantCulture)
+                : shop + "|" + text;
+        }
+        catch (Exception)
+        {
+            return shop + "|user " + userId.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>
+    /// One stable fingerprint of the two stored hashes. Two reads agree only when **both** hashes
+    /// are byte-identical, so a password reset, a PIN reset or either one being cleared all change
+    /// it - which is exactly what "the account changed under us" means.
+    /// </summary>
+    internal static string SecretStamp(string? passwordHash, string? pinHash) =>
+        System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes((passwordHash?.Length ?? 0) + ":" + passwordHash + ":" + pinHash)));
 
     private ServiceResult<User> VerifyCore(
         string? name, string secret, bool touchLogin, string failedAction, string okAction, string systemError)
@@ -558,6 +709,14 @@ public sealed class AuthService
         }
     }
 
+    /// <summary>
+    /// Tests only: forget one name's failures so a two-minute wait does not have to be slept through.
+    /// Never called by the application, and it cannot unlock a real user in a real shop because the
+    /// throttle lives in memory of one process.
+    /// </summary>
+    internal static void ResetThrottleForTests(string name, string? shop = null) =>
+        ClearFailures((shop ?? string.Empty) + "|" + (name ?? string.Empty).Trim());
+
     private static void ClearFailures(string key)
     {
         lock (AttemptGate)
@@ -579,4 +738,18 @@ public sealed class AuthService
 
         public string? PinHash { get; set; }
     }
+}
+
+/// <summary>
+/// A proven drawer receiver (Roman point 1). Deliberately **not** a login session: it carries the
+/// person and a fingerprint of the exact stored hashes, and nothing here can open a business page,
+/// mint a lease or change who is signed in. ShiftService compares the fingerprint inside its own
+/// money transaction and refuses when the account moved underneath.
+/// </summary>
+public sealed class HandoverProof
+{
+    public User User { get; init; } = new();
+
+    /// <summary>SHA-256 over both stored hashes; equal reads mean the same secret is still on file.</summary>
+    public string Stamp { get; init; } = string.Empty;
 }

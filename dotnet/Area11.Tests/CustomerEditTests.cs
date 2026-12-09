@@ -9,7 +9,7 @@ namespace Area11.Tests;
 ///   • the name, phone and category may be corrected, and the black box keeps old → new;
 ///   • **the udhaar never moves** - it is history, not a field, so the khata page still matches;
 ///   • the **limit is money**: a cashier may fix a phone number but a changed limit needs the owner
-///     or a manager, and a refusal changes nothing at all (not even the name in the same form);
+///     or an explicit credit-limit grant, and a refusal changes nothing at all (not even the name in the same form);
 ///   • a limit below the udhaar, or a phone two customers share, is **saved and said out loud** -
 ///     the shop decides, the app only warns (U-30 spirit);
 ///   • a negative limit or an empty name is refused before anything is written.
@@ -78,6 +78,42 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
     }
 
     [Fact]
+    public void SecondPhoneAndSeparateAddress_AreSavedAndCanBeCleared()
+    {
+        using var test = new TestDatabase();
+        var id = TestData.AddCustomer(test, name: "Ali Raza", phone: "0300-1234567");
+        var partners = Partners(test);
+
+        var saved = partners.UpdateCustomer(TestData.Owner, new CustomerEditInput
+        {
+            Id = id,
+            Name = "Ali Raza",
+            Phone = "0300-1234567",
+            Phone2 = "0321-7654321",
+            Address = "House 8, Street 3\nSatellite Town",
+            Category = "normal"
+        });
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal("0321-7654321", saved.Value!.Phone2);
+        Assert.Equal("House 8, Street 3\nSatellite Town", saved.Value.Address);
+        Assert.Equal("0321-7654321", Scalar(test, "SELECT phone2 FROM customers WHERE id = " + id + ";")?.ToString());
+        Assert.Equal("House 8, Street 3\nSatellite Town", Scalar(test, "SELECT address FROM customers WHERE id = " + id + ";")?.ToString());
+
+        var cleared = partners.UpdateCustomer(TestData.Owner, new CustomerEditInput
+        {
+            Id = id,
+            Name = "Ali Raza",
+            Phone = "0300-1234567",
+            Phone2 = string.Empty,
+            Address = string.Empty,
+            Category = "normal"
+        });
+        Assert.True(cleared.Ok, cleared.Error);
+        Assert.Null(Scalar(test, "SELECT phone2 FROM customers WHERE id = " + id + ";"));
+        Assert.Null(Scalar(test, "SELECT address FROM customers WHERE id = " + id + ";"));
+    }
+
+    [Fact]
     public void TheUdhaar_IsNeverTouchedByAnEdit_AndTheBooksStillMatch()
     {
         using var test = new TestDatabase();
@@ -129,7 +165,7 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
             Form(customer, "Someone Else", limit: 900000));
 
         Assert.False(limit.Ok);
-        Assert.Contains("owner or a manager", limit.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("credit-limit permission", limit.Error!, StringComparison.OrdinalIgnoreCase);
 
         var unchanged = Read(test, customer);
         Assert.Equal("Ali Raza", unchanged.Name);
@@ -137,19 +173,34 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
     }
 
     [Fact]
-    public void AManagerMaySetTheLimit_ButNotForNegativeMoney()
+    public void ACreditLimitGrantIsRequiredEvenForAManager_AndNeverAllowsNegativeMoney()
     {
         using var test = new TestDatabase();
         var manager = TestData.AddUser(test, "manager");
         var customer = TestData.AddCustomer(test);
 
+        Assert.False(Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 150000)).Ok);
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.CustomersCreditLimit, true).Ok);
         var saved = Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 150000));
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(150000L, Read(test, customer).CreditLimitPaisa);
 
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.CustomersCreditLimit, false).Ok);
+        Assert.False(Partners(test).UpdateCustomer(manager, Form(customer, "Ali Raza", limit: 0)).Ok);
         var negative = Partners(test).UpdateCustomer(TestData.Owner, Form(customer, "Ali Raza", limit: -100));
         Assert.False(negative.Ok);
         Assert.Equal(150000L, Read(test, customer).CreditLimitPaisa);
+    }
+
+    [Fact]
+    public void CustomerCreationWithAnInitialLimitAlsoNeedsTheGrant()
+    {
+        using var test = new TestDatabase();
+        var user = TestData.Cashier(test);
+        var partners = Partners(test);
+        Assert.False(partners.CreateCustomer(user, "Limit holder", "03005550123", "normal", creditLimitPaisa: 100).Ok);
+        Assert.True(TestData.Permissions(test).Set(TestData.Owner, user.Id, Modules.CustomersCreditLimit, true).Ok);
+        Assert.True(partners.CreateCustomer(user, "Limit holder", "03005550123", "normal", creditLimitPaisa: 100).Ok);
     }
 
     [Fact]
@@ -220,6 +271,9 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
 
         Assert.Equal("Ali Raza", Read(test, customer).Name);
     }
+
+    private static object? Scalar(TestDatabase test, string sql) =>
+        test.Database.Tx(connection => test.Database.Scalar(connection, sql));
 
     /// <summary>Only the two audit columns the test reads; keeps the SQL aliases honest.</summary>
     public sealed class AuditSnapshot

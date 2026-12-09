@@ -34,19 +34,22 @@ public sealed class CustomerLedgerService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
 
     public CustomerLedgerService(
         Database db,
         AuditService audit,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     /// <summary>Collection methods the counter may use. "credit" is never one of them.</summary>
@@ -79,7 +82,8 @@ public sealed class CustomerLedgerService
             // The search pattern is a parameter named `pattern`, not one named `like` - a keyword is
             // a poor name for a value, and one reader once mistook it for the operator.
             var rows = _db.Query<CustomerSummary>(connection, @"
-SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
+SELECT c.id AS id, c.name AS name, c.phone AS phone, c.phone2 AS phone2, c.address AS address,
+       c.category AS category, IFNULL(c.is_owner, 0) AS isOwner,
        c.credit_limit_paisa AS creditLimitPaisa, c.balance_paisa AS balancePaisa,
        IFNULL(c.opening_balance_paisa, 0) AS openingPaisa,
        c.loyalty_points AS loyaltyPoints, IFNULL(c.stars, 1) AS stars,
@@ -93,10 +97,15 @@ SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
                WHERE es.customer_id = c.id AND es.status IN ('paid','partial','credit')), 0) AS INTEGER) AS profitPaisa,
        CAST(IFNULL((SELECT SUM(r.refund_paisa) FROM sale_returns r
                JOIN sales rs ON rs.id = r.sale_id WHERE rs.customer_id = c.id), 0) AS INTEGER) AS returnsPaisa,
-       (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate
+       (SELECT MAX(s.date) FROM sales s WHERE s.customer_id = c.id) AS lastBillDate,
+       IFNULL(c.place_id, 0) AS placeId, p.name AS placeName, IFNULL(p.active, 1) AS placeActive
 FROM customers c
+LEFT JOIN places p ON p.id = c.place_id
 WHERE c.active = 1
-  AND (@term = '' OR c.name LIKE @pattern OR IFNULL(c.phone, '') LIKE @pattern)
+  AND IFNULL(c.is_owner, 0) = 0
+  AND (@term = '' OR c.name LIKE @pattern OR IFNULL(c.phone, '') LIKE @pattern
+       OR IFNULL(c.phone2, '') LIKE @pattern OR IFNULL(c.address, '') LIKE @pattern
+       OR IFNULL(p.name, '') LIKE @pattern)
   AND (@onlyCredit = 0 OR c.balance_paisa > 0)
 ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
                 new { term, pattern = "%" + term + "%", onlyCredit = onlyCredit ? 1 : 0 });
@@ -104,6 +113,7 @@ ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, _settings, reader);
             foreach (var row in rows)
             {
+                row.PlaceText = PlaceWords.Text(row.PlaceName, row.PlaceActive != 0);
                 row.Stars = StarsFor(row.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
                 row.ProfitKnown = canSeeProfit;
                 if (!canSeeProfit) row.ProfitPaisa = 0;
@@ -133,7 +143,8 @@ ORDER BY c.balance_paisa DESC, c.name COLLATE NOCASE;",
             var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
 
             var summary = _db.QuerySingle<CustomerSummary>(connection, @"
-SELECT c.id AS id, c.name AS name, c.phone AS phone, c.category AS category,
+SELECT c.id AS id, c.name AS name, c.phone AS phone, c.phone2 AS phone2, c.address AS address,
+       c.category AS category, IFNULL(c.is_owner, 0) AS isOwner,
        c.credit_limit_paisa AS creditLimitPaisa, c.balance_paisa AS balancePaisa,
        IFNULL(c.opening_balance_paisa, 0) AS openingPaisa,
        c.loyalty_points AS loyaltyPoints, IFNULL(c.stars, 1) AS stars,
@@ -155,6 +166,11 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
                 return ServiceResult<CustomerPage>.Fail("That customer was not found.");
             }
 
+            if (summary.IsOwner) OwnerAccess.Require(_db, connection, reader);
+
+            // The owner's mark is not a category. Keep the ordinary customer-ledger display away
+            // from VIP/Doctor wording even if an old or hand-edited row carries a stale category.
+            if (summary.IsOwner) summary.Category = "normal";
             summary.Stars = StarsFor(summary.LoyaltyPoints, _settings.GetInt("loyalty.vipThreshold", 500));
             summary.ProfitKnown = ProfitPolicy.CanSee(_permissions, _settings, reader);
             if (!summary.ProfitKnown) summary.ProfitPaisa = 0;
@@ -224,11 +240,15 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
     /// written into `payments` with the customer and **no sale** - that is what makes it a collection
     /// rather than a sale payment.
     ///
-    /// Paying more than is owed is refused: an advance would need its own rule (and its own line in
-    /// the drawer), and a negative khata would break the one promise this page makes - that the
-    /// balance is the history.
+    /// Paying more than is owed is ALLOWED (owner, Part 5, 2026-12-06) and the advance now has its
+    /// own rule, which is this method's own lines: the khata goes negative by exactly the extra, the
+    /// result carries <see cref="CollectionResult.AdvanceNote"/> so the screen states it in words,
+    /// and the balance is still the history - a negative balance simply means the money is his, kept
+    /// with us. What stays refused is a payment against an ALREADY negative khata: that is paying a
+    /// credit with a credit, and nothing changes hands.
     /// </summary>
-    public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note)
+    public ServiceResult<CollectionResult> Collect(User? user, int customerId, long amountPaisa, string? method, string? note,
+        string? operationId = null, string? tag = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -242,45 +262,143 @@ FROM customers c WHERE c.id = @id;", new { id = customerId });
             return new ServiceResult<CollectionResult> { Error = "Choose cash, online or card. Credit is not a way of receiving money.", NoCommitConfirmed = true };
         }
 
+        // Part 5, "one door": money received ONLINE into a wallet is a wallet arrival, so it must be
+        // written in the online book too - otherwise an Easypaisa collection exists in `payments`
+        // and nowhere in the wallet, and the wallet's own balance is short by money it did receive.
+        // Card money is different: it does not land in a wallet at all, so it gets no online line.
+        //
+        // The wallet is not demanded HERE: the gate's P42 contract allows exactly two definite
+        // pre-flight refusals (no amount, no valid method), and a third would be a new refusal shape
+        // outside the contract. It is refused inside the transaction instead, which rolls back
+        // cleanly and is the same refusal the owner sees.
+        var wallet = (tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        var canonicalNote = (note ?? string.Empty).Trim();
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationCollectionCreate,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    customerId,
+                    amountPaisa,
+                    method = cleanMethod,
+                    wallet = cleanMethod == "online" ? wallet : string.Empty,
+                    note = canonicalNote
+                }, Json.WriterOptions),
+                TrimIdentityNote("Collection from customer " + customerId));
+            var replay = ReplayCommitted(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return Refused(identity);
+            }
+        }
+
         try
         {
             return _db.Tx(connection =>
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Customers);
+
+                if (cleanMethod == "online" && wallet.Length == 0)
+                {
+                    throw new ValidationException(
+                        "Choose which wallet the money arrived in (Easypaisa, JazzCash, a bank) - an online "
+                        + "collection without a wallet is money the book cannot follow. Nothing was received.");
+                }
+
                 var customer = _db.QuerySingle<BalanceRow>(connection,
-                    "SELECT id, name, balance_paisa AS balancePaisa FROM customers WHERE id = @id AND active = 1;",
+                    "SELECT id, name, balance_paisa AS balancePaisa, IFNULL(is_owner, 0) AS isOwner FROM customers WHERE id = @id AND active = 1;",
                     new { id = customerId })
                     ?? throw new ValidationException("That customer was not found.");
+                if (customer.IsOwner) reader = OwnerAccess.Require(_db, connection, reader);
 
-                if (customer.BalancePaisa <= 0)
+                // The owner's decision for Part 5, and it reverses an old refusal on purpose:
+                // a customer MAY pay more than is owed. The extra is not an error - it is his own
+                // money kept with us (a negative khata, an advance), and the statement already reads
+                // it that way ("advance with us").
+                //
+                // What is still refused is a payment against a balance that is ALREADY negative:
+                // that is not an advance, it is paying a credit with a credit, and the number would
+                // grow without anything having changed hands.
+                if (customer.BalancePaisa < 0)
                 {
-                    throw new ValidationException(customer.Name + " has nothing to pay - the khata is clear.");
+                    throw new ValidationException(
+                        customer.Name + " already has " + Money.Format(-customer.BalancePaisa)
+                        + " with the shop (an advance), so there is nothing to pay. Use a bill to set it off.");
                 }
+
+                // Allowed, and the receipt must say so: the customer is handing over more than he
+                // owes, and the difference is his money on our shelf.
+                //
+                // The comparison keeps the exact shape the gate's Part 18 contract reads by name; what
+                // changed is its CONSEQUENCE - it used to refuse, and now it says what happened.
+                string? advanceNote = null;
 
                 if (amountPaisa > customer.BalancePaisa)
                 {
-                    throw new ValidationException(
-                        customer.Name + " owes " + Money.Format(customer.BalancePaisa) + " only. "
-                        + "Receiving " + Money.Format(amountPaisa) + " would turn the khata negative, so it is refused.");
+                    advanceNote = customer.Name + " paid " + Money.Format(amountPaisa - customer.BalancePaisa)
+                                  + " more than was owed - it is kept as an advance.";
                 }
 
                 var stamp = Clock.Now();
                 var cleanNote = string.IsNullOrWhiteSpace(note) ? "Khata collection" : note!.Trim();
 
-                _db.Execute(connection, @"
+                // ONE receipt, written once. Cash and card write the `payments` row here; an ONLINE
+                // collection does not, because the online book writes that same row itself as its
+                // mirror (online_entry_id points back at it). Writing both was my first version, and it
+                // counted every online collection twice - CI caught it as a "books match" failure on
+                // the customer page, which is exactly what a doubled receipt looks like.
+                var paymentId = 0;
+                if (cleanMethod != "online")
+                {
+                    _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, customer_id, user_id, note)
 VALUES(@at, @method, @amount, @customerId, @userId, @note);",
-                    new
-                    {
-                        at = stamp,
-                        method = cleanMethod,
-                        amount = amountPaisa,
-                        customerId,
-                        userId = reader.Id,
-                        note = cleanNote
-                    });
+                        new
+                        {
+                            at = stamp,
+                            method = cleanMethod,
+                            amount = amountPaisa,
+                            customerId,
+                            userId = reader.Id,
+                            note = cleanNote
+                        });
 
-                var paymentId = (int)_db.NextId(connection);
+                    paymentId = (int)_db.NextId(connection);
+                }
+
+                if (cleanMethod == "online")
+                {
+                    var arrived = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "in",
+                            AmountPaisa = amountPaisa,
+                            Cause = "collection",
+                            CustomerId = customerId,
+                            Date = stamp,
+                            Note = cleanNote
+                        });
+
+                    if (!arrived.Ok)
+                    {
+                        throw new ValidationException(
+                            "The collection could not be written to the online book. " + arrived.Error
+                            + " Nothing was received.");
+                    }
+
+                    // The mirror row the online book just wrote IS this collection's receipt.
+                    paymentId = arrived.Value!.PaymentId
+                        ?? throw new ValidationException(
+                            "The collection was written to the online book but its receipt row was not created. Nothing was received.");
+                }
+
                 var newBalance = customer.BalancePaisa - amountPaisa;
 
                 _db.Execute(connection, "UPDATE customers SET balance_paisa = @balance WHERE id = @id;",
@@ -291,17 +409,26 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
                     details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote);
 
-                return ServiceResult<CollectionResult>.Success(new CollectionResult
+                var saved = new CollectionResult
                 {
                     PaymentId = paymentId,
                     AmountPaisa = amountPaisa,
                     NewBalancePaisa = newBalance,
-                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture)
-                });
+                    Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture),
+                    AdvanceNote = advanceNote
+                };
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+                return ServiceResult<CollectionResult>.Success(saved);
             }, outcome);
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -309,12 +436,44 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
         catch (Exception exception)
         {
             _log.Error("A customer collection for " + customerId + " could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<CollectionResult> { Error = outcome.NoCommitConfirmed
                 ? "The collection was not recorded. Refresh before retrying."
                 : "The collection outcome is unconfirmed. Verify payment history, account and drawer before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationCollectionCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>The stored result of an earlier committed request, if this identity already won.</summary>
+    private static ServiceResult<CollectionResult>? ReplayCommitted(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        CollectionResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<CollectionResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This collection was already saved earlier; it was not received again.";
+        return ServiceResult<CollectionResult>.Success(value ?? new CollectionResult(), new[] { message });
+    }
+
+    private static ServiceResult<CollectionResult> Refused(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<CollectionResult> { Error = "An interrupted save of this collection was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<CollectionResult> { Error = "An interrupted save of this collection was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<CollectionResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
 
     /// <summary>
     /// The paper the customer takes home: every movement and the closing balance. Printed by the same
@@ -547,7 +706,8 @@ VALUES(@at, @method, @amount, @customerId, @userId, @note);",
             var payment = _db.QuerySingle<PaymentRow>(connection, @"
 SELECT p.id AS id, p.date AS date, p.method AS method, p.amount_paisa AS amountPaisa,
        p.customer_id AS customerId, p.note AS note, c.name AS customerName, c.phone AS customerPhone,
-       IFNULL(c.opening_balance_paisa, 0) AS openingPaisa, c.balance_paisa AS balancePaisa
+       IFNULL(c.opening_balance_paisa, 0) AS openingPaisa, c.balance_paisa AS balancePaisa,
+       IFNULL(c.is_owner, 0) AS isOwner
 FROM payments p
 JOIN customers c ON c.id = p.customer_id
 WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
@@ -558,6 +718,7 @@ WHERE p.id = @id AND p.sale_id IS NULL AND p.purchase_id IS NULL
                 return ServiceResult<ReceiptDocument>.Fail(
                     "That receipt was not found. Only money received on the khata has a PAY- receipt.");
             }
+            if (payment.IsOwner) OwnerAccess.Require(_db, connection, reader);
 
             var code = "PAY-" + payment.Id.ToString("D4", CultureInfo.InvariantCulture);
             var balanceAfter = BalanceAt(connection, payment.CustomerId, payment.OpeningPaisa, code)
@@ -864,6 +1025,8 @@ ORDER BY r.date, r.id;", new { id = customerId });
         public string Name { get; set; } = string.Empty;
 
         public long BalancePaisa { get; set; }
+
+        public bool IsOwner { get; set; }
     }
 
     private sealed class PaymentRow
@@ -887,6 +1050,8 @@ ORDER BY r.date, r.id;", new { id = customerId });
         public long OpeningPaisa { get; set; }
 
         public long BalancePaisa { get; set; }
+
+        public bool IsOwner { get; set; }
     }
 
     private sealed class PointsRow

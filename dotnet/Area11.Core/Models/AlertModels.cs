@@ -10,18 +10,46 @@ public enum AlertSeverity
 }
 
 /// <summary>
+/// Batch detail/action choice shown under one expiry-type item. Its key identifies a selected source
+/// batch for validation; the alert item's stable identity remains type + product.
+/// </summary>
+public sealed record ExpiryAlertBatch(string Key, string Label);
+
+/// <summary>
 /// One alert on the board. Alerts are never deleted: an owner ends an episode with a written
 /// reason, and the reason stays in the history for good (U-31).
 /// </summary>
 public sealed class AlertItem
 {
-    /// <summary>Stable key: `negstock:12` or `quarantine:7`. The dismissal table uses it.</summary>
+    /// <summary>
+    /// Stable alert-item identity. Every product-based Stock type, including expired, expiry_soon,
+    /// supplier_cutoff and stock_mismatch, uses `type:productId`.
+    /// </summary>
     public string Key { get; set; } = string.Empty;
 
-    /// <summary>negstock | quarantine | provisional | provisional_linked | supplier_cutoff</summary>
+    /// <summary>Stock type, reminder, cash/shift and return-condition kind for this item.</summary>
     public string Type { get; set; } = "negstock";
 
+    public IReadOnlyList<ExpiryAlertBatch> ExpiryBatches { get; init; } = Array.Empty<ExpiryAlertBatch>();
+
     public int EntityId { get; set; }
+
+    /// <summary>Database row identity for an ended dismissal; zero for live alert projections.</summary>
+    public long DismissalId { get; set; }
+
+    /// The product represented by this item, or 0 when the alert is not about one product (for
+    /// example a shift or no-bill return). Read-only projection; it never changes stock.
+    public int ProductId { get; set; }
+
+    /// One product id for a product-based Stock item; empty when there is no one product.
+    /// This remains projection data and does not alter the stock number.
+    public List<int> ProductIds { get; set; } = new();
+
+    /// <summary>The open Stock Take session for a mismatch item; zero for other alerts.</summary>
+    public int StockTakeSessionId { get; set; }
+
+    /// <summary>The exact counted Stock Take line chosen for mismatch navigation; zero for other alerts.</summary>
+    public int StockTakeLineId { get; set; }
 
     public string Title { get; set; } = string.Empty;
 
@@ -36,16 +64,39 @@ public sealed class AlertItem
 
     public string? EndedAt { get; set; }
 
-    /// <summary>How many are in that state, when several rows were folded into one alert.</summary>
+    /// <summary>Actionable item count; underlying batches or records do not inflate it.</summary>
     public int Count { get; set; } = 1;
+
+    /// <summary>PC-local read/snooze presentation state. It never determines alert activity or count.</summary>
+    public AlertLocalState? LocalState { get; set; }
+
+    public bool IsRead => LocalState?.IsRead == true;
+
+    public string? SnoozeUntil => LocalState?.SnoozeUntil;
 
     /// <summary>Red financial/urgent, yellow medium warning, green ordinary reminder.</summary>
     public AlertSeverity Severity => Type switch
     {
         "shift_opening_difference" or "shift_closing_difference" or "negstock" or "provisional" or "expired"
+            or "shift_left_open" or "stock_mismatch"
             => AlertSeverity.Red,
         "supplier_cutoff" or "quarantine" or "lowstock" => AlertSeverity.Yellow,
         _ => AlertSeverity.Green
+    };
+
+    // Destination, not dismissal authority: even an expired-stock line with a red severity
+    // strip belongs to the stock/expiry information bell, and still requires a reason to end.
+    public bool IsUrgentBell => Type is not ("lowstock" or "expiry_soon" or "expired" or "supplier_cutoff"
+        or "shift_open" or "provisional_linked");
+
+    // Set only on live shelf rows; history has no reliable historical quantity to classify.
+    public int StockLevel { get; init; }
+    public static int ShelfLevel(string type, double quantity) => type switch
+    {
+        "negstock" when quantity < 0 => 3,
+        "lowstock" when quantity == 0 => 2,
+        "lowstock" when quantity > 0 => 1,
+        _ => 0
     };
 
     public bool IsCritical => Severity == AlertSeverity.Red;
@@ -73,6 +124,27 @@ public sealed class AlertItem
     public static bool IsReminderType(string? type) =>
         type is "shift_open" or "provisional_linked" or "expiry_soon";
 
+    /// <summary>
+    /// The draw's own alerts: the shift itself and the two counted-cash differences (Point 2's
+    /// "Cash / Shift" box). One list, used by the screen and by its tests.
+    /// </summary>
+    public static bool IsCashShiftType(string? type) =>
+        type is "shift_left_open" or "shift_open" or "shift_opening_difference" or "shift_closing_difference";
+
+    /// <summary>
+    /// Everything the shelf is about: minus stock, quarantine, supplier return, each expiry type,
+    /// a thin shelf and a Stock Take mismatch (Point 2's "Stock / Expiry" box).
+    /// </summary>
+    public static bool IsStockType(string? type) =>
+        type is "negstock" or "quarantine" or "supplier_cutoff" or "lowstock" or "expired" or "expiry_soon"
+            or "stock_mismatch";
+
+    /// <summary>True on a cash/shift line; the board's first filter box.</summary>
+    public bool IsCashShift => IsCashShiftType(Type);
+
+    /// <summary>True on a stock or expiry line; the board's second filter box.</summary>
+    public bool IsStock => IsStockType(Type);
+
     public string TypeLabel => Type switch
     {
         "negstock" => "Stock is MINUS",
@@ -83,7 +155,9 @@ public sealed class AlertItem
         "lowstock" => "Running out",
         "expired" => "Expired on the shelf",
         "expiry_soon" => "Nearing expiry",
+        "stock_mismatch" => "Stock Take mismatch",
         "shift_open" => "Drawer left open",
+        "shift_left_open" => "Drawer left unattended",
         "shift_opening_difference" => "Opening cash difference",
         "shift_closing_difference" => "Closing cash difference",
         _ => Type
@@ -97,6 +171,8 @@ public sealed class AlertReport
 
     public List<AlertItem> Ended { get; init; } = new();
 
+    public string? NextSnoozeUntil { get; init; }
+
     public int NegativeCount => Live.Count(alert => alert.Type == "negstock");
 
     public int QuarantineCount => Live.Count(alert => alert.Type == "quarantine");
@@ -108,6 +184,9 @@ public sealed class AlertReport
     public int CutoffCount => Live.Count(alert => alert.Type == "supplier_cutoff");
 
     public int LiveCount => Live.Count;
+
+    public int UrgentCount => Live.Count(alert => alert.IsUrgentBell);
+    public int InformationCount => LiveCount - UrgentCount;
 
     public bool HasLive => Live.Count > 0;
 
@@ -122,9 +201,14 @@ public sealed class AlertReport
 
     public int LowStockCount => Live.Count(alert => alert.Type == "lowstock");
 
+    public int StockMismatchCount => Live.Count(alert => alert.Type == "stock_mismatch");
+
     public int ExpiredCount => Live.Count(alert => alert.Type == "expired");
 
     public int ShiftOpenCount => Live.Count(alert => alert.Type == "shift_open");
+
+    /// <summary>Drawers somebody walked away from and nobody has dealt with yet (owner's answer 6A).</summary>
+    public int ShiftLeftOpenCount => Live.Count(alert => alert.Type == "shift_left_open");
 
     public int ExpirySoonCount => Live.Count(alert => alert.Type == "expiry_soon");
 
@@ -203,9 +287,14 @@ public sealed class AlertReport
                 parts.Add($"Stock is MINUS - {NegativeCount} medicine(s)");
             }
 
+            if (StockMismatchCount > 0)
+            {
+                parts.Add($"{StockMismatchCount} Stock Take count mismatch(es) need review");
+            }
+
             if (QuarantineCount > 0)
             {
-                parts.Add($"{QuarantineCount} item(s) in quarantine");
+                parts.Add($"{QuarantineCount} product(s) with goods in quarantine");
             }
 
             if (ProvisionalCount > 0)
@@ -220,24 +309,24 @@ public sealed class AlertReport
 
             if (ExpiredCount > 0)
             {
-                parts.Add($"{ExpiredCount} batch(es) already expired on the shelf");
+                parts.Add($"{ExpiredCount} product(s) with expired stock on the shelf");
             }
 
             if (ExpirySoonCount > 0)
             {
-                parts.Add($"{ExpirySoonCount} expiry reminder(s) coming up");
+                parts.Add($"{ExpirySoonCount} product(s) nearing expiry");
             }
 
             if (LowStockCount > 0)
             {
-                parts.Add($"{LowStockCount} shelf(es) below the reorder level");
+                parts.Add($"{LowStockCount} product(s) below the reorder level");
             }
 
             // Last, because it is a deadline and not a fault: the goods are fine today, but after
             // the cutoff the supplier may refuse them.
             if (CutoffCount > 0)
             {
-                parts.Add($"{CutoffCount} batch(es) near the supplier return cutoff");
+                parts.Add($"{CutoffCount} product(s) with batches near the supplier return cutoff");
             }
 
             return string.Join(" · ", parts);

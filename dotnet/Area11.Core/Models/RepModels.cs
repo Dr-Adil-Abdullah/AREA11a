@@ -41,6 +41,108 @@ public static class VisitDays
     }
 }
 
+/// <summary>
+/// How often a company's rep comes (owner, 2026-12-02 - B3: "two reps of one company, one on the
+/// same day every week and the other on a different week"). The shop's own words, three choices:
+/// every week, every second week, every third week. A fourth value, "not set", means nobody has
+/// said yet - and the screen says exactly that instead of guessing "every week".
+/// </summary>
+public static class RepWeeks
+{
+    public const int EveryWeek = 1;
+    public const int EverySecondWeek = 2;
+    public const int EveryThirdWeek = 3;
+
+    public static readonly int[] All = { EveryWeek, EverySecondWeek, EveryThirdWeek };
+
+    /// <summary>NULL/0 = "not set". Anything else must be one of the three.</summary>
+    public static bool IsKnown(int? weeks) => weeks is null or 0 || weeks is >= EveryWeek and <= EveryThirdWeek;
+
+    public static string Label(int? weeks) => weeks switch
+    {
+        EveryWeek => "every week",
+        EverySecondWeek => "every 2nd week",
+        EveryThirdWeek => "every 3rd week",
+        _ => "not set"
+    };
+
+    /// <summary>The same list the drop-down shows, "not set" first like the day list.</summary>
+    public static List<RepWeekOption> Options()
+    {
+        var options = new List<RepWeekOption> { new(0, "not set") };
+
+        foreach (var weeks in All)
+        {
+            options.Add(new RepWeekOption(weeks, Label(weeks)));
+        }
+
+        return options;
+    }
+}
+
+/// <summary>One row of the "how often" drop-down. 0 = not set.</summary>
+public sealed class RepWeekOption
+{
+    public RepWeekOption(int weeks, string label)
+    {
+        Weeks = weeks;
+        Label = label;
+    }
+
+    /// <summary>0 = not set, 1 = every week, 2 = every 2nd week, 3 = every 3rd week.</summary>
+    public int Weeks { get; }
+
+    public string Label { get; }
+}
+
+/// <summary>
+/// One medical rep of one company (owner's B3). A company may have several: the first may come
+/// every Monday, the second every second Thursday. Each row carries its own day, its own frequency
+/// and its own optional note ("comes with the samples"), so two reps of one company never share a
+/// schedule by accident.
+/// </summary>
+public sealed class CompanyRepRow
+{
+    public int Id { get; set; }
+
+    public int CompanyId { get; set; }
+
+    public string CompanyName { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The raw column name the two save/remove readers select (they join `companies`, so the
+    /// person's name arrives as `repName` to keep the two names apart). The screen always uses
+    /// <see cref="Name"/>; this is only the mapping target for that one alias.
+    /// </summary>
+    public string? RepName
+    {
+        get => Name;
+        set => Name = value ?? string.Empty;
+    }
+
+    public string? Phone { get; set; }
+
+    /// <summary>1 = Monday ... 7 = Sunday; null = no fixed day.</summary>
+    public int? VisitDay { get; set; }
+
+    /// <summary>1 = every week, 2 = every 2nd week, 3 = every 3rd week; null = not set.</summary>
+    public int? VisitWeeks { get; set; }
+
+    public string? Note { get; set; }
+
+    public string PhoneLabel => string.IsNullOrWhiteSpace(Phone) ? "-" : Phone!.Trim();
+
+    /// <summary>"Monday · every week" - the schedule in the shop's words, one short line.</summary>
+    public string ScheduleLabel => VisitDays.Label(VisitDay) + " · " + RepWeeks.Label(VisitWeeks);
+
+    public string NoteLabel => string.IsNullOrWhiteSpace(Note) ? "-" : Note!.Trim();
+
+    /// <summary>"GSK · Imran (Monday · every 2nd week)" for the black box and tooltips.</summary>
+    public string FullLabel => CompanyName + " · " + Name + " (" + ScheduleLabel + ")";
+}
+
 /// <summary>One row of the visit-day drop-down.</summary>
 public sealed class VisitDayOption
 {

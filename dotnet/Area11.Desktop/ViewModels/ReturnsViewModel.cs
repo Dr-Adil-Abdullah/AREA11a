@@ -48,6 +48,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private string _quarantineCaption = "No goods are waiting for a decision.";
     private bool _busy;
     private bool _returnInProgress;
+
+    /// <summary>Portion 4: durable identity of the return save attempt this form state represents.</summary>
+    private string _returnOperationId = Guid.NewGuid().ToString("N");
     private bool _postingAllowed = true;
     private bool _checkingPostingAccess;
     private bool _lastQuarantineLoadSucceeded;
@@ -219,9 +222,14 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         if (_returnInProgress) { SetStatus("Wait for the current return to finish. Do not refund again.", true); return; }
         var code = _lastWindowsReturnCode;
         if (code.Length == 0) { SetStatus("No completed return number is remembered on this page. Use return history to pick an exact return.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ReturnReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ReturnReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The return receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ReturnReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Find()
@@ -476,7 +484,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 SetStatus("Type how many units are coming back.", true);
                 return;
             }
-            var result = _services.Returns.Create(input, _user);
+            var result = _services.Returns.Create(input, _user, _returnOperationId);
             if (!result.Ok)
             {
                 if (!RefreshPostingAccess()) return;
@@ -484,6 +492,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 return;
             }
             var saved = result.Value;
+            // The committed identity is consumed; the next return is a fresh request.
+            _returnOperationId = Guid.NewGuid().ToString("N");
             // Invalidate the consumed bill before binding callbacks can enter another return.
             _saleId = 0;
             try

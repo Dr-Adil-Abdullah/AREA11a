@@ -274,7 +274,7 @@ public sealed class ExpenseVisibilityTests
     public void GoodsDrawingStillDoesNotMoveDrawerCashWhenMainOff()
     {
         using var t = new TestDatabase(); var p = TestData.AddProduct(t, costPaisa: 12345, batchQty: 10);
-        var shifts = new ShiftService(t.Database, t.Audit, TestData.Permissions(t), t.Log);
+        var shifts = TestData.Shifts(t);
         Assert.True(shifts.Open(TestData.Owner, 100000, null).Ok);
         Assert.True(t.Settings.Set(MasterFoundationSettings.ProfitShowMargins, false, TestData.Owner).Ok);
         Assert.True(Cash(t).AddDrawing(TestData.Owner, Goods(p)).Ok); Assert.Equal(100000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);

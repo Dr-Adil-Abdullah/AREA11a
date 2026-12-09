@@ -33,8 +33,10 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action? _onSaved;
 
     private string _storeName = string.Empty;
-    private string _appDisplayName = "Area11";
+    private string _appDisplayName = BuildInfo.WindowTitle;
     private string _productPhotoSize = "medium";
+
+    private string _stockView = "list";
     private string _storeAddress = string.Empty;
     private string _storePhone = string.Empty;
     private string _footerNote = string.Empty;
@@ -75,6 +77,7 @@ public sealed class SettingsViewModel : ObservableObject
     // ---- Cloud sync (F-48): the key is typed here but never read back onto the screen ----
     private StartupModeOption? _selectedStartupMode;
     private bool _focusGuardEnabled;
+    private bool _fullscreenEnabled;
     private bool _savingSettings;
     private readonly PostingAttemptGuard _mainSettingsAttempt = new();
     private string _mainSettingsHint = string.Empty;
@@ -129,6 +132,10 @@ public sealed class SettingsViewModel : ObservableObject
     private static readonly string[] FormKeys =
     {
         "appearance.productPhotoSize",
+        "stock.view",
+        "appearance.theme",
+        "pos.searchLayout",
+        DashboardLayouts.Key,
         IconAssetService.Key,
         "store.name",
         "brand.appName",
@@ -138,6 +145,7 @@ public sealed class SettingsViewModel : ObservableObject
         "session.idleHours",
         "startup.mode",
         "lockdown.focusGuard",
+        "lockdown.fullscreen",
         "printer.name",
         "printer.autoPrint",
         "printer.autoCut",
@@ -165,6 +173,135 @@ public sealed class SettingsViewModel : ObservableObject
         "loyalty.vipThreshold",
     };
     private static readonly string[] CloudFormKeys = { "sync.enabled", "sync.url", "sync.table", "sync.shopId", "sync.automaticEnabled", "sync.automaticMinutes", "sync.key" };
+
+    /// <summary>One selectable appearance (palette + mode). Public class so the XAML binding
+    /// checker can see it; immutable by construction.</summary>
+    public sealed class AppearanceChoice
+    {
+        public AppearanceChoice(string key, string displayName)
+        {
+            Key = key;
+            DisplayName = displayName;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+    }
+
+    public sealed class PosLayoutChoice
+    {
+        public PosLayoutChoice(string key, string displayName, string detail)
+        {
+            Key = key;
+            DisplayName = displayName;
+            Detail = detail;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        public string Detail { get; }
+    }
+
+    private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
+        .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
+        .ToList();
+    private AppearanceChoice? _selectedAppearanceChoice;
+    private string _savedAppearanceKey = AppThemes.DefaultKey;
+
+    private readonly List<PosLayoutChoice> _posLayoutChoices = new()
+    {
+        new PosLayoutChoice("side", "Side search (default)", "Reserved narrow pane beside the cart"),
+        new PosLayoutChoice("dropdown", "Top search - half-screen dropdown", "Full-width cart; matches in a detail overlay"),
+        new PosLayoutChoice("fullscreen", "Full Screen Grid — فل سکرین گرڈ", "Full-width cart; matches as a large card grid")
+    };
+    private PosLayoutChoice? _selectedPosLayout;
+    public IReadOnlyList<AppearanceChoice> DashboardLayoutChoices { get; } = new AppearanceChoice[]
+    {
+        new(DashboardLayouts.Default, "01 — Clean grid (default)"),
+        new("03", "03 — Segmented"),
+        new("09", "09 — Minimum")
+    };
+    private string _dashboardLayout = DashboardLayouts.Default;
+    public string SelectedDashboardLayout
+    {
+        get => _dashboardLayout;
+        set { if (_user.IsOwner && DashboardLayouts.IsValid(value)) SetProperty(ref _dashboardLayout, value); }
+    }
+
+    private string _savedPosLayoutKey = "side";
+
+    public bool CanChangeAppearance => _user?.IsOwner == true;
+
+    public IReadOnlyList<AppearanceChoice> AppearanceChoices => _appearanceChoices;
+
+    /// <summary>Live preview only — the choice reaches the database on Save.</summary>
+    public AppearanceChoice? SelectedAppearanceChoice
+    {
+        get => _selectedAppearanceChoice;
+        set
+        {
+            if (value is null || value.Key == _selectedAppearanceChoice?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangeAppearance)
+            {
+                SetStatus("Only the owner can change the application appearance.", true);
+                OnPropertyChanged(nameof(SelectedAppearanceChoice));
+                return;
+            }
+
+            _selectedAppearanceChoice = value;
+            OnPropertyChanged(nameof(SelectedAppearanceChoice));
+            var variant = AppThemes.Find(value.Key);
+            if (variant is not null)
+            {
+                // The shared brushes are mutated in place, so every open page/dialog follows instantly.
+                AppThemePainter.Apply(variant, _services.Log);
+            }
+
+            SetStatus("Appearance preview applied — press Save to keep it.", false);
+        }
+    }
+
+    public string AppearanceSummary =>
+        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Dogwood — Light");
+
+    public bool CanChangePosSearchLayout => _user?.IsOwner == true;
+
+    public IReadOnlyList<PosLayoutChoice> PosLayoutChoices => _posLayoutChoices;
+
+    /// <summary>
+    /// Live preview only - like the appearance picker, the saved choice is what returns on restart;
+    /// pressing Save is what makes it the shop's layout.
+    /// </summary>
+    public PosLayoutChoice? SelectedPosLayout
+    {
+        get => _selectedPosLayout;
+        set
+        {
+            if (value is null || value.Key == _selectedPosLayout?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangePosSearchLayout)
+            {
+                SetStatus("Only the owner can change the POS layout.", true);
+                OnPropertyChanged(nameof(SelectedPosLayout));
+                return;
+            }
+
+            _selectedPosLayout = value;
+            OnPropertyChanged(nameof(SelectedPosLayout));
+            _services.PreviewPosSearchLayout(value.Key); // the open counter re-layouts right now
+            SetStatus("POS layout preview applied - press Save to keep it.", false);
+        }
+    }
+
+    public string PosLayoutSummary =>
+        "Saved: " + (_posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey)?.DisplayName ?? "Side search (default)");
 
     private bool _settingsAccessAllowed;
     private bool _cloudAccessAllowed;
@@ -253,6 +390,17 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _focusGuardEnabled, value);
     }
 
+    /// <summary>
+    /// Ordinary full screen, NOT the focus guard (Portion 7, D-127): the shop frame stays
+    /// maximized and the taskbar stays hidden - nothing else. Independent of the screen lock;
+    /// off until the owner opts in. Owner-only, audited (the Settings path), like the screen lock.
+    /// </summary>
+    public bool FullscreenEnabled
+    {
+        get => _fullscreenEnabled;
+        set => SetProperty(ref _fullscreenEnabled, value);
+    }
+
     public StartupModeOption? SelectedStartupMode
     {
         get => _selectedStartupMode;
@@ -282,6 +430,14 @@ public sealed class SettingsViewModel : ObservableObject
     public ObservableCollection<PermissionToggle> Permissions { get; } = new();
     public ObservableCollection<PermissionToggle> PagePermissions { get; } = new();
     public ObservableCollection<PermissionToggle> FinancialPermissions { get; } = new();
+
+    /// <summary>
+    /// Owner (point 8): the online-money ticks get their own heading, so a person ticking "settle a
+    /// money difference" reads what it allows before ticking it. Kept apart from the financial
+    /// heading on purpose: those two are the profit/cost switch, these four are money actions, and
+    /// mixing them would make a manager's ordinary tick look like a financial grant.
+    /// </summary>
+    public ObservableCollection<PermissionToggle> OnlineMoneyPermissions { get; } = new();
 
     public IReadOnlyList<string> StaffRoles { get; } = new[] { "Manager", "Salesman", "Cashier" };
 
@@ -448,6 +604,19 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _productPhotoSize;
         set => SetProperty(ref _productPhotoSize, value);
+    }
+
+    /// <summary>
+    /// Owner, 2026-11-30: the stock page can read as the full table or as a wall of boxes; the box
+    /// says nearly everything at a glance, and double-clicking one asks for the rest. The table is
+    /// never taken away - this only chooses which one opens first.
+    /// </summary>
+    public IReadOnlyList<string> StockViews { get; } = new[] { "list", "boxes" };
+
+    public string StockView
+    {
+        get => _stockView;
+        set => SetProperty(ref _stockView, value);
     }
 
     public string StoreName
@@ -827,8 +996,31 @@ public sealed class SettingsViewModel : ObservableObject
         var settings = loaded.Value;
         _editForm = settings;
 
+        var themeVariant = AppThemes.Normalize(settings.GetString(AppThemes.ThemeKey), out _);
+        _savedAppearanceKey = themeVariant.Key;
+        _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
+        // Re-applying the saved theme is deliberate: a preview on this screen must never survive a
+        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Dogwood Light.
+        AppThemePainter.Apply(themeVariant, _services.Log);
+        OnPropertyChanged(nameof(SelectedAppearanceChoice));
+        OnPropertyChanged(nameof(AppearanceSummary));
+
+        _dashboardLayout = DashboardLayouts.Normalize(settings.GetString(DashboardLayouts.Key));
+        OnPropertyChanged(nameof(SelectedDashboardLayout));
+
+        var savedLayout = settings.GetString("pos.searchLayout");
+        _savedPosLayoutKey = savedLayout is "side" or "dropdown" or "fullscreen" ? savedLayout : "side";
+        _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
+        OnPropertyChanged(nameof(SelectedPosLayout));
+        OnPropertyChanged(nameof(PosLayoutSummary));
+        // Same rule as the appearance preview above: a preview on this screen must never survive
+        // a reopen without Save, so the open counter falls back to the saved choice.
+        _services.ClearPosSearchLayoutPreview();
+
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
+
+        StockView = settings.GetString("stock.view") is "boxes" ? "boxes" : "list";
         StoreName = settings.GetString("store.name");
         AppDisplayName = settings.GetString("brand.appName");
         StoreAddress = settings.GetString("store.address");
@@ -844,6 +1036,7 @@ public sealed class SettingsViewModel : ObservableObject
         SelectedStartupMode = StartupModeOptions.FirstOrDefault(option => option.Key == startupMode)
                               ?? StartupModeOptions[0];
         FocusGuardEnabled = settings.GetBool(FocusGuardService.GuardKey);
+        FullscreenEnabled = settings.GetBool(FocusGuardService.FullscreenKey);
 
         // The clock line (v0.35.0, D-92). It says where the time comes from and how far the two
         // clocks were apart when Area11 last looked - a shop whose PC is a day out must see it here.
@@ -1086,6 +1279,7 @@ public sealed class SettingsViewModel : ObservableObject
         Permissions.Clear();
         PagePermissions.Clear();
         FinancialPermissions.Clear();
+        OnlineMoneyPermissions.Clear();
         ClearPricing();
         NewStaffName = NewStaffPin = ResetStaffSecret = NewRecoveryWord = string.Empty;
         OnPropertyChanged(nameof(ResetStaffSecret));
@@ -1116,7 +1310,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void ClearPermissionRows()
     {
-        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear();
+        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear(); OnlineMoneyPermissions.Clear();
     }
 
     private void ShowPermissions(PermissionEditForm form)
@@ -1133,7 +1327,8 @@ public sealed class SettingsViewModel : ObservableObject
                     editable || (CanManageFinancialVisibility && PermissionService.IsFinancialVisibility(module)));
                 toggle.Changed += OnPermissionChanged;
                 Permissions.Add(toggle);
-                if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
+                if (PermissionDocumentation.IsOnlineMoney(module)) OnlineMoneyPermissions.Add(toggle);
+                else if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
                 else PagePermissions.Add(toggle);
             }
         }
@@ -1164,6 +1359,7 @@ public sealed class SettingsViewModel : ObservableObject
         if (form is null) { SetStatus("Refresh Settings and review the form before saving.", true); return; }
         var startupChoice = SelectedStartupMode;
         var focusChoice = FocusGuardEnabled;
+        var fullscreenChoice = FullscreenEnabled;
         var canChangeStartup = CanChangeStartup;
 
         var paper = SelectedPaper;
@@ -1276,6 +1472,7 @@ public sealed class SettingsViewModel : ObservableObject
         var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["appearance.productPhotoSize"] = ProductPhotoSize,
+            ["stock.view"] = StockView is "boxes" ? "boxes" : "list",
             ["store.name"] = StoreName.Trim(),
             ["store.address"] = StoreAddress.Trim(),
             ["store.phone"] = StorePhone.Trim(),
@@ -1335,6 +1532,25 @@ public sealed class SettingsViewModel : ObservableObject
             }
         }
 
+        // The appearance is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedAppearanceChoice is not null
+            && !string.Equals(SelectedAppearanceChoice.Key, form.GetString(AppThemes.ThemeKey), StringComparison.Ordinal))
+        {
+            values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
+        }
+
+        if (_user.IsOwner && SelectedDashboardLayout != DashboardLayouts.Normalize(form.GetString(DashboardLayouts.Key)))
+            values[DashboardLayouts.Key] = SelectedDashboardLayout;
+
+        // The POS layout is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedPosLayout is not null
+            && !string.Equals(SelectedPosLayout.Key, form.GetString("pos.searchLayout"), StringComparison.Ordinal))
+        {
+            values["pos.searchLayout"] = SelectedPosLayout.Key;
+        }
+
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
         if (CanChangeAppName && !string.Equals(AppDisplayName.Trim(),
@@ -1366,6 +1582,21 @@ public sealed class SettingsViewModel : ObservableObject
                 return;
             }
             _mainSettingsAttempt.AcknowledgeCommit();
+            if (values.TryGetValue(AppThemes.ThemeKey, out var committedTheme) && committedTheme is string committedKey)
+            {
+                _savedAppearanceKey = committedKey;
+                OnPropertyChanged(nameof(AppearanceSummary));
+            }
+
+            if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
+            {
+                _savedPosLayoutKey = committedPosKey;
+                OnPropertyChanged(nameof(PosLayoutSummary));
+                // The counter re-reads the saved choice now that it exists; a failed save never
+                // fires this, so the live preview stays honest either way.
+                _services.NotifySettingsSaved();
+            }
+
             savedStages = "Main settings SAVED.";
             form = result.SettingsEdit;
             _editForm = form;
@@ -1431,13 +1662,39 @@ public sealed class SettingsViewModel : ObservableObject
                 focusNote = " Screen lock: " + (focusChoice ? "on." : "off.");
             }
 
+            var fullscreenNote = string.Empty;
+            if (canChangeStartup && fullscreenChoice != form.GetBool(FocusGuardService.FullscreenKey))
+            {
+                var fullscreen = _services.Settings.SaveEditForm(new Dictionary<string, object?> { [FocusGuardService.FullscreenKey] = fullscreenChoice }, _user, form);
+                if (!fullscreen.Ok)
+                {
+                    _editForm = null;
+                    laterFailure = "Full screen result: " + fullscreen.Error;
+                    SetMainSettingsHint(savedStages + " " + laterFailure
+                        + " The Save sequence stopped. Verify the completed and unfinished stages before reopening; do not repeat Save.");
+                    SetStatus(_mainSettingsHint, true); return;
+                }
+                savedStages += " Full screen SAVED.";
+                if (fullscreen.SettingsEdit is not { } fullscreenReceipt || fullscreenReceipt.GetBool(FocusGuardService.FullscreenKey) != fullscreenChoice)
+                    throw new InvalidOperationException("The full screen receipt is missing or mismatched.");
+                form = fullscreenReceipt;
+                _editForm = form;
+                _fullscreenEnabled = fullscreenChoice;
+                // Apply the committed switch before a property/status subscriber can throw.
+                LockdownChromeChanged?.Invoke();
+                OnPropertyChanged(nameof(FullscreenEnabled));
+                fullscreenNote = " Full screen: " + (fullscreenChoice ? "on." : "off.");
+            }
+
             SetMainSettingsHint(string.Empty);
             SetStatus($"SAVED. Paper {primaryReceipt.GetInt("printer.width")} mm, printing " +
                 (primaryReceipt.GetBool("printer.autoPrint", true) ? "automatic." : "manual (use the button on the counter screen).")
-                + cloudNote + startupNote + focusNote, false);
+                + cloudNote + startupNote + focusNote + fullscreenNote, false);
             RequireMainSettingsHandoff(form);
             if (focusNote.Length > 0 && FocusGuardEnabled != focusChoice)
                 throw new InvalidOperationException("The saved screen-lock choice was not retained.");
+            if (fullscreenNote.Length > 0 && FullscreenEnabled != fullscreenChoice)
+                throw new InvalidOperationException("The saved full screen choice was not retained.");
             _mainSettingsAttempt.CompleteReset();
         }
         catch (Exception exception)

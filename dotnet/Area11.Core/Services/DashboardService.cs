@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -26,6 +26,14 @@ public sealed class DashboardSnapshot
 
     public int Expired { get; init; }
 
+    public long? TodayExpensesPaisa { get; init; }
+
+    public List<SaleHistoryRow> RecentBills { get; init; } = new();
+    public bool CanSeeBills { get; init; }
+    public List<ShiftWallet> Wallets { get; init; } = new();
+
+    public long TodayBilledCreditPaisa { get; init; }
+
     public int TodayBills { get; init; }
 
     public long TodaySalesPaisa { get; init; }
@@ -43,6 +51,25 @@ public sealed class DashboardSnapshot
     public long SupplierPayablePaisa { get; init; }
 
     public bool ShiftOpen { get; init; }
+
+    /// <summary>
+    /// What the open drawer should hold right now - the figure the counter will count against at
+    /// closing. 0 when no shift is open, and 0 when this person may not read the drawer at all; the
+    /// screen uses <see cref="CanSeeDrawer"/> to tell those two apart, so "not allowed" never reads
+    /// as "empty drawer".
+    /// </summary>
+    public long DrawerExpectedPaisa { get; init; }
+
+    /// <summary>False when the drawer figure could not be read for this person - the card says so.</summary>
+    public bool CanSeeDrawer { get; init; } = true;
+
+    /// <summary>
+    /// The supplier this shop owes the most to, by name - the "who do I pay?" line under the total.
+    /// Empty when nothing is owed or when this person may not read supplier balances.
+    /// </summary>
+    public string MostOwedSupplier { get; init; } = string.Empty;
+
+    public long MostOwedPaisa { get; init; }
 }
 
 /// <summary>Read-only numbers for the home screen (Spec 21 summary rules).</summary>
@@ -52,13 +79,21 @@ public sealed class DashboardService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly ShiftService? _shifts;
 
-    public DashboardService(Database db, SettingsService settings, PermissionService permissions, LogService log)
+    /// <summary>
+    /// `shifts` is optional so every existing caller keeps working, and the drawer line simply stays
+    /// at zero when it is absent - a dashboard that cannot read the till must not claim the till is
+    /// empty, which is why <see cref="DashboardSnapshot.CanSeeDrawer"/> exists.
+    /// </summary>
+    public DashboardService(Database db, SettingsService settings, PermissionService permissions, LogService log,
+        ShiftService? shifts = null)
     {
         _db = db;
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _shifts = shifts;
     }
 
     /// <summary>
@@ -200,6 +235,63 @@ FROM (
             var shiftOpen = Convert.ToInt64(_db.Scalar(connection,
                 "SELECT COUNT(1) FROM shifts WHERE status = 'open' AND closed_at IS NULL;") ?? 0L) > 0;
 
+            // ---- the two lines under the cards (owner, 2026-11-30) ----
+            //
+            // "Cash drawer" is not "a shift exists": it is the number the counter will count against,
+            // read from the SAME service the shift page uses. A second formula here would be a second
+            // truth, and the day the two disagreed the owner would not know which one to believe.
+            //
+            // It is gated on the drawer's own permission, separately from the rest of the snapshot: a
+            // person who may see today's sales but not work the drawer must not read the till.
+            var wallets = new List<ShiftWallet>();
+            var drawerPaisa = 0L;
+            var canSeeDrawer = true;
+
+            if (shiftOpen)
+            {
+                var allowed = _permissions.Can(reader, Modules.Cash) || reader.CanManage;
+                var drawer = allowed && _shifts is not null ? _shifts.Page(user, 1) : null;
+
+                if (drawer is null)
+                {
+                    // Either this person may not work the drawer, or this dashboard was built without
+                    // the drawer service. Both are "not readable", never "zero".
+                    canSeeDrawer = false;
+                }
+                else if (drawer.Ok && drawer.Value?.Current is { } open)
+                {
+                    drawerPaisa = open.ExpectedPaisa;
+                    wallets = open.Wallets;
+                }
+                else
+                {
+                    // A read that failed is not an empty drawer.
+                    canSeeDrawer = false;
+                }
+            }
+
+            // Who the total is owed to. D-114 lets supplier accounting be read without the cost
+            // permission, so no extra gate is invented here; the name is only a pointer to the list.
+            var topSupplier = _db.QuerySingle<string>(connection, @"
+SELECT IFNULL(name, '') FROM suppliers
+WHERE active = 1 AND IFNULL(balance_paisa, 0) > 0
+ORDER BY balance_paisa DESC, id
+LIMIT 1;") ?? string.Empty;
+
+            var topOwed = topSupplier.Length == 0
+                ? 0L
+                : Convert.ToInt64(_db.Scalar(connection, @"
+SELECT IFNULL(balance_paisa, 0) FROM suppliers
+WHERE active = 1 AND IFNULL(name, '') = @name
+ORDER BY balance_paisa DESC, id
+LIMIT 1;", new { name = topSupplier }) ?? 0L);
+
+            var canSeeBills = _permissions.Can(reader, Modules.Sales);
+            var recent = canSeeBills ? _db.Query<SaleHistoryRow>(connection, @"
+SELECT code, date, payment_method AS method, total_paisa AS totalPaisa FROM sales
+WHERE date(date) = date('now','localtime') AND status IN ('paid','partial','credit')
+ORDER BY date DESC, id DESC LIMIT 5;") : new List<SaleHistoryRow>();
+
             return ServiceResult<DashboardSnapshot>.Success(new DashboardSnapshot
             {
                 Products = products,
@@ -207,13 +299,25 @@ FROM (
                 NegativeStock = negative,
                 ExpiringSoon = expiring,
                 Expired = expired,
+                Wallets = wallets,
+                TodayBilledCreditPaisa = canSeeBills ? Convert.ToInt64(_db.Scalar(connection, @"
+SELECT IFNULL(SUM(due_paisa), 0) FROM sales WHERE date(date) = date('now','localtime')
+AND status IN ('paid','partial','credit');")) : 0,
+                RecentBills = recent,
+                CanSeeBills = canSeeBills,
+                TodayExpensesPaisa = _permissions.Can(reader, Modules.Reports)
+                    ? Convert.ToInt64(_db.Scalar(connection, "SELECT IFNULL(SUM(amount_paisa),0) FROM expenses WHERE date(date) = date('now','localtime');")) : null,
                 TodayBills = todayBills,
                 TodaySalesPaisa = todaySales,
                 TodayProfitPaisa = todayProfit,
                 CanSeeProfit = canSeeProfit,
                 CustomerCreditPaisa = credit,
                 SupplierPayablePaisa = payable,
-                ShiftOpen = shiftOpen
+                ShiftOpen = shiftOpen,
+                DrawerExpectedPaisa = drawerPaisa,
+                CanSeeDrawer = canSeeDrawer,
+                MostOwedSupplier = topSupplier,
+                MostOwedPaisa = topOwed
             });
         }
         catch (ValidationException exception)

@@ -1,0 +1,5 @@
+-- ============================================================================
+-- 053 - THE SAME NOTE, KEPT FOR THE SAME REASON
+-- ============================================================================
+-- See 052. The Part 4 rows are stamped in 054, which is the third number of this one idea.
+-- No SQL: a migration that only exists to be numbered must not touch money.

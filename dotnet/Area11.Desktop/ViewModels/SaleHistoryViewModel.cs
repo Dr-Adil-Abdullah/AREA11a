@@ -737,8 +737,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         }
 
         var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "bill-" + Selected.Code + ".pdf");
+            document.Value);
         SetStatus(sent.Message, !sent.Ok);
     }
 

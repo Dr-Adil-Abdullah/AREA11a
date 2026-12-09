@@ -235,6 +235,9 @@ public sealed class AuditViewerTests
         Assert.Equal("2 failed attempts", snapshot.DetailsText);
         Assert.Contains("login", snapshot.ContextText);
         Assert.Contains("users #7", snapshot.ContextText);
+        Assert.Contains($"Audit #{row.Id}", snapshot.ContextText);
+        Assert.Contains(row.Module, snapshot.ContextText);
+        Assert.Contains(row.At, snapshot.ContextText);
         Assert.Contains("Owner", snapshot.ContextText);
     }
 

@@ -9,7 +9,7 @@
         Background="{StaticResource CanvasBrush}"
         PreviewMouseDown="OnActivity" PreviewKeyDown="OnActivity">
 
-    <!-- Phase-1 frame: fixed Area11 wordmark, permission-filtered modules, a large top-right bell,
+    <!-- Phase-1 frame: release-specific wordmark, permission-filtered modules, a large top-right bell,
          and one contextual row for module pages / Settings sections / Product categories. There is
          no left sidebar. Existing page templates, alert state, session notice and fault cards stay. -->
     <Window.Resources>
@@ -159,12 +159,12 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- The application title is deliberately fixed: no shop name or editable alias. -->
+                <!-- Release-specific product wordmark. The shop's editable alias remains in window titles. -->
                 <Button Grid.Column="0" Style="{StaticResource SidebarBrandButton}"
                         Command="{Binding GoHomeCommand}" ToolTip="{DynamicResource AppLabel.dashboard}"
                         Padding="6,3" Margin="0,0,12,0" VerticalAlignment="Center"
-                        AutomationProperties.Name="Area11 - Dashboard">
-                    <TextBlock Text="Area11" Foreground="White" FontSize="22"
+                        AutomationProperties.Name="{x:Static utils:BuildInfo.DashboardAutomationName}">
+                    <TextBlock Text="{x:Static utils:BuildInfo.WindowTitle}" Foreground="White" FontSize="22"
                                FontWeight="Bold" VerticalAlignment="Center" />
                 </Button>
 
@@ -214,63 +214,27 @@
                         </DockPanel>
                     </Button>
 
-                    <Button x:Name="Bell" Command="{Binding OpenAlertsCommand}"
-                            ToolTip="{Binding BellSummaryText}" Width="44" Height="44" Padding="0"
-                            VerticalAlignment="Center" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="Alerts"
-                            AutomationProperties.HelpText="{Binding BellSummaryText}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource SidebarBrandButton}">
-                                <Setter Property="Padding" Value="0" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsShowingAlerts}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource BrandBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <Grid Width="34" Height="34">
-                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#E2E8F0" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Red">
-                                                <Setter Property="Foreground" Value="#F87171" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Yellow">
-                                                <Setter Property="Foreground" Value="#FCD34D" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Green">
-                                                <Setter Property="Foreground" Value="#4ADE80" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <Border CornerRadius="9" MinWidth="18" Height="18" Padding="4,0"
-                                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-2,0"
-                                    Visibility="{Binding HasBellAlerts, Converter={StaticResource BoolToVis}}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#FCD34D" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Red">
-                                                <Setter Property="Background" Value="#F87171" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Yellow">
-                                                <Setter Property="Background" Value="#FCD34D" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding BellSeverity}" Value="Green">
-                                                <Setter Property="Background" Value="#4ADE80" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="{Binding BellBadgeText}" Foreground="#111827" FontSize="9.5"
-                                           FontWeight="Bold" HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                    <Button x:Name="InformationBell" Command="{Binding OpenInformationAlertsCommand}" Width="44" Height="44"
+                            Style="{StaticResource SidebarBrandButton}" Padding="0" AutomationProperties.Name="Information alerts"
+                            ToolTip="{Binding InformationCount, StringFormat='Information alerts: {0}'}">
+                        <Grid Width="38" Height="34">
+                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#93C5FD"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <Border Background="#93C5FD" CornerRadius="8" MinWidth="16" Padding="2,0"
+                                    VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding InformationCount}" Foreground="#111827" FontSize="10" TextAlignment="Center" FontWeight="Bold" />
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="Bell" Command="{Binding OpenAlertsCommand}" Width="44" Height="44"
+                            Style="{StaticResource SidebarBrandButton}" Padding="0" AutomationProperties.Name="Urgent alerts"
+                            ToolTip="{Binding UrgentCount, StringFormat='Urgent alerts: {0}'}">
+                        <Grid Width="38" Height="34">
+                            <TextBlock Text="&#xE7ED;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#F87171"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <Border Background="#F87171" CornerRadius="8" MinWidth="16" Padding="2,0"
+                                    VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding UrgentCount}" Foreground="#111827" FontSize="10" TextAlignment="Center" FontWeight="Bold" />
                             </Border>
                         </Grid>
                     </Button>
@@ -361,7 +325,7 @@
                           DisplayMemberPath="DisplayName"
                           IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
                           Width="250" Height="34" Margin="10,2,0,2"
-                          Background="#F8FAFC" Foreground="{StaticResource TextBrush}"
+                          Background="{StaticResource FieldBrush}" Foreground="{StaticResource TextBrush}"
                           HorizontalAlignment="Right" VerticalAlignment="Center"
                           ToolTip="Product folder / category - type letters to find one"
                           Visibility="{Binding IsShowingProducts, Converter={StaticResource BoolToVis}}"
@@ -417,7 +381,7 @@
                 <StackPanel>
                     <TextBlock Text="{Binding EmptyHint, Converter={StaticResource EmptyHintText}, ConverterParameter=Headline}"
                                FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                               Foreground="{StaticResource BrandDarkBrush}" />
+                               Foreground="{StaticResource BrandEmphasisBrush}" />
                     <TextBlock Text="{Binding EmptyHint, Converter={StaticResource EmptyHintText}, ConverterParameter=Advice}"
                                Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
                 </StackPanel>
@@ -440,7 +404,7 @@
                         <Border DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="27"
                                 Background="{StaticResource BrandSoftBrush}">
                             <Grid>
-                                <TextBlock Text="{Binding Initials}" Foreground="{StaticResource BrandDarkBrush}"
+                                <TextBlock Text="{Binding Initials}" Foreground="{StaticResource BrandEmphasisBrush}"
                                            FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 <Ellipse Visibility="{Binding HasUserPhoto, Converter={StaticResource BoolToVis}}">
                                     <Ellipse.Fill><ImageBrush ImageSource="{Binding UserPhoto}" Stretch="UniformToFill" /></Ellipse.Fill>

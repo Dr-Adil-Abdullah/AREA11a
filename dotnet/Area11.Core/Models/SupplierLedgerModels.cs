@@ -13,6 +13,9 @@ public sealed class SupplierSummary
 
     public string? Phone { get; set; }
 
+    /// <summary>The existing supplier address column, displayed separately from the city/place link.</summary>
+    public string? Address { get; set; }
+
     /// <summary>+ = the shop owes the supplier. Minus = the supplier owes the shop (a credit).</summary>
     public long PayablePaisa { get; set; }
 
@@ -63,6 +66,26 @@ public sealed class SupplierSummary
     public string AgencyLabel => string.IsNullOrWhiteSpace(Agency) ? "-" : Agency!;
 
     public string PhoneLabel => string.IsNullOrWhiteSpace(Phone) ? "-" : Phone!;
+
+    public string AddressLabel => string.IsNullOrWhiteSpace(Address) ? string.Empty : Address!.Trim();
+
+    /// <summary>
+    /// The city, read on the list row (owner's point E, 2026-12-03). "Place not set" is shown
+    /// instead of a blank: a supplier saved before the list existed is not an error, it is unknown.
+    /// </summary>
+    public string? PlaceText { get; set; }
+
+    /// <summary>The place id, so the correction form can open on the right city. 0 = not set.</summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>Raw name from the join, turned into <see cref="PlaceText"/> before the page sees it.</summary>
+    public string? PlaceName { get; set; }
+
+    /// <summary>1 while the joined place is still offered in the dropdown.</summary>
+    public int PlaceActive { get; set; } = 1;
+
+    /// <summary>0 = no limit (the same meaning as a customer's).</summary>
+    public long CreditLimitPaisa { get; set; }
 
     public string LastPurchaseLabel => string.IsNullOrWhiteSpace(LastPurchaseDate)
         ? "never bought"
@@ -141,6 +164,13 @@ public sealed class SupplierPayment
     public long NewBalancePaisa { get; set; }
 
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Set only when the payment went past the payable (Part 5): an advance, which is ALLOWED - the
+    /// owner's rule is an alert, never a block (spec 9.1.3). The slip says it in words so nobody
+    /// reads a negative payable as a mistake.
+    /// </summary>
+    public string? AdvanceNote { get; set; }
 }
 
 /// <summary>One line of a supplier return: which batch, and how much of it.</summary>

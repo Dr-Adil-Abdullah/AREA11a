@@ -4,8 +4,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Area11.Core.Services;
 
-/// <summary>Owner-only writes must verify the current account inside their write transaction.
-/// Desktop-enabled session proof precedes current-role resolution;legacy disabled hosts are not authenticated.
+/// <summary>Owner-only routes must verify the current account in the active database operation.
+/// Desktop-enabled session proof precedes current-role resolution; legacy disabled hosts are not authenticated.
 /// </summary>
 internal static class OwnerAccess
 {

@@ -30,10 +30,64 @@ public static class Modules
     public const string Sync = "sync";
     public const string CloseApp = "closeapp";
 
+    /// <summary>
+    /// Roman point 1 (owner, 2026-12-03, his words): "an alert is an important thing, price ones
+    /// especially - a manager must not clear it just because he is a manager; only the person the
+    /// owner has ticked for this may end it."
+    ///
+    /// Deliberately **not** in the manager's role defaults (see <see cref="PermissionService.RoleDefault"/>):
+    /// a permission that rank hands out silently is exactly what he ruled out. The owner alone has it
+    /// without a tick - he owns the shop, and locking himself out of his own alert board would be a
+    /// trap, not a control.
+    /// </summary>
+    public const string AlertsDismiss = "alerts.dismiss";
+
+    /// <summary>
+    /// Owner (2026-12-06, point 8): "make it its own tick - the owner always, without a tick or a
+    /// limit; the person with the tick up to 500; a counting mistake changes no money and has no
+    /// limit." Deliberately absent from <see cref="PermissionService.RoleDefault"/>: settling a
+    /// money difference is never handed out by rank, exactly like AlertsDismiss.
+    /// The 500 is NOT here - it is `reconcile.limitPaisa` in Settings, so the owner can change it.
+    /// </summary>
+    public const string PaymentsReconcile = "payments.reconcile";
+
+    /// <summary>
+    /// Owner (point 10): the black box shows a whole phone/account number (no masking at all), and
+    /// seeing that whole number outside the box is its own logged action. Owner always; anybody
+    /// else only with this tick.
+    /// </summary>
+    public const string PaymentsReveal = "payments.reveal";
+
+    /// <summary>
+    /// Owner (point 10): the black-box download. Existing CSV already asks for the bulk-file grant;
+    /// this is the second half the owner asked for - the owner does not need the bulk grant for his
+    /// own audit download, and everybody else needs both.
+    /// </summary>
+    public const string AuditExport = "audit.export";
+
+    /// <summary>
+    /// Owner (point 15): "raising or lowering any customer's credit limit is done only by the
+    /// person allowed to raise/lower credit limits". Until now `customers.credit_limit_paisa` was
+    /// written with no separate permission at all, so anyone who could edit a customer could
+    /// change the shop's exposure. Owner always; everybody else needs this tick.
+    /// </summary>
+    public const string CustomersCreditLimit = "customers.creditlimit";
+
     public static readonly string[] All =
     {
         Pos, Sales, Returns, Customers, Products, Purchases, Suppliers, Stock, StockTake, Reorder,
-        Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp
+        Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp,
+        AlertsDismiss, PaymentsReconcile, PaymentsReveal, AuditExport, CustomersCreditLimit
+    };
+
+    /// <summary>
+    /// The permissions the owner added for online money, grouped so Settings can show them under
+    /// their own heading instead of mixing them into the page list (owner, point 8: "a separate
+    /// tick so it is obvious what it allows").
+    /// </summary>
+    public static readonly string[] OnlineMoney =
+    {
+        PaymentsReconcile, PaymentsReveal, AuditExport, CustomersCreditLimit
     };
 
     public static string Label(string module) => module switch
@@ -59,6 +113,11 @@ public static class Modules
         Staff => "Staff & permissions",
         Sync => "Cloud sync",
         CloseApp => "Close the program",
+        AlertsDismiss => "End alerts (with a reason)",
+        PaymentsReconcile => "Settle a money difference (with a reason)",
+        PaymentsReveal => "Reveal a whole account/mobile number",
+        AuditExport => "Download the black box",
+        CustomersCreditLimit => "Raise or lower a credit limit",
         _ => module
     };
 }
@@ -87,7 +146,13 @@ public sealed class PermissionService
         // Cloud sync moves the whole shop out of the building, so a manager does not get it by
         // default - the owner ticks it for one person on purpose (F-48, D-66).
         UserRole.Manager => module is not (Modules.Profit or Modules.PurchaseCost or Modules.Audit or Modules.Backup
-            or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import),
+            or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import
+            or Modules.AlertsDismiss or Modules.PaymentsReconcile or Modules.PaymentsReveal
+            or Modules.AuditExport or Modules.CustomersCreditLimit),
+        // AlertsDismiss is absent on purpose: ending an alert is never handed out by rank.
+        // The four online-money permissions are absent for the same reason: settling a money
+        // difference, revealing a whole number, downloading the black box and moving a credit
+        // limit are all handed out one person at a time, never by rank.
         UserRole.Salesman => module is Modules.Pos or Modules.Sales or Modules.Returns
             or Modules.Customers or Modules.Products,
         _ => module is Modules.Pos or Modules.Returns or Modules.Customers

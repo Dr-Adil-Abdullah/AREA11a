@@ -36,6 +36,16 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     private RepAccess? _access;
     private string _statusText = "Pick a company to write down who visits you and on which day.";
     private bool _isStatusError;
+    private CompanyRepRow? _selectedCompanyRep;
+    private RepWeekOption? _selectedWeeks;
+    private string _newRepName = string.Empty;
+    private string _newRepPhone = string.Empty;
+    private VisitDayOption? _newRepDay;
+    private RepWeekOption? _newRepWeeks;
+    private string _newRepNote = string.Empty;
+    private string _repListHint = string.Empty;
+    private DoctorRow? _selectedDoctor;
+    private string? _doctorPhoto;
     private string _doctorCountText = "0 doctors";
     private string _customerCountText = "0 customers";
 
@@ -47,8 +57,15 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
         DayOptions = VisitDays.Options();
         _selectedDay = DayOptions[0];
 
+        WeekOptions = RepWeeks.Options();
+        _selectedWeeks = WeekOptions[0];
+        _newRepDay = DayOptions[0];
+        _newRepWeeks = WeekOptions[0];
+
         RefreshCommand = new RelayCommand(Load);
         SaveRepCommand = new RelayCommand(SaveRep);
+        SaveCompanyRepCommand = new RelayCommand(SaveCompanyRep);
+        RemoveCompanyRepCommand = new RelayCommand(RemoveCompanyRep);
         OpenDoctorPhotoCommand = new RelayCommand<int>(OpenDoctorPhoto);
 
         Load();
@@ -57,6 +74,70 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     public RelayCommand RefreshCommand { get; }
 
     public RelayCommand SaveRepCommand { get; }
+
+    /// <summary>B3: add a second (or third) rep of the chosen company, with his own schedule.</summary>
+    public RelayCommand SaveCompanyRepCommand { get; }
+
+    /// <summary>B3: take a rep off the list (deactivated, never deleted).</summary>
+    public RelayCommand RemoveCompanyRepCommand { get; }
+
+    /// <summary>"not set", "every week", "every 2nd week", "every 3rd week".</summary>
+    public IReadOnlyList<RepWeekOption> WeekOptions { get; }
+
+    /// <summary>Every rep of every company - one company may appear twice, each with its schedule.</summary>
+    public ObservableCollection<CompanyRepRow> CompanyReps { get; } = new();
+
+    /// <summary>The chosen company's reps only - the list the page shows (B3).</summary>
+    public ObservableCollection<CompanyRepRow> RepsOfCompany { get; } = new();
+
+    public CompanyRepRow? SelectedCompanyRep
+    {
+        get => _selectedCompanyRep;
+        set => SetProperty(ref _selectedCompanyRep, value);
+    }
+
+    public string NewRepName
+    {
+        get => _newRepName;
+        set => SetProperty(ref _newRepName, value);
+    }
+
+    public string NewRepPhone
+    {
+        get => _newRepPhone;
+        set => SetProperty(ref _newRepPhone, value);
+    }
+
+    public VisitDayOption? NewRepDay
+    {
+        get => _newRepDay;
+        set
+        {
+            if (value is not null) SetProperty(ref _newRepDay, value);
+        }
+    }
+
+    public RepWeekOption? NewRepWeeks
+    {
+        get => _newRepWeeks;
+        set
+        {
+            if (value is not null) SetProperty(ref _newRepWeeks, value);
+        }
+    }
+
+    public string NewRepNote
+    {
+        get => _newRepNote;
+        set => SetProperty(ref _newRepNote, value);
+    }
+
+    /// <summary>"2 reps of GSK" / "no rep written yet for this company" - under the list.</summary>
+    public string RepListHint
+    {
+        get => _repListHint;
+        private set => SetProperty(ref _repListHint, value);
+    }
 
     public RelayCommand<int> OpenDoctorPhotoCommand { get; }
 
@@ -99,6 +180,7 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
             OnPropertyChanged(nameof(RepPhoneText));
             OnPropertyChanged(nameof(SelectedDay));
             OnPropertyChanged(nameof(SelectedCompanyName));
+            RefreshCompanyReps();
         }
     }
 
@@ -145,6 +227,35 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
     // ------------------------------ the doctors ------------------------------
 
     public ObservableCollection<DoctorRow> Doctors { get; } = new();
+
+    /// <summary>The picked doctor (the shared person card, D-127). Null = the card draws nothing.</summary>
+    public DoctorRow? SelectedDoctor
+    {
+        get => _selectedDoctor;
+        set
+        {
+            if (SetProperty(ref _selectedDoctor, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedDoctor));
+                DoctorPhoto = null;
+
+                if (value is not null)
+                {
+                    var covers = _services.Photos.CoversFor(_user, PhotoEntity.Customer, new[] { value.DoctorId });
+                    DoctorPhoto = covers.TryGetValue(value.DoctorId, out var cover) ? cover : null;
+                }
+            }
+        }
+    }
+
+    public bool HasSelectedDoctor => SelectedDoctor is not null;
+
+    /// <summary>The cover photo of the picked doctor, or null for initials.</summary>
+    public string? DoctorPhoto
+    {
+        get => _doctorPhoto;
+        private set => SetProperty(ref _doctorPhoto, value);
+    }
 
     public string DoctorCountText
     {
@@ -264,13 +375,17 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
         CanSeeReps = true;
         CanEditReps = true; // ListReps already resolved the current Products grant.
         SelectedCompany = Rows.FirstOrDefault(row => row.Id == keep) ?? Rows.FirstOrDefault();
+
+        LoadCompanyReps();
     }
 
     private void LoadDoctors()
     {
         var doctors = _services.Reps.ListDoctors(_user);
 
+        var keepDoctor = SelectedDoctor?.DoctorId;
         Doctors.Clear();
+        SelectedDoctor = null;
 
         if (!doctors.Ok || doctors.Value is null)
         {
@@ -288,6 +403,7 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
         }
 
         HasDoctors = Doctors.Count > 0;
+        SelectedDoctor = Doctors.FirstOrDefault(row => row.DoctorId == keepDoctor) ?? Doctors.FirstOrDefault();
 
         var withBills = doctors.Value.Count(row => row.Bills > 0);
         DoctorCountText = Doctors.Count + (Doctors.Count == 1 ? " doctor" : " doctors")
@@ -313,6 +429,124 @@ public sealed class DoctorsViewModel : ObservableObject, IEmptyPage
         }
 
         CustomerCountText = Customers.Count == 1 ? "1 customer" : Customers.Count + " customers";
+    }
+
+    /// <summary>
+    /// B3: every rep of every company, read once and kept; the list under the form shows only the
+    /// chosen company's reps, so two reps of one company are seen together.
+    /// </summary>
+    private void LoadCompanyReps()
+    {
+        CompanyReps.Clear();
+
+        var loaded = _services.Reps.ListCompanyReps(_user);
+
+        if (!loaded.Ok || loaded.Value is null)
+        {
+            RepListHint = loaded.Error ?? "The reps could not be loaded.";
+            return;
+        }
+
+        foreach (var row in loaded.Value)
+        {
+            CompanyReps.Add(row);
+        }
+
+        RefreshCompanyReps();
+    }
+
+    /// <summary>Filters the loaded rows to the picked company and says how many there are.</summary>
+    private void RefreshCompanyReps()
+    {
+        RepsOfCompany.Clear();
+
+        if (_selectedCompany is null)
+        {
+            RepListHint = "Pick a company to see its reps.";
+            SelectedCompanyRep = null;
+            return;
+        }
+
+        foreach (var row in CompanyReps.Where(row => row.CompanyId == _selectedCompany.Id))
+        {
+            RepsOfCompany.Add(row);
+        }
+
+        SelectedCompanyRep = RepsOfCompany.FirstOrDefault();
+
+        RepListHint = RepsOfCompany.Count switch
+        {
+            0 => "No rep written yet for " + _selectedCompany.Name + " - fill the name and press Add this rep.",
+            1 => "1 rep of " + _selectedCompany.Name + ".",
+            _ => RepsOfCompany.Count + " reps of " + _selectedCompany.Name + " - each keeps his own day and week."
+        };
+    }
+
+    /// <summary>
+    /// B3: writes the rep typed in the small form for the picked company. Saving the SAME name again
+    /// updates that person's row (Core matches name case-blind), so a second click cannot invent a
+    /// twin; a different name adds a second rep beside the first.
+    /// </summary>
+    private void SaveCompanyRep()
+    {
+        RefreshAccess();
+        if (!CanEditReps) return;
+        if (_selectedCompany is null)
+        {
+            SetStatus("Pick a company on the left first.", true);
+            return;
+        }
+
+        // 0 is the drop-down's "not set", which the service stores as NULL.
+        int? weeks = NewRepWeeks is null || NewRepWeeks.Weeks == 0 ? null : NewRepWeeks.Weeks;
+
+        var saved = _services.Reps.SaveCompanyRep(
+            _user, _selectedCompany.Id, NewRepName, NewRepPhone,
+            NewRepDay?.Day, weeks, NewRepNote);
+
+        if (!saved.Ok)
+        {
+            SetStatus(saved.Error ?? "The rep could not be saved.", true);
+            return;
+        }
+
+        var company = _selectedCompany.Name;
+        var name = NewRepName.Trim();
+        var schedule = (NewRepDay?.Label ?? "no fixed day") + " · " + (NewRepWeeks?.Label ?? "not set");
+
+        NewRepName = string.Empty;
+        NewRepPhone = string.Empty;
+        NewRepNote = string.Empty;
+        NewRepDay = DayOptions[0];
+        NewRepWeeks = WeekOptions[0];
+
+        LoadCompanyReps();
+        SetStatus("Saved: " + company + " · " + name + " · " + schedule + ".", false);
+    }
+
+    private void RemoveCompanyRep()
+    {
+        RefreshAccess();
+        if (!CanEditReps) return;
+
+        if (_selectedCompanyRep is null)
+        {
+            SetStatus("Pick a rep in the list first.", true);
+            return;
+        }
+
+        var removed = _services.Reps.RemoveCompanyRep(_user, _selectedCompanyRep.Id);
+
+        if (!removed.Ok)
+        {
+            SetStatus(removed.Error ?? "The rep could not be removed.", true);
+            return;
+        }
+
+        var name = _selectedCompanyRep.Name;
+
+        LoadCompanyReps();
+        SetStatus("Removed from the list: " + name + ". The old line stays in the black box.", false);
     }
 
     private void SaveRep()
