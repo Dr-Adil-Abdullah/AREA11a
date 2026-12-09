@@ -270,8 +270,8 @@
                     </ItemsControl>
 
                     <!-- Existing page tabs remain in their own TabControl; only these header
-                         buttons select them. People uses both rows (three everyday sections, then
-                         doctors and lifetime profit); all other pages default to the first row. -->
+                         buttons select them. People keeps all available sections on the first row;
+                         other pages use this row unless a section explicitly requests another. -->
                     <ItemsControl ItemsSource="{Binding HeaderSectionsTopRow, ElementName=ShellRoot}" Margin="0,3,0,0">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
