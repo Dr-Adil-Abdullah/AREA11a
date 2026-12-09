@@ -1,7 +1,7 @@
 # حصہ ۶ — پوری ایپ تھیم (ابتدائی نفاذ v0.172.0 Poppy) — PT-132 / D-126
 
 **تاریخی نفاذ:** برانچ `arena/5ed934d6-area11a` · D-126 میں Poppy (`#8A3324`) ابتدائی default تھا۔
-**موجودہ release alignment (v0.175.1، ۳۰ نومبر ۲۰۲۶):** Sodalite Light (`#315D7F`) default اور visible wordmark `Area11 Sodalite` ہے؛ محفوظ پرانے `dogwood-light/dark` اور `poppy-light/dark` values اسی Light/Dark mode کے Sodalite keys کے طور پر پڑھے جاتے ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ یہ شناختی bump پہلے سے موجود arrow-navigation کام کے بعد ہے؛ v0.175.1 کی نئی Windows/runtime validation ابھی pending ہے۔
+**موجودہ release alignment (v0.175.1، ۳۰ نومبر ۲۰۲۶):** Sodalite Light (`#315D7F`) default اور visible wordmark `Area11 Sodalite` ہے؛ محفوظ پرانے `dogwood-light/dark` اور `poppy-light/dark` values اسی Light/Dark mode کے Sodalite keys کے طور پر پڑھے جاتے ہیں، database row کو read پر نہیں لکھا جاتا۔ نئی دکان کا default `brand.appName` release wordmark ہے؛ موجودہ owner-customized alias کبھی overwrite نہیں ہوتا۔ یہ شناختی bump پہلے سے موجود arrow-navigation کام کے بعد ہے؛ Windows CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) (commit `1868048`) میں Release build 0 errors/46 warnings، 4729/4729 tests اور WPF page-renderer smoke پاس ہوئے؛ اصل PC پر عملی قبولیت ابھی باقی ہے۔
 **اصل مالک اجازت:** «نیکسٹ» — حصہ ۶؛ چار palette/mode فیصلے D-126 میں درج:
 
 1. **رنگ:** چار palette — موجودہ release کا **Sodalite** (`#315D7F`; release/default v0.175.1)، **Marigold** (`#B45309`)، **Neem** (`#047857`)، **Neel** (`#1D4ED8`) — ہر palette کا **Light اور Dark**، کل **۸ انتخاب**؛ سابق Dogwood (`#6C3483`) اور Poppy (`#8A3324`) کی محفوظ keys نئے Sodalite کے اسی Light/Dark mode میں normalize ہوتی ہیں؛ dark rail مستقل dark۔
@@ -14,7 +14,7 @@
 ## کیا بنایا گیا؟
 
 ### ۱) نیا Core projection — `AppTheme.cs`
-- ۸ variants کا registry (`AppThemes.All`)، canonical keys (`marigold-light` … `neel-dark`)، `IsKnownKey`، `Normalize` (trim + JSON quotes ہٹا کر lowercase؛ junk ⇒ DefaultKey + warning; row کبھی rewrite نہیں)، `ContrastRatio` (public، tests کی پین)۔
+- ۸ variants کا registry (`AppThemes.All`)، canonical keys (`sodalite-light` … `neel-dark`)، `IsKnownKey`، `Normalize` (trim + JSON quotes ہٹا کر lowercase؛ junk ⇒ DefaultKey + warning; row کبھی rewrite نہیں)، `ContrastRatio` (public، tests کی پین)۔
 - Light اور Dark دونوں شکلوں کے مکمل token tables (canvas/surface/sidebar/text/muted/line/brand ×3/field/grid/semantic ×3 جوڑوں ×2 + GhostHover/Scrim/SelectedRow)۔
 - نیا Constant `AppThemes.ThemeKey = "appearance.theme"`۔
 
@@ -48,10 +48,10 @@
 
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
-- **Windows CI 46694795608 — کامیاب** (Release build + **4381/4381 cases، SKIP 0**، ۰ errors/۳۲ warnings؛ اس سے پہلے 46690549211 دو failing tests کے ساتھ سرخ تھا — emphasis-on-soft کو الگ `BrandEmphasis` token میں بانٹ دیا گیا، دونوں tests کامیاب)۔
+- **v0.175.1 Windows CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) — کامیاب** (commit `1868048`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke)؛ اس میں Sodalite palette کے WCAG AA اور legacy-key mapping tests بھی شامل ہیں۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
-- صرف **Linux sandbox** — `dotnet` CLI نہیں؛ Windows compile/build/CI ابھی نئے push پر چلے گا۔
+- مقامی **Linux sandbox** میں `dotnet` CLI نہیں؛ نئی شناخت کا compile/build/test اور WPF smoke Windows CI 48365203825 میں پاس ہوا۔ حقیقی PC کی مکمل appearance/physical acceptance الگ باقی ہے۔
 - **Physical acceptance آپ کے PC پر ابھی باقی:** v0.175.1 کے Sodalite Light default سمیت تمام ۸ swatches، live flip، restart restore، dark mode کے صفحے/گرڈ/ڈائیلاگ، receipt white paper، Settings refresh اور corrupt-row fallback پر اصل Windows app چلا کر دیکھیں؛ static checks اسے ثابت نہیں کرتے۔
 
 **مالی فارمولے/quote/posting/D-93/تاریخی بل/ڈرافٹس — سب اصل۔** Installer Phase 6 غیر مجاز۔ حصہ ۷ (کاؤنٹر/پروفائل/سپلائر چھانٹی/تاریخ) کا نیا «کاروباری تاریخ کا محفوظ منظور شدہ مستقل رویہ» اپنا الگ مالک فیصلہ مانگتا ہے — **پوچھے بغیر شروع نہیں ہوگا۔**
