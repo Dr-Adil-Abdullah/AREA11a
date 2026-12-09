@@ -73,8 +73,8 @@ public static class ArrowFieldNavigation
         }
 
         var current = FindFieldAncestor(source, root);
-        if (current is null || !IsFieldControl(current) || IsInNativeSelector(source, root)
-            || HasOpenPicker(source, root) || IsMultiline(current))
+        if (current is null || !IsFieldControl(current) || IsMultiline(current)
+            || HasOpenPicker(source, root) || IsInNativeSelector(source, root))
         {
             return false;
         }

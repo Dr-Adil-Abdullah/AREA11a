@@ -13379,7 +13379,7 @@ def check_roman_arrow_navigation() -> None:
     smoke_path = ROOT / "tools/WindowsPrintSmoke/ArrowFieldNavigationSmoke.cs"
     smoke = smoke_path.read_text(encoding="utf-8-sig") if smoke_path.exists() else ""
     for case in (
-        "Down skips disabled, hidden and multiline fields", "closed ComboBox is an adjacent form field",
+        "Down skips disabled, hidden and multiline fields", "closed ComboBox remains a field destination",
         "CheckBox is a navigable form field", "Up moves to the preceding field", "first field does not wrap", "last field does not wrap",
         "multiline text keeps caret arrows", "Enter is not remapped", "open ComboBox keeps native arrows",
         "ListBox item keeps its native selection arrows", "ListBox keeps its native selection arrows",
