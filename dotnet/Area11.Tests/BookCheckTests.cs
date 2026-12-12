@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -74,9 +74,12 @@ public sealed class BookCheckTests
 
         var report = Run(test);
 
-        // Eleven rules, every one of them with a sentence: a rule the owner cannot read is a number
-        // he cannot act on, and the first question he asks is "what does zero mean here?".
-        Assert.Equal(11, report.Rules.Count);
+        // Fourteen rules now, every one of them with a sentence: a rule the owner cannot read is a
+        // number he cannot act on, and the first question he asks is "what does zero mean here?".
+        // The twelfth is Part 2's online book, the thirteenth Part 4's online refund, the
+        // fourteenth the wallet id that may be used once - so the count moves with the rules
+        // instead of a rule going unchecked.
+        Assert.Equal(14, report.Rules.Count);
         Assert.All(report.Rules, rule =>
         {
             Assert.False(string.IsNullOrWhiteSpace(rule.Title));
@@ -369,7 +372,7 @@ VALUES(@at, 'cash', 7500, 'no owner');", new { at = Clock.Now() }));
         // part of the contract, not an implementation detail.
         Assert.Equal("Rule,Document,Says,Rows say,Gap,Gap in words", lines[0]);
         Assert.Equal(5, lines.Length); // header + lines/header/settlement/snapshot findings
-        Assert.Single(lines.Where(line => line.StartsWith("No bill carries impossible money,", StringComparison.Ordinal)));
+        Assert.Single(lines, line => line.StartsWith("No bill carries impossible money,", StringComparison.Ordinal));
 
         var bill = lines.First(line => line.StartsWith("A bill's lines add up to the bill", StringComparison.Ordinal));
 

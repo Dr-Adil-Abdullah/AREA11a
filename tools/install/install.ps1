@@ -1,15 +1,15 @@
 <#
-    Area11 - installer  (F-47, D-19)
+    Jasmine POS - installer  (F-47, D-19)
 
     What this does, in order:
       1. checks that Windows is new enough and that there is a program to copy;
-      2. asks Area11 itself (Area11.exe --install-check) whether this PC is ready;
+      2. asks Jasmine POS itself (Area11.exe --install-check) whether this PC is ready;
       3. copies the program to  C:\Program Files\Area11  (replacing an older copy);
       4. gives every signed-in person write access to  C:\ProgramData\Area11  and never
          touches the database, the photos or a single bill in it;
       5. starts the print spooler and adds "Microsoft Print to PDF" when the PC has no printer;
       6. writes the desktop icon, the Start-menu entry and the uninstaller;
-      7. lists Area11 in "Add or remove programs" with its version and its icon.
+      7. lists Jasmine POS in "Add or remove programs" with its version and its icon.
 
     The rules (which folder, which shortcut, what "ready" means) live in
     dotnet\Area11.Core\Services\InstallService.cs and are pinned by InstallTests.cs.
@@ -36,11 +36,11 @@ $uninstallKey         = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninsta
 $everyoneSid          = '*S-1-5-32-545'
 $pdfPrinterName       = 'Microsoft Print to PDF'
 $pdfPrinterFeature    = 'Printing-PrintToPDFServices-Features'
-$displayName          = 'Area11 - pharmacy POS'
+$displayName          = 'Jasmine POS - pharmacy POS'
 $publisher            = 'Area11'
-$desktopShortcutName  = 'Area11'
-$startMenuShortcutName = 'Area11'
-$uninstallShortcutName = 'Uninstall Area11'
+$desktopShortcutName  = 'Jasmine POS'
+$startMenuShortcutName = 'Jasmine POS'
+$uninstallShortcutName = 'Uninstall Jasmine POS'
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -107,7 +107,7 @@ function Get-SpoolerState {
     }
 }
 
-# Ask Area11.exe itself. It writes the report and answers with an exit code:
+# Ask the Jasmine POS executable (Area11.exe) itself. It writes the report and answers with an exit code:
 #   0 = ready, 2 = a line says STOP, 3 = the report could not be written.
 function Invoke-InstallCheck([string]$checkExe, [string]$reportPath, [string]$sourceFolder, [bool]$hasSdk, [string]$spooler, [hashtable]$printers) {
     $argumentLine = '--install-check "{0}" --source "{1}" --spooler {2} --sdk {3}' -f `
@@ -187,7 +187,7 @@ function Install-Area11 {
     $reportPath = Join-Path $logsFolder 'install-report.txt'
     try { Start-Transcript -Path $logPath | Out-Null } catch { }
 
-    Show-Headline 'AREA11 INSTALLER'
+    Show-Headline 'JASMINE POS INSTALLER'
     Write-Host ('  This PC  : ' + $env:COMPUTERNAME)
     Write-Host ('  Program  : ' + $installFolder)
     Write-Host ('  Shop data: ' + $dataFolder + '   (kept - never deleted)')
@@ -212,10 +212,10 @@ function Install-Area11 {
 
     if ([string]::IsNullOrWhiteSpace($sourceFolder)) {
         if (-not $hasSdk) {
-            throw 'There is no Area11 program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
+            throw 'There is no Jasmine POS program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
         }
 
-        Write-Host '  No finished copy found - building a self-contained Area11.'
+        Write-Host '  No finished copy found - building a self-contained Jasmine POS.'
         Write-Host '  This happens once and takes about two minutes.'
         Write-Host ''
         & dotnet publish (Join-Path $root 'dotnet\Area11.Desktop\Area11.Desktop.csproj') -c Release -r win-x64 --self-contained true -o $publishedFolder
@@ -230,7 +230,7 @@ function Install-Area11 {
         throw ('There is no ' + $exeName + ' in ' + $sourceFolder + '. That folder is incomplete.')
     }
 
-    # ---- 2. ask Area11 whether this PC is ready -----------------------------
+    # ---- 2. ask Jasmine POS whether this PC is ready -----------------------------
     $printers = Get-PrinterFacts
     $spooler = Get-SpoolerState
 
@@ -244,19 +244,19 @@ function Install-Area11 {
     }
 
     if ($code -eq 3) {
-        throw ('Area11 could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
+        throw ('Jasmine POS could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
     }
 
     # ---- 3. the program itself ---------------------------------------------
     if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-        if ($Quiet) { throw 'Area11 is open. Close it and run the installer again.' }
+        if ($Quiet) { throw 'Jasmine POS is open. Close it and run the installer again.' }
 
         Write-Host ''
-        Write-Host '  Area11 is open in another window.'
+        Write-Host '  Jasmine POS is open in another window.'
         Read-Host '  Close it, then press Enter here to continue' | Out-Null
 
         if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-            throw 'Area11 is still open. Close it and run the installer again.'
+            throw 'Jasmine POS is still open. Close it and run the installer again.'
         }
     }
 
@@ -301,7 +301,7 @@ function Install-Area11 {
 
         Write-Host '  Print spooler: running.'
     } catch {
-        Write-Host '  Note: the print spooler could not be started. Area11 still works; printing may' -ForegroundColor Yellow
+        Write-Host '  Note: the print spooler could not be started. Jasmine POS still works; printing may' -ForegroundColor Yellow
         Write-Host '        not work until Windows is restarted.' -ForegroundColor Yellow
     }
 
@@ -316,7 +316,7 @@ function Install-Area11 {
             }
         } catch {
             Write-Host ('  Note: ' + $pdfPrinterName + ' could not be added. Add the receipt printer in') -ForegroundColor Yellow
-            Write-Host '        Windows; Area11 prints to whatever printer Windows has.' -ForegroundColor Yellow
+            Write-Host '        Windows; Jasmine POS prints to whatever printer Windows has.' -ForegroundColor Yellow
         }
     }
 
@@ -331,16 +331,16 @@ function Install-Area11 {
         $shell = New-Object -ComObject WScript.Shell
 
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')) `
-            -target $installedExe -description 'Area11 - pharmacy POS'
+            -target $installedExe -description 'Jasmine POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($startMenuShortcutName + '.lnk')) `
-            -target $installedExe -description 'Area11 - pharmacy POS'
+            -target $installedExe -description 'Jasmine POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($uninstallShortcutName + '.lnk')) `
-            -target (Join-Path $installFolder $uninstallerName) -description 'Remove Area11 from this PC. The shop data stays.'
+            -target (Join-Path $installFolder $uninstallerName) -description 'Remove Jasmine POS from this PC. The shop data stays.'
 
         Write-Host '  Desktop and Start menu icons: written.'
     } catch {
         Write-Host ('  Note: the icons could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
-        Write-Host ('        Area11 is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
+        Write-Host ('        Jasmine POS is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
     }
 
     # ---- 7. Add or remove programs ----------------------------------------
@@ -371,7 +371,7 @@ function Install-Area11 {
         $key.SetValue('NoRepair', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         $key.Close()
 
-        Write-Host '  Add or remove programs: Area11 listed.'
+        Write-Host '  Add or remove programs: Jasmine POS listed.'
     } catch {
         Write-Host ('  Note: the "Add or remove programs" entry could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
         Write-Host ('        The program is installed in ' + $installFolder + '; the shop data is untouched.') -ForegroundColor Yellow
@@ -381,7 +381,7 @@ function Install-Area11 {
     Show-Headline ('AREA11 ' + $version + ' IS INSTALLED')
     Write-Host ('  Desktop icon : ' + (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')))
     Write-Host ('  Start menu   : ' + (Join-Path $startFolder ($startMenuShortcutName + '.lnk')))
-    Write-Host ('  Uninstall    : "Add or remove programs" -> Area11, or ' + $uninstallerPath)
+    Write-Host ('  Uninstall    : "Add or remove programs" -> Jasmine POS, or ' + $uninstallerPath)
     Write-Host ('  Shop data    : ' + $dataFolder + '   (never deleted)')
     Write-Host ('  Log          : ' + $logPath)
     Write-Host ''
@@ -394,7 +394,7 @@ function Install-Area11 {
     if ($Start) {
         Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
     } elseif (-not $Quiet) {
-        $answer = Read-Host '  Start Area11 now? (Y/n)'
+        $answer = Read-Host '  Start Jasmine POS now? (Y/n)'
         if ($answer -notmatch '^(n|no)$') {
             Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
         }

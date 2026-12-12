@@ -3,47 +3,56 @@ namespace Area11.Core.Utils;
 /// <summary>
 /// Which build the shop is running.
 ///
-/// Why this exists: the owner tests each version on his own computer and must be able to see, at a
-/// glance, that he opened the new one - not an old copy from an earlier download. So every version
-/// carries a name and a colour; the colour is painted on the brand brushes in
-/// <c>Area11.Desktop/Resources/Theme.xaml</c> and the label is shown on the sign-in window and in
-/// the current-user menu.
+/// The owner tests downloads side by side, so every feature/test release has a new version, visible
+/// release wordmark, and brand colour. The editable shop alias remains a separate setting: an
+/// existing owner's chosen alias is never overwritten by a release change. The release wordmark is
+/// shown in the shell and the build label is shown on the sign-in screen.
 ///
-/// The rule for the team (AGENTS.md section 9): **whenever the code changes, bump <see cref="Version"/>,
-/// pick the next colour, and add the row to `docs/VERSIONS.md`.** `tools/check_repo.py` fails the
-/// build if this file, the theme and that table disagree, so the three can never drift apart.
+/// Release checklist (AGENTS.md): bump Version, CodeName, WindowTitle, and brand colours together;
+/// update the theme, icon, assembly product/version, script banners, appearance default, and
+/// docs/VERSIONS.md. `tools/check_repo.py` checks that these agree.
 ///
-/// Colour choice: white text sits on the brand colour, so the shade must stay dark enough to read
-/// (contrast at least 4.5:1 against white).
+/// White text sits on the brand colour, so it must maintain at least 4.5:1 contrast against white.
 /// </summary>
 public static class BuildInfo
 {
-    /// <summary>Version shown in the window title and on the sign-in screen.</summary>
-    public const string Version = "0.166.0";
+    /// <summary>Version shown in the sign-in label, window title, and build reports.</summary>
+    public const string Version = "0.8";
 
-    /// <summary>The colour of this version, in one word - also the name of the release.</summary>
-    public const string CodeName = "Begonia";
+    /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
+    public const string CodeName = "Jasmine";
 
-    /// <summary>The exact brand colour of this version (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#76596B";
+    /// <summary>The exact brand colour of this release (must equal BrandBrush in Theme.xaml).</summary>
+    public const string BrandHex = "#6F2C75";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#503D49";
+    public const string BrandDarkHex = "#4A1D4D";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F7F0F4";
+    public const string BrandSoftHex = "#F5EAF6";
 
-    public const string ReleasedOn = "2026-11-10";
+    public const string ReleasedOn = "2026-11-30";
 
-    /// <summary>"v0.2.0 · Purple" - the label the owner looks for.</summary>
+    /// <summary>The compact release identifier the owner can read on the screen.</summary>
     public static string Label => $"v{Version} · {CodeName}";
 
-    /// <summary>
-    /// The window title. One shop, one title: the demo shop was removed from the product on the
-    /// owner's word (D-77), so nothing can make this window claim to be a different shop.
-    /// </summary>
-    public const string WindowTitle = "Area11";
+    /// <summary>The visible release-specific product wordmark; distinct from the shop's editable alias.</summary>
+    public const string WindowTitle = "Jasmine POS";
 
-    /// <summary>Full label for tooltips: version, colour and date.</summary>
+    /// <summary>Accessible name for the wordmark button that routes to the dashboard.</summary>
+    public static string DashboardAutomationName => WindowTitle + " - Dashboard";
+
+    /// <summary>Resolves the display name without overwriting a shop-specific saved alias.
+    /// Former FloraPOS/Lagoon defaults are upgraded in memory; no database write happens on read.</summary>
+    public static string ResolveAppDisplayName(string? savedName)
+    {
+        var name = savedName?.Trim() ?? string.Empty;
+        return name.Length == 0
+            || string.Equals(name, "FloraPOS", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Area11 Lagoon", StringComparison.OrdinalIgnoreCase)
+            ? WindowTitle : name;
+    }
+
+    /// <summary>Full release label for sign-in and tooltips: version, code name and date.</summary>
     public static string FullLabel => $"{Label} ({ReleasedOn})";
 }

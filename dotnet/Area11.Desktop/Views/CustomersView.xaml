@@ -18,8 +18,23 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
-            <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
+            <!-- Point C (owner, 2026-12-03): ONE New door, at the far end of the row, with Refresh
+                 immediately on its left. In this right-to-left window the last child of a horizontal
+                 row is the rightmost button, so New is written last on purpose. -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                        Command="{Binding RefreshCommand}" />
+                <Button Content="Owner khata" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                        Command="{Binding OwnerKhataCommand}"
+                        Visibility="{Binding CanOpenOwnerKhata, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Open or create the owner's separate customer account in the ordinary khata ledger." />
+                <Button x:Name="NewCustomerButton" Content="+  New customer" FontSize="15" FontWeight="SemiBold"
+                        Padding="18,8" Margin="8,0,0,0"
+                        Style="{StaticResource PrimaryButton}"
+                        Command="{Binding AddNewCommand}"
+                        IsEnabled="{Binding CanOpenAddForm}"
+                        ToolTip="Add a customer who is not in the book yet" />
+            </StackPanel>
         </DockPanel>
 
         <Grid Grid.Row="1">
@@ -39,15 +54,19 @@
                     </Grid.RowDefinitions>
 
                     <TextBox Grid.Row="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="Name or phone. Leave empty and press Refresh for everybody." />
+                             ToolTip="Name, either phone, separate address or customer area. Leave empty and press Refresh for everybody." />
 
                     <DockPanel Grid.Row="1" Margin="0,8,0,8">
                         <!-- The form the owner asked for (D-50): adding a customer needed one button
                              and one card, and every rule stays in PartnerService. -->
-                        <Button DockPanel.Dock="Right" Content="+ New" FontSize="11" Padding="9,4"
+                        <!-- Point C: the second door lives only on an empty list, where a newcomer
+                             has nothing else to press. It vanishes as soon as one row loads. -->
+                        <Button DockPanel.Dock="Right" Content="+  New customer" FontSize="14"
+                                FontWeight="SemiBold" Padding="14,6"
                                 Style="{StaticResource PrimaryButton}"
                                 Command="{Binding AddNewCommand}"
                                 IsEnabled="{Binding CanOpenAddForm}"
+                                Visibility="{Binding ShowEmptyListDoor, Converter={StaticResource BoolToVis}}"
                                 ToolTip="Add a customer who is not in the book yet" />
                         <CheckBox Content="Only with udhaar" IsChecked="{Binding OnlyCredit, Mode=TwoWay}"
                                   VerticalAlignment="Center" />
@@ -72,6 +91,11 @@
                                                    Foreground="{StaticResource MutedBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
+                                    <!-- Point D: the area, or "Place not set" - never a blank line. -->
+                                    <TextBlock Text="{Binding PlaceText}" FontSize="10.5"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="The customer's area, from the place list." />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -88,44 +112,34 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- head: name, balance, stars, and the owner's own questions (F-42) -->
-                    <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
-                      <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                    <!-- head: the same shared person card suppliers and doctors show (D-127);
+                         the Edit/Photos buttons stay exactly where they were, outside the card -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                        <views:PersonCardView DisplayName="{Binding NameText}"
+                                              Caption="{Binding PhoneText}"
+                                              Metric="{Binding BalanceText}" MetricLabel="udhaar"
+                                              MetricHint="{Binding LimitText}"
+                                              DetailLine2="{Binding AddressText}"
+                                              PhotoSource="{Binding HeaderPhoto}">
+                            <views:PersonCardView.DetailLine>
+                                <MultiBinding StringFormat="{}{0}    {1}    {2}">
+                                    <Binding Path="CategoryText" />
+                                    <Binding Path="StarsText" />
+                                    <Binding Path="PointsText" />
+                                </MultiBinding>
+                            </views:PersonCardView.DetailLine>
+                        </views:PersonCardView>
 
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{Binding NameText}" Style="{StaticResource SectionTitle}" FontSize="16" />
-                                <TextBlock Text="{Binding PhoneText}" Style="{StaticResource FieldHint}" />
-                                <DockPanel Margin="0,4,0,0">
-                                    <TextBlock Text="{Binding CategoryText}" FontSize="11" Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding StarsText}" FontSize="11" Margin="0,0,10,0"
-                                               Foreground="{StaticResource WarningBrush}" />
-                                    <TextBlock Text="{Binding PointsText}" FontSize="11"
-                                               Foreground="{StaticResource MutedBrush}" />
-                                </DockPanel>
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                <TextBlock Text="{Binding BalanceText}" Style="{StaticResource MetricValue}"
-                                           HorizontalAlignment="Right" />
-                                <TextBlock Text="udhaar" Style="{StaticResource MetricLabel}" HorizontalAlignment="Right" />
-                                <TextBlock Text="{Binding LimitText}" Style="{StaticResource FieldHint}"
-                                           HorizontalAlignment="Right" />
-                                <Button Content="Edit" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
-                                        HorizontalAlignment="Right" Command="{Binding EditCommand}" />
-                                <Button Content="Photos…" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
-                                        HorizontalAlignment="Right" Command="{Binding PhotosCommand}"
-                                        ToolTip="The customer's picture - a copy is kept in the shop's folder." />
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                            <Button Content="Edit" Style="{StaticResource GhostButton}"
+                                    Command="{Binding EditCommand}" />
+                            <Button Content="Photos…" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                    Command="{Binding PhotosCommand}"
+                                    ToolTip="The customer's picture - a copy is kept in the shop's folder." />
+                        </StackPanel>
 
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />
-                      </StackPanel>
-                    </Border>
+                    </StackPanel>
 
                     <!-- the book -->
                     <Border Grid.Row="1" Style="{StaticResource Card}" Padding="14">
@@ -207,13 +221,10 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Money received" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Rupees, for example 500. More than the udhaar is refused." />
+                                             ToolTip="Rupees, for example 500. An excess is kept as a customer advance." />
                                 </StackPanel>
 
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="How" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding Method, Mode=TwoWay}" />
-                                </StackPanel>
+                                <views:AccountPaymentView Grid.Column="2" x:Name="LedgerChoice" DataContext="{Binding PaymentChoice}" />
 
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" />
@@ -292,10 +303,17 @@
                                TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                 </Border>
 
-                <!-- correction form (F-11): the book is hidden while this is open -->
-                <Border Style="{StaticResource Card}" Padding="18"
-                        VerticalAlignment="Top"
-                        Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
+                <!-- correction form (F-11): the book is hidden while this is open.
+                     Roman I.I (owner, Dec 2026): this page has no scrolling of its own, so on a
+                     short screen the Save and Cancel row at the bottom fell outside the window and
+                     a customer could not be corrected. The panel is now a scrolling column: the
+                     card is laid out at its natural height inside the scroll, so the Save row is
+                     reached by scrolling instead of being cut off. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False" Padding="0,0,2,0"
+                              Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsEditing}">
                     <StackPanel>
                         <TextBlock Text="Edit customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The udhaar itself is history and cannot be typed over — only these details change."
@@ -309,6 +327,14 @@
                                  HorizontalAlignment="Left" />
                         <TextBlock Text="The number the cashier types at the counter to find this customer."
                                    Style="{StaticResource FieldHint}" />
+                        <TextBlock Text="Second phone (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                        <TextBox Text="{Binding EditPhone2, UpdateSourceTrigger=PropertyChanged}" Width="240"
+                                 HorizontalAlignment="Left" />
+                        <TextBlock Text="Separate address (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                        <TextBox Text="{Binding EditAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                 VerticalScrollBarVisibility="Auto"
+                                 ToolTip="A separate multiline address. It is not copied from the area or note." />
 
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <StackPanel Width="200">
@@ -321,11 +347,31 @@
                                 <TextBox Text="{Binding EditLimitText, UpdateSourceTrigger=PropertyChanged}"
                                          IsEnabled="{Binding CanEditLimit}" />
                             </StackPanel>
+                            <StackPanel Width="200" Margin="12,0,0,0">
+                                <TextBlock Text="Place (area)" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding EditPlaces}"
+                                          SelectedItem="{Binding EditPlace, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          ToolTip="Leave it empty for 'place not set'." />
+                            </StackPanel>
                         </StackPanel>
-                        <TextBlock Text="0 = no limit. Only the owner or a manager can change this line."
+                        <TextBlock Text="0 = no limit. Changing this line requires credit-limit permission."
                                    Style="{StaticResource FieldHint}" />
                         <TextBlock Text="The category picks the rate on the bill: a VIP or Doctor customer pays the rates set on the product."
                                    Style="{StaticResource FieldHint}" />
+
+                        <!-- Point G: the note can be corrected after the fact, with the same «مزید». -->
+                        <TextBlock Text="Note" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding EditNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="A short line about this customer - who they are, who sent them." />
+                        <Button Content="{Binding EditNoteMoreLabel}" HorizontalAlignment="Left" Padding="10,3"
+                                Margin="0,4,0,0" Style="{StaticResource GhostButton}"
+                                Command="{Binding EditNoteMoreCommand}"
+                                ToolTip="مزید - a longer note, kept as the same note." />
+                        <TextBox Text="{Binding EditNoteMoreText, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                 Visibility="{Binding EditNoteExpanded, Converter={StaticResource BoolToVis}}"
+                                 ToolTip="The rest of the note." />
 
                         <views:CustomFieldsEditorView DataContext="{Binding EditEditor}" />
                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -336,11 +382,15 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                </ScrollViewer>
 
-                <!-- new customer card (D-50) -->
-                <Border Style="{StaticResource Card}" Padding="18"
-                        VerticalAlignment="Top"
-                        Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                <!-- new customer card (D-50). Roman I.I: the same scrolling column as the edit
+                     form, so "Add customer" can always be reached on a short screen. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False" Padding="0,0,2,0"
+                              Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsAdding}">
                     <StackPanel>
                         <TextBlock Text="New customer" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="The khata starts at zero. Nothing is owed until the first bill on credit."
@@ -354,10 +404,60 @@
                                  HorizontalAlignment="Left" />
                         <TextBlock Text="A phone number can belong to only one customer: two rows with the same number split one family's udhaar."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        <TextBlock Text="Second phone (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                        <TextBox Text="{Binding NewPhone2, UpdateSourceTrigger=PropertyChanged}" Width="240"
+                                 HorizontalAlignment="Left" />
+                        <TextBlock Text="Separate address (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                        <TextBox Text="{Binding NewAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                 VerticalScrollBarVisibility="Auto"
+                                 ToolTip="A separate multiline address. It is not copied from the area or note." />
 
                         <TextBlock Text="Category" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <ComboBox ItemsSource="{Binding Categories}" Width="200" HorizontalAlignment="Left"
                                   SelectedItem="{Binding NewCategory, Mode=TwoWay}" />
+
+                        <!-- ===== owner's point D: where they live, chosen from a list ===== -->
+                        <TextBlock Text="Place (area)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox Width="220" HorizontalAlignment="Left"
+                                      ItemsSource="{Binding NewPlaces}"
+                                      SelectedItem="{Binding NewPlace, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      ToolTip="The area this customer lives in. Never a supplier's city." />
+                            <TextBox Width="170" Margin="8,0,0,0"
+                                     Text="{Binding NewPlaceText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Not in the list? Type the name here and press Add." />
+                            <Button Content="Add" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                    Command="{Binding AddPlaceCommand}"
+                                    ToolTip="Add the typed name to the list and choose it." />
+                        </StackPanel>
+                        <TextBlock Text="Pick from the list, or type a new name and press Add. A name already in the list is reused, never doubled."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding NewPlaceStatus}" TextWrapping="Wrap" FontSize="11.5"
+                                   Foreground="{StaticResource BrandEmphasisBrush}" />
+
+                        <!-- ===== the limit is saved as typed; the counter enforces it ===== -->
+                        <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Width="160" HorizontalAlignment="Left"
+                                 Text="{Binding NewLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{Binding CanEditLimit}"
+                                 ToolTip="0 or empty = no limit. Setting this requires credit-limit permission." />
+                        <TextBlock Text="0 or empty = no limit. A limit below what they already owe is saved and warned about, never refused."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                        <!-- ===== the owner's note, with «مزید» for the long part ===== -->
+                        <TextBlock Text="Note" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding NewNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="A short line about this customer - who they are, who sent them." />
+                        <Button Content="{Binding NewNoteMoreLabel}" HorizontalAlignment="Left" Padding="10,3"
+                                Margin="0,4,0,0" Style="{StaticResource GhostButton}"
+                                Command="{Binding MoreNoteCommand}"
+                                ToolTip="مزید - a longer note, kept as the same note." />
+                        <TextBox Text="{Binding NewNoteMoreText, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                 Visibility="{Binding NewNoteExpanded, Converter={StaticResource BoolToVis}}"
+                                 ToolTip="The rest of the note." />
 
                         <views:CustomFieldsEditorView DataContext="{Binding NewEditor}" />
                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -368,6 +468,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                </ScrollViewer>
 
             </Grid>
         </Grid>

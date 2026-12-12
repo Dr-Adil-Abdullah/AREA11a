@@ -78,7 +78,7 @@
 
 2.3.1 **Owner** — unlimited rights, real total profit and loss, user management, black-box audit log, alert dismissal, stock-take apply, backup/restore, bulk data update, cloud sync.
 
-2.3.2 **Manager** — changes item prices, sets credit limits, clears pending bills, views operational reports, manages purchases/suppliers/stock write-offs. (Spec: net profit and the secret audit are hidden from the manager — see open point 35.4.)
+2.3.2 **Manager** — changes item prices, clears pending bills, views operational reports, manages purchases/suppliers/stock write-offs; changing a customer credit limit additionally requires the separate `customers.creditlimit` grant (manager rank alone is not enough). (Spec: net profit and the secret audit are hidden from the manager — see open point 35.4.)
 
 2.3.3 **Cashier** — only creates bills, holds carts, gives discount within the allowed limit, handles customers and returns in a restricted way.
 
@@ -657,12 +657,12 @@ Full permission matrix: Section 7.4.
 
 ### 6.9 Payments and credit
 
-| Key | Meaning |
+| Setting or rule | Meaning |
 |---|---|
 | `payment.methods` (array: cash / credit / online / card) | Which methods are offered (default cash + credit `[Q-16]`) |
 | `payment.default` | Method pre-selected at the counter |
-| `credit.blockOverLimit` | When ON, a credit sale over the customer's limit **cannot be made** (instead of only a warning) |
-| `credit.managerCanOverride` | Manager may exceed the limit (owner always may) |
+| Customer credit limit | A hard posting rule, not a setting: if the new unpaid part would cross a nonzero limit, the bill is refused for every role; cash, card and online parts are not blocked; 0 means no limit |
+| Supplier credit limit | A hard posting rule for every role: existing payable + the new purchase's unpaid part cannot exceed a nonzero limit; refusal leaves stock/payable unchanged. Increase Paid now with cash, online or card; fully paid deliveries are allowed, with a warning when existing payable is already at/above the limit; 0 means no limit |
 
 ### 6.10 Security
 
@@ -740,7 +740,7 @@ Full permission matrix: Section 7.4.
 | Counter billing, hold cart, customers at counter | ✔ | ✔ | ✔ |
 | Discount limit | unlimited | 20 % (setting) | 5 % (setting) |
 | Sell below purchase cost | ✘ | ✘ | ✘ (`discount.blockBelowCost`) |
-| Credit sale over the customer's limit | always allowed | allowed if `credit.managerCanOverride` | blocked when `credit.blockOverLimit` (cash bills still go through) |
+| New credit part would cross a customer's nonzero limit | blocked | blocked | blocked (cash/card/online still allowed; 0 means no limit) |
 | Sales history (search, view) | ✔ | ✔ | ✔ |
 | Return (against original bill) | ✔ | ✔ | ✔ (restock rule: open point 35.1) |
 | Create a no-bill (rush) return `PR-` | ✔ | ✔ | ✔ |
@@ -766,7 +766,7 @@ Full permission matrix: Section 7.4.
 | Settings → Staff (PIN management) | ✔ | ✘ | ✘ |
 | Real total profit & loss, user passwords ◇ | ✔ | Spec: hidden from manager | ✘ |
 
-7.4.1 Manager powers named by the specification `[Spec §12.1.2]`: change item price, set credit limit, clear pending bills, view operational reports; net profit and the secret audit are hidden from him.
+7.4.1 Manager powers named by the specification `[Spec §12.1.2]`: change item price, clear pending bills, view operational reports; changing a customer credit limit also requires the separate `customers.creditlimit` grant (manager rank alone is not enough). Net profit and the secret audit are hidden from him.
 
 7.4.2 Cashier powers named by the specification `[Spec §12.1.3]`: only make bills, hold cart, discount within the fixed limit.
 
@@ -854,7 +854,7 @@ Full permission matrix: Section 7.4.
 
 9.2.6 A printable purchase receipt exists (`receipt/[id]?type=purchase`).
 
-9.2.7 Only owner/manager can create purchases.
+9.2.7 Only owner/manager can create purchases. A nonzero supplier credit limit is a hard ceiling for every role: if the new unpaid part would make the existing payable exceed the limit, posting is refused without changing stock or accounts. Increase the Paid now amount using cash, online or card; online payment requires a wallet. Fully paid deliveries remain allowed, and 0 means no limit. Reaching (or already being above) the limit without adding credit is allowed but explicitly warned.
 
 ### 9.3 Supplier returns `SR-nnnn` `[Spec §10.2.3, §15.2.1]`
 
@@ -1036,9 +1036,9 @@ Full permission matrix: Section 7.4.
 
 ### 13.4 Credit (udhaar) and hard limit `[Spec §10.1.2]`
 
-13.4.1 Each customer may have a **credit limit**. At the counter the cashier sees the old balance + this bill = new total.
+13.4.1 Each customer may have a **credit limit**. At the counter the cashier sees the old balance + this bill's credit part = new total; cash/card/online parts are not credit.
 
-13.4.2 With `credit.blockOverLimit` ON, a credit sale over the limit is **refused**; otherwise only a warning. Manager may exceed it if `credit.managerCanOverride`; owner always may. Cash bills are never blocked.
+13.4.2 A nonzero customer credit limit is a **hard ceiling for every role**, including the owner; no setting or permission bypasses it. A sale is refused only when its new unpaid credit part would make the existing balance exceed the limit. Cash, card and online amounts are excluded from that test, so a fully paid bill is not blocked. A limit of zero means no limit. Legacy `credit.blockOverLimit` and `credit.managerCanOverride` values are ignored.
 
 ### 13.5 Receiving customer payments
 
@@ -1202,7 +1202,7 @@ Full permission matrix: Section 7.4.
 
 17.1 **Fields**: name, phone, category (**Normal / VIP / Doctor** — drives the rate tier), credit limit, balance (khata), loyalty points/stars, notes, **photo (file or camera)**, custom fields (e.g. CNIC). Name and phone may be required or optional by custom-field style setting `[Spec §2.2.3]`.
 
-17.2 **Hard credit limit** `[Spec §10.1.2]`: when the limit is reached credit bills are blocked if `credit.blockOverLimit` is ON (13.4). The cashier sees "old credit + this bill = total".
+17.2 **Hard credit limit** `[Spec §10.1.2]`: a nonzero limit always blocks any role from posting a new unpaid credit part that would put the balance over the limit (13.4). The counter shows "old credit + this bill = total"; cash/card/online parts are excluded, and 0 means no limit.
 
 17.3 **Customer page (click a customer `[U-17]`)**: photo, khata, **every bill, every payment, every return** in full history; searchable by phone; edit inline; collect a payment (reduces udhaar, adds cash to the drawer).
 

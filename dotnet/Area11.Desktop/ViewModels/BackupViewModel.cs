@@ -1,4 +1,5 @@
 using System.Windows;
+using System.IO;
 using Area11.Desktop.Views;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -43,6 +44,8 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
     private string _keepText = "7";
     private string _statusText = "Press \"Back up now\" and copy the encrypted package to a USB stick or your e-mail.";
     private bool _isStatusError;
+    private string _photoAuditReport = string.Empty;
+    private bool _hasPhotoAudit;
     private string _lastAutomatic = "No automatic backup yet.";
 
     public BackupViewModel(AppServices services, User user, Action? onRestored = null)
@@ -61,6 +64,7 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         RestoreCommand = new RelayCommand(Restore);
         SaveScheduleCommand = new RelayCommand(SaveSchedule);
         OpenFolderCommand = new RelayCommand(OpenFolder);
+        RunPhotoAuditCommand = new RelayCommand(RunPhotoFolderAudit, () => _user.IsOwner);
 
         Load();
     }
@@ -92,6 +96,13 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
     public RelayCommand SaveScheduleCommand { get; }
 
     public RelayCommand OpenFolderCommand { get; }
+
+    /// <summary>Owner only (حصہ ۱۰). Reads-only; never deletes a file.</summary>
+    public RelayCommand RunPhotoAuditCommand { get; }
+
+    /// <summary>The audit card is strictly the owner's — not the delegated backup permission.</summary>
+    public bool IsOwner => _user.IsOwner;
+
 
     /// <summary>Owner only by default; the owner may grant it to one trusted person in Settings.</summary>
     public bool CanUse => _services.Permissions.Can(_user, Modules.Backup);
@@ -184,6 +195,77 @@ public sealed class BackupViewModel : ObservableObject, IEmptyPage
         get => _isStatusError;
         private set => SetProperty(ref _isStatusError, value);
     }
+
+    public string PhotoAuditReport
+    {
+        get => _photoAuditReport;
+        private set => SetProperty(ref _photoAuditReport, value);
+    }
+
+    public bool HasPhotoAudit
+    {
+        get => _hasPhotoAudit;
+        private set => SetProperty(ref _hasPhotoAudit, value);
+    }
+
+
+    // ============================== Photo folder audit ==============================
+
+    private void RunPhotoFolderAudit()
+    {
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can run the photo folder audit.", true);
+            return;
+        }
+
+        var folder = _services.Photos.PhotosFolder;
+        var result = _services.Photos.AuditFolder(_user);
+
+        if (!result.Ok || result.Value is null)
+        {
+            PhotoAuditReport = result.Error ?? "The photo folder could not be audited.";
+            HasPhotoAudit = true;
+            SetStatus("The photo folder audit could not run.", true);
+            return;
+        }
+
+        var shot = result.Value;
+        var lines = new List<string> { "Photo folder audit - " + folder };
+
+        if (!Directory.Exists(folder))
+        {
+            lines.Add(File.Exists(folder)
+                ? "The photos folder is missing or replaced by a file."
+                : "The photos folder does not exist; every recorded photo shows as missing.");
+        }
+
+        lines.Add($"Active photos in the books: {shot.ReferencedActive}    put away: {shot.ReferencedHidden}");
+        lines.Add($"Missing (recorded, not in the folder): {shot.MissingCount}");
+        foreach (var name in shot.MissingFiles)
+        {
+            lines.Add("  - " + name);
+        }
+
+        lines.Add($"On disk but referenced by nothing: {shot.UnreferencedCount}   ({FormatSize(shot.UnreferencedBytes)})");
+        foreach (var name in shot.UnreferencedFiles)
+        {
+            lines.Add("  - " + name);
+        }
+
+        lines.Add("App icons are left alone and excluded from this list.");
+        lines.Add("Nothing was deleted. One line was written to the black box: photo_folder_audit.");
+
+        PhotoAuditReport = string.Join("\n", lines);
+        HasPhotoAudit = true;
+        SetStatus("Photo folder audit done - the report is on this page.", false);
+    }
+
+    private static string FormatSize(long bytes) =>
+        bytes >= 1024L * 1024 * 1024 ? (bytes / (1024d * 1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " GB"
+        : bytes >= 1024L * 1024 ? (bytes / (1024d * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " MB"
+        : bytes >= 1024L ? (bytes / 1024d).ToString("0.0", CultureInfo.InvariantCulture) + " KB"
+        : bytes + " B";
 
     // ------------------------------ Loading ------------------------------
 

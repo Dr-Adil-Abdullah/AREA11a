@@ -347,13 +347,13 @@ Recovery سے داخلہ پرانی فروخت یا کھاتے کو reset نہی
 2. صحیح product variant تلاش کریں، Unit اور Quantity منتخب کریں۔ کاغذ والا Batch number درج کریں۔ اس فارم کے Cost اور Retail **ایک base unit** کے روپے ہیں، منتخب box/strip کے پورے pack کے نہیں؛ Quantity/Unit سے تعداد base units میں تبدیل ہو کر cost سے ضرب ہوتی ہے۔ مثال: 20 tablets کے ایک box کی کل خرید 200 روپے ہو تو Cost میں فی tablet 10 روپے، Quantity میں 1 اور Unit میں box ہوگا؛ پورے box کے 200 کو Cost میں ڈالیں گے تو کل 4000 بن سکتا ہے۔ لائن ڈالنے کے بعد total سے اصل invoice لازماً ملائیں۔
 3. Expiry printed strip سے لکھیں: 2027-06، 06/27 یا 2027-06-30؛ month/year اور calendar بھی موجود ہیں۔ خالی میعاد کا مطلب no expiry ہے۔ **اس فارم میں غلط تاریخ لکھنے پر Add line رکتی ہے؛ پیغام پڑھ کر اصل printed تاریخ درست کریں۔** بغیر میعاد کی لائن کو خودکار طور پر درست تاریخ لگ جانے کے برابر نہ سمجھیں؛ save کے بعد status بھی پڑھیں۔
 4. مفت bonus ہو تو Sample / bonus line منتخب کریں؛ تعداد الگ درج کریں، cost صفر ہوتا ہے۔ خریدی ہوئی اور bonus تعداد کو دو مرتبہ paid stock نہ لکھیں۔ Add line سے delivery lines میں ڈالیں؛ غلط آخری لائن Remove last۔
-5. Purchase total supplier کے اصل bill سے ملائیں۔ Paid now صرف ابھی دی ہوئی رقم ہے؛ باقی payable بنے گا۔ Paid how میں cash، online یا card کا **حقیقی** طریقہ دیں؛ cash گلے سے نکلتا ہے۔
+5. Purchase total supplier کے اصل bill سے ملائیں۔ Paid now صرف ابھی دی ہوئی رقم ہے؛ باقی payable بنے گا۔ Paid how میں cash، online یا card کا **حقیقی** طریقہ دیں؛ cash گلے سے نکلتا ہے۔ supplier کا nonzero credit limit ہو تو موجودہ payable + نیا unpaid حصہ حد سے اوپر نہیں جا سکتا؛ `0` = no limit.
 6. ایک ڈیلیوری میں دو طریقے ہوں تو اس فارم میں ایک ہی Paid how ہے: مثلاً 1000 کی خریداری، 300 cash اور 200 online ادا ہوئے—Paid now میں 300، cash سے purchase محفوظ کریں، پھر Suppliers میں اسی supplier کو Pay کے ذریعے 200 online الگ درج کریں۔ باقی 500 واجب الادا رہے گا۔ 500 کو cash لکھنا گلے کو غلط کرے گا۔
-7. Save purchase (PINV) کے بعد stock، payable اور ادا شدہ رقم دیکھیں۔ Save as draft ابھی وصولی پوسٹ نہیں کرتا۔ WhatsApp last invoice… صرف ابھی محفوظ invoice کے لیے ہے۔
+7. Save purchase (PINV) کے بعد stock، payable اور ادا شدہ رقم دیکھیں۔ Save as draft ابھی وصولی پوسٹ نہیں کرتا۔ WhatsApp last invoice… صرف ابھی محفوظ invoice کے لیے ہے۔ اگر unpaid حصہ supplier limit سے اوپر لے جائے تو PINV نہیں بنتا اور stock/payable نہیں بدلتے؛ Paid now کو cash، online (wallet منتخب کریں) یا card سے بڑھائیں اور دوبارہ چیک کریں۔ limit بھرنے پر واضح warning آ سکتی ہے۔
 
 Supplier statement پر پہلے سے ادا شدہ رقم دوبارہ Pay نہ کریں۔ واقعی محفوظ ہوئی delivery کو refresh کے بعد دوبارہ نئے bill کے طور پر نہ لکھیں۔
 
-**حصہ9 — نئی purchase invoice preparation:** View Purchase Cost + main ON سے رقم؛صرف Purchases/Profit یا manager عہدہ کافی نہیں۔ منع ہو تو line amounts،Total،Paid،Due سب hidden،supplier/reference/quantity/batch/date برقرار۔ Print/WhatsApp کے لیے نیا document بنتے وقت موجودہ active account/Purchases grant چیک ہوتا ہے؛پرانا PDF واپس نہیں چھپتا۔ **Purchase entry/save result/draft ابھی اس مکمل cost rollout میں شامل نہیں۔** [محفوظ PT-29](POS-PHASE4-PART9-URDU.md)۔
+**Purchase preparation (PT-33):** نئی خرید اور purchase draft کے raw open/save/post کیلئے موجودہ Purchases + View Purchase Cost + main ON لازم ہے؛ صرف Profit یا manager عہدہ کافی نہیں۔ Cost access منع ہو تو اصل values کو zero نہیں بناتے، masked form Save نہیں کر سکتا؛ grant واپس ہو تو دوبارہ review کریں۔ یہ supplier credit ceiling سے الگ check ہے۔ [PT-33](POS-PHASE4-PART13-URDU.md)۔
 
 <a id="lesson-09"></a>
 
@@ -480,7 +480,7 @@ A560+B560=1120، Extra20، وصول1100۔ پہلے واپس آنے والی A ک
 ## سبق 15 — Customers، کھاتہ اور وصولی
 
 1. CUSTOMERS & SUPPLIERS → Customers میں نام/فون تلاش؛ Only with udhaar صرف مقروض۔ + New سے الگ کسٹمر بنائیں۔ ایک فون کو دو کھاتوں میں بانٹنے سے بچیں۔
-2. Edit میں name، phone، category اور مجاز شخص کے لیے Credit limit۔ **Balance کو براہ راست نئی رقم بنا کر نہیں لکھتے**؛ bill، receipt اور return سے کھاتہ چلتا ہے۔ limit صفر کا مطلب کوئی مقررہ حد نہیں، صفر ادھار کی اجازت نہیں۔
+2. Edit میں name، phone، category اور Credit limit ہیں۔ حد صرف owner یا الگ `customers.creditlimit` grant والا شخص بدل سکتا ہے؛ Manager role بذاتِ خود اجازت نہیں۔ **Balance کو براہ راست نئی رقم بنا کر نہیں لکھتے**؛ bill، receipt اور return سے کھاتہ چلتا ہے۔ `0` کا مطلب no limit؛ nonzero limit ہر role کیلئے hard ceiling ہے، صرف unpaid/khata حصہ چیک ہوتا ہے، cash/card/online حصہ نہیں۔
 3. کسٹمر منتخب کرکے Khata book کی Debit/Udhaar، Paid اور Balance قطاریں پڑھیں۔ Lifetime اور Profit اجازت/visibility کے تابع ہیں۔
 4. پیسے ہاتھ/بینک میں آ چکے ہوں تو Money received میں رقم، How میں صحیح طریقہ اور Note؛ Receive۔ ادھار سے زیادہ وصولی رد ہو سکتی ہے؛ اضافی customer advance کا فرضی اندراج یہاں نہ کریں۔
 5. Statement پورا بیان؛ Month میں YYYY-MM دے کر Month statement؛ Receipt (last collection) آخری وصولی کی نقل۔ متعدد منتخب کسٹمر کے Print selected، Preview، WhatsApp statement یا WhatsApp nudge دستیاب ہیں۔
@@ -692,7 +692,7 @@ A560+B560=1120، Extra20، وصول1100۔ پہلے واپس آنے والی A ک
 
 1. **Default bill discount basis (owner only)** میں profit یا retail؛ عام Save۔ پہلی update کے بعد آئندہ bills کا default profit ہے، retail پر واپس انتخاب ممکن۔ موجودہ user کو one-bill override کی اجازت ہو تو Counter پر صرف اس bill کے لیے popup کے بعد بدل سکے؛ نیا bill Settings default۔ محفوظ draft/held basis اپنی واپس آئے، موجودہ permissions دوبارہ چیک۔
 2. **Purchase cost protection — always ON**: اصل batch خرید سے نیچے کسی کو، حتیٰ کہ مالک، اجازت نہیں۔ پرانا checkbox/lock-off اب راستہ نہیں۔ ہر شخص کی edit/manual reduction/profit%/retail%/override limits **Staff & permissions** کے الگ panel میں، یہاں role-wide cashier/manager caps نہیں۔
-3. Stop a bill that crosses the customer's khata limit بھی قابل انتخاب ہے؛ customer کی limit صفر ہو تو مقررہ ceiling نہیں۔ مالک exempt ہے؛ manager override موجودہ manager-override configuration کے مطابق ہے—صرف ظاہری متن دیکھ کر ہر manager کو لازماً مجاز نہ سمجھیں۔
+3. **Customer credit limit ہمیشہ نافذ ہے، setting نہیں:** owner، manager یا cashier کوئی بھی nonzero limit سے اوپر نیا unpaid حصہ نہیں چڑھا سکتا۔ صرف باقی khata/credit حصہ چیک ہوتا ہے؛ cash، card اور online ادائیگی نہیں روکتی۔ `0` = no limit؛ پرانی `blockOverLimit`/manager override rows اب ignored ہیں۔
 4. Show profit and margins بند ہو تو منافع مختلف صفحات سے چھپتا ہے، مالک سے بھی؛ کاروبار کے اصل اعداد نہیں مٹتے۔ Done / invoice / cash-change popup صرف کامیابی کے بعد کی اطلاع ہے، پرنٹ یا transaction کا متبادل نہیں۔
 5. Give loyalty points آن/آف؛ Rupees spent for 1 point سے earning rate؛ Points that make a customer VIP سے threshold۔ points خرچ ہونے والے خانے کا 1 point = 1 روپیہ الگ اصول ہے۔ مالک نے موجودہ loyalty rate برقرار رکھا ہے۔
 6. Tax آن/فیصد کا اختیار موجود ہے مگر **اس دکان کی ہدایت sales tax نہیں**۔ اسے آن کرنے سے آئندہ bills اور receipt پر اثر پڑ سکتا ہے؛ بلااجازت تبدیل نہ کریں۔

@@ -9,7 +9,7 @@ public sealed class SaleSuccessViewModel
     public SaleSuccessViewModel(AppServices services, SaleResult sale, string printStatus)
     {
         var appName = services.Settings.GetString("brand.appName").Trim();
-        WindowTitle = (appName.Length == 0 ? "Area11" : appName) + " — Sale saved";
+        WindowTitle = (appName.Length == 0 ? BuildInfo.WindowTitle : appName) + " — Sale saved";
         Invoice = sale.Code;
         TotalText = Money.Format(sale.TotalPaisa);
         CashReceivedText = Money.Format(sale.CashReceivedPaisa);

@@ -1,22 +1,22 @@
 @echo off
 rem ============================================================================
-rem  Area11 - make the installer folder for a shop PC      (F-47, D-19)
+rem  Jasmine POS - make the installer folder for a shop PC      (F-47, D-19)
 rem
 rem  Run this ON THE BUILD PC - the one with Visual Studio / the .NET SDK.
-rem  It builds a SELF-CONTAINED Area11: the .NET runtime travels inside the
+rem  It builds a SELF-CONTAINED Jasmine POS: the .NET runtime travels inside the
 rem  folder, so the shop PC needs no .NET, no Python and no internet.
 rem
 rem  When it is done, copy this folder on a USB stick:
 rem
-rem      dist\Area11-setup
+rem      dist\JasminePOS-setup
 rem
 rem  and double-click  INSTALL-AREA11.cmd  inside it on the shop PC.
-rem  The same folder is also written as one file:  dist\Area11-setup.zip
+rem  The same folder is also written as one file:  dist\JasminePOS-setup.zip
 rem
 rem  Run it again after every new version. The shop PC's data
 rem  (C:\ProgramData\Area11) is never part of this folder and is never touched.
 rem ============================================================================
-title Area11 - make the installer
+title Jasmine POS - make the installer
 setlocal
 cd /d "%~dp0.."
 
@@ -35,10 +35,10 @@ if errorlevel 1 (
 
 echo.
 echo   ==========================================================
-echo     AREA11 - BUILDING THE INSTALLER
+echo     JASMINE POS - BUILDING THE INSTALLER
 echo   ==========================================================
 echo.
-echo   [1/5] Building a self-contained Area11 (about two minutes)...
+echo   [1/5] Building a self-contained Jasmine POS (about two minutes)...
 echo.
 dotnet publish "dotnet\Area11.Desktop\Area11.Desktop.csproj" -c Release -r win-x64 --self-contained true -o "dist\Area11"
 if errorlevel 1 (
@@ -55,25 +55,25 @@ if errorlevel 1 (
 
 echo.
 echo   [2/5] Copying the program into the installer folder...
-robocopy "dist\Area11" "dist\Area11-setup\Area11" /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 >nul
+robocopy "dist\Area11" "dist\JasminePOS-setup\Area11" /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 >nul
 if errorlevel 8 goto :copyfailed
 
 echo   [3/5] Adding the installer, the uninstaller and the guide...
-if not exist "dist\Area11-setup\install" mkdir "dist\Area11-setup\install"
-if not exist "dist\Area11-setup\docs" mkdir "dist\Area11-setup\docs"
-copy /y "tools\INSTALL-AREA11.cmd" "dist\Area11-setup\" >nul
-copy /y "tools\UNINSTALL-AREA11.cmd" "dist\Area11-setup\" >nul
-copy /y "tools\install\install.ps1" "dist\Area11-setup\install\" >nul
-copy /y "tools\install\uninstall.ps1" "dist\Area11-setup\install\" >nul
-copy /y "tools\SHARE-AREA11.cmd" "dist\Area11-setup\" >nul
-copy /y "docs\INSTALL.md" "dist\Area11-setup\docs\" >nul
+if not exist "dist\JasminePOS-setup\install" mkdir "dist\JasminePOS-setup\install"
+if not exist "dist\JasminePOS-setup\docs" mkdir "dist\JasminePOS-setup\docs"
+copy /y "tools\INSTALL-AREA11.cmd" "dist\JasminePOS-setup\" >nul
+copy /y "tools\UNINSTALL-AREA11.cmd" "dist\JasminePOS-setup\" >nul
+copy /y "tools\install\install.ps1" "dist\JasminePOS-setup\install\" >nul
+copy /y "tools\install\uninstall.ps1" "dist\JasminePOS-setup\install\" >nul
+copy /y "tools\SHARE-AREA11.cmd" "dist\JasminePOS-setup\" >nul
+copy /y "docs\INSTALL.md" "dist\JasminePOS-setup\docs\" >nul
 
 echo   [4/5] Writing the zip (one file instead of a folder)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\Area11-setup\*' -DestinationPath 'dist\Area11-setup.zip' -Force"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\JasminePOS-setup\*' -DestinationPath 'dist\JasminePOS-setup.zip' -Force"
 if errorlevel 1 (
     echo.
     echo        The zip could not be written. That is only the copy step:
-    echo        the FOLDER dist\Area11-setup is complete and can still be copied.
+    echo        the FOLDER dist\JasminePOS-setup is complete and can still be copied.
 )
 
 echo   [5/5] Done.
@@ -83,10 +83,10 @@ echo     THE INSTALLER IS READY
 echo   ==========================================================
 echo.
 echo   Copy this folder to the shop PC (USB stick):
-echo        %CD%\dist\Area11-setup
+echo        %CD%\dist\JasminePOS-setup
 echo.
 echo   ... or copy the single file:
-echo        %CD%\dist\Area11-setup.zip
+echo        %CD%\dist\JasminePOS-setup.zip
 echo.
 echo   On the shop PC: open the folder (or extract the zip) and
 echo   double-click  INSTALL-AREA11.cmd .
@@ -100,7 +100,7 @@ exit /b 0
 
 :copyfailed
 echo.
-echo   [X]  Copying the program into dist\Area11-setup failed (robocopy above).
+echo   [X]  Copying the program into dist\JasminePOS-setup failed (robocopy above).
 echo.
 echo        Close any window that has that folder open (Explorer, a zip tool,
 echo        the previous installer) and run this file again.

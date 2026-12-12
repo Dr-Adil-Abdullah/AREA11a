@@ -421,8 +421,14 @@ WHERE id = @id;",
             expected ??= stored.EditVersion;
         }
 
+        // Portion 3: one draft becomes at most one bill (its pre-mark makes it terminal), so the
+        // draft's own durable id IS the bill's identity. A lost answer, a closed app or a second
+        // press therefore replays the saved bill instead of writing a second one - with no change
+        // to this method's signature and nothing the page could forget to pass.
+        var operationId = "sale.post." + draftId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         return Post(draftId, DraftType.Sale, input,
-            payload => _sales.Create(payload, user!),
+            payload => _sales.Create(payload, user!, operationId),
             (connection, id) => Finalize(connection, _sales.RequirePostingReader(connection, user), draftId, DraftType.Sale, id),
             connection =>
             {
@@ -466,7 +472,7 @@ WHERE id = @id;",
         }
 
         return Post(draftId, DraftType.Purchase, input,
-            payload => _purchases.Create(payload, user!),
+            payload => _purchases.CreateFromDraft(payload, user!, draftId),
             (connection, id) => Finalize(connection, _purchases.RequireEntryReader(connection, user), draftId, DraftType.Purchase, id),
             connection =>
             {
@@ -475,6 +481,11 @@ WHERE id = @id;",
             });
     }
 
+    /// <summary>
+    /// The generic post. `operationId` (portion 3) only documents that the creator carries a durable
+    /// identity; the draft's own pre-mark transaction stays exactly as it was, because the draft is
+    /// already terminal before the business write - that CAS is the original double-post guard.
+    /// </summary>
     private ServiceResult<TResult> Post<TInput, TResult>(
         int draftId, string type, TInput input,
         Func<TInput, ServiceResult<TResult>> create,

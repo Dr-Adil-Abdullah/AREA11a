@@ -1,0 +1,14 @@
+-- ============================================================================
+-- 052 - WHY 054 IS NOT 052 (a note, nothing else)
+-- ============================================================================
+-- Migrations are applied in numeric order and the repository gate requires the numbers to be
+-- exactly contiguous (1, 2, 3 ... with no gap). The Part 4 work was written as one idea, "what
+-- the existing rows mean", and 054 was its first free number. Splitting one idea across three
+-- files only to fill the numbers would be worse than two honest notes.
+--
+-- So 052 and 053 are NOTES with no SQL of their own: the refund's meaning (refund_method on old
+-- rows) and the wallet-id mark (duplicate_at_write) live together in 054, where the two questions
+-- are explained in one place and can be read as the single decision they are.
+--
+-- Nothing here changes a row or a schema. A note that quietly did half a job would be the exact
+-- thing this repository refuses.

@@ -5,8 +5,16 @@
         xmlns:views="clr-namespace:Area11.Desktop.Views"
         Title="{Binding WindowTitle}" Width="560" Height="720" MinWidth="420" MinHeight="400"
         WindowStartupLocation="CenterOwner" Background="{StaticResource CanvasBrush}">
+    <!-- Roman I.I: Up/Down now moves only among active form fields in the scrolling body. Save and
+         Cancel stay in their fixed footer as separate actions and are never arrow destinations; the
+         footer's reachability does not replace or alter field navigation. -->
     <Grid Margin="12">
-            <Border Style="{StaticResource Card}" Padding="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14"
+                    views:ArrowFieldNavigation.IsActive="True">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="{Binding HeaderText}" Style="{StaticResource SectionTitle}" />
@@ -94,6 +102,11 @@
                                 <TextBox Text="{Binding Room, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </Grid>
+
+                        <!-- Point G: the one saved setting no screen could change. -->
+                        <CheckBox Content="This medicine has an expiry date" IsChecked="{Binding TrackExpiry, Mode=TwoWay}"
+                                  Margin="0,8,0,0"
+                                  ToolTip="On for a medicine. Turn it off for an item that never expires (a bottle, a tool); batches then save without an expiry." />
 
                         <TextBlock Text="Primary category" Style="{StaticResource FieldLabel}" />
                         <ComboBox ItemsSource="{Binding Categories}" DisplayMemberPath="Name"
@@ -242,14 +255,6 @@
                         <TextBlock Text="Reorder level (base units)" Style="{StaticResource FieldLabel}" />
                         <TextBox Text="{Binding ReorderText, UpdateSourceTrigger=PropertyChanged}" />
 
-                        <Button Content="Save product"
-                                Style="{StaticResource PrimaryButton}"
-                                Height="38"
-                                Margin="0,16,0,0"
-                                Command="{Binding SaveCommand}" IsEnabled="{Binding CanSaveEditor}" />
-
-                        <Button Content="Cancel / close" Style="{StaticResource GhostButton}"
-                                Margin="0,8,0,0" Click="OnCancel" />
 
                         <Button Content="Photos of this medicine…"
                                 Style="{StaticResource GhostButton}"
@@ -277,20 +282,36 @@
                         <!-- the owner's own questions (F-42): shown only when he has made any -->
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />
 
-                        <TextBlock Text="{Binding StatusMessage}" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsStatusError}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
+
+        <!-- The two decisions, always on screen. Save keeps its command and its enable rule; the
+             close button keeps its own click handler and its unsaved-changes confirmation. -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12,10" Margin="0,8,0,0">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
+                    <Button Content="Cancel / close" Style="{StaticResource GhostButton}"
+                            MinWidth="120" Click="OnCancel" />
+                    <Button Content="Save product" Style="{StaticResource PrimaryButton}"
+                            Height="38" MinWidth="140" Margin="8,0,0,0"
+                            Command="{Binding SaveCommand}" IsEnabled="{Binding CanSaveEditor}"
+                            IsDefault="True" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,0,12,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
+        </Border>
     </Grid>
 </Window>

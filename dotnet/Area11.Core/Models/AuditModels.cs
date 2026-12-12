@@ -141,8 +141,8 @@ public sealed class AuditSnapshot
             EarlierText = Display(row.OldValue, NoEarlierState),
             RecordedText = Display(row.NewValue, NoRecordedState),
             DetailsText = Display(row.Details, "(No extra details were recorded.)"),
-            ContextText = row.ActionLabel + "  ·  " + row.EntityLabel + "  ·  "
-                          + row.WhoLabel + "  ·  " + row.AtLabel,
+            ContextText = $"Audit #{row.Id}  ·  {row.Module}  ·  {row.ActionLabel}  ·  {row.EntityLabel}\n"
+                          + $"Recorded: {row.At}  ·  By: {row.WhoLabel}",
             CorrectionText = CorrectionGuidance(row)
         };
     }
@@ -221,9 +221,39 @@ public sealed class AuditSnapshot
     }
 }
 
+/// <summary>The original cash event, not the alert's dismissal and not a free-text search.</summary>
+public sealed class ShiftAuditTarget
+{
+    private ShiftAuditTarget(int id, string entity, string action, string alternative, string label)
+    {
+        Id = id;
+        Entity = entity;
+        Action = action;
+        Alternative = alternative;
+        Label = label;
+    }
+
+    public int Id { get; }
+    public string Entity { get; }
+    public string Action { get; }
+    public string Alternative { get; }
+    public string Label { get; }
+
+    public static ShiftAuditTarget? FromAlert(string type, int id) => id <= 0 ? null : type switch
+    {
+        "shift_open" or "shift_opening_difference" => new(id, "shifts", "shift_open", "shift_open", $"Shift #{id} · opening"),
+        "shift_closing_difference" => new(id, "shifts", "shift_close", "shift_handover", $"Shift #{id} · closing count"),
+        // This alert's id belongs to the leave occurrence, NOT the drawer. One drawer can have several leaves.
+        "shift_left_open" => new(id, "shift_leave_records", "shift_leave", "shift_leave_crash", $"Drawer leave record #{id}"),
+        _ => null
+    };
+}
+
 /// <summary>What the owner narrowed the black box down to. Empty fields mean "no restriction".</summary>
 public sealed class AuditFilter
 {
+    public ShiftAuditTarget? ShiftTarget { get; set; }
+
     /// <summary>Free text: action, person, entity, the old or the new value.</summary>
     public string Search { get; set; } = string.Empty;
 
@@ -256,7 +286,7 @@ public sealed class AuditFilter
         }
     }
 
-    public bool IsNarrowed =>
+    public bool IsNarrowed => ShiftTarget is not null ||
         !string.IsNullOrWhiteSpace(Search)
         || !string.IsNullOrWhiteSpace(Module)
         || !string.IsNullOrWhiteSpace(Action)
@@ -265,6 +295,7 @@ public sealed class AuditFilter
 
     public AuditFilter Copy() => new()
     {
+        ShiftTarget = ShiftTarget,
         Search = Search,
         Module = Module,
         Action = Action,

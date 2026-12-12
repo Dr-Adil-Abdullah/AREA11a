@@ -31,7 +31,7 @@ public static class InstallService
     public const string AppName = "Area11";
 
     /// <summary>What Add/Remove Programs shows.</summary>
-    public const string DisplayName = "Area11 - pharmacy POS";
+    public const string DisplayName = "Jasmine POS - pharmacy POS";
 
     public const string Publisher = "Area11";
 
@@ -68,11 +68,11 @@ public static class InstallService
     /// <summary>Added when the PC has no printer at all, so a receipt is still possible (Z-07).</summary>
     public const string PdfPrinterName = "Microsoft Print to PDF";
 
-    public const string DesktopShortcutName = "Area11";
+    public const string DesktopShortcutName = "Jasmine POS";
 
-    public const string StartMenuShortcutName = "Area11";
+    public const string StartMenuShortcutName = "Jasmine POS";
 
-    public const string UninstallShortcutName = "Uninstall Area11";
+    public const string UninstallShortcutName = "Uninstall Jasmine POS";
 
     /// <summary>The version Add/Remove Programs shows: the same number as the sign-in screen.</summary>
     public static string Version => BuildInfo.Version;
@@ -104,11 +104,11 @@ public static class InstallService
             Shortcuts = new List<InstallShortcut>
             {
                 new(DesktopShortcutName, facts.DesktopFolder, exe, string.Empty,
-                    "Area11 - pharmacy POS"),
+                    "Jasmine POS - pharmacy POS"),
                 new(StartMenuShortcutName, facts.StartMenuFolder, exe, string.Empty,
-                    "Area11 - pharmacy POS"),
+                    "Jasmine POS - pharmacy POS"),
                 new(UninstallShortcutName, facts.StartMenuFolder, uninstaller, string.Empty,
-                    "Remove Area11 from this PC. The shop data in " + dataFolder + " stays.")
+                    "Remove Jasmine POS from this PC. The shop data in " + dataFolder + " stays.")
             }
         };
     }

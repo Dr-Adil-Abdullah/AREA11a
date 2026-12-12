@@ -87,6 +87,7 @@ public sealed class PurchaseTests
         var productId = NewProduct(test);
         var supplierId = TestData.AddSupplier(test);
 
+        TestData.FundWallet(test, 4000);
         var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000,
             paid: 4000, paidMethod: "online");
 
@@ -292,7 +293,7 @@ public sealed class PurchaseTests
             SupplierId = supplierId,
             SupplierInvoiceNo = "SUP-77",
             PaidPaisa = paid,
-            PaidMethod = paidMethod,
+            PaidMethod = paidMethod, WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
             Lines = new List<PurchaseLineInput>
             {
                 new()

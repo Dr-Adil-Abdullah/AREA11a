@@ -42,12 +42,16 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 40);
-        var batch = BatchExpiringIn(test, product, 120);
+        BatchExpiringIn(test, product, 120);
 
         var report = Alerts(test).Report();
 
         var alert = Assert.Single(Cutoffs(report));
-        Assert.Equal(batch, alert.EntityId);
+        Assert.Equal(product, alert.EntityId);
+        Assert.Equal("supplier_cutoff:product:" + product, alert.Key); // one namespaced item per product.
+        Assert.Equal(product, alert.ProductId);
+        Assert.Equal(new[] { product }, alert.ProductIds);
+        Assert.Contains("B-1", alert.Detail); // the source batch remains visible as detail.
         Assert.Equal("Return to supplier", alert.TypeLabel);
         Assert.True(alert.IsAmber);
         Assert.False(alert.IsCritical);
@@ -59,17 +63,96 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
     }
 
     [Fact]
+    public void MultipleCutoffBatchesForOneProductShareAnAlertAndKeepBatchDetails()
+    {
+        using var test = new TestDatabase();
+        var productId = TestData.AddProduct(test, batchQty: 40);
+        BatchExpiringIn(test, productId, 120);
+        var secondDate = InDays(150);
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+INSERT INTO batches(product_id,batch_no,expiry_date,expiry_ym,qty_base,cost_paisa,retail_paisa,is_sample,active,created_at)
+VALUES(@productId,'B-2',@date,@ym,15,20000,30000,0,1,datetime('now','localtime'));",
+            new { productId, date = secondDate, ym = secondDate[..7] }));
+
+        var report = Alerts(test).Report();
+        var alert = Assert.Single(Cutoffs(report));
+
+        Assert.Equal("supplier_cutoff:product:" + productId, alert.Key);
+        Assert.Equal(productId, alert.EntityId);
+        Assert.Equal(1, alert.Count);
+        Assert.Equal(1, report.CutoffCount);
+        Assert.Contains("B-1", alert.Detail);
+        Assert.Contains("B-2", alert.Detail);
+        Assert.Contains(InDays(120), alert.Detail);
+        Assert.Contains(secondDate, alert.Detail);
+    }
+
+    [Fact]
+    public void HistoricalBatchKeyStaysSeparateFromNamespacedProductAlert()
+    {
+        using var test = new TestDatabase();
+        var productId = TestData.AddProduct(test, batchQty: 40);
+        var batchId = BatchExpiringIn(test, productId, 120);
+        Assert.Equal(productId, batchId); // Equal numeric ids must still produce different identities.
+        var legacyBatchKey = "supplier_cutoff:" + batchId;
+        var productKey = "supplier_cutoff:product:" + productId;
+        Assert.NotEqual(legacyBatchKey, productKey);
+
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+INSERT INTO alert_dismissals(alert_key,alert_type,entity_id,reason,user_name,created_at)
+VALUES(@key,'supplier_cutoff',@batchId,'old batch decision','Owner','2026-11-29 10:00:00');",
+                new { key = legacyBatchKey, batchId });
+            var dismissalId = test.Database.NextId(connection);
+            test.Database.Execute(connection, @"
+INSERT INTO alert_dismissal_legacy_identity(dismissal_id,identity_kind)
+VALUES(@dismissalId,'supplier_cutoff_batch');", new { dismissalId });
+        });
+
+        var current = Assert.Single(Cutoffs(Alerts(test).Report()));
+        Assert.Equal(productKey, current.Key);
+        Assert.Equal(productId, current.EntityId);
+        var legacy = Assert.Single(Alerts(test).Ended(), item => item.Key == legacyBatchKey);
+        Assert.Contains("legacy cutoff", legacy.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("old batch decision", legacy.Reason);
+
+        // The legacy batch row and the current product row keep their own keys and history titles.
+        // Restoring the old decision must not restore or dismiss the product alert.
+        Assert.True(Alerts(test).Dismiss(TestData.Owner, current.Key, "current product checked").Ok);
+        var history = Alerts(test).Ended()
+            .Where(item => item.Key == legacyBatchKey || item.Key == productKey).ToList();
+        Assert.Equal(2, history.Count);
+        legacy = Assert.Single(history.Where(item => item.Key == legacyBatchKey));
+        var product = Assert.Single(history.Where(item => item.Key == productKey));
+        Assert.Contains("legacy cutoff", legacy.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Panadol 500mg", product.Title);
+        Assert.NotEqual(legacy.DismissalId, product.DismissalId);
+
+        Assert.True(Alerts(test).Restore(TestData.Owner, legacy.Key, legacy.DismissalId).Ok);
+        var remaining = Assert.Single(Alerts(test).Ended(), item => item.Key == productKey);
+        Assert.Equal(product.DismissalId, remaining.DismissalId);
+        Assert.Equal("Panadol 500mg", remaining.Title);
+        Assert.DoesNotContain(Alerts(test).Report().Live, item => item.Key == productKey);
+    }
+
+    [Fact]
     public void TheWindowEdges_AreInclusive()
     {
         using var test = new TestDatabase();
 
-        var inside120 = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 10), 120);
-        var inside180 = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 10), 180);
-        var inside90 = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 10), 90);
-        var outside181 = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 10), 181);
-        var outside89 = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 10), 89);
+        var inside120 = TestData.AddProduct(test, batchQty: 10);
+        var inside180 = TestData.AddProduct(test, batchQty: 10);
+        var inside90 = TestData.AddProduct(test, batchQty: 10);
+        var outside181 = TestData.AddProduct(test, batchQty: 10);
+        var outside89 = TestData.AddProduct(test, batchQty: 10);
+        BatchExpiringIn(test, inside120, 120);
+        BatchExpiringIn(test, inside180, 180);
+        BatchExpiringIn(test, inside90, 90);
+        BatchExpiringIn(test, outside181, 181);
+        BatchExpiringIn(test, outside89, 89);
 
-        var reported = Cutoffs(Alerts(test).Report()).Select(alert => alert.EntityId).ToList();
+        var reported = Cutoffs(Alerts(test).Report()).Select(alert => alert.ProductId).ToList();
 
         Assert.Contains(inside120, reported);
         Assert.Contains(inside180, reported);          // the reminder starts here
@@ -83,22 +166,26 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
     {
         using var test = new TestDatabase();
 
-        var soldOut = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 0), 120);
-        var switchedOff = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 20), 120);
+        var soldOutProduct = TestData.AddProduct(test, batchQty: 0);
+        var switchedOffProduct = TestData.AddProduct(test, batchQty: 20);
+        BatchExpiringIn(test, soldOutProduct, 120);
+        var switchedOffBatch = BatchExpiringIn(test, switchedOffProduct, 120);
 
         using var connection = test.Database.Open();
-        test.Database.Execute(connection, "UPDATE batches SET active = 0 WHERE id = @id;", new { id = switchedOff });
+        test.Database.Execute(connection, "UPDATE batches SET active = 0 WHERE id = @id;", new { id = switchedOffBatch });
 
-        Assert.DoesNotContain(soldOut, Cutoffs(Alerts(test).Report()).Select(alert => alert.EntityId));
-        Assert.DoesNotContain(switchedOff, Cutoffs(Alerts(test).Report()).Select(alert => alert.EntityId));
+        var reported = Cutoffs(Alerts(test).Report()).Select(alert => alert.ProductId).ToList();
+        Assert.DoesNotContain(soldOutProduct, reported);
+        Assert.DoesNotContain(switchedOffProduct, reported);
     }
 
     [Fact]
     public void TheOwnerEndsItWithAReason_AndItStaysEnded()
     {
         using var test = new TestDatabase();
-        var batch = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 30), 120);
-        var key = AlertService.TypeSupplierCutoff + ":" + batch;
+        var productId = TestData.AddProduct(test, batchQty: 30);
+        BatchExpiringIn(test, productId, 120);
+        var key = AlertIdentityKeys.StockProduct(AlertService.TypeSupplierCutoff, productId);
 
         var cashier = new User { Id = 2, Name = "Cashier", Role = "cashier" };
 
@@ -119,9 +206,10 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
     public void ChangingTheSettings_MovesTheWindow()
     {
         using var test = new TestDatabase();
-        var batch = BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 30), 200);
+        var productId = TestData.AddProduct(test, batchQty: 30);
+        BatchExpiringIn(test, productId, 200);
 
-        Assert.DoesNotContain(batch, Cutoffs(Alerts(test).Report()).Select(alert => alert.EntityId));
+        Assert.DoesNotContain(productId, Cutoffs(Alerts(test).Report()).Select(alert => alert.ProductId));
 
         var saved = test.Settings.SetMany(new Dictionary<string, object?>
         {
@@ -130,7 +218,7 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
         }, TestData.Owner);
 
         Assert.True(saved.Ok, saved.Error);
-        Assert.Contains(batch, Cutoffs(Alerts(test).Report()).Select(alert => alert.EntityId));
+        Assert.Contains(productId, Cutoffs(Alerts(test).Report()).Select(alert => alert.ProductId));
     }
 
     [Fact]
@@ -153,7 +241,7 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
     }
 
     [Fact]
-    public void TheTopBar_SaysHowManyBatchesAreNearTheCutoff()
+    public void TheTopBar_SaysHowManyProductsHaveBatchesNearTheCutoff()
     {
         using var test = new TestDatabase();
         BatchExpiringIn(test, TestData.AddProduct(test, batchQty: 12), 150);
@@ -162,6 +250,6 @@ UPDATE batches SET expiry_date = @date, expiry_ym = @ym WHERE product_id = @prod
         var report = Alerts(test).Report();
 
         Assert.Equal(2, report.CutoffCount);
-        Assert.Contains("supplier return cutoff", report.SummaryText);
+        Assert.Contains("product(s) with batches near the supplier return cutoff", report.SummaryText);
     }
 }

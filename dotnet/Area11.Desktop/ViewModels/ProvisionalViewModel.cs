@@ -27,6 +27,7 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     private readonly AppServices _services;
     private readonly User _user;
     private readonly PostingAttemptGuard _posting = new();
+    private string _provisionalOperationId = Guid.NewGuid().ToString("N");
     private bool _postingInProgress;
     private bool _accessAllowed;
     private bool _decisionAllowed;
@@ -252,9 +253,14 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         if (!_listLoaded || SelectedEntry is null || !Pending.Concat(History).Contains(SelectedEntry))
         { SetStatus("Pick a current loaded entry first.", true); return; }
         var code = SelectedEntry.Code;
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ProvisionalReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ProvisionalReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ProvisionalReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Search()
@@ -369,16 +375,18 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
             }).ToList()
         };
 
-        var result = _services.Provisional.Create(input, _user);
+        var result = _services.Provisional.Create(input, _user, _provisionalOperationId);
 
         if (!result.Ok)
         {
+            if (result.NoCommitConfirmed) _provisionalOperationId = Guid.NewGuid().ToString("N");
             _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The no-bill return could not be saved.", true);
             return;
         }
 
         _posting.AcknowledgeCommit();
+        _provisionalOperationId = Guid.NewGuid().ToString("N");
         if (result.Value is null) throw new InvalidOperationException("Acknowledged PR has no result.");
         var saved = result.Value;
         var code = saved.Code;

@@ -11,7 +11,7 @@ Output: `dotnet/Area11.Desktop/Resources/area11.ico` - a classic 32-bit BMP icon
 (16, 32, 48, 64), which every Windows version since XP reads. PNG-compressed icons are smaller but
 need Vista; the compiler is happiest with this form.
 
-The drawing is a rounded copper square with a white capsule across it - a tablet, for a pharmacy.
+The drawing is a rounded square in the current release brand colour with a white capsule across it - a tablet, for a pharmacy.
 Every pixel is supersampled 3x3, so the edges are smooth at 64 px and still clear at 16 px.
 """
 

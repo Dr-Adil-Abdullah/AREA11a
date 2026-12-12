@@ -5,6 +5,31 @@ namespace Area11.Core.Models;
 
 public enum ExternalPeriodChoice { Day, SevenDays, Custom }
 
+/// <summary>
+/// The words a person reads when the dates are not usable (owner's part H, 2026-12-03):
+///   * an empty box is ONE sentence - "choose both dates";
+///   * a reversed range is a DIFFERENT sentence - "the last date cannot be before the first";
+///   * a valid range with no records is NOT a date error at all - it says what was missing,
+///     "no purchase in this period" or "no sale in this period".
+/// All three live here so the dialog and the tests cannot drift apart, and so an empty period
+/// can never be reported as an invalid date.
+/// </summary>
+public static class ExternalPeriodWords
+{
+    public const string ChooseBothDates = "دونوں تاریخیں منتخب کریں۔";
+
+    public const string LastBeforeFirst = "آخری تاریخ پہلی سے پہلے نہیں ہو سکتی۔";
+
+    public const string AfterToday = "آج کے بعد کی تاریخ منتخب نہیں کی جا سکتی۔";
+
+    public const string NoPurchases = "اس مدت میں کوئی پرچیز نہیں۔";
+
+    public const string NoSales = "اس مدت میں کوئی سیل نہیں۔";
+
+    /// <summary>What an empty statement says: the words follow the BOOK being read, not a generic phrase.</summary>
+    public static string NothingInPeriod(bool supplier) => supplier ? NoPurchases : NoSales;
+}
+
 /// <summary>Inclusive, explicit dates. No null/all-time form. AsOfDate fixes the third section.</summary>
 public sealed class ExternalDocumentPeriod
 {
@@ -19,6 +44,56 @@ public sealed class ExternalDocumentPeriod
     public string UntilDate => End.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public string AfterToday => AsOf.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public string Label => FromDate + " to " + ToDate;
+
+    /// <summary>
+    /// The owner's defaults (part H): the chosen period starts **today** for a day, is **the last
+    /// seven days ending today** for a week, and is **the first of this month to today** for a
+    /// month. Nothing is remembered from an earlier document - every statement asks again - so the
+    /// defaults are worked out fresh from today's date each time.
+    /// </summary>
+    public static (DateOnly Start, DateOnly End) Defaults(ExternalPeriodChoice choice, DateOnly today) =>
+        choice switch
+        {
+            ExternalPeriodChoice.SevenDays => (today.AddDays(-6), today),
+            // A "month" is the owner's third case ("the 1st of this month through today"). The
+            // existing day/week/custom list has no month entry, so the month is offered as a
+            // separate button that fills these two dates and leaves the choice on "custom".
+            _ => (today, today)
+        };
+
+    /// <summary>
+    /// The month default: the 1st of the current month through today - the owner's third case. It is
+    /// a separate door because the day/week/custom list has no month entry; choosing it fills both
+    /// boxes and the person can still change either one.
+    /// </summary>
+    public static (DateOnly Start, DateOnly End) MonthDefaults(DateOnly today) =>
+        (new DateOnly(today.Year, today.Month, 1), today);
+
+    /// <summary>
+    /// What the date boxes should hold for a chosen period: the three owner's defaults above, or -
+    /// for a custom range - whatever the person typed, checked. Returns the words to show instead of
+    /// a period when the dates are not usable, so the three failures are never one message.
+    /// </summary>
+    public static ServiceResult<ExternalDocumentPeriod> FromBoxes(ExternalPeriodChoice choice, DateOnly today,
+        DateOnly? start, DateOnly? end)
+    {
+        if (start is null || end is null)
+        {
+            return ServiceResult<ExternalDocumentPeriod>.Fail(ExternalPeriodWords.ChooseBothDates);
+        }
+
+        if (start.Value > end.Value)
+        {
+            return ServiceResult<ExternalDocumentPeriod>.Fail(ExternalPeriodWords.LastBeforeFirst);
+        }
+
+        if (end.Value > today)
+        {
+            return ServiceResult<ExternalDocumentPeriod>.Fail(ExternalPeriodWords.AfterToday);
+        }
+
+        return Choose(choice, start.Value, end.Value, today);
+    }
 
     public static ServiceResult<ExternalDocumentPeriod> Choose(ExternalPeriodChoice choice, DateOnly start, DateOnly end, DateOnly today)
     {

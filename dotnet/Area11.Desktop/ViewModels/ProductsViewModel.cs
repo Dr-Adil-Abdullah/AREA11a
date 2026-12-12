@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using Area11.Core.Models;
@@ -28,6 +28,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
 
     private Product? _selectedProduct;
+
+    private bool _showAsBoxes;
     private int? _editingId;
     private bool _editorAccessLost;
     private bool _lastProductLoadSucceeded;
@@ -50,6 +52,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private int? _companyFilter;
     private int? _supplierFilter;
     private bool _lowStockOnly;
+    // Point G: expiry tracking is now on the form - it was readable and writable in the database
+    // and the patch, but no screen ever set it, so the owner could not turn it off.
+    private bool _trackExpiry = true;
     private string _boxStripsText = "0";
     private string _stripTabletsText = "0";
     private string _costText = "0";
@@ -79,6 +84,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private bool _fillingLink;
     private string _statusMessage = "Select a product to edit, or start a new one.";
     private bool _isStatusError;
+    private Action? _backToAlerts;
 
     public ProductsViewModel(AppServices services, User user)
     {
@@ -100,14 +106,23 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         ManageCatalogCommand = new RelayCommand(ManageCatalog);
         ManageUnitsCommand = new RelayCommand(ManageUnits);
         ClearFilterCommand = new RelayCommand(ClearFilter);
+        BackToAlertsCommand = new RelayCommand(BackToAlerts);
         OpenCategoryFilterCommand = new RelayCommand<int>(id => ApplyFilter(categoryId: id));
         OpenCompanyFilterCommand = new RelayCommand<int>(id => ApplyFilter(companyId: id));
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
         PhotosCommand = new RelayCommand(OpenPhotos);
         BarcodesCommand = new RelayCommand(OpenBarcodes);
         HistoryCommand = new RelayCommand(OpenHistory);
+        OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
+        BoxViewCommand = new RelayCommand(() => ShowAsBoxes = true);
+        ListViewCommand = new RelayCommand(() => ShowAsBoxes = false);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Product, saveWithParent: true);
+
+        // The saved view (Settings > Stock): the table unless the owner chose boxes. Read BEFORE the
+        // first Load, so the page never draws the table and then jumps.
+        _showAsBoxes = string.Equals(_services.Settings.GetString("stock.view"), "boxes",
+            StringComparison.OrdinalIgnoreCase);
 
         LoadLookups();
         Load();
@@ -171,6 +186,14 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>Portion 13: every purchase and sale of the medicine on the form.</summary>
     public RelayCommand HistoryCommand { get; }
 
+    /// <summary>"Show me everything about this medicine" - the box's double-click target.</summary>
+    public RelayCommand<int> OpenProductDetailCommand { get; }
+
+    /// <summary>The two halves of the table/box switch.</summary>
+    public RelayCommand BoxViewCommand { get; }
+
+    public RelayCommand ListViewCommand { get; }
+
     /// <summary>The owner's own questions for a medicine (F-42) - drawn only if he made any.</summary>
     public CustomFieldsEditorViewModel Editor { get; }
 
@@ -193,6 +216,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand ClearFilterCommand { get; }
 
+    /// <summary>Point 2: the top bar's button that returns to the alert board.</summary>
+    public RelayCommand BackToAlertsCommand { get; }
+
     public RelayCommand<int> OpenCategoryFilterCommand { get; }
 
     public RelayCommand<int> OpenCompanyFilterCommand { get; }
@@ -208,6 +234,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _searchText, value))
             {
+                EndAlertVisit();
                 Load();
             }
         }
@@ -221,6 +248,39 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             SetProperty(ref _selectedProduct, value);
         }
     }
+
+    /// <summary>
+    /// The owner, 2026-11-30: "the stock list is cards; let Settings switch it to boxes, and the box
+    /// should nearly say everything about the medicine". So the SAME rows are shown two ways - the
+    /// table the page has always had, and a wall of boxes - and this is the switch. The owner's
+    /// standing rule is that a setting never hides data: the table keeps every column it had.
+    ///
+    /// The choice is stored in Settings (`stock.view`), so it survives a restart; the default is the
+    /// table, because that is what every existing user already knows.
+    /// </summary>
+    public bool ShowAsBoxes
+    {
+        get => _showAsBoxes;
+        set
+        {
+            if (!SetProperty(ref _showAsBoxes, value))
+            {
+                return;
+            }
+
+            // Written only when the person may change settings; a cashier pressing the toggle gets
+            // the view for this session and no refusal to read.
+            if (_user.CanManage)
+            {
+                _services.Settings.Set("stock.view", value ? "boxes" : "list", _user);
+            }
+
+            OnPropertyChanged(nameof(ShowAsList));
+        }
+    }
+
+    /// <summary>The other half of the choice, for a two-button switch in XAML.</summary>
+    public bool ShowAsList => !_showAsBoxes;
 
     public string Name
     {
@@ -294,6 +354,13 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     {
         get => _room;
         set => SetProperty(ref _room, value);
+    }
+
+    /// <summary>Point G: on by default, like a medicine; off for an item that has no expiry.</summary>
+    public bool TrackExpiry
+    {
+        get => _trackExpiry;
+        set => SetProperty(ref _trackExpiry, value);
     }
 
     /// <summary>Optional descriptive pack/variant text; never a stock quantity or conversion.</summary>
@@ -754,6 +821,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     private EditVersion? _editVersion;
 
+    /// <summary>Portion 3: durable identity of the create attempt this fresh editor represents.</summary>
+    private string _operationId = Guid.NewGuid().ToString("N");
+
     private void BeginEditProduct()
     {
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
@@ -811,6 +881,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _editorAccessLost = !loadFields;
         OnPropertyChanged(nameof(CanSaveEditor));
         _editingId = null;
+        _operationId = Guid.NewGuid().ToString("N");
         _editVersion = null;
         _selectedProduct = null;
         OnPropertyChanged(nameof(SelectedProduct));
@@ -823,6 +894,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Barcode = string.Empty;
         RackNo = string.Empty;
         Room = string.Empty;
+        TrackExpiry = true;
         PackSizeLabel = string.Empty;
         BaseUnit = BaseUnits.Contains("tablet") ? "tablet" : BaseUnits.FirstOrDefault() ?? "tablet";
         StrengthText = string.Empty;
@@ -875,6 +947,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Barcode = product.Barcode ?? string.Empty;
         RackNo = product.RackNo ?? string.Empty;
         Room = product.Room ?? string.Empty;
+        TrackExpiry = product.TrackExpiry;
         PackSizeLabel = product.PackSizeLabel ?? string.Empty;
         BaseUnit = product.BaseUnit;
         StrengthText = product.StrengthValue > 0 ? Qty.Edit(product.StrengthValue) : string.Empty;
@@ -987,7 +1060,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                 RetailPaisa = Money.ToPaisa(retail),
                 VipPaisa = Money.ToPaisa(vip),
                 DoctorPaisa = Money.ToPaisa(doctor),
-                ReorderLevel = reorder
+                ReorderLevel = reorder,
+                TrackExpiry = TrackExpiry
             };
 
             if (!Editor.LoadedSuccessfully)
@@ -1018,7 +1092,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             if (isNew)
             {
                 writeStarted = true;
-                var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave());
+                // Portion 3: this editor holds one durable identity for the create in progress.
+                var created = _services.Products.Create(_user, patch, answers, Editor.StagedPhotoForSave(), _operationId);
                 saveWarnings = created.Warnings;
                 if (!created.Ok || created.Value <= 0)
                 {
@@ -1119,7 +1194,6 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         SetStatus(error + " Unsaved editor values were discarded; close, refresh and reopen before another action.", true);
     }
 
-    /// <summary>One predictable doorway for category, company, dashboard and strength links.</summary>
     public void ApplyFilter(
         int? categoryId = null,
         int? companyId = null,
@@ -1133,6 +1207,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _lowStockOnly = lowStockOnly;
         _strengthFilter = (strength ?? string.Empty).Trim();
         _searchText = string.Empty;
+        EndAlertVisit();
         OnPropertyChanged(nameof(CategoryFilterId));
         OnPropertyChanged(nameof(SelectedSupplierFilter));
         OnPropertyChanged(nameof(SearchText));
@@ -1141,7 +1216,91 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         Load();
     }
 
+    /// <summary>
+    /// Any other way into this page - the menu, a category link, a search - is not an alert visit,
+    /// so the "Back to alert" bar goes away and a later alert visit can hang its own way back.
+    /// </summary>
+    private void EndAlertVisit()
+    {
+        if (_backToAlerts is null)
+        {
+            return;
+        }
+
+        _backToAlerts = null;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+    }
+
     private void ClearFilter() => ApplyFilter();
+
+    /// <summary>
+    /// Point 2, first correction: opens the medicines an alert stands for - five shelves running
+    /// out, several batches nearing expiry - **all of them**, in the alert's own order (worst
+    /// first), with the worst one selected and scrolled to. The earlier door opened one medicine
+    /// and left the rest of the group invisible; the owner rejected that.
+    ///
+    /// The filters are cleared first, so an old search or category can never hide the group. A
+    /// medicine that is no longer in the active list is left out and counted in the sentence -
+    /// never silently claimed as shown. Nothing here writes to a product or a stock number.
+    /// </summary>
+    public void FocusProductGroup(IReadOnlyList<int> productIds, Action backToAlerts)
+    {
+        // ApplyFilter is also an ordinary door (it clears the alert visit), so the visit is marked
+        // after the list has been rebuilt, not before it.
+        ApplyFilter();
+
+        _backToAlerts = backToAlerts;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+
+        var wanted = productIds.Where(id => id > 0).Distinct().ToList();
+        var found = wanted.Select(id => Items.FirstOrDefault(product => product.Id == id))
+                          .Where(product => product is not null)
+                          .Select(product => product!)
+                          .ToList();
+
+        if (found.Count == 0)
+        {
+            SetStatus("The medicines named by the alert are not in the active list now - they may have been changed or put away. Use Clear filter to widen the list.", true);
+            return;
+        }
+
+        // The whole group moves to the top, in the alert's own order (worst first), so the owner
+        // sees all of them at once - the earlier door showed one row and left the rest out of sight.
+        // Nothing is removed: the rest of the list stays below and Clear filter restores its order.
+        var rank = 0;
+        foreach (var product in found)
+        {
+            var index = Items.IndexOf(product);
+            if (index > rank)
+            {
+                Items.Move(index, rank);
+            }
+
+            rank++;
+        }
+
+        SelectedProduct = found[0];
+
+        var missing = wanted.Count - found.Count;
+        SetStatus(
+            found.Count == 1
+                ? "Showing the medicine named by the alert. \"Back to alert\" at the top returns to the board."
+                : "Showing the " + found.Count + " medicines named by this alert, worst first - they are at the top, and the worst one is selected."
+                  + (missing > 0 ? " " + missing + " of them are no longer in the active list." : string.Empty)
+                  + " \"Back to alert\" at the top returns to the board.",
+            false);
+    }
+
+    /// <summary>True while this page was opened from the alert board (Point 2).</summary>
+    public bool ShowBackToAlerts => _backToAlerts is not null;
+
+    private void BackToAlerts()
+    {
+        var back = _backToAlerts;
+        _backToAlerts = null;
+        OnPropertyChanged(nameof(ShowBackToAlerts));
+        back?.Invoke();
+    }
 
     private void ManageUnits()
     {
@@ -1204,6 +1363,24 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         }
 
         BarcodeWindowDoor.Show(_services, _user, id, Name);
+    }
+
+    /// <summary>
+    /// "Tell me everything about this medicine" - the stock box's double-click / right-click action
+    /// (owner, 2026-11-30). It reads by id, so it works whether or not the row is the selected one,
+    /// and it never opens the EDITOR: looking is not changing.
+    /// </summary>
+    private void OpenProductDetail(int productId)
+    {
+        var id = productId > 0 ? productId : SelectedProduct?.Id ?? 0;
+
+        if (id <= 0)
+        {
+            SetStatus("Pick a medicine first.", true);
+            return;
+        }
+
+        ProductDetailDoor.Show(_services, _user, id);
     }
 
     /// <summary>The history of the medicine on the form. A new, unsaved medicine has no story yet.</summary>

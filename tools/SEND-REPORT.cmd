@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================================
-rem  Area11 - ONE file that says everything (double-click this file)
+rem  Jasmine POS - ONE file that says everything (double-click this file)
 rem
 rem  What it does: writes a plain text file into this folder with the build, the
 rem  .NET version, the branch, the shop folder, the newest crash report, the end
@@ -11,7 +11,7 @@ rem  What it does NOT do: nothing is built, nothing is deleted, and the shop
 rem  database is never opened - only its name, size and date are read.
 rem ============================================================================
 setlocal
-title Area11 - report
+title Jasmine POS - report
 
 rem  Start from the folder that holds Area11.sln, whatever folder this file was
 rem  copied to. tools\SEND-REPORT.cmd sits one level down from the root.
@@ -20,11 +20,11 @@ cd /d "%~dp0.."
 rem  The build this report is about. The line below is the ONLY place this script
 rem  names a version, and tools\check_repo.py fails if it disagrees with
 rem  BuildInfo.cs - the same keeper the other two double-click scripts have.
-set "BUILD=v0.166.0 (Begonia)"
+set "BUILD=v0.8 (Jasmine)"
 
 echo.
 echo  ==========================================================
-echo    AREA11 - one file that says everything
+echo    JASMINE POS - one file that says everything
 echo  ==========================================================
 echo.
 echo    Build on this PC : %BUILD%

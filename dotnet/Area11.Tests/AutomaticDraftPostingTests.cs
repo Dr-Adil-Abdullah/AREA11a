@@ -124,6 +124,7 @@ public sealed class AutomaticDraftPostingTests
     public void OrdinarySaveSequenceIsSharedRecoverableAndPostsTheSameDraftOnlyOnce(bool purchase, string method)
     {
         using var f = new AutoPostingFixture(); f.Sale.PaymentMethod = method; f.Purchase.PaidMethod = method;
+        if (purchase && method == "online") { f.Purchase.WalletTag = OnlineLedgerService.Bank; TestData.FundWallet(f.T, f.Purchase.PaidPaisa); }
         var money = f.Money(); var saved = f.Save(purchase); Assert.True(saved.Ok, saved.Error); var id = saved.Value!.Id;
         Assert.Equal(money, f.Money());
         var manager = TestData.AddUser(f.T, "manager");

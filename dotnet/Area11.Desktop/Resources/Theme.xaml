@@ -6,27 +6,39 @@
     <sys:Double x:Key="ProductThumbnailSize">54</sys:Double>
     <BitmapImage x:Key="Area11WindowIcon" UriSource="/Area11;component/Resources/area11.ico" />
 
-    <!-- ============ Palette (the release colour is fixed by BuildInfo) ============ -->
+    <!-- ============ Palette (release colour fixed by BuildInfo; owner can re-tint at runtime) ============ -->
     <!-- Brand colour = THE COLOUR OF THIS VERSION (see Area11.Core/Utils/BuildInfo.cs and
-         docs/VERSIONS.md). The owner tests every build on his own PC and finds the new one by its
-         colour, so a code change is always shipped with a new colour. White text sits on these
-         brushes - keep the shade at 4.5:1 or better against white. -->
-    <SolidColorBrush x:Key="BrandBrush" Color="#76596B" />
-    <SolidColorBrush x:Key="BrandDarkBrush" Color="#503D49" />
-    <SolidColorBrush x:Key="BrandSoftBrush" Color="#F7F0F4" />
+         docs/VERSIONS.md). This release ships Jasmine Light; since v0.172.0 the owner may re-tint
+         the app in Settings → Appearance (four palettes × Light/Dark, owner-only, saved as
+         appearance.theme; see AppTheme.cs). The brushes are mutated in place, so every open window
+         follows instantly. White text sits on these brushes - keep every shade at 4.5:1 or better
+         (tests pin this). -->
+    <SolidColorBrush x:Key="BrandBrush" Color="#6F2C75" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="#4A1D4D" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#4A1D4D" />
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#F5EAF6" />
     <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SidebarBrush" Color="#0F172A" />
     <SolidColorBrush x:Key="SidebarItemBrush" Color="#1E293B" />
     <SolidColorBrush x:Key="TextBrush" Color="#111827" />
-    <SolidColorBrush x:Key="MutedBrush" Color="#6B7280" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#5F6873" />
     <SolidColorBrush x:Key="LineBrush" Color="#E5E7EB" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#B91C1C" />
     <SolidColorBrush x:Key="DangerSoftBrush" Color="#FEF2F2" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#047857" />
     <SolidColorBrush x:Key="SuccessSoftBrush" Color="#ECFDF5" />
     <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
     <SolidColorBrush x:Key="WarningSoftBrush" Color="#FFFBEB" />
+    <!-- Theme plumbing for controls that used to hard-code their colours. -->
+    <SolidColorBrush x:Key="GridHeaderBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="GridHeaderTextBrush" Color="#111827" />
+    <SolidColorBrush x:Key="GridHoverBrush" Color="#EDF0F4" />
+    <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="GhostHoverBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="ScrimBrush" Color="#B3FFFFFF" />
+    <SolidColorBrush x:Key="SelectedRowBrush" Color="#F5EAF6" />
+    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#4A1D4D" />
 
     <!-- ============ Application section labels (E-12/S-05) ============ -->
     <!-- LabelResources replaces these strings from the validated settings catalog. DynamicResource
@@ -50,6 +62,7 @@
     <sys:String x:Key="AppLabel.partners">Customers &amp; suppliers</sys:String>
     <sys:String x:Key="AppLabel.doctors">Doctors &amp; reps</sys:String>
     <sys:String x:Key="AppLabel.shift">Shift (galla)</sys:String>
+    <sys:String x:Key="AppLabel.safeCash">Safe &amp; cash control</sys:String>
     <sys:String x:Key="AppLabel.expenses">Expenses</sys:String>
     <sys:String x:Key="AppLabel.reports">Reports</sys:String>
     <sys:String x:Key="AppLabel.tax">Tax report</sys:String>
@@ -133,6 +146,13 @@
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Background" Value="{StaticResource BrandDarkBrush}" />
             </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+                <Setter Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                </Setter>
+                <Setter Property="Opacity" Value="0.85" />
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.45" />
             </Trigger>
@@ -161,12 +181,19 @@
         </Setter>
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="#F8FAFC" />
+                <Setter Property="Background" Value="{StaticResource GhostHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+                <Setter Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                </Setter>
+                <Setter Property="Opacity" Value="0.82" />
             </Trigger>
         </Style.Triggers>
     </Style>
 
-    <!-- Quiet buttons on the dark shell: the fixed Area11 wordmark, current user and alert bell. -->
+    <!-- Quiet buttons on the dark shell: the release wordmark, current user and alert bells. -->
     <Style x:Key="SidebarBrandButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -187,6 +214,13 @@
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Background" Value="{StaticResource SidebarItemBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+                <Setter Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                </Setter>
+                <Setter Property="Opacity" Value="0.82" />
             </Trigger>
         </Style.Triggers>
     </Style>
@@ -223,6 +257,13 @@
                 <Setter Property="Background" Value="{StaticResource SidebarItemBrush}" />
                 <Setter Property="Foreground" Value="White" />
             </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+                <Setter Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                </Setter>
+                <Setter Property="Opacity" Value="0.82" />
+            </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter Property="BorderBrush" Value="#93C5FD" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -241,7 +282,7 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Background" Value="White" />
+        <Setter Property="Background" Value="{StaticResource FieldBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     </Style>
 
@@ -252,6 +293,8 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Background" Value="{StaticResource FieldBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     </Style>
 
     <Style TargetType="ComboBox">
@@ -259,6 +302,8 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Padding" Value="6,4" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="{StaticResource FieldBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     </Style>
 
     <Style TargetType="CheckBox">
@@ -268,8 +313,122 @@
     </Style>
 
     <!-- ============ Grid ============ -->
+    <Style TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{StaticResource GridHeaderBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource GridHeaderTextBrush}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+
+    <Style TargetType="DataGridRow">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource GridHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{StaticResource SelectedRowBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource SelectedRowTextBrush}" />
+                <Setter Property="BorderThickness" Value="4,0,0,0" />
+                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="DataGridCell">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource SelectedRowTextBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Chip" Background="{TemplateBinding Background}" CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource GridHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource SelectedRowBrush}" />
+                            <Setter TargetName="Chip" Property="BorderThickness" Value="4,0,0,0" />
+                            <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource SelectedRowTextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ============ Filter chips (Point 2: the alert board's four boxes) ============ -->
+    <!--
+        A ToggleButton drawn as a small chip. The chosen box is tinted with the brand's soft colour
+        and carries the same thick left edge the selected rows use, so "this one is chosen" reads
+        the same way everywhere. Hover is a light grey; nothing here is a button that acts on a bill.
+    -->
+    <Style x:Key="FilterChip" TargetType="RadioButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Chip" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource GhostHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                            <Setter TargetName="Chip" Property="BorderThickness" Value="3,1,1,1" />
+                            <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="DataGrid">
-        <Setter Property="Background" Value="White" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="RowHeight" Value="30" />
@@ -310,11 +469,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chip" Property="Background" Value="#F1F5F9" />
+                            <Setter TargetName="Chip" Property="Background" Value="{StaticResource GhostHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Chip" Property="Background" Value="{StaticResource BrandSoftBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -357,6 +516,8 @@
     -->
     <conv:EmptyHintConverter x:Key="EmptyHintText" />
     <conv:EmptyHintVisibilityConverter x:Key="EmptyHintVis" />
+    <conv:ThemeSwatchConverter x:Key="ThemeSwatchBrush" />
+    <conv:StockLowConverter x:Key="StockLow" />
 
     <Style x:Key="EmptyCard" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />

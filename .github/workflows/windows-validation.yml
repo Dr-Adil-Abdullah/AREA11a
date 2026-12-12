@@ -4,11 +4,12 @@ name: Windows validation
 # Keep push scope on the Arena working branch, not other owner branches.
 on:
   push:
-    branches: [arena/b4b7bf7b-area11a]
+    branches: [arena/5ed934d6-area11a]
     paths:
       - '.github/workflows/windows-validation.yml'
       - 'Area11.sln'
       - 'dotnet/**'
+      - 'tools/WindowsPrintSmoke/**'
       - 'tools/check_repo.py'
       - 'tools/build_rules_matrix.py'
   workflow_dispatch:
@@ -29,6 +30,23 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
+      - name: Identify commit under test
+        shell: pwsh
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
+            throw "Could not identify the checked-out commit."
+          }
+          Write-Host "Commit under test: $commit"
+          Write-Host "GitHub event SHA: $env:GITHUB_SHA"
+          Write-Host "Branch under test: $env:GITHUB_REF_NAME"
+          if ($commit -ne $env:GITHUB_SHA) {
+            throw "Checked-out commit does not match the workflow event SHA."
+          }
+          @(
+            "Commit under test: $commit"
+            "Branch under test: $env:GITHUB_REF_NAME"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -90,10 +108,18 @@ jobs:
         run: |
           dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
-          $report | Select-Object -Last 16 | ForEach-Object {
-            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            if ($code -ne 0) { Write-Host "::error::$message" }
-            else { Write-Host "::notice::$message" }
+          if ($code -ne 0) {
+            # Keep the complete failure tail in one annotation; GitHub limits the number of annotations
+            # exposed for a step, which can otherwise hide the actual exception behind pass diagnostics.
+            $diagnostics = @($report | Select-Object -Last 24) -join "`n"
+            $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=WPF_smoke_failure::$message"
+          }
+          else {
+            $report | Select-Object -Last 16 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::notice::$message"
+            }
           }
           exit $code
       - name: Retain test results

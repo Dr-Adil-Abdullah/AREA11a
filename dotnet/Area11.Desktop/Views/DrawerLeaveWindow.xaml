@@ -1,0 +1,61 @@
+<Window Icon="{DynamicResource Area11WindowIcon}" x:Class="Area11.Desktop.Views.DrawerLeaveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Leaving with the drawer open" Height="440" Width="470"
+        MinHeight="320" MinWidth="380"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource CanvasBrush}"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" x:Name="WhoText" Text="Your drawer is still open"
+                   Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="1" Margin="0,4,0,0" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                   Text="Count it now and the shop stays in order. If you go without counting, this is written down - who, when, and how much should have been in the drawer - and the owner is told. You can still go: the shop never stops." />
+
+        <!-- The warning: three things and no more (owner's word - the box must be readable in a hurry). -->
+        <Border Grid.Row="2" Margin="0,10,0,0" Padding="12" CornerRadius="8"
+                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="1">
+            <!-- Roman I.I (owner, Dec 2026): this box has a fixed 440 height and the money rows
+                 are added by code, so a thin shelf or a long warning list pushed the leave and
+                 close buttons off a short screen. The rows scroll; the buttons below never do. -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <StackPanel>
+                    <StackPanel x:Name="WarningPanel" />
+                    <TextBlock x:Name="EvidenceText" Margin="0,10,0,0" Style="{StaticResource FieldHint}"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Counting part: hidden when the drawer is somebody else's (answer 2A). -->
+        <StackPanel Grid.Row="3" x:Name="CountPanel" Margin="0,10,0,0">
+            <TextBlock Text="Cash you counted" Style="{StaticResource FieldLabel}" />
+            <TextBox x:Name="CountBox" KeyDown="OnCountKeyDown"
+                     ToolTip="Write the count. If the drawer is empty write 0 - an empty box is not a count." />
+            <TextBlock Text="Write 0 if there is no cash. An empty box is not a count and will not close the drawer."
+                       Style="{StaticResource FieldHint}" Margin="0,3,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="4" Margin="0,12,0,0">
+            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}"
+                       FontWeight="SemiBold" Visibility="Collapsed" Margin="0,0,0,8" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="LeaveButton" Content="Leave anyway" Style="{StaticResource GhostButton}"
+                        MinWidth="130" Click="OnLeave" />
+                <Button x:Name="CloseButton" Content="Count and close the drawer" Style="{StaticResource PrimaryButton}"
+                        MinWidth="180" Margin="8,0,0,0" Click="OnCloseDrawer" IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

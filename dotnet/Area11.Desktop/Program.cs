@@ -55,7 +55,8 @@ public static class Program
         // a clean run and a run that never started look exactly the same. This file is written
         // BEFORE the first window, so its absence now means "the program never started", and its
         // last line means "this is the last thing it reached".
-        RunTrail.Begin(BuildInfo.Label + " - started by " + SafeUserName());
+        // The Windows account name never travels in this file (it is sent for support).
+        RunTrail.Begin(BuildInfo.Label);
 
         try
         {
@@ -76,19 +77,6 @@ public static class Program
                 "The program closed while Windows was drawing its first window.");
 
             return 1;
-        }
-    }
-
-    /// <summary>The Windows account, for the heartbeat - never allowed to throw.</summary>
-    private static string SafeUserName()
-    {
-        try
-        {
-            return Environment.UserName;
-        }
-        catch (Exception)
-        {
-            return "unknown";
         }
     }
 }

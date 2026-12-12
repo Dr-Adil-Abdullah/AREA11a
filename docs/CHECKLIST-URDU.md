@@ -1,6 +1,6 @@
-# Area11 — مکمل فیچر ٹک لسٹ (پرنٹ کرنے کے لیے)
+# Jasmine POS — مکمل فیچر ٹک لسٹ (پرنٹ کرنے کے لیے)
 
-**ورژن:** v0.166.0 (Begonia `#76596B`) · **تاریخ:** 2026-11-30
+**ورژن:** v0.8 (Jasmine `#6F2C75`) · **تاریخ:** 2026-11-30
 
 > یہ فائل **خودکار** بنتی ہے: `python3 tools/make_checklist.py`۔ ہاتھ سے نہ بدلیں۔
 > اصلی فیصلہ `docs/PROGRESS.md` کے بورڈ میں ہوتا ہے، اور `tools/check_repo.py` اُس سے میل
@@ -94,7 +94,7 @@
 | ☐ | F-23 | Quarantine `Q` with permanent number + disposition by owner or manager | ⏳ جاری |
 | ☐ | F-22 | Provisional (no-bill) return `PR-nnnn` | ⏳ جاری |
 | ☐ | F-25 | Stock write-off / breakage | ⏳ جاری |
-| ☐ | F-26 | Stock-take `ST-nnnn`: frozen book, count sheet | ⏳ جاری |
+| ☐ | F-26 | Stock-take `ST-nnnn` | ⏳ جاری |
 | ☐ | F-27 | Customer khata: list + page, money received | ⏳ جاری |
 | ☐ | F-28 | Supplier ledger + supplier return `SR-nnnn` | ⏳ جاری |
 | ☐ | F-29 | Expiry levels read from settings | ⏳ جاری |
@@ -114,7 +114,7 @@
 - ⏳ **F-23 — Quarantine `Q` with permanent number + disposition by owner or manager**: goods never restock without a decision; history kept forever
 - ⏳ **F-22 — Provisional (no-bill) return `PR-nnnn`**: pending means unchecked; linking allocates real quantities/refund without another stock/payment event, repeated/split lines and cumulative RET caps agree, old links need same-bill repair, and refund differences remain visible (U-33) · v0.35.8; cancellation removes only the same batch, refuses insufficient stock atomically, and never creates a payment (D-93) · v0.35.9
 - ⏳ **F-25 — Stock write-off / breakage**: removing more than the book says is refused atomically with available/requested detail; the legacy switch cannot bypass it and the typed form remains
-- ⏳ **F-26 — Stock-take `ST-nnnn`: frozen book, count sheet**: the count is evidence; a finite non-negative physical count corrects a historical minus (including to zero) with an audited adjustment; uncounted rows are never zeroed (19.2, D-93)
+- ⏳ **F-26 — Stock-take `ST-nnnn`**: the alert uses only stored `ABS(diff_qty_base) > 0.0005`, pins the exact session/line, remains while another qualifying open line exists, and clears on matching recount, Clear, Cancel or Apply; Windows xUnit pending
 - ⏳ **F-27 — Customer khata: list + page, money received**: balance always equals the sum of movements ("books match"), and money received is refused above the udhaar
 - ⏳ **F-28 — Supplier ledger + supplier return `SR-nnnn`**: payable always equals opening + purchases - payments - credit notes ("books match"); repeated return lines cannot oversell a batch or burn an SR number
 - ⏳ **F-29 — Expiry levels read from settings**: change the threshold, the colour changes
@@ -206,7 +206,7 @@
 - ⏳ **F-48 — Cloud sync with Supabase (Spec 25)**: a real push lands in Supabase; preview writes nothing; pull refuses without the tick, keeps today's bills and preserves managed/old-sale/old-purchase/PR dependencies
 - ⏳ **F-49 — Tax report month by month, the `PAY-` money-received slip, and the customer's month...**: the month's tax is read from the bills (never recalculated), a reprint keeps its own day's balance, and a month's statement starts where the last one ended
 - ⏳ **F-50 — Misspelt search (Spec 8.4, D-70)**: typing `panadl` finds Panadol and says so; `zink` finds nothing rather than guessing
-- ⏳ **F-51 — Supplier-return cutoff window**: the board says the last day the supplier accepts the goods
+- ⏳ **F-51 — Supplier-return cutoff window**: same-product batches share one product alert; legacy batch history does not collide and only its exact dismissal row restores; Windows xUnit pending
 - ⏳ **F-53 — Sample shop (D-69, D-74) - built, proved, then removed on the owner's word (D-77)**: **retired 23 Oct 2026** (v0.30.2): the owner asked for the demo to be deleted once the product was ready - the script, the page, the service, the models and 37 tests are gone, and no flag or button can create invented rows any more
 - ⏳ **F-54 — Do the books add up?**: a clean shop has zero faults, a hand-written fault is caught, and a no-bill refund payment is not called an orphan
 - ⏳ **F-55 — The drawer changes hands (Spec 14.4 / 18.2, migration 009)**: nothing on the shop PC to prove - the proof is the tests plus the SQL run on a real SQLite file built from all 23 migrations: exact handover, short-by-50, a bill pinned to the boundary second (300 once, never 600) and a two-handover chain (300 / 500 / 600)

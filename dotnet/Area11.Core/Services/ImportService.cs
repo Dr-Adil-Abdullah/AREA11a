@@ -43,12 +43,17 @@ public sealed class ImportService
 
     public static readonly string[] CustomerColumns =
     {
-        "Name", "Phone", "Category", "Opening udhaar", "Credit limit"
+        "Name", "Phone", "Phone 2", "Address", "Place External ID", "Category", "Opening udhaar", "Credit limit"
     };
 
     public static readonly string[] SupplierColumns =
     {
-        "Name", "Phone", "Agency", "Opening payable"
+        "Name", "Phone", "Agency", "Address", "Place External ID", "Opening payable"
+    };
+
+    public static readonly string[] PlaceColumns =
+    {
+        "External ID", "Name", "Type"
     };
 
     private readonly Database _db;
@@ -75,6 +80,7 @@ public sealed class ImportService
         {
             "Customers" => CustomerColumns,
             "Suppliers" => SupplierColumns,
+            "Places" => PlaceColumns,
             _ => ProductColumns
         };
 
@@ -87,7 +93,7 @@ public sealed class ImportService
     /// </summary>
     public ImportPreview PreviewWorkbook(User? user, string kind, byte[] bytes)
     {
-        RequirePreviewAccess(user, cost: kind is not ("Customers" or "Suppliers"));
+        RequirePreviewAccess(user, cost: kind is not ("Customers" or "Suppliers" or "Places"));
         var workbook = XlsxFile.Read(bytes);
         var sheet = workbook.Sheet(kind);
         if (sheet is null)
@@ -111,6 +117,7 @@ public sealed class ImportService
         {
             "Customers" => PreviewCustomers(user, text),
             "Suppliers" => PreviewSuppliers(user, text),
+            "Places" => PreviewPlaces(user, text),
             _ => PreviewProducts(user, text)
         };
     }
@@ -195,20 +202,27 @@ ORDER BY p.name COLLATE NOCASE;");
             BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost: false);
 
             var rows = _db.Query<ExportCustomerRow>(connection, @"
-SELECT c.id AS id, c.name AS name, IFNULL(c.phone, '') AS phone, c.category AS category,
+SELECT c.id AS id, c.name AS name, IFNULL(c.phone, '') AS phone,
+       IFNULL(c.phone2, '') AS phone2, IFNULL(c.address, '') AS address,
+       IFNULL(pl.external_id, '') AS placeExternalId, c.category AS category,
        IFNULL(c.opening_balance_paisa, 0) AS openingPaisa, c.balance_paisa AS balancePaisa,
        c.credit_limit_paisa AS creditLimitPaisa
 FROM customers c
+LEFT JOIN places pl ON pl.id = c.place_id
 WHERE c.active = 1
 ORDER BY c.name COLLATE NOCASE;");
 
             var csv = CsvWriter.Document(
-                new[] { "Id", "Name", "Phone", "Category", "Opening udhaar", "Udhaar now", "Credit limit" },
+                new[] { "Id", "Name", "Phone", "Phone 2", "Address", "Place External ID", "Category",
+                    "Opening udhaar", "Udhaar now", "Credit limit" },
                 rows.Select(row => new[]
                 {
                     row.Id.ToString(CultureInfo.InvariantCulture),
                     row.Name,
                     row.Phone ?? string.Empty,
+                    row.Phone2 ?? string.Empty,
+                    row.Address ?? string.Empty,
+                    row.PlaceExternalId ?? string.Empty,
                     row.Category,
                     Money.Edit(row.OpeningPaisa),
                     Money.Edit(row.BalancePaisa),
@@ -239,19 +253,23 @@ ORDER BY c.name COLLATE NOCASE;");
 
             var rows = _db.Query<ExportSupplierRow>(connection, @"
 SELECT s.id AS id, s.name AS name, IFNULL(s.phone, '') AS phone, IFNULL(s.agency, '') AS agency,
+       IFNULL(s.address, '') AS address, IFNULL(pl.external_id, '') AS placeExternalId,
        IFNULL(s.opening_balance_paisa, 0) AS openingPaisa, s.balance_paisa AS balancePaisa
 FROM suppliers s
+LEFT JOIN places pl ON pl.id = s.place_id
 WHERE s.active = 1
 ORDER BY s.name COLLATE NOCASE;");
 
             var csv = CsvWriter.Document(
-                new[] { "Id", "Name", "Phone", "Agency", "Opening payable", "Payable now" },
+                new[] { "Id", "Name", "Phone", "Agency", "Address", "Place External ID", "Opening payable", "Payable now" },
                 rows.Select(row => new[]
                 {
                     row.Id.ToString(CultureInfo.InvariantCulture),
                     row.Name,
                     row.Phone ?? string.Empty,
                     row.Agency ?? string.Empty,
+                    row.Address ?? string.Empty,
+                    row.PlaceExternalId ?? string.Empty,
                     Money.Edit(row.OpeningPaisa),
                     Money.Edit(row.BalancePaisa)
                 }));
@@ -262,6 +280,183 @@ ORDER BY s.name COLLATE NOCASE;");
         {
             _log.Error("The supplier list could not be exported.", exception);
             return ServiceResult<string>.Fail("The supplier list could not be exported.");
+        }
+    }
+
+    /// <summary>Portable customer-area and supplier-city Catalog entries (no internal database IDs).</summary>
+    public ServiceResult<string> ExportPlaces(User? user)
+    {
+        if (!CanImport(user, cost: false))
+            return ServiceResult<string>.Fail("You do not have permission to export data.");
+
+        try
+        {
+            using var connection = _db.Open();
+            BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost: false);
+            var rows = _db.Query<ExportPlaceRow>(connection, @"
+SELECT external_id AS externalId, name, type
+FROM places
+WHERE IFNULL(active, 1) = 1
+ORDER BY name COLLATE NOCASE, external_id COLLATE NOCASE;");
+            return ServiceResult<string>.Success(CsvWriter.Document(
+                PlaceColumns,
+                rows.Select(row => new[] { row.ExternalId, row.Name, row.Type })));
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The place Catalog could not be exported.", exception);
+            return ServiceResult<string>.Fail("The place Catalog could not be exported.");
+        }
+    }
+
+    /// <summary>Previews portable customer-area / supplier-city Catalog rows, keyed only by External ID.</summary>
+    public ImportPreview PreviewPlaces(User? user, string csvText)
+    {
+        RequirePreviewAccess(user, cost: false);
+        var preview = new ImportPreview { Kind = "Places" };
+        var table = CsvReader.Parse(csvText ?? string.Empty);
+        if (table.Count == 0) return preview;
+
+        var map = CsvReader.HeaderMap(table[0]);
+        preview.HeaderLine = 1;
+        preview.Headings.AddRange(map.Keys.OrderBy(key => key, StringComparer.Ordinal));
+        if (!map.ContainsKey("externalid") || !map.ContainsKey("name") || !map.ContainsKey("type"))
+        {
+            preview.Rows.Add(Error(1, "headings", "Places need External ID, Name and Type headings. Use the Places template."));
+            return preview;
+        }
+
+        using var connection = _db.Open();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 1; index < table.Count; index++)
+        {
+            var row = table[index];
+            var line = index + 1;
+            if (row.All(string.IsNullOrWhiteSpace)) continue;
+            string Field(string column) => map.TryGetValue(column, out var position)
+                ? CsvReader.At(row, position).Trim()
+                : string.Empty;
+
+            var externalId = Field("externalid");
+            var name = PlaceService.CleanName(Field("name"));
+            var type = Field("type").ToLowerInvariant();
+            if (!ValidPlaceExternalId(externalId))
+            {
+                preview.Rows.Add(Error(line, externalId, "External ID must be 1–100 letters, numbers, dots, underscores, colons or hyphens."));
+                continue;
+            }
+            if (name.Length < 2 || name.Length > 60)
+            {
+                preview.Rows.Add(Error(line, name, "Place name must be 2–60 characters."));
+                continue;
+            }
+            if (!PlaceKind.IsKnown(type))
+            {
+                preview.Rows.Add(Error(line, externalId, "Type must be customer, supplier or any."));
+                continue;
+            }
+            if (!seenIds.Add(externalId))
+            {
+                preview.Rows.Add(Error(line, externalId, "This External ID appears more than once in the file."));
+                continue;
+            }
+            if (!seenNames.Add(name))
+            {
+                preview.Rows.Add(Error(line, name, "This place name appears more than once in the file. Names are not used to resolve links."));
+                continue;
+            }
+
+            var existing = _db.QuerySingle<Place>(connection, @"
+SELECT id, name, type, external_id AS externalId, IFNULL(active, 1) AS active
+FROM places WHERE external_id = @externalId COLLATE NOCASE LIMIT 1;", new { externalId });
+            if (existing is not null)
+            {
+                if (!existing.Active)
+                    preview.Rows.Add(Error(line, externalId, "This External ID is already in the Catalog but its place is put away. Restore it in Catalog first."));
+                else if (!string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase)
+                         || !string.Equals(existing.Type, type, StringComparison.OrdinalIgnoreCase))
+                    preview.Rows.Add(Error(line, externalId, "This External ID already belongs to a different Catalog place. External IDs cannot be reassigned."));
+                else
+                    preview.Rows.Add(Skipped(line, name, "same External ID, name and type already in Catalog"));
+                continue;
+            }
+
+            var nameOwner = _db.QuerySingle<Place>(connection, @"
+SELECT id, name, type, external_id AS externalId, IFNULL(active, 1) AS active
+FROM places WHERE name = @name COLLATE NOCASE ORDER BY id LIMIT 1;", new { name });
+            if (nameOwner is not null)
+            {
+                preview.Rows.Add(Error(line, name, "A Catalog place with this name already has another External ID. Names are never used as a match."));
+                continue;
+            }
+
+            preview.Places.Add(new PlaceImport { ExternalId = externalId, Name = name, Type = type });
+            preview.Rows.Add(new ImportRow
+            {
+                Line = line,
+                Key = name,
+                State = ImportState.Ready,
+                Detail = type + " place · External ID " + externalId
+            });
+        }
+
+        return preview;
+    }
+
+    private static bool ValidPlaceExternalId(string value) =>
+        value.Length is > 0 and <= 100
+        && value.All(character => character is >= 'a' and <= 'z' or >= 'A' and <= 'Z'
+            or >= '0' and <= '9' or '.' or '_' or ':' or '-');
+
+    public ServiceResult<ImportOutcome> ApplyPlaces(User? user, ImportPreview preview)
+    {
+        if (!CanImport(user, cost: false))
+            return ServiceResult<ImportOutcome>.Fail("The owner or an explicitly authorized bulk-data user may import the place Catalog.");
+        if (!string.Equals(preview.Kind, "Places", StringComparison.Ordinal) || !preview.CanApply)
+            return ServiceResult<ImportOutcome>.Fail(preview.ErrorCount > 0
+                ? "The Places file still has lines with a problem. Nothing was imported."
+                : "There are no new places to import.");
+
+        try
+        {
+            var outcome = _db.Tx(connection =>
+            {
+                BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost: false);
+                var result = new ImportOutcome { Kind = "Places", Skipped = preview.SkippedCount };
+                foreach (var item in preview.Places)
+                {
+                    var externalId = (item.ExternalId ?? string.Empty).Trim();
+                    var name = PlaceService.CleanName(item.Name);
+                    var type = (item.Type ?? string.Empty).Trim().ToLowerInvariant();
+                    if (!ValidPlaceExternalId(externalId) || name.Length is < 2 or > 60 || !PlaceKind.IsKnown(type))
+                        throw new ValidationException("A place row is invalid. Preview the file again.");
+                    if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM places WHERE external_id = @externalId COLLATE NOCASE LIMIT 1;",
+                        new { externalId }) is not null)
+                        throw new ValidationException("Place External ID '" + externalId + "' appeared in Catalog after preview. Preview again.");
+                    if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM places WHERE name = @name COLLATE NOCASE LIMIT 1;", new { name }) is not null)
+                        throw new ValidationException("Place name '" + name + "' appeared in Catalog after preview. Names are not used as a match.");
+
+                    _db.Execute(connection, @"
+INSERT INTO places(name, type, external_id, active, created_at)
+VALUES(@name, @type, @externalId, 1, @at);",
+                        new { name, type, externalId, at = Clock.Now() });
+                    var id = (int)_db.NextId(connection);
+                    result.Added++;
+                    _audit.Record(connection, user, "Import", "place_import", "places", id.ToString(CultureInfo.InvariantCulture),
+                        newValue: System.Text.Json.JsonSerializer.Serialize(new { name, type, externalId }, Json.WriterOptions));
+                }
+                return result;
+            });
+            _log.Info($"Places imported: {outcome.Added} added, {outcome.Skipped} skipped.");
+            return ServiceResult<ImportOutcome>.Success(outcome);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The place Catalog import failed.", exception);
+            return ServiceResult<ImportOutcome>.Fail("The place Catalog import stopped and nothing was saved. " + exception.Message);
         }
     }
 
@@ -660,6 +855,33 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
             }
 
             var phone = Field("phone");
+            var phone2 = Field("phone2");
+            var address = Field("address");
+            if (phone2.Length > 60)
+            {
+                preview.Rows.Add(Error(line, name, "Second phone must be 60 characters or fewer."));
+                continue;
+            }
+            if (address.Length > 2000)
+            {
+                preview.Rows.Add(Error(line, name, "Customer address must be 2000 characters or fewer."));
+                continue;
+            }
+
+            var placeExternalId = Field("placeexternalid");
+            if (string.IsNullOrWhiteSpace(placeExternalId))
+                placeExternalId = Field("customerareaplaceexternalid");
+            placeExternalId = placeExternalId.Trim();
+            var linkedPlace = string.IsNullOrWhiteSpace(placeExternalId)
+                ? null
+                : FindImportPlace(policyConnection, placeExternalId, PlaceKind.Customer);
+            if (!string.IsNullOrWhiteSpace(placeExternalId) && linkedPlace is null)
+            {
+                preview.Rows.Add(Error(line, name, "Customer area Place External ID '" + placeExternalId
+                    + "' does not resolve to an active customer-area Catalog place. Place names are not accepted here."));
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(phone) && phoneRequired)
             {
                 preview.Rows.Add(Error(line, name, "Customer phone is required by the owner's field settings."));
@@ -701,6 +923,11 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
             {
                 Name = name,
                 Phone = Empty(phone),
+                Phone2 = Empty(phone2),
+                Address = Empty(address),
+                PlaceExternalId = Empty(placeExternalId),
+                PlaceId = linkedPlace?.Id,
+                PlaceName = linkedPlace?.Name,
                 Category = category,
                 OpeningPaisa = Money.ToPaisa(opening),
                 CreditLimitPaisa = Money.ToPaisa(limit)
@@ -720,6 +947,9 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
                 Key = name,
                 State = ImportState.Ready,
                 Detail = (phone.Length == 0 ? "no phone" : phone)
+                         + (phone2.Length > 0 ? ", second phone " + phone2 : string.Empty)
+                         + (address.Length > 0 ? ", separate address included" : string.Empty)
+                         + (linkedPlace is not null ? ", area " + linkedPlace.Name : string.Empty)
                          + (item.OpeningPaisa > 0 ? ", owes " + Money.Format(item.OpeningPaisa) : string.Empty)
             });
         }
@@ -752,6 +982,8 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
             var outcome = _db.Tx(connection =>
             {
                 BulkDataAccess.Require(_db, connection, _permissions, _settings, user, cost: false);
+                if (preview.Customers.Any(item => item.CreditLimitPaisa != 0))
+                    SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.CustomersCreditLimit);
                 var result = new ImportOutcome { Kind = "Customers", Skipped = preview.SkippedCount };
                 var requiredCustom = RequiredCustomField(connection, "customer");
                 if (requiredCustom is not null && preview.Customers.Count > 0)
@@ -766,18 +998,25 @@ VALUES(@productId, @batchId, 'import', @qty, 'import', 'Opening stock (import)',
 
                 foreach (var item in preview.Customers)
                 {
+                    if (item.Phone2 is { Length: > 60 } || item.Address is { Length: > 2000 })
+                        throw new ValidationException("Customer contact fields exceed their allowed length. Preview again.");
+                    var placeId = VerifyImportedPlace(connection, item.PlaceExternalId, item.PlaceId,
+                        PlaceKind.Customer, "Customer area");
                     _db.Execute(connection, @"
-INSERT INTO customers(name, phone, category, credit_limit_paisa, opening_balance_paisa,
-                     balance_paisa, loyalty_points, stars, active, created_at)
-VALUES(@name, @phone, @category, @limit, @opening, @opening, 0, 1, 1, @at);",
+INSERT INTO customers(name, phone, phone2, address, category, credit_limit_paisa, opening_balance_paisa,
+                     balance_paisa, loyalty_points, stars, active, created_at, place_id)
+VALUES(@name, @phone, @phone2, @address, @category, @limit, @opening, @opening, 0, 1, 1, @at, @place);",
                         new
                         {
                             name = item.Name,
                             phone = item.Phone,
+                            phone2 = item.Phone2,
+                            address = item.Address,
                             category = item.Category,
                             limit = item.CreditLimitPaisa,
                             opening = item.OpeningPaisa,
-                            at = Clock.Now()
+                            at = Clock.Now(),
+                            place = placeId
                         });
 
                     var id = (int)_db.NextId(connection);
@@ -806,6 +1045,33 @@ VALUES(@name, @phone, @category, @limit, @opening, @opening, 0, 1, 1, @at);",
         _db.QuerySingle<string>(connection, @"
 SELECT label FROM custom_fields WHERE entity = @entity AND active = 1 AND required = 1
 ORDER BY sort, id LIMIT 1;", new { entity });
+
+    /// <summary>Catalog links are exact External IDs; place names are never used as a fallback.</summary>
+    private Place? FindImportPlace(SqliteConnection connection, string externalId, string kind) =>
+        _db.QuerySingle<Place>(connection, @"
+SELECT id, name, type, external_id AS externalId, IFNULL(active, 1) AS active
+FROM places
+WHERE external_id = @externalId COLLATE NOCASE
+  AND IFNULL(active, 1) = 1
+  AND (type = @kind OR type = 'any')
+LIMIT 1;", new { externalId, kind });
+
+    private int? VerifyImportedPlace(
+        SqliteConnection connection, string? externalId, int? expectedPlaceId, string kind, string label)
+    {
+        if (string.IsNullOrWhiteSpace(externalId))
+        {
+            if (expectedPlaceId is not null)
+                throw new ValidationException(label + " preview is inconsistent. Preview the file again.");
+            return null;
+        }
+
+        var place = FindImportPlace(connection, externalId.Trim(), kind);
+        if (place is null || expectedPlaceId != place.Id)
+            throw new ValidationException(label + " Place External ID '" + externalId
+                + "' no longer resolves to the same active Catalog place. Preview again.");
+        return place.Id;
+    }
 
     // =========================== Supplier import ===========================
 
@@ -856,6 +1122,33 @@ ORDER BY sort, id LIMIT 1;", new { entity });
                 continue;
             }
 
+            var supplierPhone = Field("phone");
+            var supplierAddress = Field("address");
+            if (supplierPhone.Length > 60)
+            {
+                preview.Rows.Add(Error(line, name, "Supplier phone must be 60 characters or fewer."));
+                continue;
+            }
+            if (supplierAddress.Length > 2000)
+            {
+                preview.Rows.Add(Error(line, name, "Supplier address must be 2000 characters or fewer."));
+                continue;
+            }
+
+            var placeExternalId = Field("placeexternalid");
+            if (string.IsNullOrWhiteSpace(placeExternalId))
+                placeExternalId = Field("suppliercityplaceexternalid");
+            placeExternalId = placeExternalId.Trim();
+            var linkedPlace = string.IsNullOrWhiteSpace(placeExternalId)
+                ? null
+                : FindImportPlace(policyConnection, placeExternalId, PlaceKind.Supplier);
+            if (!string.IsNullOrWhiteSpace(placeExternalId) && linkedPlace is null)
+            {
+                preview.Rows.Add(Error(line, name, "Supplier city Place External ID '" + placeExternalId
+                    + "' does not resolve to an active supplier-city Catalog place. Place names are not accepted here."));
+                continue;
+            }
+
             if (names.Contains(name))
             {
                 preview.Rows.Add(Skipped(line, name, "already in the shop"));
@@ -875,7 +1168,7 @@ ORDER BY sort, id LIMIT 1;", new { entity });
                 continue;
             }
 
-            if (phoneRequired && string.IsNullOrWhiteSpace(Field("phone")))
+            if (phoneRequired && string.IsNullOrWhiteSpace(supplierPhone))
             {
                 preview.Rows.Add(Error(line, name, "Supplier phone is required by the owner's field settings."));
                 continue;
@@ -892,8 +1185,12 @@ ORDER BY sort, id LIMIT 1;", new { entity });
             var item = new SupplierImport
             {
                 Name = name,
-                Phone = Empty(Field("phone")),
+                Phone = Empty(supplierPhone),
                 Agency = Empty(Field("agency")),
+                Address = Empty(supplierAddress),
+                PlaceExternalId = Empty(placeExternalId),
+                PlaceId = linkedPlace?.Id,
+                PlaceName = linkedPlace?.Name,
                 OpeningPaisa = Money.ToPaisa(opening)
             };
 
@@ -905,7 +1202,9 @@ ORDER BY sort, id LIMIT 1;", new { entity });
                 Line = line,
                 Key = name,
                 State = ImportState.Ready,
-                Detail = item.OpeningPaisa > 0 ? "we owe " + Money.Format(item.OpeningPaisa) : "no opening payable"
+                Detail = (item.Address is not null ? "separate address included" : "no separate address")
+                         + (linkedPlace is not null ? ", city " + linkedPlace.Name : string.Empty)
+                         + (item.OpeningPaisa > 0 ? ", we owe " + Money.Format(item.OpeningPaisa) : ", no opening payable")
             });
         }
 
@@ -944,19 +1243,25 @@ ORDER BY sort, id LIMIT 1;", new { entity });
 
                 foreach (var item in preview.Suppliers)
                 {
+                    if (item.Phone is { Length: > 60 } || item.Address is { Length: > 2000 })
+                        throw new ValidationException("Supplier contact fields exceed their allowed length. Preview again.");
                     var agencyError = NativeFieldPolicyService.RequiredTextError(_db, connection,
                         "supplier.agency", "Supplier agency", item.Agency);
                     if (agencyError is not null) throw new ValidationException(agencyError + " Preview again.");
+                    var placeId = VerifyImportedPlace(connection, item.PlaceExternalId, item.PlaceId,
+                        PlaceKind.Supplier, "Supplier city");
                     _db.Execute(connection, @"
-INSERT INTO suppliers(name, phone, agency, opening_balance_paisa, balance_paisa, active, created_at)
-VALUES(@name, @phone, @agency, @opening, @opening, 1, @at);",
+INSERT INTO suppliers(name, phone, agency, address, opening_balance_paisa, balance_paisa, active, created_at, place_id)
+VALUES(@name, @phone, @agency, @address, @opening, @opening, 1, @at, @place);",
                         new
                         {
                             name = item.Name,
                             phone = item.Phone,
                             agency = item.Agency,
+                            address = item.Address,
                             opening = item.OpeningPaisa,
-                            at = Clock.Now()
+                            at = Clock.Now(),
+                            place = placeId
                         });
 
                     var id = (int)_db.NextId(connection);
@@ -1346,6 +1651,12 @@ WHERE id = @id;",
 
         public string? Phone { get; set; }
 
+        public string? Phone2 { get; set; }
+
+        public string? Address { get; set; }
+
+        public string? PlaceExternalId { get; set; }
+
         public string Category { get; set; } = "normal";
 
         public long OpeningPaisa { get; set; }
@@ -1365,9 +1676,20 @@ WHERE id = @id;",
 
         public string? Agency { get; set; }
 
+        public string? Address { get; set; }
+
+        public string? PlaceExternalId { get; set; }
+
         public long OpeningPaisa { get; set; }
 
         public long BalancePaisa { get; set; }
+    }
+
+    private sealed class ExportPlaceRow
+    {
+        public string ExternalId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Type { get; set; } = PlaceKind.Any;
     }
 
     private sealed class PriceRow

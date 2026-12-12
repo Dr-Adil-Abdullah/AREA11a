@@ -53,7 +53,7 @@ ITEM_PROPERTIES = {
     "BatchNo", "ExpiryDate", "ExpiryLabel", "ValueLabel", "QtyLabel", "SignedQtyLabel",
     "ReasonLabel", "ProductName", "DateLabel", "UserName",
     "BookLabel", "CountedLabel", "DiffLabel", "WhereLabel", "CountedByLabel",
-    "ShortLabel", "ExtraLabel", "ProgressLabel", "StatusLabel", "SessionCaption",
+    "ShortLabel", "ExtraLabel", "ProgressLabel", "StatusLabel", "SessionCaption", "LastBillLabel",
 }
 
 VIEW_MODEL_OF = {
@@ -88,10 +88,13 @@ VIEW_MODEL_OF = {
     "StockMinusView.xaml": "StockMinusViewModel",
     "PhotoGalleryWindow.xaml": "PhotoGalleryViewModel",
     "CustomFieldsView.xaml": "CustomFieldsViewModel",
+    "AccountPaymentView.xaml": "AccountPaymentChoice",
     "CustomFieldsEditorView.xaml": "CustomFieldsEditorViewModel",
     "BarcodeWindow.xaml": "BarcodeListViewModel",
     "CatalogWindow.xaml": "CatalogWindowViewModel",
     "DoctorsView.xaml": "DoctorsViewModel",
+    "CustomerLifetimeProfitView.xaml": "DoctorsViewModel",
+    "PersonCardView.xaml": None,
     "LanView.xaml": "LanViewModel",
     "TaxView.xaml": "TaxViewModel",
     "HardwareView.xaml": "HardwareViewModel",
@@ -1357,13 +1360,25 @@ def check_app_labels() -> None:
     if unknown_headers:
         fail("navigation groups have no application-label definition: " + ", ".join(unknown_headers))
 
-    # Partners is deliberately a three-tab container: it has a menu title but no PageTitle of its
-    # own. Do not add a duplicate heading merely to make this set uniform.
+    # Partners is deliberately a titleless five-section container: its release/group name is in the
+    # shell and section buttons live in two header rows. Do not add a duplicate heading here.
     # Owner removed Counter's duplicate in-page heading in v0.76.0; its selected shell label stays.
     titleless = {"partners", "counter"}
     partners_text = partners_view.read_text(encoding="utf-8-sig")
     if "PageTitle" in partners_text or "<views:CustomersView" not in partners_text:
         fail("PartnersView is no longer the known titleless tab container; update the label route check")
+    people_tabs = ET.parse(partners_view).getroot().findall(
+        './{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabControl/'
+        '{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabItem')
+    people_headers = [tab.attrib.get("Header", "") for tab in people_tabs]
+    expected_people_headers = ["Customers", "Udhaar recovery", "Suppliers",
+                               "Doctors & Prescriptions", "Customer lifetime profit"]
+    if people_headers != expected_people_headers:
+        fail("PartnersView must expose the five requested People sections in the approved order")
+    header_row_key = "{clr-namespace:Area11.Desktop.Views}HeaderSectionTabs.HeaderRow"
+    people_rows = [int(tab.attrib.get(header_row_key, "0")) for tab in people_tabs]
+    if people_rows != [0, 0, 0, 1, 1]:
+        fail("PartnersView must put Customers/Udhaar/Suppliers first and Doctors/Profit on the second header row")
 
     expected_live = set(catalog) - header_keys - titleless
     if headings != expected_live:
@@ -1818,6 +1833,39 @@ def check_bindings() -> None:
 
     for view_name, vm_name in VIEW_MODEL_OF.items():
         view_path = DOTNET / "Area11.Desktop/Views" / view_name
+
+        if vm_name is None:
+            # A reusable look with no VM of its own (PersonCardView, portion 7): check its bindings
+            # against the control's own DependencyProperties.
+            if not view_path.exists():
+                fail(f"view missing for {view_name}")
+                continue
+
+            code_path = DOTNET / "Area11.Desktop/Views" / view_name.replace(".xaml", ".xaml.cs")
+            code_text = code_path.read_text(encoding="utf-8") if code_path.exists() else ""
+            text = view_path.read_text(encoding="utf-8")
+            legal = set(re.findall(r"public\s+static\s+readonly\s+DependencyProperty\s+(\w+)Property", code_text))
+            checked_local = 0
+
+            for _, path in _bindings_in(text):
+                name = path.split(".")[0].strip()
+
+                if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
+                    continue
+
+                if not re.fullmatch(r"[A-Za-z_]\w*", name):
+                    continue
+
+                checked_local += 1
+                checked += 1
+
+                if name not in legal:
+                    problems += 1
+                    fail(f"{view_name}: binding {{Binding {name}}} is not a DependencyProperty of the control")
+
+            row_types += checked_local
+            continue
+
         vm_path = DOTNET / "Area11.Desktop/ViewModels" / f"{vm_name}.cs"
 
         if not view_path.exists() or not vm_path.exists():
@@ -1832,7 +1880,10 @@ def check_bindings() -> None:
         # These bindings deliberately target ShellWindow and its HeaderSectionItem wrappers,
         # not the ShellViewModel. Their exact implementation is guarded by check_phase_one_shell.
         if view_name == "ShellWindow.xaml":
-            legal |= {"HeaderSections", "Tab"}
+            legal |= {"HeaderSectionsTopRow", "HeaderSectionsSecondRow", "Tab"}
+        elif view_name == "DoctorsView.xaml":
+            # One RelativeSource binding intentionally targets DoctorsView.Embedded, not its VM.
+            legal.add("Embedded")
 
         for _, collection in _bindings_in(text):
             if not re.fullmatch(r"[A-Za-z_]\w*", collection):
@@ -2080,6 +2131,20 @@ def check_sql() -> None:
     # asking a true question, so the model of the schema has to carry it too.
     connection.execute("CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, "
                        "applied_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));")
+
+    # AlertLocalStateStore owns a separate profile-local SQLite file, not the shared shop database.
+    # Prepare its local table in this SQL-validation connection so its queries are checked without
+    # adding local read/snooze state to the shop migrations or cloud-sync schema.
+    connection.executescript("""
+        CREATE TABLE alert_local_state (
+            alert_key TEXT NOT NULL PRIMARY KEY,
+            read_at TEXT,
+            snooze_until TEXT,
+            updated_at TEXT NOT NULL,
+            CHECK (length(alert_key) BETWEEN 1 AND 240),
+            CHECK (alert_key = trim(alert_key))
+        ) WITHOUT ROWID;
+    """)
 
     verbatim = re.compile(r'@"((?:[^"]|"")*)"', re.S)
     plain = re.compile(r'(?<![@$])"((?:[^"\\]|\\.)*)"', re.S)
@@ -2620,10 +2685,10 @@ def check_readonly_members() -> None:
 
 
 def check_version_colour() -> None:
-    """The owner identifies a build by its colour, so the three places that describe it must agree.
+    """A release's version, visible wordmark, product metadata, theme, and history must agree.
 
-    Why this is a hard failure: if the theme and the label disagree, the owner sees "purple" in the
-    sidebar while the app is painted pink, and he cannot tell which copy of the folder is running.
+    The owner distinguishes downloaded copies from the UI itself. A matching code constant alone is
+    not enough: the shell must render the wordmark and the compiled product/theme/scripts must match.
     """
     build_info = (DOTNET / "Area11.Core/Utils/BuildInfo.cs").read_text(encoding="utf-8")
     theme = (DOTNET / "Area11.Desktop/Resources/Theme.xaml").read_text(encoding="utf-8")
@@ -2631,15 +2696,26 @@ def check_version_colour() -> None:
 
     version = re.search(r'Version\s*=\s*"([^"]+)"', build_info)
     code_name = re.search(r'CodeName\s*=\s*"([^"]+)"', build_info)
+    window_title = re.search(r'WindowTitle\s*=\s*"([^"]+)"', build_info)
     brand = re.search(r'BrandHex\s*=\s*"([^"]+)"', build_info)
     dark = re.search(r'BrandDarkHex\s*=\s*"([^"]+)"', build_info)
     soft = re.search(r'BrandSoftHex\s*=\s*"([^"]+)"', build_info)
 
-    for match, label in ((version, "Version"), (code_name, "CodeName"), (brand, "BrandHex"),
-                         (dark, "BrandDarkHex"), (soft, "BrandSoftHex")):
+    for match, label in ((version, "Version"), (code_name, "CodeName"), (window_title, "WindowTitle"),
+                         (brand, "BrandHex"), (dark, "BrandDarkHex"), (soft, "BrandSoftHex")):
         if match is None:
             fail(f"BuildInfo.cs is missing {label}")
             return
+
+    wanted_wordmark = "Jasmine POS" if code_name.group(1).lower() == "jasmine" else "Area11 " + code_name.group(1)
+    if window_title.group(1) != wanted_wordmark:
+        fail(f"BuildInfo.WindowTitle is '{window_title.group(1)}' but the visible release wordmark must be '{wanted_wordmark}'")
+
+    props = (DOTNET / "Directory.Build.props").read_text(encoding="utf-8")
+    product = re.search(r'<Product>([^<]+)</Product>', props)
+    if product is None or product.group(1) != window_title.group(1):
+        actual = "missing" if product is None else product.group(1)
+        fail(f"Directory.Build.props Product is '{actual}' but BuildInfo.WindowTitle is '{window_title.group(1)}'")
 
     theme_brand = re.search(r'x:Key="BrandBrush"\s+Color="([^"]+)"', theme)
     theme_dark = re.search(r'x:Key="BrandDarkBrush"\s+Color="([^"]+)"', theme)
@@ -2661,7 +2737,7 @@ def check_version_colour() -> None:
     # last row of the released-versions table
     version_lines = versions.splitlines()
     row_at = [index for index, line in enumerate(version_lines)
-              if re.match(r"^\|\s*\d+\.\d+\.\d+\s*\|", line)]
+              if re.match(r"^\|\s*\d+\.\d+(?:\.\d+)?\s*\|", line)]
     rows = [version_lines[index] for index in row_at]
     if not rows:
         fail("docs/VERSIONS.md has no released-version row")
@@ -2690,7 +2766,7 @@ def check_version_colour() -> None:
     if released_hex.strip("`").lower() != brand.group(1).lower():
         fail(f"docs/VERSIONS.md colour is {released_hex} but BuildInfo.BrandHex is {brand.group(1)}")
 
-    REPORT.append(f"Version: v{version.group(1)} ({code_name.group(1)}, {brand.group(1)}) - theme and VERSIONS.md agree")
+    REPORT.append(f"Version: v{version.group(1)} ({code_name.group(1)}, {brand.group(1)}), visible wordmark '{window_title.group(1)}' - theme, product and VERSIONS.md agree")
 
 
 # ---------------------------------------------------------------------------
@@ -2726,6 +2802,16 @@ def check_tests() -> None:
                  "the owner would read a correct run as a stale pull")
         else:
             REPORT.append(f"Test runner: the printed expectation ({cases}) matches the suite")
+
+        # Printing the number is not enough - the script must still ACT on it. On 2026-11-30 the
+        # owner pasted a clean "Passed: 4507" while this build has 4523 cases: a real, correct run
+        # of an old folder. The script already had the sentence that says so, and that sentence is
+        # now the only thing standing between a stale pull and a false "all green".
+        for required in ('if %TOTALN% LSS %EXPECTED% goto :testsstale', ':testsstale',
+                         'GREEN, BUT THIS IS AN OLD FOLDER'):
+            if required not in runner:
+                fail("tools/RUN-TESTS.cmd no longer refuses to call a short run green "
+                     "(missing: " + required + ")")
     else:
         fail("tools/RUN-TESTS.cmd is missing - the owner cannot run the tests by double-click")
 
@@ -4263,7 +4349,7 @@ def check_native_workbook() -> None:
             fail(f"T-10 Open XML codec lost a format/safety rule: {needle}")
 
     for needle in (
-        'private const string ClearToken = "__CLEAR__";',
+        'private const string ClearToken = "**CLEAR**";',
         "if (text.Length == 0)",
         "if (text == ClearToken)",
         "VerifyCurrentRow(connection, record);",
@@ -4320,7 +4406,10 @@ def check_native_workbook() -> None:
     for test_name in (
         "XlsxRoundTrip_KeepsUnicodeLeadingZerosAndFormulaText",
         "Reader_UnderstandsSharedStringsAndRealExcelDateCells",
-        "Template_HasFourSheets_AndWorkbookImportUsesTheMatchingOne",
+        "Template_HasFiveSheetsAndPortableContactColumns_AndWorkbookImportUsesTheMatchingOne",
+        "NativeTemplate_ImportsPlacesAndPartnerContactsByExternalId",
+        "NativeExports_IncludePartnerContactsAndPortablePlaces",
+        "WorkbookClearToken_IsExactlyDoubleStarClearForTextAndPlaceLinks",
         "NativeListExport_IsRealXlsxWithTheSameRupeeValues",
         "AllDataDownload_HasEightSheetsWithoutPhotosSecretsOrCounters",
         "BulkApply_ShowsBeforeAfter_ClearsAndAuditsWithoutTouchingStock",
@@ -4362,8 +4451,9 @@ def check_native_workbook() -> None:
             fail(f"T-10 added a spreadsheet package despite the dependency-free codec: {rel(project)}")
 
     REPORT.append(
-        "Native workbook: dependency-free Open XML read/write, eight-sheet data/template workflows, "
-        "protected fields, Settings types/tick, stale-row checks and one audited transaction; 14 facts present")
+        "Native workbook: dependency-free Open XML read/write, five-sheet import template, eight-sheet all-data export, "
+        "portable Places Catalog/contact links, exact **CLEAR** token, protected fields, Settings types/tick, stale-row checks "
+        "and one audited transaction; 17 workbook regression facts present")
 
 
 # ---------------------------------------------------------------------------
@@ -4516,13 +4606,19 @@ def check_shop_clock() -> None:
         fail("the handover note has no setting behind it - a forgotten drawer could not be remembered")
 
     sales_text = sales.read_text(encoding="utf-8", errors="replace")
+    cash_guard_text = (DOTNET / "Area11.Core/Services/CashShiftGuard.cs").read_text(encoding="utf-8", errors="replace")
 
-    if "HasOpenDrawer()" not in sales_text:
-        fail("SaleService does not ask whether a drawer is open - a bill could be saved with the "
-             "galla closed")
-
-    if "status = 'open'" not in sales_text:
-        fail("SaleService does not read the open shift - the drawer gate cannot be answered")
+    # Sale's cash gate is shared with the other physical-cash writers: the counter does not
+    # duplicate a stale HasOpenDrawer helper. The preflight is only an early message; Save repeats
+    # the same check inside the posting transaction before numbering or any financial write.
+    if 'CashShiftGuard.RequireOpenShift(_db, connection, "cash bill", plan.CashPartPaisa)' not in sales_text:
+        fail("SaleService does not require an open cash shift inside its posting transaction")
+    if "WHERE s.status = 'open'" not in cash_guard_text:
+        fail("CashShiftGuard does not read the open shift - the cash gate cannot be answered")
+    if "if (shift is null)" not in cash_guard_text or 'No cash shift is open.' not in cash_guard_text:
+        fail("CashShiftGuard must refuse when the open drawer is unknown")
+    if "shift_leave_records" not in cash_guard_text or "taken_over_at IS NULL" not in cash_guard_text:
+        fail("CashShiftGuard must refuse a drawer still marked left open")
 
     # The bill-time fix (v0.68.0, owner's word Nov 2026): the counter records the drift on every
     # bill, the owner fixes the wrongly-stamped ones together in one action, and the paper and the
@@ -4858,7 +4954,9 @@ def check_phase_one_shell() -> None:
     nav = nav_path.read_text(encoding="utf-8-sig")
 
     for needle, reason in (
-        ('Text="Area11"', "the fixed Area11 wordmark is missing"),
+        ('Text="{x:Static utils:BuildInfo.WindowTitle}"', "the release-specific product wordmark is missing"),
+        ('AutomationProperties.Name="{x:Static utils:BuildInfo.DashboardAutomationName}"',
+         "the product wordmark has no matching accessible dashboard name"),
         ('ItemsSource="{Binding ModuleItems}"', "top-row modules are not bound"),
         ('ItemsSource="{Binding SubNavItems}"', "contextual module pages are not bound"),
         ('ItemsSource="{Binding SettingsTabItems}"', "Settings sections are not in the shell"),
@@ -4875,7 +4973,7 @@ def check_phase_one_shell() -> None:
     for forbidden, reason in (
         ('Width="176"', "the old fixed sidebar width has returned"),
         ('{Binding StoreName}', "the shop name is again a second application title"),
-        ('{Binding AppName}', "the application title is editable again instead of fixed Area11"),
+        ('{Binding AppName}', "the release wordmark is incorrectly bound to an editable shop alias"),
     ):
         if forbidden in window:
             fail(f"Phase-1 ShellWindow: {reason}")
@@ -4910,12 +5008,29 @@ def check_phase_one_shell() -> None:
                        "item.Tab.IsEnabled", "_headerTabs.Items.Contains(item.Tab)"):
             if needle not in code_text:
                 fail(f"Header section-tab selection guard missing {needle}")
-    for name in ("PartnersView.xaml", "ReturnsView.xaml", "DoctorsView.xaml", "ImportExportView.xaml"):
+    for name in ("PartnersView.xaml", "ReturnsView.xaml", "ImportExportView.xaml"):
         page = (DOTNET / "Area11.Desktop/Views" / name).read_text(encoding="utf-8-sig")
         if 'HeaderSectionTabs.InHeader="True"' not in page or 'ContentSource="SelectedContent"' not in page:
             fail(f"{name} must host its existing tab contents with shell header controls")
-    for needle in ("HeaderSections, ElementName=ShellRoot", "Tab.Visibility", "Tab.IsEnabled",
-                   "Tab.IsSelected", "OnHeaderSectionClick"):
+    doctors_view = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml").read_text(encoding="utf-8-sig")
+    doctors_code = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml.cs").read_text(encoding="utf-8-sig")
+    profit_view_code = (DOTNET / "Area11.Desktop/Views/CustomerLifetimeProfitView.xaml.cs").read_text(encoding="utf-8-sig")
+    if 'public partial class CustomerLifetimeProfitView : UserControl' not in profit_view_code or 'InitializeComponent();' not in profit_view_code:
+        fail("CustomerLifetimeProfitView must load its XAML before the shell hosts it")
+    if ('ContentSource="SelectedContent"' not in doctors_view
+            or 'HeaderSectionTabs.SetInHeader(DoctorTabs, !Embedded)' not in doctors_code
+            or 'DependencyProperty.Register(' not in doctors_code or 'nameof(Embedded)' not in doctors_code):
+        fail("DoctorsView must register its tab strip only when standalone, not inside the five-section People hub")
+    if 'Command="{Binding RefreshCommand}"' not in doctors_view or 'PageHeader.Visibility = Visibility.Visible;' not in doctors_code:
+        fail("Embedding DoctorsView must retain its page refresh action")
+    if 'Visibility="{Binding CanSeeDoctors, Converter={StaticResource BoolToVis}}"' not in doctors_view:
+        fail("DoctorsView must hide the doctor list when its independent Customers permission is absent")
+    if ('Binding CanSeeProfit, Converter={StaticResource BoolToVis}' not in doctors_view
+            or 'Binding Embedded, RelativeSource={RelativeSource AncestorType={x:Type views:DoctorsView}}' not in doctors_view
+            or '<Setter Property="Visibility" Value="Collapsed" />' not in doctors_view):
+        fail("The standalone lifetime-profit tab must retain its independent Profit gate and hide only when embedded")
+    for needle in ("HeaderSectionsTopRow, ElementName=ShellRoot", "HeaderSectionsSecondRow, ElementName=ShellRoot",
+                   "Tab.Visibility", "Tab.IsEnabled", "Tab.IsSelected", "OnHeaderSectionClick"):
         if needle not in window:
             fail(f"Shell header section binding missing {needle}")
 
@@ -5047,9 +5162,9 @@ def check_phase_one_shell() -> None:
                 fail(f"Lockdown chrome: {reason} ({needle})")
 
     REPORT.append(
-        "Shell: fixed Area11, 44px bell, permission-filtered modules, Counter-first startup, "
+        "Shell: release-specific BuildInfo wordmark, 44px bell, permission-filtered modules, Counter-first startup, "
         "contextual pages, six shell-owned Settings sections and a separate Products category filter; "
-        "no left-sidebar fold or editable application title")
+        "no left-sidebar fold, and the editable shop alias stays separate from the release wordmark")
 
 
 # ---------------------------------------------------------------------------
@@ -6129,7 +6244,17 @@ def check_photo_file_fault_boundaries() -> None:
         need(addvm, token)
     if not (addvm.find('_addNeedsVerification = true;') < addvm.find('_services.Photos.Add(') < addvm.find('acknowledged = true;') < addvm.find('Load();') < addvm.rfind('_addNeedsVerification = false;')):
         FAILURES.append('P41 Add latch must surround service/ack/refresh')
-    if vm.count('_addNeedsVerification = false;') != 2: FAILURES.append('P41 Refresh/regrant must not release Add latch')
+    # Point G added a SECOND door (several pictures at once). The latch rule is per door: each
+    # add path releases it exactly twice (the proven no-commit answer, and the finished refresh),
+    # and no refresh/access path may release it at all.
+    for door in ('public void AddFiles(IReadOnlyList<string> paths)', 'private bool CanBeginAdd()'):
+        body = vm.split(door, 1)[-1].split('\n    public ', 1)[0].split('\n    private ', 1)[0]
+        if door.startswith('public void AddFiles') and body.count('_addNeedsVerification = false;') != 2:
+            FAILURES.append('P41/PG multi-photo door must release the Add latch exactly twice')
+        if door.startswith('private bool CanBeginAdd') and '_addNeedsVerification = false;' in body:
+            FAILURES.append('P41/PG Refresh/regrant must not release Add latch')
+    if addvm.count('_addNeedsVerification = false;') != 2:
+        FAILURES.append('P41 Add door must release the Add latch exactly twice')
     for token in ('CleanupRequiresPositiveNoCommitEvidence', 'CollisionNeverClaimsOrOverwritesExistingFile',
                   'CopyFaultTracksPartialOwnedOutputForConfirmedRollbackCleanup', 'CleanupIoFailureIsLoggedNotThrown',
                   'AuditFaultRollsBackRowsAndOnlyNewOwnedCopy', 'Assert.Equal(before, Counts(t));',
@@ -6221,13 +6346,51 @@ def check_windows_v1201_regressions() -> None:
                   'Assert.Contains("Al-Shifa Pharmacy", text);', 'Assert.DoesNotContain("Discount", text);'):
         need(receipts, token)
     split = read('SplitPaymentTests.cs')
-    if split.count('Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);') != 2:
-        FAILURES.append('Both split-credit fixtures must verify authorized blocking setting')
-    for token in ('Assert.True(test.Settings.Set("credit.managerCanOverride", false, TestData.Owner).Ok);',
-                  'Assert.True(test.Settings.Set("credit.managerCanOverride", true, TestData.Owner).Ok);',
-                  'Assert.False(sales.Create(again, manager).Ok);', 'Assert.True(byManager.Ok, byManager.Error);',
+    for token in ('public void TheCreditLimit_AppliesToTheCreditPartOnly()',
+                  'public void AZeroCustomerLimitMeansNoCreditCeiling()',
+                  'public void NoRoleOrLegacySettingCanBypassTheCustomerCreditLimit(string role)',
+                  '[InlineData("owner")]', '[InlineData("manager")]', '[InlineData("cashier")]',
+                  "('credit.blockOverLimit','false','2026-11-30 00:00:00')",
+                  "('credit.managerCanOverride','true','2026-11-30 00:00:00')",
+                  'Assert.Contains("no role can bypass", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);',
+                  'Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM payments;")));',
                   'Assert.Equal(5000L, ok.Value!.DuePaisa);'):
         need(split, token)
+    sale = (DOTNET / 'Area11.Core/Services/SaleService.cs').read_text()
+    if 'EnforceCreditLimit(customer, due);' not in sale or 'credit.blockOverLimit' in sale or 'credit.managerCanOverride' in sale:
+        FAILURES.append('Customer limit must be enforced from the planned credit part without legacy switches')
+    hard_limit = sale.split('private static void EnforceCreditLimit(', 1)[-1].split('\n    private ', 1)[0]
+    for token in ('if (customer.CreditLimitPaisa <= 0)', 'var after = (decimal)customer.BalancePaisa + newCredit;',
+                  'if (after > customer.CreditLimitPaisa)', 'no role can bypass this limit'):
+        need(hard_limit, token)
+    purchase_credit = read('PurchaseCreditLimitTests.cs')
+    for token in ('public void ADeliveryThatCrossesTheSupplierLimitIsBlockedForEveryRole(string role)',
+                  '[InlineData("owner")]', '[InlineData("manager")]', '[InlineData("cashier")]',
+                  'service.CheckCashBeforePosting(actor, input, TestData.Shifts(test))',
+                  'var result = service.Create(input, actor);', 'Assert.True(result.NoCommitConfirmed);',
+                  'public void APartialPaymentMayUseTheRemainingLimitButWarnsWhenItFillsTheCeiling()',
+                  'public void AFullPaymentByCashOnlineOrCardCanProceedWhenTheSupplierLimitIsAlreadyFull(string method)',
+                  'public void PayingInFullIsAllowedWhenTheOldPayableIsAlreadyAboveItsLimit()',
+                  '[InlineData("cash")]', '[InlineData("online")]', '[InlineData("card")]',
+                  'public void AZeroSupplierLimitMeansNoCreditCeiling()',
+                  'Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"))',
+                  'Assert.Equal(8000L, StoredPayable(test, supplier));'):
+        need(purchase_credit, token)
+    purchase_service = (DOTNET / 'Area11.Core/Services/PurchaseService.cs').read_text()
+    credit_check = purchase_service.split('private static (string? Error, string? Warning) ReviewSupplierCredit(', 1)[-1].split(
+        '\n    // Read-only, immediately before either desktop posting door.', 1)[0]
+    for token in ('supplier.CreditLimitPaisa', 'var newCredit = totalPaisa - paid;',
+                  'if (newCredit > 0 && payableAfter > limit)', 'nothing was saved',
+                  'ReadSupplier(connection, input.SupplierId)', 'ReviewSupplierCredit(supplier, totalPaisa, paid)',
+                  'ReviewSupplierCredit(supplier, total, paid)'):
+        if token == 'nothing was saved':
+            need(credit_check.lower(), token)
+        elif token == 'ReviewSupplierCredit(supplier, total, paid)':
+            need(purchase_service.split('public ServiceResult CheckCashBeforePosting(', 1)[-1], token)
+        else:
+            need(credit_check if token in ('supplier.CreditLimitPaisa', 'var newCredit = totalPaisa - paid;',
+                                           'if (newCredit > 0 && payableAfter > limit)', 'nothing was saved')
+                 else purchase_service.split('private ServiceResult<PurchaseResult> Save(', 1)[-1], token)
     need(body('RecoveryTests.cs','TheListNeedsTheCustomersPermission_AndAStoredNoWins'), 'Report(TestData.AddUser(test, "manager"), Today)')
     need(body('MasterFoundationTests.cs','MasterSettings_RefuseInvalidBulkFormatAndAutomaticInterval'), 'Assert.Equal(TestData.SeedOwnerName, audit.UserName);')
     partner = body('PartnerTests.cs','ACashierCannotSendGoodsBackToAClaimingCompany')
@@ -6575,6 +6738,16 @@ def check_settings_edit_boundaries() -> None:
          'settings.GetBool(FocusGuardService.GuardKey)', 'if (form is null)', '_services.Settings.SaveEditForm(values, _user, form)',
          'form.ExpiryBands', 'form.HasCloudKey', 'form = result.SettingsEdit;', '_services.AppLabels.ResetChecked(_user, form)',
          'private static readonly string[] FormKeys', 'private static readonly string[] CloudFormKeys', 'if (cloudChanged) _editForm = null;')
+    form_keys = vm.split('private static readonly string[] FormKeys', 1)[1].split(
+        'private static readonly string[] CloudFormKeys', 1)[0]
+    loaded_keys = set(re.findall(r'"([^"]+)"', form_keys))
+    cloud_keys = vm.split('private static readonly string[] CloudFormKeys', 1)[1].split(';', 1)[0]
+    loaded_keys |= set(re.findall(r'"([^"]+)"', cloud_keys))
+    primary_save = vm.split('var values = new Dictionary<string, object?>', 1)[1].split('\n        };', 1)[0]
+    written_keys = set(re.findall(r'^\s*\["([^"]+)"\]\s*=', primary_save, re.MULTILINE))
+    missing_baselines = written_keys - loaded_keys
+    if missing_baselines:
+        FAILURES.append('Main Settings saves keys missing from its checked load form: ' + ', '.join(sorted(missing_baselines)))
     load_ui = vm.split('private void Load()',1)[-1].split('private void LoadCloud()',1)[0]
     if 'var settings = _services.Settings;' in load_ui: FAILURES.append('Settings form must not load shared cached values')
     save_ui = vm.split('private void Save()',1)[-1].split('// ---------------------------- Cloud sync',1)[0]
@@ -6697,7 +6870,7 @@ def check_edit_concurrency_boundaries() -> None:
          'if (expected is null && !db.Sessions.Enabled) return;', '!ReferenceEquals(expected.Database, db)',
          'expected.Scope != scope || expected.Id != id',
          '!string.Equals(expected.Fingerprint, Capture(db, connection, scope, id).Fingerprint, StringComparison.Ordinal)',
-         'id,name,phone,category,credit_limit_paisa,photo,active',
+         'id,name,phone,phone2,address,category,credit_limit_paisa,photo,active',
          'SELECT category_id FROM product_category_tags WHERE product_id=@id ORDER BY category_id;',
          'SELECT * FROM custom_fields WHERE entity=@entity ORDER BY id;',
          'SELECT field_id,value,updated_at FROM custom_values WHERE entity=@entity AND entity_id=@id ORDER BY field_id;',
@@ -7017,6 +7190,10 @@ def check_csharp_grammar() -> None:
 
                 if outer is not None:
                     info["nested"] = True
+                    # A nested type is a declared member of its containing type. Keep it out of the
+                    # top-level method-arity map, but recognize references such as
+                    # OperationIdentityService.BeginOutcome in the static-member pass.
+                    entry(outer)["members"].add(name)
 
                 if outer is None:
                     body = next((c for c in child.children
@@ -7272,8 +7449,9 @@ def check_phase_four_access_projections():
     if 'MaskProfit(rows, ProfitPolicy.CanSee(_permissions, _settings, reader));' not in reps:
         FAILURES.append('Phase4 Doctors must respect the same global-plus-person profit policy')
     history = (core / 'ProductHistoryService.cs').read_text()
-    if 'if (!history.CanSeeProfit)\n                foreach (var row in history.Sales) row.ProfitPaisa = 0;' not in history:
-        FAILURES.append('Phase4 ProductHistory.Load must mask raw denied profit, not only UI/CSV')
+    for token in ('row.ProfitKnown = history.CanSeeProfit;', 'if (!row.ProfitKnown)', 'row.ProfitPaisa = 0;'):
+        if token not in history:
+            FAILURES.append('Phase4 ProductHistory.Load must mask raw denied profit, not only UI/CSV: ' + token)
     tests = (DOTNET / 'Area11.Tests/PhaseFourAccessProjectionTests.cs').read_text()
     for name in ('NativeFieldNoOpDoesNotBypassCurrentOwnerCheck', 'NativeFieldAcknowledgementUsesCurrentStoredOwnerName',
                  'DoctorProfitGrantDoesNotOverrideGlobalHideSwitch', 'ProductHistoryDoesNotReturnHiddenRawProfitToManager',
@@ -7552,7 +7730,8 @@ def check_photo_current_boundaries():
     add = photo.split('internal ServiceResult<PhotoItem> AddInTransaction(',1)[-1].split('internal static void CopyOwned(',1)[0]
     if not (add.find('RequireGallery(') < add.find('CopyOwned(') < add.find('_audit.Record(connection, writer,')):
         FAILURES.append('Current photo writer must be checked before file copy and stored audit')
-    if photo.count('_audit.Record(connection, writer,') != 3 or 'DiscardCopy(copiedPath, outcome, _log);' not in photo:
+    if photo.count('_audit.Record(connection, writer,') != 4 or 'DiscardCopy(copiedPath, outcome, _log);' not in photo:
+        # 4 = AddInTransaction + SetProductCover + ChangeActive + AuditFolder (حصہ ۱۰, owner-only); same stored-current-writer contract on all four.
         FAILURES.append('Photo add/cover/visibility audit needs stored current writer; failed new copy cleanup retained')
     for token in ('public bool RefreshAccess()', '_services.Photos.CheckAccess(_user, Entity, EntityId)',
                   'Selected = null;', 'Preview = null;', 'CountText = "Photos not loaded";',
@@ -8112,7 +8291,7 @@ def check_purchase_preparation():
     if 'if (includePayload && type == DraftType.Purchase)' not in drafts or 'return _purchases.RequireEntryReader(connection, user);' not in drafts:
         FAILURES.append('Shared draft reader must retain current purchase Cost/main payload gate')
     posted = drafts.split('public ServiceResult<PurchaseResult> PostPurchase(', 1)[-1].split('private ServiceResult<TResult> Post<', 1)[0]
-    for token in ('_purchases.CheckEntryAccess(user)', 'payload => _purchases.Create(payload, user!)',
+    for token in ('_purchases.CheckEntryAccess(user)', 'payload => _purchases.CreateFromDraft(payload, user!, draftId)',
                   'connection =>\n            {\n                _purchases.RequireEntryReader(connection, user);'):
         if token not in posted: FAILURES.append(f'Purchase draft post must guard current payload and premark/Create: {token}')
     post = drafts.split('private ServiceResult<TResult> Post<', 1)[-1].split('private EditVersion? RestoreAfterFailure', 1)[0]
@@ -8396,10 +8575,15 @@ def check_supplier_accounting_exception():
         if token not in view:
             FAILURES.append(f'Supplier active-view lifecycle check missing {token}')
     tests = (DOTNET / 'Area11.Tests/SupplierAccountingAccessTests.cs').read_text()
-    if len(re.findall(r'\.Pay\([^(),]+, supplier, \d+, "cash", null\)', tests)) != 6:
+    # Part 5 raised both counts, deliberately and for one reason: the payment that must FAIL and the
+    # payment that must SUCCEED (an advance, the owner's decision) cannot share a row count, so the
+    # failed-advance proof was split into its own test with its own honest parts. Six Pay calls became
+    # eight and twenty-four facts became twenty-five - floors raised, never lowered - so nothing was
+    # dropped to make the suite pass.
+    if len(re.findall(r'\.Pay\([^(),]+, supplier, \d+, "cash", null\)', tests)) != 8:
         FAILURES.append('Supplier regressions must pass all five required Pay arguments')
-    if tests.count('[Fact]') != 24:
-        FAILURES.append('Supplier accounting exception requires all24 written regression facts')
+    if tests.count('[Fact]') != 25:
+        FAILURES.append('Supplier accounting exception requires all25 written regression facts')
     for name in ('SupplierOnlyCreditReturnUsesServerCostAndReconciles', 'MainOffMasksCostEvenForOwnerButReturnStillSettles',
                  'SupplierProductSearchAndGetReturnMaskedRowsWithoutCostGrant', 'RevocationAfterPreparationBlocksBothWrites',
                  'KnownGenuineZeroIsDifferentFromHiddenZero', 'CurrentStoredNameIsUsedForReturnAudit'):
@@ -8545,8 +8729,11 @@ def check_parent_roster_boundaries():
     parent = (DOTNET / 'Area11.Desktop/ViewModels/PartnersViewModel.cs').read_text()
     need(parent, ['public void RefreshAccess()', '_services.PartnerAccess.Read(_user)', 'result.Value : new PartnerAccess()',
                   'if (!next.Customers', 'if (!next.Suppliers', '_customers = null;', '_recovery = null;', '_suppliers = null;',
-                  'Unwatch(_customers);', 'Unwatch(_recovery);', 'Unwatch(_suppliers);', '_access.SelectTab(value)',
-                  '0 when HasCustomers', '1 when HasRecovery', '2 when HasSuppliers', 'if (_customers is null)', 'if (_recovery is null)', 'if (next.Suppliers && _suppliers is null)'], 'Parent detach/retain/fallback')
+                  'Unwatch(_customers);', 'Unwatch(_recovery);', 'Unwatch(_suppliers);', 'private int SelectAllowedTab(int requested)',
+                  '0 => HasCustomers', '1 => HasRecovery', '2 => HasSuppliers', '3 => HasDoctorsAndReps', '4 => HasCustomerProfit',
+                  'if (_customers is null)', 'if (_recovery is null)', 'if (next.Suppliers && _suppliers is null)',
+                  '_doctors = new DoctorsViewModel(_services, _user)', 'OnPropertyChanged(nameof(HasDoctorsAndReps))',
+                  'OnPropertyChanged(nameof(HasCustomerProfit))'], 'Five-section parent detach/retain/fallback')
     settings = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
     need(settings, ['public void RefreshStaffAccess()', '_services.Auth.CheckStaffAccess(_user)', '_services.Auth.ListUsers(_user)',
                     'public bool CanManageStaff => _staffAccessAllowed;', 'public bool CanManageFinancialVisibility => _staffAccessAllowed;',
@@ -8598,7 +8785,10 @@ def check_shift_current_boundaries():
                         'throw new ValidationException("The next shift could not be opened.'], 'Handover result/rollback')
         if 'CostPolicy' in part or 'ProfitPolicy' in part or '_permissions.Can(user' in part:
             FAILURES.append('Ordinary Cash operation must use current Cash only, not financial or cached-role shortcut')
-    cash = core.split('private User RequireCash(', 1)[1].split('private static bool HasDifferenceReason', 1)[0]
+    # Roman point 1 put new private methods between RequireCash and the old marker. The slice now
+    # ends at the next method that is NOT part of the same-connection reader, so the rule keeps
+    # measuring exactly the reader and nothing else.
+    cash = core.split('private User RequireCash(', 1)[1].split('private void RequireProvenSecret(', 1)[0]
     need(cash, ['actor is not { Active: true } || actor.Id <= 0', 'current.Kind != actor.Kind',
                 'if (current.IsOwner) return current;', 'SELECT allowed FROM user_permissions WHERE user_id = @userId AND module_key = @module;',
                 'new { userId = current.Id, module = Modules.Cash }', 'PermissionService.RoleDefault(current.Kind, Modules.Cash)'], 'Same-connection Cash reader')
@@ -8847,9 +9037,9 @@ def check_record_write_current_boundaries():
                     'if (!IsEditing || _editingCustomerId <= 0 || Selected?.Id != _editingCustomerId)',
                     'Id = _editingCustomerId,', 'SAVED. The customer change was stored, but the page could not refresh.'], 'pinned customer form')
     cleanup = customer.split('private void ClearEditForm()', 1)[-1].split('private void ClearSensitiveData()', 1)[0]
-    need(cleanup, ['IsEditing = false;', '_editingCustomerId = 0;', 'EditName = EditPhone = EditLimitText = string.Empty;',
+    need(cleanup, ['IsEditing = false;', '_editingCustomerId = 0;', 'EditName = EditPhone = EditPhone2 = EditAddress = EditLimitText = string.Empty;',
                    'EditCategory = "Normal";', 'EditEditor.Load(0);'], 'customer cleanup')
-    need(customer.split('private void ClearSensitiveData()',1)[-1], ['ClearEditForm();', 'NewName = NewPhone = string.Empty;', 'NewEditor.Load(0);', 'Editor.Load(0);'], 'customer denied state')
+    need(customer.split('private void ClearSensitiveData()',1)[-1], ['ClearEditForm();', 'NewName = NewPhone = NewPhone2 = NewAddress = string.Empty;', 'NewEditor.Load(0);', 'Editor.Load(0);'], 'customer denied state')
     need(vm, ['_lastProductLoadSucceeded && Items.Count == 0,',
               '_services.Products.CheckEditorAccess(_user, product.Id)',
               'public bool CanSaveEditor => !_editorAccessLost;',
@@ -9059,15 +9249,21 @@ def check_counter_posting_integrity():
     pos = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
     returns = (DOTNET / 'Area11.Desktop/ViewModels/ReturnsViewModel.cs').read_text()
     sales = (DOTNET / 'Area11.Core/Services/SaleService.cs').read_text()
-    create = sales.split('public ServiceResult<SaleResult> Create(',1)[-1].split('private bool HasOpenDrawer()',1)[0]
-    for token in ('if (!HasOpenDrawer())', '_db.Tx(connection =>', 'if (!HasOpenDrawer(connection))', 'return Save(connection, input, reader);'):
-        if token not in create: FAILURES.append('Sale drawer gate missing '+token)
-    tx = create.split('_db.Tx(connection =>',1)[-1]
-    if not 0 <= tx.find('if (!HasOpenDrawer(connection))') < tx.find('return Save(connection, input, reader);'):
-        FAILURES.append('Sale transaction must check drawer before any Save writes')
-    drawer = sales.split('private bool HasOpenDrawer()',1)[-1].split('private ServiceResult<SaleResult> Save(',1)[0]
-    if 'return false;' not in drawer or 'return true;' in drawer or 'return HasOpenDrawer(connection);' not in drawer:
-        FAILURES.append('Unknown drawer cannot authorize a sale')
+    cash_guard = (DOTNET / 'Area11.Core/Services/CashShiftGuard.cs').read_text()
+    create = sales.split('public ServiceResult<SaleResult> Create(',1)[-1].split('private static string BillIdentity(',1)[0]
+    for token in ('MayMoveCash(input)', 'CashShiftGuard.RequireOpenShift(_db, check, "cash bill")',
+                  '_db.Tx(connection =>', 'return Save(connection, input, reader);'):
+        if token not in create: FAILURES.append('Sale cash-shift preflight/transaction missing '+token)
+    save = sales.split('private ServiceResult<SaleResult> Save(',1)[-1].split('private ComputedSale Compute(',1)[0]
+    gate = 'CashShiftGuard.RequireOpenShift(_db, connection, "cash bill", plan.CashPartPaisa)'
+    if gate not in save or 'var cashShiftId = plan.CashPartPaisa > 0' not in save:
+        FAILURES.append('Sale posting must require the shift only for physical cash')
+    else:
+        if not 0 <= save.find(gate) < save.find('_numbering.Take(connection, "sale")') < save.find('INSERT INTO sales'):
+            FAILURES.append('Sale transaction must check drawer before numbering or financial writes')
+    for token in ("WHERE s.status = 'open'", 'if (shift is null)', 'No cash shift is open.',
+                  'shift_leave_records', 'taken_over_at IS NULL', 'Count and take it over on the Shift page'):
+        if token not in cash_guard: FAILURES.append('CashShiftGuard cannot authorize an unknown/left-open drawer: '+token)
     for source, method, consumed, last, action in (
         (pos, 'CompleteSaleOnce', 'Cart.Clear();', '_openDraftId = 0;', 'bill or collect this sale'),
         (returns, 'TakeReturn', 'ResetBill();', '_saleId = 0;', 'return or refund these goods')):
@@ -9153,7 +9349,17 @@ def check_counter_current_access():
     view = (DOTNET / 'Area11.Desktop/Views/ReturnsView.xaml.cs').read_text()
     for token in ('TimeSpan.FromSeconds(3)', '_accessTimer.Start();', 'Unloaded += (_, _) => _accessTimer.Stop();', 'model.RefreshPostingAccess();'):
         if token not in view: FAILURES.append('Return access timer lifecycle missing '+token)
-    if 'IsEnabled="{Binding CanWork}"' not in (DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text(): FAILURES.append('Denied Return editing must disable')
+    returns_view = (DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').read_text()
+    if 'IsEnabled="{Binding CanWork}"' not in returns_view: FAILURES.append('Denied Return editing must disable')
+    if 'SelectedIndex="{Binding SelectedTab, Mode=TwoWay}"' not in returns_view or 'private int _selectedTab;' not in vm:
+        FAILURES.append('Returns must explicitly open on its first tab and keep Quarantine selectable')
+    returns_tabs = ET.parse(DOTNET/'Area11.Desktop/Views/ReturnsView.xaml').getroot().findall(
+        './/{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabItem')
+    if [tab.attrib.get('Header') for tab in returns_tabs] != ['Take a return', 'Quarantine', 'Online refunds']:
+        FAILURES.append('Returns must keep Take a return first, retain Quarantine, and expose the online-refund queue third')
+    selected = vm.split('public int SelectedTab', 1)[-1].split('public string BillCode', 1)[0]
+    if 'value is 0 or 1 or 2' not in selected:
+        FAILURES.append('Returns must keep all three header sections selectable while defaulting to Take a return')
     pos = (DOTNET/'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
     for token in ('_services.Sales.CounterWarnings(input, _user)', '_services.Sales.CheckPostingAccess(_user)',
                   'CashPartText = CreditPartText = "—";'):
@@ -9501,7 +9707,7 @@ def check_expense_stock_fault_boundaries():
 def check_provisional_posting_fault_boundaries():
     """Lexical regression contract, not actual service/provider/WPF execution."""
     core=(DOTNET/'Area11.Core/Services/ProvisionalReturnService.cs').read_text()
-    for start,end,tx in [('public ServiceResult<ProvisionalResult> Create(', '/// <summary>The blinking list', 'return Save(connection, input, user);'),
+    for start,end,tx in [('public ServiceResult<ProvisionalResult> Create(', '/// <summary>The blinking list', 'return Save(connection, input, user, operationId, useIdentity);'),
                          ('public ServiceResult Link(', 'public ServiceResult Cancel(', '}, outcome);'),
                          ('public ServiceResult Cancel(', 'public ServiceResult<List<BillSearchRow>> SearchBills(', '}, outcome);')]:
         body=core.split(start,1)[-1].split(end,1)[0]
@@ -9567,7 +9773,7 @@ def check_provisional_current_access():
         if '}, outcome);' not in body or gate not in body: FAILURES.append('P40 observed current PR writer '+start)
         after=body.split(gate,1)[-1]
         if start.startswith('public ServiceResult<'):
-            if 'return Save(connection, input, user);' not in after: FAILURES.append('P40 current actor must reach Save')
+            if 'return Save(connection, input, user, operationId, useIdentity);' not in after: FAILURES.append('P40 current actor must reach Save')
         elif 'var row = LoadOne(' not in after: FAILURES.append('P40 check before PR target')
     for start,end in [('public ServiceResult<List<ProvisionalRow>> Page(','// Legacy list-shaped'),
                       ('public ProvisionalRow? Get(','public List<string> Lines('),
@@ -11284,6 +11490,1887 @@ def check_guide_approved_part2():
     REPORT.append('Guide approved part2:left overlay/pin,measured clickable trail,titles in reading scroll,PC-local per-login cosmetic preferences;32 public cases UNRUN,NOT WPF/DPI/durable identity proof')
 
 
+def check_pos_search_layout_options() -> None:
+    """POS search placement (owner 2026-12-02): three persisted layouts, additive only."""
+    core = DOTNET / 'Area11.Core/Services/SettingsService.cs'
+    settings = core.read_text()
+    for token in ('Text("pos.searchLayout", "side")',
+                  'case "pos.searchLayout"',
+                  'Only the owner can change the POS layout.'):
+        if token not in settings:
+            FAILURES.append('POS layout settings contract: missing ' + token)
+    migration = DOTNET / 'Area11.Core/Data/Migrations/042_pos_search_layout.sql'
+    if not migration.is_file() or 'pos.searchLayout' not in migration.read_text():
+        FAILURES.append('POS layout migration: 042_pos_search_layout.sql must seed the side default')
+    pos = (DOTNET / 'Area11.Desktop/Views/PosView.xaml').read_text()
+    for token in ('SearchResultRowTemplate', 'SearchResultCardTemplate',
+                  'SearchDropdownPanel', 'SearchFullscreenPanel', 'StockLow',
+                  'SearchResultsPanel', 'SearchColumn', 'WorkspaceGapColumn'):
+        if token not in pos:
+            FAILURES.append('POS layout view contract: missing ' + token)
+    pos_cs = (DOTNET / 'Area11.Desktop/Views/PosView.xaml.cs').read_text()
+    for token in ('ApplySearchLayout', 'SearchDropdownPanel', 'SearchFullscreenPanel'):
+        if token not in pos_cs:
+            FAILURES.append('POS layout view wiring: missing ' + token)
+    pos_vm = (DOTNET / 'Area11.Desktop/ViewModels/PosViewModel.cs').read_text()
+    for token in ('public string SearchLayout', 'pos.searchLayout', 'SearchLayoutChanged'):
+        if token not in pos_vm:
+            FAILURES.append('POS layout model contract: missing ' + token)
+    settings_vm = (DOTNET / 'Area11.Desktop/ViewModels/SettingsViewModel.cs').read_text()
+    for token in ('PosLayoutChoices', 'SelectedPosLayout', 'PosLayoutSummary',
+                  'CanChangePosSearchLayout', 'pos.searchLayout'):
+        if token not in settings_vm:
+            FAILURES.append('POS layout Settings plumbing: missing ' + token)
+    settings_xaml = (DOTNET / 'Area11.Desktop/Views/SettingsView.xaml').read_text()
+    if 'AutomationProperties.Name="POS layout"' not in settings_xaml:
+        FAILURES.append('POS layout Settings row: the owner-facing entry is missing')
+    app = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text()
+    for token in ('SettingsSaved', 'PreviewPosSearchLayout', 'PosSearchLayoutOverride'):
+        if token not in app:
+            FAILURES.append('POS layout live preview: missing ' + token)
+    REPORT.append('POS search layout: side/dropdown/fullscreen choice, owner-gated save, live preview, additive migration/seeds/pins; Windows runtime acceptance separate')
+
+
+def check_no_element_percent_length() -> None:
+    """No Height/Width/Min/Max may be written as a percentage on an ELEMENT.
+
+    Why this rule exists: WPF accepts a percentage only inside a RowDefinition/ColumnDefinition.
+    Written on any other element ('Height="50%"' on a Border) the LengthConverter turns the % into
+    the unit name and throws FormatException - "'50%' string cannot be converted to Length" - which
+    the template loader wraps as a XamlParseException. On 2026-12-02 23:16 that killed the window
+    the moment the owner signed in (app 0.174.0), before any page existed: nothing in the C# build
+    or in the XAML binding pass can see it, because the value is an ordinary string until WPF
+    parses it. The owner had asked for a half-screen dropdown, and "50%" is what a person writes.
+
+    The safe shape: a star row/column on a Grid wrapper (1*), or a real length (240).
+    """
+    lengths = ("Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight")
+    checked = 0
+    problems = 0
+
+    for path in sorted(DOTNET.rglob("*.xaml")):
+        if {"obj", "bin"} & set(path.parts):
+            continue
+
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError:
+            # Malformed XAML is a different gate's job; do not report a second, guessed fault here.
+            continue
+
+        checked += 1
+
+        for element in root.iter():
+            if not isinstance(element.tag, str):
+                continue
+
+            # A percentage IS the unit here: the row/column share of the Grid's own space.
+            if element.tag.rsplit("}", 1)[-1] in ("RowDefinition", "ColumnDefinition"):
+                continue
+
+            for attribute in lengths:
+                value = element.get(attribute)
+
+                if value and "%" in value:
+                    problems += 1
+                    fail(f"{rel(path)}: <{element.tag.rsplit('}', 1)[-1]} {attribute}=\"{value}\"> - "
+                         "a percentage length is only legal on a Grid RowDefinition/ColumnDefinition; "
+                         "on an element WPF throws a XamlParseException when the window opens")
+
+    REPORT.append(f"Lengths: {checked} XAML file(s) parsed, {problems} percentage-on-element problem(s)")
+
+
+
+def check_sale_identity_portion3() -> None:
+    """Portion 3 on the counter bill: one logical bill, one durable identity.
+
+    Why a source gate on top of the C# facts: the tests prove the service behaves; they cannot see
+    that the identity is completed INSIDE the bill's own transaction (a completed id beside a
+    rolled-back bill would be a lie), that the drawer/counter gates the older checks pin are still
+    in their exact order, or that the counter still posts through the draft (never a direct
+    creator that would bypass the save-link-post order).
+    """
+    sales = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    draft = (DOTNET / "Area11.Core/Services/DraftService.cs").read_text(encoding="utf-8-sig")
+    identity = (DOTNET / "Area11.Core/Services/OperationIdentityService.cs").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/SaleIdentityTests.cs").read_text(encoding="utf-8-sig")
+
+    for needle, why in (
+        ('public const string OperationSaleCreate = "sale.create";', "the bill's operation kind is gone"),
+        ("OperationSaleCreate => ", "the owner is never asked the bill's verification question"),
+        ("public ServiceResult<SaleResult> Create(SaleInput input, User user, string? operationId = null)",
+         "the counter bill lost its durable identity parameter"),
+        ("private string? _pendingSaleOperationId;", "the identity hand-off to Save is gone"),
+    ):
+        if needle not in sales + identity:
+            fail("P3 bill identity: " + why)
+
+    # The identity must be completed inside Save's own transaction, after the bill result exists.
+    save = sales.split("private ServiceResult<SaleResult> Save(", 1)[-1]
+    complete = save.find("_identity.Complete(connection, _pendingSaleOperationId")
+    if complete < 0:
+        fail("P3 bill identity: the identity is no longer completed inside the bill transaction")
+    if save.find("INSERT INTO sales") > complete:
+        fail("P3 bill identity: the identity is completed before the bill is written")
+
+    # A refusal that proves nothing was written closes the row as failed; a lost answer never does.
+    for needle, why in (
+        ("if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);",
+         "a rolled-back bill no longer closes its identity"),
+        ("_pendingSaleOperationId = useIdentity ? operationId : null;", "the hand-off is never set"),
+        ("_pendingSaleOperationId = null;", "the hand-off is never cleared (a later bill would inherit it)"),
+    ):
+        if needle not in sales:
+            fail("P3 bill identity: " + why)
+
+    # The identity binds the bill's CONTENT, and never the tender handed over: the change owed is
+    # a consequence of the bill, not part of who it is.
+    bill_id = sales.split("private static string BillIdentity(SaleInput input)", 1)
+    if len(bill_id) != 2:
+        fail("P3 bill identity: the bill content is no longer spelled out for its identity")
+    else:
+        bound = bill_id[1].split("private static string TrimSaleIdentityNote", 1)[0]
+        for part in ("customerId", "doctorId", "paymentMethod", "discountBasis", "discountPercent",
+                     "extraDiscountPaisa", "redeemPoints", "useSpecialRate", "lines", "payments"):
+            if part not in bound:
+                fail("P3 bill identity: the identity no longer binds " + part)
+        for tender in ("tendered", "Tendered", "change", "Change"):
+            if tender in bound:
+                fail("P3 bill identity: the tender leaked into the identity (" + tender + ")")
+
+    # A conflict must never be reported as "being saved right now" - it will never become this bill.
+    if 'OperationIdentityBeginKind.Conflict =>' not in sales:
+        fail("P3 bill identity: a conflicting identity is described as if it were just busy")
+
+    # Two bills at once must be refused, and the slot must be released on every path.
+    for needle, why in (
+        ("Interlocked.CompareExchange(ref _billInFlight, 1, 0)", "two bills at once are no longer refused"),
+        ("if (useIdentity) Interlocked.Exchange(ref _billInFlight, 0);", "the bill slot is no longer released"),
+    ):
+        if needle not in sales:
+            fail("P3 bill identity: " + why)
+
+    # A pending row with no live owner must never lock the shop's bills for ever.
+    if '"pending" => BeginOutcome.Proceed(),' not in identity:
+        fail("P3 bill identity: a stale pending identity locks every future bill again")
+
+    # The draft route: one draft = one bill id, and the pinned call text stays untouched.
+    if '"sale.post." + draftId' not in draft:
+        fail("P3 bill identity: the draft no longer names its bill's identity")
+    if "_sales.Create(payload, user!, operationId)" not in draft:
+        fail("P3 bill identity: the draft post no longer passes the identity")
+    if "_services.Drafts.PostSale(_user, _openDraftId, input, _openDraftVersion);" not in pos:
+        fail("P3 bill identity: the counter's save-link-post call text changed")
+    if "_services.Sales.Create(" in pos:
+        fail("P3 bill identity: the counter page posts a bill directly again (bypasses the draft)")
+
+    # The five promises, pinned by name so a later edit cannot quietly delete them.
+    for fact in ("TheSameIdentitySavesOneBillAndReplaysIt", "ChangedContentUnderTheSameIdentityIsRefused",
+                 "ABillWithoutAnIdentityStillSaves", "AnInterruptedIdentityIsRefusedUntilTheOwnerVerifies",
+                 "TheIdentityAndTheBillCommitTogether", "AStalePendingIdentityDoesNotLockTheCounter"):
+        if fact not in tests:
+            fail("P3 bill identity: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part P3 - the counter bill has a durable identity: same id replays the saved bill, "
+                  "changed content is refused, an interrupted id waits for the owner, the identity "
+                  "commits inside the bill's own transaction, a second bill at once is refused, "
+                  "a stale pending id never locks the counter, and the draft route names it "
+                  "(sale.post.<draft>); 6 Core facts, Windows proof is CI")
+
+
+def check_sale_identity_portion3_placeholder() -> None:
+    pass
+
+
+def check_owner_khata_point12() -> None:
+    """Point 12: the owner is an ordinary khata customer, never an ordinary-list or doctor row.
+
+    The Core facts cover the service boundary. The POS source check additionally pins the
+    consequential recovery rule: if a non-owner cannot resolve a parked owner's customer id, the
+    recovery draft remains linked and no partial cart is reconstructed for a walk-in sale.
+    """
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    ledger = (DOTNET / "Area11.Core/Services/CustomerLedgerService.cs").read_text(encoding="utf-8-sig")
+    sales = (DOTNET / "Area11.Core/Services/SaleService.cs").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/OwnerCustomerKhataTests.cs").read_text(encoding="utf-8-sig")
+
+    customer_list = partner.split("public ServiceResult<List<Customer>> GetCustomers(", 1)[-1].split(
+        "public ServiceResult<Customer> GetOwnerCustomer(", 1)[0]
+    ledger_list = ledger.split("public ServiceResult<List<CustomerSummary>> List(", 1)[-1].split(
+        "public ServiceResult<CustomerPage> Page(", 1)[0]
+    if "IFNULL(is_owner, 0) = 0" not in customer_list:
+        fail("Point 12: the owner's khata is visible in the ordinary customer picker")
+    if "IFNULL(c.is_owner, 0) = 0" not in ledger_list:
+        fail("Point 12: the owner's khata is visible in the ordinary customer ledger list")
+
+    owner_route = partner.split("public ServiceResult<Customer> GetOwnerCustomer(", 1)[-1].split(
+        "public ServiceResult<Customer> EnsureOwnerCustomer(", 1)[0]
+    ensure_route = partner.split("public ServiceResult<Customer> EnsureOwnerCustomer(", 1)[-1].split(
+        "private List<Customer> ReadOwnerCustomers(", 1)[0]
+    if "OwnerAccess.Require(_db, connection, actor);" not in owner_route + ensure_route:
+        fail("Point 12: the explicit owner-khata route no longer checks the active owner")
+
+    resolve_customer = sales.split("private Customer? ResolveCustomer(", 1)[-1].split(
+        "private Customer? ResolveDoctor(", 1)[0]
+    resolve_doctor = sales.split("private Customer? ResolveDoctor(", 1)[-1].split(
+        "private void EnforceCreditLimit(", 1)[0]
+    if "customer.IsOwner && !user.IsOwner" not in resolve_customer:
+        fail("Point 12: a non-owner can post against the marked account")
+    if "if (customer.IsOwner) customer.Category = \"normal\";" not in resolve_customer:
+        fail("Point 12: the owner mark can still select a VIP/Doctor price tier")
+    if "IFNULL(is_owner, 0) = 0" not in resolve_doctor:
+        fail("Point 12: the marked account can still be resolved as a bill doctor")
+
+    resume = pos.split("private void ResumeHeld(HeldCartRow row)", 1)[-1].split(
+        "private void DiscardHeld(", 1)[0]
+    guard_order = (
+        "_openDraftId = cart.RecoveryDraftId;",
+        "_draftReconstructionFailed = true;",
+        "OnPropertyChanged(nameof(HasOpenDraft));",
+        "var parkedCustomer = cart.CustomerId is int customerId",
+        "if (cart.CustomerId is > 0 && parkedCustomer is null)",
+        "Its recovery draft remains saved; nothing was posted.",
+        "return;\n            }\n            foreach (var line in cart.Lines)",
+    )
+    positions = [resume.find(token) for token in guard_order]
+    if any(position < 0 for position in positions) or positions != sorted(positions):
+        fail("Point 12: an unresolved parked owner account can lose its linked draft or rebuild a partial cart")
+
+    resolve_counter = pos.split("private Customer? ResolveCounterCustomer(", 1)[-1].split(
+        "private void BeginAddCustomer(", 1)[0]
+    if "if (!_user.IsOwner) return null;" not in resolve_counter:
+        fail("Point 12: a non-owner can resolve the hidden owner account in the counter")
+
+    for fact in (
+        "OwnerCreditSaleUsesRetailAndTheOrdinaryLedgerReadsItBackAsMatching",
+        "NonOwnerCannotPostOrReadOrCollectOnTheMarkedAccount",
+        "AStaleDoctorCategoryCannotTurnTheOwnerKhataIntoADoctor",
+        "UnauthorizedParkedOwnerKhataKeepsItsRecoveryDraftAndCannotPost",
+    ):
+        if fact not in tests:
+            fail("Point 12: the regression fact '" + fact + "' is missing")
+
+    REPORT.append("Point 12 - owner khata stays off ordinary lists and doctor lookup, posts at retail "
+                  "only for the owner, and an unresolved parked-owner cart retains its linked draft; "
+                  "six Core facts plus the POS recovery source guard")
+
+
+def check_company_multi_reps_b3() -> None:
+    """The owner's B3: two reps of one company, each with his own day and his own week.
+
+    Why a source gate on top of the C# tests: the tests can prove the service holds two rows with
+    two schedules; they cannot see that the page still shows only ONE rep form (the thing the owner
+    complained about), or that the new table/migration went missing while the code still compiled.
+    """
+    migration = (DOTNET / "Area11.Core/Data/Migrations/043_company_reps.sql")
+    if not migration.exists():
+        fail("B3: migration 043_company_reps.sql is missing - several reps cannot be stored")
+        return
+
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("CREATE TABLE IF NOT EXISTS company_reps", "the per-rep table is gone"),
+        ("company_id  INTEGER NOT NULL REFERENCES companies(id)", "a rep is no longer tied to a company"),
+        ("visit_weeks INTEGER", "the frequency column is gone"),
+        ("note        TEXT", "the note column is gone"),
+        ("active      INTEGER NOT NULL DEFAULT 1", "reps can no longer be deactivated instead of deleted"),
+    ):
+        if needle not in sql:
+            fail("B3: " + why)
+
+    service = (DOTNET / "Area11.Core/Services/RepService.cs").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/RepModels.cs").read_text(encoding="utf-8-sig")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/DoctorsViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/DoctorsView.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/RepTests.cs").read_text(encoding="utf-8-sig")
+
+    # The three operations exist and the old single-rep API was NOT removed (imports/pages use it).
+    for needle, why in (
+        ("public ServiceResult<List<CompanyRepRow>> ListCompanyReps(User? user)",
+         "the multi-rep list is gone"),
+        ("public ServiceResult<int> SaveCompanyRep(User? user, int companyId, string? name, string? phone,",
+         "a rep can no longer be saved"),
+        ("public ServiceResult RemoveCompanyRep(User? user, int repId)", "a rep can no longer be removed"),
+        ("public ServiceResult SaveRep(User? user, int companyId, string? repName, string? repPhone, int? visitDay)",
+         "the old single-rep rule was removed - the import and the products page still read it"),
+    ):
+        if needle not in service:
+            fail("B3: " + why)
+
+    # Deactivation, not deletion; and every write is explainable.
+    if "UPDATE company_reps SET active = 0" not in service:
+        fail("B3: removing a rep no longer deactivates him")
+    if "DELETE FROM company_reps" in service:
+        fail("B3: a rep is being deleted - the black box would lose the line (D-00b)")
+    for action in ("company_rep_update", "company_rep_remove"):
+        if action not in service:
+            fail("B3: the audit action " + action + " is gone")
+
+    # The rules live in Core, not in the screen.
+    for needle, why in (
+        ("if (!VisitDays.IsKnown(day))", "the visit day is no longer validated"),
+        ("if (!RepWeeks.IsKnown(weeks))", "the frequency is no longer validated"),
+        ('if (cleanName.Length == 0 && (cleanPhone.Length > 0 || day is not null || weeks is not null))',
+         "a schedule without a person is no longer refused"),
+    ):
+        if needle not in service:
+            fail("B3: " + why)
+
+    # The vocabulary the owner hears: every week / 2nd / 3rd, and an honest "not set".
+    for needle, why in (
+        ("public static class RepWeeks", "the frequency vocabulary is gone"),
+        ('EverySecondWeek => \"every 2nd week\"', 'the second-week wording changed'),
+        ('EveryThirdWeek => \"every 3rd week\"', 'the third-week wording changed'),
+        ('_ => \"not set\"', 'an unset schedule no longer says so'),
+    ):
+        if needle not in models:
+            fail("B3: " + why)
+
+    # The page: a list of the company's reps, a second small form with BOTH pickers, a remove door.
+    for needle, why in (
+        ("ItemsSource=\"{Binding RepsOfCompany}\"", "the page no longer lists all reps of the company"),
+        ("{Binding NewRepDay, Mode=TwoWay}", "the second rep has no visit day picker"),
+        ("{Binding NewRepWeeks, Mode=TwoWay}", "the second rep has no week picker"),
+        ('Command="{Binding SaveCompanyRepCommand}"', "the second rep cannot be added"),
+        ('Command="{Binding RemoveCompanyRepCommand}"', "the picked rep cannot be removed"),
+        ('Content="+  Add this rep"', "the add door is not visible"),
+    ):
+        if needle not in view:
+            fail("B3: " + why)
+
+    for needle in ("LoadCompanyReps()", "RefreshCompanyReps()", "RepsOfCompany.Clear()"):
+        if needle not in vm:
+            fail("B3: the page no longer refreshes the per-company list (" + needle + ")")
+
+    # The owner's exact example is pinned in the tests, both schedules at once.
+    for needle in ("OneCompanyCanHaveTwoRepsWithDifferentSchedules",
+                   'Assert.Equal("Monday · every week", both.Single(row => row.Name == "Imran").ScheduleLabel)',
+                   'Assert.Equal("Thursday · every 2nd week", both.Single(row => row.Name == "Zubair").ScheduleLabel)'):
+        if needle not in tests:
+            fail("B3: the owner's two-rep example is no longer asserted (" + needle + ")")
+
+    REPORT.append("Part B3 - several reps of one company: new company_reps table (day + every week/"
+                  "2nd/3rd + note + deactivate-not-delete), List/Save/Remove in Core with the old "
+                  "single-rep rule kept for import and the products page, and the Doctors page lists "
+                  "every rep of the picked company with his own schedule; 6 Core facts, WPF acceptance separate")
+
+
+# ---------------------------------------------------------------------------
+def check_roman_point1_handover_acceptance() -> None:
+    """Roman point 1 (owner, 2026-12-03): the drawer cannot change hands without the receiver.
+
+    What was measured missing before this point: Handover(user, next, counted, note) took the
+    receiver as a bare user object from a drop-down - no password, no money shown, no record of
+    consent - so anyone could put a drawer in anybody's name. This gate holds the four promises the
+    owner asked for: a password door that mints nothing, a refusal that is written down, an
+    acceptance written inside the money transaction, and migration 048 as the only place the
+    witness statement lives.
+    """
+    core = (DOTNET / 'Area11.Core/Services/ShiftService.cs').read_text(encoding='utf-8')
+    auth = (DOTNET / 'Area11.Core/Services/AuthService.cs').read_text(encoding='utf-8')
+    model = (DOTNET / 'Area11.Core/Models/ShiftHandoverAcceptance.cs').read_text(encoding='utf-8')
+    sql = (DOTNET / 'Area11.Core/Data/Migrations/048_shift_handover_acceptance.sql').read_text(encoding='utf-8')
+    window = (DOTNET / 'Area11.Desktop/Views/HandoverAcceptWindow.xaml.cs').read_text(encoding='utf-8')
+    view = (DOTNET / 'Area11.Desktop/Views/HandoverAcceptWindow.xaml').read_text(encoding='utf-8')
+    vm = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text(encoding='utf-8')
+    tests = (DOTNET / 'Area11.Tests/ShiftHandoverTests.cs').read_text(encoding='utf-8')
+    services = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text(encoding='utf-8')
+
+    def need(text: str, tokens: list[str], label: str) -> None:
+        for token in tokens:
+            if token not in text:
+                FAILURES.append('Roman point 1 ' + label + ': ' + token)
+
+    # 1. The door: the handover signature demands a secret and there is no way around it.
+    start = core.index('public ServiceResult<ShiftHandover> Handover(')
+    body = core[start:core.index('/// Roman point 1: the drawer as the receiving person', start)]
+
+    need(core, ['long countedPaisa, string? note, string receiverSecret)'], 'signature')
+    need(body, ['_auth.HandoverLockSeconds(next.Id)',
+                '_auth.VerifyHandoverReceiver(next.Id, receiverSecret)',
+                'RequireProvenSecret(connection, proof.Value)',
+                'RecordAcceptance(user, next, shiftAtPreview, countedPaisa, accepted: false'],
+         'proof before money and refusal written')
+    need(body, ['WriteAcceptance(connection, reader, recipient, closedShift, nextShiftId, countedPaisa'],
+         'acceptance inside the money transaction')
+
+    if body.index('VerifyHandoverReceiver(') > body.index('return _db.Tx(connection =>'):
+        FAILURES.append('Roman point 1: the password must be proved BEFORE the money transaction opens')
+
+    # A locked door must be answered before a password is asked for, or (Windows 47228079485) the
+    # "wait two minutes" answer records a witness row for a question nobody was asked.
+    if body.index('if (lockSeconds > 0)') > body.index('VerifyHandoverReceiver('):
+        FAILURES.append('Roman point 1: the lock must be answered before the password is checked')
+
+    if 'HandoverLockSeconds(next.Id)' not in body or 'if (lockSeconds' not in body:
+        FAILURES.append('Roman point 1: the lock answer must come from the door, not a constant')
+
+    # A precise refusal must never sit behind a generic one. Windows run 47225899635 lost the
+    # "is switched off" sentence because the preview's own guard answered first with "sign in with
+    # an active account". Same person, switched off and negative must all be refused before the read.
+    first_preview = body.index('ReadDrawerForHandover(user, next)')
+
+    for token in ('That is the same person', 'is switched off and cannot take the drawer',
+                  'counted cash cannot be negative'):
+        if body.index(token) > first_preview:
+            FAILURES.append('Roman point 1: the exact refusal must come before the preview read: ' + token)
+
+    # 1b. The explicit «I do not accept» has its own door and it keeps the offer snapshot.
+    decline_start = core.index('public ServiceResult<bool> DeclineHandover(')
+    decline = core[decline_start:core.index('private void WriteAcceptance(', decline_start)]
+
+    need(decline, ['ReadDrawerForHandover(user, next)', 'snapshot.Value.ExpectedPaisa, false, clean',
+                   '"handover_refused"'], 'refusal door')
+
+    if 'accepted ? countedPaisa : 0L' in core:
+        FAILURES.append('Roman point 1: a refusal must keep the offer snapshot, never zero the money')
+
+    if '_db.Tx(' not in decline:
+        FAILURES.append('Roman point 1: the refusal row must be committed in a transaction with its audit line')
+
+    if 'if (_auth is null)' not in body or 'not connected' not in body:
+        FAILURES.append('Roman point 1: a missing password check must refuse, never fall back to the old route')
+
+    # The old "name from a drop-down is proof" entry point must be gone for good.
+    if 'Handover(User user, User next, long countedPaisa, string? note)' in core:
+        FAILURES.append('Roman point 1: the password-less Handover overload must not exist')
+
+    # 2. The proof mints nothing.
+    need(auth, ['public ServiceResult<HandoverProof> VerifyHandoverReceiver(int userId, string secret)',
+                'No session lease and no last_login'], 'proof door')
+    open_at = auth.index('private ServiceResult<HandoverProof> VerifyHandoverCore(')
+    proof_body = auth[open_at:auth.index('/// <summary>The stored name of an account', open_at)]
+
+    for forbidden in ('_db.Sessions.Issue', 'last_login_at'):
+        if forbidden in proof_body:
+            FAILURES.append('Roman point 1: the drawer proof must not sign anybody in: ' + forbidden)
+
+    if 'WHERE lower(name) = lower(@name)' in proof_body:
+        FAILURES.append('Roman point 1: the proof must be looked up by account id, never by name')
+
+    # A proof is a question, not a record. The Windows run proved why: an audit line written inside
+    # the check outlived a handover that rolled back, so the shop kept "accepted" for money that
+    # never moved. Nothing may be written in this method.
+    for forbidden in ('_audit.Record', 'INSERT INTO', 'UPDATE users', '_db.Execute', 'last_login_at'):
+        if forbidden in proof_body:
+            FAILURES.append('Roman point 1: the drawer proof must write nothing: ' + forbidden)
+
+    # 3. The table, its checks and its two reasons to exist.
+    need(sql, ['CREATE TABLE IF NOT EXISTS shift_handover_acceptances',
+               'accepted             INTEGER NOT NULL',
+               'CHECK (accepted IN (0, 1))',
+               'CHECK (difference_paisa = counted_paisa - expected_paisa)',
+               'idx_shift_acceptances_to'], 'migration 048')
+
+    need(model, ['public bool Accepted', 'public long ExpectedPaisa', 'public long CountedPaisa',
+                 'public long DifferencePaisa', 'LinesSummary'], 'witness model')
+
+    # 4. The screen shows the money BEFORE the box that takes the password.
+    need(view, ['x:Name="MoneyPanel"', 'x:Name="SecretBox"', 'I accept this drawer', 'I do not accept'], 'box')
+    need(window, ['public bool Accepted', 'public string Secret', 'FillMoney()',
+                  'VerifyNotClosing'], 'box code')
+
+    if view.index('MoneyPanel') > view.index('SecretBox'):
+        FAILURES.append('Roman point 1: the money panel must sit above the password box')
+
+    # 5. The page: preview first, then the box, then the service - never a bare call.
+    need(vm, ['_services.Shifts.HandoverPreview(_user, SelectedPerson)',
+              'new HandoverAcceptWindow(_services, preview.Value, SelectedPerson.Name)',
+              '_services.Shifts.DeclineHandover(_user, SelectedPerson',
+              'did not accept the drawer'], 'page')
+
+    if vm.index('HandoverPreview(_user, SelectedPerson)') > vm.index('_services.Shifts.Handover(_user'):
+        FAILURES.append('Roman point 1: the numbers must be shown before the handover is called')
+
+    # 6. The wiring, the tests and the count.
+    need(services, ['new ShiftService(Database, Audit, Permissions, Log, Auth, Settings)'], 'wiring')
+
+    for name in ('AHandoverWithoutTheReceiversPassword_MovesNothing',
+                 'AWrongPassword_IsRefusedAndWrittenDown_AndTheDrawerStaysOpen',
+                 'TheReceiversOwnPassword_IsWhatIsChecked_NotTheGivers',
+                 'AnAcceptedHandover_WritesTheNumbersTheReceiverWasShown',
+                 'AnAcceptedHandover_DoesNotSignTheReceiverIn',
+                 'FiveWrongPasswords_LockTheNameForTwoMinutes',
+                 'AProofTakenBeforeTheSecretWasReset_CannotMoveTheDrawer',
+                 'ThePreviewIsReadOnly_AndRefusesSomebodyWhoCannotTakeTheDrawer',
+                 'WithoutAConnectedPasswordCheck_TheHandoverIsRefused',
+                 'TheAcceptanceTable_HoldsBothAnswers_AndNothingIsDeleted',
+                 'OnlyTheOwnerOrManagerReadsTheAnswerList',
+                 'SayingNoInTheBox_IsWrittenDown_AndMovesNothing',
+                 'SayingNo_Twice_KeepsBothRows_AndSayingYesAfterwards_IsStillPossible',
+                 'ARefusalForSomebodyWhoCannotTakeTheDrawer_IsRefusedAndWritesNoRow',
+                 'FiveWrongAnswers_InOneShop_DoNotLockTheSameNameInAnother',
+                 'EveryRefusalBeforeThePassword_SaysItsOwnReason'):
+        if 'void ' + name + '(' not in tests:
+            FAILURES.append('Roman point 1 regression missing ' + name)
+
+    if tests.count('[Fact]') != 29:
+        FAILURES.append('Roman point 1: 13 existing + 16 new handover facts expected')
+
+    # The attempt table is a static shared by every service in the process, so its key must carry
+    # the shop. Windows run 47223785758 failed three tests because it did not.
+    if '_db.FilePath' not in auth or 'private string ThrottleKey(int userId)' not in auth:
+        FAILURES.append('Roman point 1: the attempt key must carry the shop, not just the name')
+
+    # The attempt table is process-wide, so any test class that can lock a name must clear it first.
+    # Windows run 47224858718 failed because one class's fifth wrong answer followed a name into the
+    # next class. Both classes that enter wrong secrets now register their names in a static ctor.
+    for name in ('ShiftHandoverTests', 'ShiftCurrentAccessTests'):
+        source = (DOTNET / 'Area11.Tests' / (name + '.cs')).read_text(encoding='utf-8')
+
+        if 'ResetThrottleForTests(' not in source:
+            FAILURES.append('Roman point 1: ' + name + ' can lock a name but never clears it')
+
+    # 7. Every handover call in the whole tree must pass the receiver's secret. The Windows build
+    # found four 4-argument calls in test files this gate had never looked at, so the rule is now
+    # tree-wide and counts arguments instead of trusting a hand-kept list.
+    for path in sorted(DOTNET.rglob('*.cs')):
+        if path.name == 'ShiftService.cs':
+            continue
+
+        source = path.read_text(encoding='utf-8')
+        relative = path.relative_to(DOTNET.parent).as_posix()
+
+        for match in re.finditer(r'\.Handover\s*\(', source):
+            depth = 0
+            commas = 0
+            index = match.end() - 1
+
+            while index < len(source):
+                char = source[index]
+
+                if char in '([{':
+                    depth += 1
+                elif char in ')]}':
+                    depth -= 1
+
+                    if depth == 0:
+                        break
+                elif char == ',' and depth == 1:
+                    commas += 1
+
+                index += 1
+
+            # Four commas means five arguments. A nested call adds commas of its own, so count only
+            # at depth 1 - that is exactly the top-level argument separator.
+            if commas != 4:
+                FAILURES.append('Roman point 1: handover call without the receiver secret at '
+                                + relative + ' (arguments: ' + str(commas + 1) + ')')
+
+    REPORT.append('Roman point 1 - the drawer does not change hands without the receiver: money '
+                  'shown first, own password/PIN proved through a door that mints no session, five '
+                  'wrong answers lock the name for two minutes, refusals and acceptances both kept '
+                  'in migration 048 inside the money transaction, and the password-less route gone')
+
+def check_company_sheet_point_b() -> None:
+    """The owner's point B (2026-12-03, last of his order): the companies tab inside the catalogs
+    window carries its own reps section AND its own doctors section; the Doctors page did not change.
+
+    What was measured missing when the point started: the Companies tab showed a name, an order
+    and a Put away button - no rep, no doctor, and a hint that claimed phone, notes and visit day
+    "stay on this row" that nothing on the screen could write. A doctor was only a customer with
+    category Doctor; there was no company link at all.
+
+    The C# tests prove the data behaviour (company_doctors, the same line twice, the same-day
+    warning, deactivate-not-delete). This gate proves the wiring a Core test cannot see: the
+    migration shipped, the two sections are drawn in the COMPANIES tab (not a new window), the
+    warning is non-blocking, and nothing in the point deletes.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/047_company_doctors.sql"
+    if not migration.exists():
+        fail("Point B: migration 047_company_doctors.sql is missing - a company cannot hold doctors")
+        return
+
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("CREATE TABLE IF NOT EXISTS company_doctors", "the per-company doctors table is gone"),
+        ("company_id INTEGER NOT NULL REFERENCES companies(id)", "a sheet line lost its company"),
+        ("doctor_id  INTEGER NOT NULL REFERENCES customers(id)", "the doctor is no longer a real customer"),
+        ("visit_day  INTEGER", "the doctor's visit day column is gone"),
+        ("active     INTEGER NOT NULL DEFAULT 1", "a doctor can no longer be taken off without being deleted"),
+    ):
+        if needle not in sql:
+            fail("Point B: " + why)
+    if "CREATE UNIQUE INDEX" in sql:
+        fail("Point B: a UNIQUE index came back - the owner's imported file may hold a doctor twice")
+
+    service = (DOTNET / "Area11.Core/Services/RepService.cs").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/CompanyDoctorModels.cs").read_text(encoding="utf-8-sig")
+    vm = (DOTNET / "Area11.Desktop/ViewModels/CatalogWindowViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/CatalogWindow.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/CompanySheetPointBTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1. The three doctor operations exist beside the rep ones, all under the Products gate.
+    for needle, why in (
+        ("public ServiceResult<List<CompanyDoctorRow>> ListCompanyDoctors(User? user, int companyId)",
+         "the company's doctors list is gone"),
+        ("public ServiceResult<int> SaveCompanyDoctor(User? user, int companyId, int doctorId, int? visitDay, string? note)",
+         "a doctor can no longer be put on a sheet"),
+        ("public ServiceResult RemoveCompanyDoctor(User? user, int lineId)",
+         "a doctor can no longer be taken off a sheet"),
+        ("public static string SameDayWarningForRep(", "the rep same-day warning is gone"),
+        ("public static string SameDayWarningForDoctor(", "the doctor same-day warning is gone"),
+        ('"company_doctor_update"', "the sheet write is not in the black box"),
+        ('"company_doctor_remove"', "taking a doctor off is not in the black box"),
+    ):
+        if needle not in service:
+            fail("Point B: " + why)
+
+    # 2. Deactivate, never delete - and the customer row is never touched.
+    if "DELETE FROM company_doctors" in service:
+        fail("Point B: the sheet deletes a line instead of putting it away")
+    if "UPDATE customers" in service or "DELETE FROM customers" in service:
+        fail("Point B: a sheet write touches the customer row - the doctor himself must not change")
+
+    # 3. The warning is a sentence with the day and the other person, never a refusal.
+    for needle, why in (
+        ("public static string ForRep(int? day, IEnumerable<string?> others)", "the rep sentence is gone"),
+        ("public static string ForDoctor(int? day, IEnumerable<string?> others)", "the doctor sentence is gone"),
+        ('". Both come on "', "the rep sentence no longer names the day"),
+        ('". Both are visited on "', "the doctor sentence no longer names the day"),
+    ):
+        if needle not in models:
+            fail("Point B: " + why)
+    save_doctor = service.split("public ServiceResult<int> SaveCompanyDoctor(", 1)[1]
+    save_doctor = save_doctor.split("public ServiceResult RemoveCompanyDoctor(", 1)[0]
+    if "SameDay" in save_doctor:
+        fail("Point B: the same-day warning became a refusal inside the save")
+
+    # 4. The two sections are drawn inside the Companies tab of the SAME window.
+    companies_tab = view.split('Header="Companies"', 1)
+    if len(companies_tab) != 2:
+        fail("Point B: the Companies tab is gone")
+        return
+    companies_tab = companies_tab[1].split("Header=\"Salts\"", 1)[0]
+    for needle, why in (
+        ("{Binding CompanySheetReps}", "the rep list is not drawn in the Companies tab"),
+        ("{Binding CompanySheetDoctors}", "the doctor list is not drawn in the Companies tab"),
+        ("{Binding SaveCompanySheetRepCommand}", "the rep add button is not in the Companies tab"),
+        ("{Binding RemoveCompanySheetRepCommand}", "the rep remove button is not in the Companies tab"),
+        ("{Binding SaveCompanySheetDoctorCommand}", "the doctor add button is not in the Companies tab"),
+        ("{Binding RemoveCompanySheetDoctorCommand}", "the doctor take-off button is not in the Companies tab"),
+        ("{Binding DoctorOptions}", "the doctor picker is not in the Companies tab"),
+        ("{Binding SameDayRepText}", "the rep same-day sentence is not shown"),
+        ("{Binding SameDayDoctorText}", "the doctor same-day sentence is not shown"),
+    ):
+        if needle not in companies_tab:
+            fail("Point B: " + why)
+    if "Binding Delete" in companies_tab or "DELETE FROM" in companies_tab:
+        fail("Point B: a delete door came back into the companies tab")
+    if "Nothing here is ever deleted" not in companies_tab:
+        fail("Point B: the companies tab no longer promises that nothing is deleted")
+
+    # 5. The view-model reads and writes only through RepService, and never invents a doctor.
+    for needle, why in (
+        ("_services.Reps.ListCompanyReps(_user)", "the rep list does not come from Core"),
+        ("_services.Reps.ListCompanyDoctors(_user, company.Id)", "the doctor list does not come from Core"),
+        ("_services.Reps.SaveCompanyRep(", "the rep save bypasses Core"),
+        ("_services.Reps.RemoveCompanyRep(", "the rep removal bypasses Core"),
+        ("_services.Reps.SaveCompanyDoctor(", "the doctor save bypasses Core"),
+        ("_services.Reps.RemoveCompanyDoctor(", "the doctor take-off bypasses Core"),
+        ("RepService.SameDayWarningForRep(CompanySheetReps, value)", "the rep warning does not use the Core sentence"),
+        ("RepService.SameDayWarningForDoctor(CompanySheetDoctors, value)", "the doctor warning does not use the Core sentence"),
+        ('string.Equals(row.Category, "doctor", StringComparison.OrdinalIgnoreCase)',
+         "the doctor picker no longer filters on the Doctor category"),
+    ):
+        if needle not in vm:
+            fail("Point B: " + why)
+
+    # 6. The doctors page itself is untouched by this point (the owner: "the Doctors page stays").
+    doctors_vm = (DOTNET / "Area11.Desktop/ViewModels/DoctorsViewModel.cs").read_text(encoding="utf-8-sig")
+    if "CompanyDoctorRow" in doctors_vm:
+        fail("Point B: the Doctors page was changed instead of the companies tab")
+
+    # 7. The facts exist.
+    for fact in ("ADoctorGoesOnACompanysSheetWithHisVisitDayAndNote",
+                 "TwoDoctorsOnTheSameDayAreAllowed_AndTheSheetNamesTheOtherOne",
+                 "TakingADoctorOffTheSheetKeepsHisCustomerRowHisPhoneAndHisBills"):
+        if fact not in tests:
+            fail("Point B: the fact is missing from CompanySheetPointBTests: " + fact)
+
+    REPORT.append("Point B - a company's own sheet inside the Companies tab: reps and doctors each "
+                  "with a visit day, the same doctor twice is one line, two people on one day are "
+                  "allowed and named in a sentence (never a refusal), taking a line off only puts it "
+                  "away and the doctor stays a customer; 10 Core facts, WPF acceptance separate")
+
+
+def check_shift_leave_warning() -> None:
+    """Roman point 1, second half (owner, 2026-12-03, eight answers all A - D-147/D-148).
+
+    What had to be true and is checked here:
+      * the three exits (sign-out, app close, sign-in window) all ask the warning box BEFORE they let
+        anybody go - a door that skips the box would let a drawer be abandoned with no record;
+      * the box writes the leave through ShiftLeaveService, and nothing but that service writes it;
+      * every deliberate leave goes through one write, with the door and the way out;
+      * the takeover refuses without a live evidence row and never asks for a password;
+      * the counter refuses a bill on a drawer somebody walked away from, in both reads;
+      * the alert is hidden from anybody who cannot manage, and a manager's dismissal is audited;
+      * the crash door is written at sign-in, or a power cut would lock the takeover for ever;
+      * P2 does not come back, and the empty-count trap is guarded in both counting screens.
+    """
+    window = (DOTNET / 'Area11.Desktop/Views/DrawerLeaveWindow.xaml.cs').read_text(encoding='utf-8')
+    window_xaml = (DOTNET / 'Area11.Desktop/Views/DrawerLeaveWindow.xaml').read_text(encoding='utf-8')
+    shell = (DOTNET / 'Area11.Desktop/Views/ShellWindow.xaml.cs').read_text(encoding='utf-8')
+    login = (DOTNET / 'Area11.Desktop/Views/LoginWindow.xaml.cs').read_text(encoding='utf-8')
+    shell_vm = (DOTNET / 'Area11.Desktop/ViewModels/ShellViewModel.cs').read_text(encoding='utf-8')
+    shift_vm = (DOTNET / 'Area11.Desktop/ViewModels/ShiftViewModel.cs').read_text(encoding='utf-8')
+    shift_view = (DOTNET / 'Area11.Desktop/Views/ShiftView.xaml').read_text(encoding='utf-8')
+    service = (DOTNET / 'Area11.Core/Services/ShiftService.cs').read_text(encoding='utf-8')
+    leave = (DOTNET / 'Area11.Core/Services/ShiftLeaveService.cs').read_text(encoding='utf-8')
+    sale = (DOTNET / 'Area11.Core/Services/SaleService.cs').read_text(encoding='utf-8')
+    alert = (DOTNET / 'Area11.Core/Services/AlertService.cs').read_text(encoding='utf-8')
+    alerts_view = (DOTNET / 'Area11.Desktop/Views/AlertsView.xaml').read_text(encoding='utf-8')
+    alerts_vm = (DOTNET / 'Area11.Desktop/ViewModels/AlertsViewModel.cs').read_text(encoding='utf-8')
+    app = (DOTNET / 'Area11.Desktop/AppServices.cs').read_text(encoding='utf-8')
+    model = (DOTNET / 'Area11.Core/Models/ShiftLeaveRecord.cs').read_text(encoding='utf-8')
+    sql = (DOTNET / 'Area11.Core/Data/Migrations/049_shift_leave_records.sql').read_text(encoding='utf-8')
+    tests = (DOTNET / 'Area11.Tests/ShiftLeaveTests.cs').read_text(encoding='utf-8')
+
+    def need(text: str, tokens: list[str], label: str) -> None:
+        for token in tokens:
+            if token not in text:
+                FAILURES.append('Shift leave warning ' + label + ': ' + token)
+
+    # 1. All three doors warn, and each of them names its own door.
+    need(shell_vm, ['if (!WarnAboutOpenDrawer())', 'DoorLogout'], 'sign-out door')
+    need(shell, ['if (!WarnAboutOpenDrawer(shell))', 'DoorClose'], 'app close door')
+    need(login, ['if (!WarnAboutOpenDrawer())', 'DoorLoginWindow'], 'sign-in window door')
+
+    # 2. The sign-out door must ask BEFORE anything is stopped (a refused write leaves the session up).
+    logoute = shell_vm.index('private void Logout()')
+    logout_body = shell_vm[logoute:shell_vm.index('private bool WarnAboutOpenDrawer', logoute)]
+    if logout_body.index('WarnAboutOpenDrawer()') > logout_body.index('_sessionTimer.Stop()'):
+        FAILURES.append('Shift leave warning: the sign-out box must run before the session is stopped')
+
+    # 3. Both close doors must ask BEFORE the protected-close password.
+    for text, name in ((shell, 'app close'), (login, 'sign-in window')):
+        # From the warning call to the end of the closing handler: wherever the password prompt
+        # appears inside it, the warning must already have run. (Slicing from the method definition
+        # instead was this gate's own first bug: a comment above the handler mentioned the helper.)
+        if 'if (!WarnAboutOpenDrawer' not in text:
+            # Seen by a negative probe: removing the call made this gate throw instead of report.
+            # A gate that crashes on a broken tree is not a gate - it must name the missing door.
+            FAILURES.append('Shift leave warning: the ' + name + ' door never asks the warning box')
+            continue
+
+        body = text[text.index('if (!WarnAboutOpenDrawer'):]
+        body = body[:body.index('private readonly DispatcherTimer')] \
+            if 'private readonly DispatcherTimer' in body else body
+        if 'CloseUnlockWindow' in body and body.index('WarnAboutOpenDrawer') > body.index('CloseUnlockWindow'):
+            FAILURES.append('Shift leave warning: ' + name + ' must ask the drawer before the password')
+
+    # 4. The box: X is leave-anyway, and a failed write keeps the person inside.
+    need(window, ['ChooseLeave(ShiftLeaveRecord.HowCross)', 'e.Cancel = true',
+                  'ShiftLeaveRecord.HowAnyway', 'Fail(result.Error'],
+         'box buttons and X')
+    need(window, ['_services.ShiftsLeave.Record(_user, _door, how)'],
+         'the box writes through ShiftLeaveService.Record')
+    if 'INSERT INTO shift_leave_records' in window:
+        FAILURES.append('Shift leave warning: the box must not write the table itself')
+    need(window_xaml, ['Leave anyway', 'Count and close the drawer'], 'two buttons')
+    # The empty box: checked as text before the parser (the "" -> 0 trap).
+    if window.index('typed.Length == 0') > window.index('Money.TryParse(typed'):
+        FAILURES.append('Shift leave warning: the empty count must be refused before the parser runs')
+
+    # 5. The service: one write, the CHECK pair, the door and how stored, audit in the same Tx.
+    need(leave, ['public ServiceResult<ShiftLeaveRecord> Record(', 'INSERT INTO shift_leave_records',
+                 '"shift_leave"', '@door', '@how', 'DoorCrash'],
+         'record service')
+    need(sql, ['CHECK ((door = \'crash\') = (how = \'not_stated\'))',
+               'idx_shift_leave_one_live', 'WHERE taken_over_at IS NULL'],
+         'migration 049 constraints')
+    need(model, ['DoorLogout', 'DoorClose', 'DoorLoginWindow', 'DoorCrash',
+                 'HowAnyway', 'HowCross', 'HowNotStated'], 'door and how constants')
+
+    # 6. The crash door, or a power cut locks the takeover for ever.
+    need(app, ['ShiftsLeave.RecordIfCrashed(user)'], 'crash row at sign-in')
+    need(leave, ['public ShiftLeaveRecord? RecordIfCrashed('], 'crash service')
+
+    # 7. Take-over: evidence required, no password, arithmetic reused, audit named.
+    take = service[service.index('public ServiceResult<ShiftTakeover> TakeOver('):]
+    take = take[:take.index('public ServiceResult<ShiftLeaveView> PendingLeave(')]
+    need(take, ['var leave = ReadLiveLeave(connection, shift.Id);',
+                'This drawer was not left open', 'FillDrawer(connection, shift, shift.OpenedAt, at)',
+                'RecordDiscrepancy(connection, shift.Id, "closing"', '"shift_takeover"',
+                'UPDATE shift_leave_records', 'taken_over_by_name = @byName'],
+         'takeover')
+    if 'password' in take.lower() or 'secret' in take.lower():
+        FAILURES.append('Shift leave warning: the takeover must never ask for a password - evidence is the permission')
+    if 'expected_paisa = @expected' not in take or 'actual = countedPaisa' not in take:
+        FAILURES.append('Shift leave warning: the takeover must close the old shift with the new count')
+
+    # 8. The new drawer starts from the counted money, never the expected one.
+    if 'openingFloat = countedPaisa' not in take:
+        FAILURES.append('Shift leave warning: the new drawer must open with the counted money as its float')
+
+    # 9. The counter: refused in both reads, through one shared sentence.
+    need(sale, ['if (LeftOpenDrawerWords() is { } leftOpen)', 'if (LeftOpenDrawerWords(connection) is { } leftOpenInside)',
+                'this drawer was left open'.replace('this drawer', 'This drawer'), 'take it over on the Shift'],
+         'counter refusal')
+
+    # 10. The alert: one type, role filter, never auto-expiring.
+    need(alert, ['public const string TypeShiftLeftOpen = "shift_left_open"',
+                 'if (kind == TypeShiftLeftOpen && viewer is not null && !viewer.CanManage)'],
+         'alert rules')
+
+    # 10b. D-150: ending an alert follows a GRANTED permission, never a rank (the owner's words:
+    # an alert is an important thing, price ones especially; a manager must not clear it just
+    # because he is a manager). The owner stays able without a tick - locking himself out is a trap.
+    permissions = (DOTNET / 'Area11.Core/Services/PermissionService.cs').read_text(encoding='utf-8')
+    documentation = (DOTNET / 'Area11.Core/Services/PermissionDocumentation.cs').read_text(encoding='utf-8')
+    need(permissions, ['public const string AlertsDismiss = "alerts.dismiss"',
+                       'AlertsDismiss => "End alerts (with a reason)"'], 'the dismiss permission')
+
+    all_start = permissions.index('public static readonly string[] All')
+    all_body = permissions[all_start:permissions.index('};', all_start)]
+    if 'AlertsDismiss' not in all_body:
+        FAILURES.append('Shift leave warning: the dismiss permission is missing from the Staff ticks')
+
+    default_start = permissions.index('public static bool RoleDefault(')
+    default_body = permissions[default_start:permissions.index('public bool Can(', default_start)]
+    manager_line = default_body[default_body.index('UserRole.Manager =>'):default_body.index('UserRole.Salesman =>')]
+    # Strip comments before looking: the first version of this check passed on a FAILING tree because
+    # the slice swallowed the explanatory comment that says "AlertsDismiss is absent on purpose" - the
+    # word was in prose, not in code. Seen with a negative probe, which is the only way this shows up.
+    manager_code = '\n'.join(line.split('//')[0] for line in manager_line.split('\n'))
+    if 'AlertsDismiss' not in manager_code:
+        FAILURES.append('Shift leave warning: a manager would get the dismiss permission by rank - '
+                        'the owner ruled exactly that out')
+    if 'AlertsDismiss' in manager_line and 'AlertsDismiss' not in manager_code:
+        FAILURES.append('Shift leave warning: the manager exclusion of the dismiss permission is only '
+                        'claimed in a comment, not in the code')
+
+    # Without its documentation the Staff page throws on open (PermissionDocumentation.For).
+    need(documentation, ['Modules.AlertsDismiss =>'], 'the permission has its Staff text')
+    need(alert, ['!_permissions.Can(user, Modules.AlertsDismiss)', 'if (!user.IsOwner &&'],
+         'the dismiss gate')
+
+    dismiss_body = alert[alert.index('public ServiceResult Dismiss('):alert.index('public ServiceResult DismissLight(')]
+    if 'CanManage' in dismiss_body:
+        FAILURES.append('Shift leave warning: ending an alert still consults rank (CanManage)')
+
+    # 10c. A refused dismissal leaves a line (the owner's PC test asks for all three), and it must
+    # never be written into alert_dismissals - that table is what the Ended list reads, so a refusal
+    # stored there would silence a live alert while saying the owner ended it.
+    need(dismiss_body, ['alert_dismiss_refused'], 'a refusal is audited')
+    # Anchor on the START of the refusal block, not on the word: the first version began the slice AT
+    # "alert_dismiss_refused", so an INSERT placed just before it fell outside the window and the probe
+    # passed on a tree that did write the refusal as a dismissal. Seen with a negative probe.
+    refusal_anchor = 'no AlertsDismiss permission'
+    if refusal_anchor not in dismiss_body:
+        FAILURES.append('Shift leave warning: the refused-dismissal block is missing its audit line')
+    else:
+        block_start = dismiss_body.rindex('// The owner', 0, dismiss_body.index(refusal_anchor))
+        block = dismiss_body[block_start:dismiss_body.index('return ServiceResult.Fail', block_start)]
+        if 'INSERT INTO alert_dismissals' in block:
+            FAILURES.append('Shift leave warning: a refused dismissal must not be written as a dismissal '
+                            '(it would hide a live alert and claim the owner ended it)')
+
+    need(alerts_view, ['CanDismissAlerts, Converter={StaticResource BoolToVis}'],
+         'the dismiss panel follows the grant, not the rank')
+    need(alerts_vm, ['_user.IsOwner || _services.Permissions.Can(_user, Modules.AlertsDismiss)'],
+         'the panel asks the same service the answer comes from')
+
+    # 11. P2 is dead and must stay dead (answer 8A: two parallel rules would be a bug).
+    for path in ('Area11.Core/Services/ShiftExitService.cs', 'Area11.Desktop/Views/DrawerExitWindow.xaml',
+                 'Area11.Tests/ShiftExitTests.cs'):
+        if (DOTNET / path).exists():
+            FAILURES.append('Shift leave warning: P2 came back - ' + path)
+    for text, name in ((app, 'AppServices'), (service, 'ShiftService'), (alert, 'AlertService')):
+        if 'requireClosedToExit' in text or 'ShiftExitService' in text:
+            FAILURES.append('Shift leave warning: P2 remains in ' + name)
+
+    # 12. The tests exist and cover the refusals, not only the happy path.
+    need(tests, ['TakeOver_WithoutEvidence_IsRefused', 'ALeaveThatCannotBeWritten_IsRefused',
+                 'EndingAnAlert_FollowsTheGrantedPermission_NotTheRank',
+                 'TheOwnerAlwaysEndsAnAlert_WithOrWithoutTheTick', 'AnEmptyBoxIsNotACount',
+                 'ARefusedDismissal_LeavesALineInTheAudit_ButNeverSilencesTheAlert'],
+         'tests')
+    if tests.count('[Fact]') < 12:
+        FAILURES.append('Shift leave warning: at least 12 facts were promised; found ' + str(tests.count('[Fact]')))
+
+    REPORT.append('Shift leave warning (Roman point 1, second half): all three exits ask before letting '
+                  'anybody go, the leave is written through one service with the door and the way out, '
+                  'a failed write refuses the exit, the takeover needs evidence and no password, the '
+                  'counter refuses a walked-away drawer, the alert is owner/manager only with an audited '
+                  'manager dismissal, the crash door stays open, and P2 stays dead')
+
+
+def check_add_supplier_and_customer_buttons() -> None:
+    """The owner's B1/B2, pinned so a later tidy-up cannot hide the two doors again.
+
+    Why source contracts: the first failure was not a broken save - it was that a person entering
+    Suppliers saw no "add" at all, because the only creation form lived inside a dense Purchase row.
+    A test cannot see a button that is missing, so the gate insists on the button, the form it
+    opens, the permission that hides it, and the service that decides the rule.
+    """
+    svm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    sview = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    cview = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+
+    # B1 - the button, on the suppliers page, big and bound to its own command.
+    for needle, why in (
+        ('Content="+  Add supplier"', "the suppliers page has no big Add supplier button"),
+        ("Command=\"{Binding BeginAddSupplierCommand}\"", "the Add supplier button is not wired"),
+    ):
+        if needle not in sview:
+            fail("B1: " + why)
+
+    if sview.count('Content="+  Add supplier"') < 2:
+        fail("B1: the suppliers page should offer the door at the top AND above the list")
+
+    # The form collects exactly the three fields the service takes, and can be cancelled.
+    for needle, why in (
+        ("NewSupplierName", "the form has no name field"),
+        ("NewSupplierPhone", "the form has no phone field"),
+        ("NewSupplierAgency", "the form has no agency field"),
+        ('Command="{Binding SaveNewSupplierCommand}"', "the form cannot be saved"),
+        ('Command="{Binding CancelAddSupplierCommand}"', "the form cannot be cancelled"),
+        ("IsAddingSupplier", "the form has no open/closed state"),
+    ):
+        if needle not in sview:
+            fail("B1: " + why)
+
+    # The rule stays in Core; the page only asks.
+    for needle, why in (
+        ("_services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency",
+         "the save no longer calls the one supplier-creation rule"),
+        ("public bool CanAddSupplier => _user.CanManage && CanWork;",
+         "the add door is no longer restricted to the owner/manager (and current access)"),
+    ):
+        if needle not in svm:
+            fail("B1: " + why)
+
+    # The window is generous on purpose: point E added optional parameters to this signature, and a
+    # gate that only survives today's parameter list would fail on the next harmless one. What it
+    # really asserts is "the create method itself refuses a non-manager", not a character count.
+    if "if (!actor.CanManage)" not in partner.split("CreateSupplier", 1)[-1][:900]:
+        fail("B1: PartnerService.CreateSupplier no longer refuses non-managers itself")
+
+    # A creation must never be attempted twice by one click (the same guard the other forms use).
+    for needle in ("_newSupplierSave.TryBegin()", "_newSupplierSave.ObserveFailure(result)",
+                   "_newSupplierSave.AcknowledgeCommit()", "_newSupplierSave.CompleteReset()"):
+        if needle not in svm:
+            fail("B1: the new-supplier save lost its posting guard (" + needle + ")")
+
+    # B2 - the customer door must be visibly larger, at the heading. Point C (2026-12-03) changed
+    # the count rule: the heading door is now the ONLY permanent one, and the second (list) door is
+    # allowed only while the list is empty - see check_one_new_button_point_c.
+    if 'Content="+  New customer" FontSize="15"' not in cview:
+        fail("B2: the khata heading lost its large New customer button")
+    if 'x:Name="NewCustomerButton"' not in cview:
+        fail("B2/C: the heading New customer button lost its name (the point-C check anchors on it)")
+    if 'x:Name="AddSupplierButton"' not in sview:
+        fail("B1/C: the heading Add supplier button lost its name (the point-C check anchors on it)")
+    if 'Content="+ New" FontSize="11"' in cview:
+        fail("B2: the old tiny '+ New' is back")
+
+    REPORT.append("Part B1/B2 - supplier and customer doors: big Add supplier at the top and above "
+                  "the supplier list (owner/manager only, posting guard, the one Core rule), a form "
+                  "for name/phone/agency, and a large New customer at the khata heading as well as in "
+                  "the list; source contracts, WPF/typing acceptance separate")
+
+
+def check_supplier_city_point_f() -> None:
+    """The owner's point F (2026-12-03): the supplier city list is populated, shared by both pages,
+    and an old name is picked, never retyped.
+
+    A test proves the data behaviour; this gate proves the wiring that no test can see - that BOTH
+    pages that create a supplier offer the city, that they use the one Core rule, and that the
+    starter rows cannot resurrect a city the owner put away.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/046_starter_cities.sql"
+    if not migration.exists():
+        fail("Point F: migration 046 (the owner's own starter cities) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for city in ("Sargodha", "Faisalabad", "Lahore", "Kot Momin"):
+        if city not in sql:
+            fail("Point F: the owner's city '" + city + "' is not in the starter list")
+    # Look at STATEMENTS, not prose: the file's comments explain why INSERT OR IGNORE was avoided,
+    # so a plain substring search would fail on its own documentation.
+    statements = [line.strip().upper() for line in sql.splitlines()
+                  if line.strip().upper().startswith("INSERT")]
+    if any(line.startswith(("INSERT OR IGNORE", "INSERT OR REPLACE")) for line in statements):
+        fail("Point F: the starter rows must use WHERE NOT EXISTS, or they would bring a put-away city back")
+    if sql.count("WHERE NOT EXISTS") < 4:
+        fail("Point F: a starter city is not guarded against re-running the migration")
+
+    # Both pages that create a supplier must offer the city and use the one place rule.
+    pages = (
+        ("Area11.Desktop/ViewModels/SuppliersViewModel.cs",
+         "Area11.Desktop/Views/SuppliersView.xaml", "NewSupplierPlaces", "AddSupplierPlaceCommand"),
+        ("Area11.Desktop/ViewModels/PurchasesViewModel.cs",
+         "Area11.Desktop/Views/PurchasesView.xaml", "SupplierPlaces", "AddSupplierPlaceCommand"),
+    )
+    for vm_path, view_path, collection, command in pages:
+        vm = (DOTNET / vm_path).read_text(encoding="utf-8-sig")
+        view = (DOTNET / view_path).read_text(encoding="utf-8-sig")
+        if "_services.Places.Ensure(_user, PlaceKind.Supplier," not in vm:
+            fail("Point F: " + vm_path + " adds a city without the one Core rule")
+        if "_services.Places.List(PlaceKind.Supplier)" not in vm:
+            fail("Point F: " + vm_path + " does not fill its cities from the shared list")
+        if collection not in view:
+            fail("Point F: " + view_path + " has no city dropdown")
+        if command not in view:
+            fail("Point F: " + view_path + " cannot add a city on the spot")
+        if "PlaceKind.Customer" in vm:
+            fail("Point F: a customer area leaked into " + vm_path)
+
+    # The starter cities must not make an untouched shop look busy: `places` is seed data for the
+    # cloud planner (CI 47192496662 caught exactly this - "nothing to send yet" stopped being true
+    # for a brand-new shop). It still travels with the first real push.
+    sync = (DOTNET / "Area11.Core/Models/SyncModels.cs").read_text(encoding="utf-8-sig")
+    seeds = sync.split("public static readonly string[] Seeds", 1)[-1].split("};", 1)[0]
+    if '"places"' not in seeds:
+        fail("Point F: places left the sync seed list; a new shop would start pushing the starter cities")
+
+    # The purchase page must actually SEND the city it collected.
+    purchases = (DOTNET / "Area11.Desktop/ViewModels/PurchasesViewModel.cs").read_text(encoding="utf-8-sig")
+    if "placeId: NewSupplierPlace?.Id" not in purchases:
+        fail("Point F: the purchase page collects a city and never saves it")
+
+    # «پرانا نام منتخب»: the purchase page says so in the owner's words when it reuses a name.
+    if "پرانا نام منتخب" not in purchases:
+        fail("Point F: a reused city name is not announced in the owner's own words")
+
+    tests = (DOTNET / "Area11.Tests/SupplierCityPointFTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("TheOwnersOwnCitiesAreAlreadyInTheList",
+                 "TheStarterCitiesAreSupplierCitiesOnlyAndNeverCustomerAreas",
+                 "PickingAnOldNameReusesThatRowInsteadOfAddingASecondOne",
+                 "ASupplierCreatedOnThePurchasePageCarriesTheCityItWasGiven",
+                 "APutAwayStarterCityIsNeverBroughtBackByTheDatabase",
+                 "TheCityListIsAlphabeticalSoALongListStaysReadable"):
+        if fact not in tests:
+            fail("Point F: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point F - the owner's own cities (Sargodha, Faisalabad, Lahore, Kot Momin and the "
+                  "shop's town) are seeded once and never resurrect a put-away name; supplier cities "
+                  "are supplier-only; both the Suppliers page AND the purchase page create a supplier "
+                  "with a city, reuse an old name («پرانا نام منتخب») instead of retyping it, and "
+                  "never offer a customer area; 6 Core facts")
+
+
+def check_multi_photo_and_edit_point_g() -> None:
+    """The owner's point G (2026-12-03): several pictures in one pick, and every part of a customer,
+    a supplier and a medicine correctable afterwards - with no old record ever lost.
+
+    What was measured missing when the point started (each one pinned below so it cannot silently
+    come back): the gallery opened ONE file per press; a customer's note could be typed and never
+    read back or corrected; a supplier's address column existed and no screen showed it; a
+    medicine's expiry flag was writable in the patch and no form set it.
+
+    A test proves the data behaviour; this gate proves the wiring a Core test cannot see - the
+    window's multi-select, the three cards' fields, and that nothing in this point deletes.
+    """
+    # 1. Several pictures at once, and the count is honest.
+    models = DOTNET / "Area11.Core/Models/MultiPhotoSaveModels.cs"
+    if not models.exists():
+        fail("Point G: the multi-picture plan (Core) is missing")
+    plan = models.read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public static PhotoSavePlan Run(", "the one multi-picture rule is gone"),
+        ("plan.SavedCount >= plan.Limit", "the run no longer stops at the limit"),
+        ("Full = true", "the files that never opened are not marked as the full record"),
+        ("public string Summary(string entityLabel)", "no honest sentence for what was stored"),
+        ("(RefusedCount == 1 ? \" was\" : \" were\")", "the refused count does not read as English"),
+    ):
+        if needle not in plan:
+            fail("Point G: " + why)
+
+    photos = (DOTNET / "Area11.Core/Services/PhotoService.cs").read_text(encoding="utf-8-sig")
+    if "public static string LimitMessage(string? entity, int limit)" not in photos:
+        fail("Point G: the one limit sentence is not built in Core any more")
+    if 'Error = LimitMessage(key, limit)' not in photos:
+        fail("Point G: the service and the multi-picture run no longer share one limit sentence")
+
+    gallery = (DOTNET / "Area11.Desktop/ViewModels/PhotoGalleryViewModel.cs").read_text(encoding="utf-8-sig")
+    window = (DOTNET / "Area11.Desktop/Views/PhotoGalleryWindow.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public RelayCommand AddManyCommand", "the gallery has no multi-picture door"),
+        ("Multiselect = true", "the multi-picture picker still takes one file"),
+        ("public void AddFiles(IReadOnlyList<string> paths)", "no test could drive the multi add without a window"),
+        ("MultiPhotoAdd.Run(", "the window does not use the one Core rule"),
+        ("_addNeedsVerification = true;", "the multi add has no verification latch"),
+    ):
+        if needle not in gallery:
+            fail("Point G: " + why)
+    if 'Command="{Binding AddManyCommand}"' not in window:
+        fail("Point G: the window has no Add several button")
+    if "markForDeletion" in window:
+        fail("Point G: a delete marker came back into the gallery")
+
+    # 2. The customer's note can be corrected (it could only be typed once, on the new card).
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    customers_vm = (DOTNET / "Area11.Desktop/ViewModels/CustomersViewModel.cs").read_text(encoding="utf-8-sig")
+    customers_view = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    catalog = (DOTNET / "Area11.Core/Models/Catalog.cs").read_text(encoding="utf-8-sig")
+    edit_input = (DOTNET / "Area11.Core/Models/CustomerEditModels.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public string? Notes { get; set; }", "the customer row lost its note"),
+        ("place_id, notes", "the customer list stopped reading the note"),
+    ):
+        if needle not in catalog and needle not in partner:
+            fail("Point G: " + why)
+    if "public string? Notes { get; set; }" not in edit_input:
+        fail("Point G: the customer correction cannot carry a note")
+    if "IFNULL(place_id,0) AS placeId, notes, IFNULL(is_owner,0) AS isOwner FROM customers" not in partner:
+        fail("Point G: the customer edit form still does not read the note back")
+    if 'SET name = @name, phone = @phone, phone2 = @phone2, address = @address,\n    category = @category, credit_limit_paisa = @limit, place_id = @place, notes = @notes' not in partner:
+        fail("Point G: the customer save does not write the contact fields and note on the place branch")
+    for needle, why in (
+        ("EditNoteText", "the correction card has no note box"),
+        ("EditNoteMoreCommand", "the note has no «مزید» on the correction card"),
+        ("Notes = string.Join(", "the note is not sent with the customer save"),
+    ):
+        if needle not in customers_vm:
+            fail("Point G: " + why)
+    if "{Binding EditNoteText" not in customers_view:
+        fail("Point G: the correction card's note box is not drawn")
+
+    # 3. The supplier's address - a column since migration 001 that no screen ever showed.
+    supplier_input = (DOTNET / "Area11.Core/Models/SupplierEditModels.cs").read_text(encoding="utf-8-sig")
+    suppliers_vm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    suppliers_view = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    if "public string? Address { get; set; }" not in supplier_input:
+        fail("Point G: the supplier correction cannot carry an address")
+    for needle, why in (
+        ("notes, address, active", "the supplier edit form does not read the address"),
+        ("address = @address", "the supplier save does not write the address"),
+        ("row.Address", "the address is not audited old-to-new"),
+    ):
+        if needle not in partner:
+            fail("Point G: " + why)
+    for needle, why in (
+        ("EditSupplierAddress", "the correction card has no address box"),
+        ("NewSupplierAddress", "the new-supplier card has no address box"),
+    ):
+        if needle not in suppliers_vm:
+            fail("Point G: " + why)
+    for needle in ("{Binding EditSupplierAddress", "{Binding NewSupplierAddress"):
+        if needle not in suppliers_view:
+            fail("Point G: " + needle + " is not drawn")
+
+    # 4. The medicine's expiry flag - writable in the patch, unreachable from every form.
+    products_vm = (DOTNET / "Area11.Desktop/ViewModels/ProductsViewModel.cs").read_text(encoding="utf-8-sig")
+    editor = (DOTNET / "Area11.Desktop/Views/ProductEditorWindow.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public bool TrackExpiry", "the editor has no expiry flag"),
+        ("TrackExpiry = product.TrackExpiry;", "editing a product does not show its stored flag"),
+        ("TrackExpiry = TrackExpiry", "the flag is not sent with the save"),
+    ):
+        if needle not in products_vm:
+            fail("Point G: " + why)
+    if "{Binding TrackExpiry" not in editor:
+        fail("Point G: the expiry tick is not on the product form")
+
+    # 5. Nothing old is ever removed by this point.
+    if "DELETE FROM photos" in photos:
+        fail("Point G: a photo is deleted somewhere; the owner's rule is put away, never delete")
+    if "DELETE FROM customers" in partner or "DELETE FROM suppliers" in partner:
+        fail("Point G: a customer or supplier row is deleted; old records must never be lost")
+
+    tests = (DOTNET / "Area11.Tests/MultiPhotoAndEditPointGTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("FiveChosenOnACustomerWithTwoStoredKeepsTheOneThatFitsAndSaysFourDidNot",
+                 "PicturesThatAllFitAreAllSavedInTheOrderTheyWereChosen",
+                 "ABadFileInTheMiddleDoesNotStopThePicturesAfterIt",
+                 "TheCountedOutTailOfTheListIsNeverSilentlyDropped",
+                 "ACustomersNoteCanBeCorrectedLaterAndAnOmittedNoteIsLeftAlone",
+                 "ASuppliersAddressCanBeWrittenAndCorrectedAndAnOmittedOneIsLeftAlone",
+                 "AMedicineCanTurnExpiryTrackingOffAfterwardsAndNothingElseMoves",
+                 "OldPhotosRecordsAndNotesSurviveEveryCorrectionInThisPoint",
+                 "TheSummarySentenceNeverClaimsMoreThanWasStored"):
+        if fact not in tests:
+            fail("Point G: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point G - several pictures per pick with an honest stored/not-stored count (Core rule "
+                  "shared by the service and the window); a customer's note, a supplier's address and a "
+                  "medicine's expiry flag are correctable afterwards; null leaves a field, an empty value "
+                  "clears it; nothing old is deleted; 9 Core facts")
+
+
+def check_supplier_edit_point_e() -> None:
+    """The owner's point E (2026-12-03): a supplier has a city, a limit, a note - and can be fixed.
+
+    The whole point of this part is that `UpdateSupplier` now EXISTS; before today a supplier could be
+    created and never corrected. A test proves what it does, so this gate proves the pieces a test
+    cannot see: the migration columns, the correction card in the window, the one-name rule, and that
+    the balance is never written by an edit.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/045_supplier_place_limit.sql"
+    if not migration.exists():
+        fail("Point E: migration 045 (supplier place + limit) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (("ALTER TABLE suppliers ADD COLUMN place_id", "a supplier cannot store a city"),
+                        ("credit_limit_paisa", "a supplier has no credit limit column"),
+                        ("credit_limit_paisa INTEGER NOT NULL DEFAULT 0", "the limit has no storage")):
+        if needle not in sql:
+            fail("Point E: " + why)
+
+    if "CREATE UNIQUE INDEX" in sql and "suppliers(name" in sql:
+        fail("Point E: a unique index on the supplier name is back - CI 47185837754 proved a shop may "
+             "legitimately hold two rows with one name, so the rule is a warning, not a constraint")
+
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public ServiceResult<SupplierEditResult> UpdateSupplier(", "the correction door still does not exist"),
+        ("public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(", "the correction form cannot be opened"),
+        ("EditConcurrency.Require(_db, connection, EditConcurrency.Supplier", "a correction is not guarded against a stale form"),
+        ("_audit.RecordChange(connection, actor, \"Suppliers\", \"update\"", "a correction leaves no old-to-new line"),
+        ('stored.Warnings.Add("Another supplier is already named "', "a duplicate name is not warned about"),
+    ):
+        if needle not in partner:
+            fail("Point E: " + why)
+
+    # The correction must never write money.
+    update_slice = partner.split("public ServiceResult<SupplierEditResult> UpdateSupplier(", 1)[-1]
+    update_slice = update_slice.split("public ServiceResult<RecordEditForm<Supplier>> LoadSupplierEditForm(", 1)[0]
+    if "balance_paisa =" in update_slice or "opening_balance_paisa" in update_slice.replace("opening_balance_paisa", "", 0) and "SET" in update_slice and "balance_paisa =" in update_slice:
+        fail("Point E: a correction writes a balance; money must never move on an edit")
+    if "SET name = @name, phone = @phone, agency = @agency, notes = @notes" not in update_slice:
+        fail("Point E: the supplier UPDATE no longer writes the corrected fields")
+
+    vm = (DOTNET / "Area11.Desktop/ViewModels/SuppliersViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public bool IsEditingSupplier", "the page has no correction state"),
+        ("_services.Partners.UpdateSupplier(_user, edit, EditSupplierEditor.AnswerValues())", "the screen does not call the correction door"),
+        ("_services.Partners.LoadSupplierEditForm(_user, Selected.Id)", "the correction form is filled from somewhere else"),
+        ("PlaceId = _editSupplierPlaceTouched ? (EditSupplierPlace?.Id ?? 0) : _editSupplierStoredPlaceId",
+         "an untouched city would be wiped by a phone fix"),
+        ("_services.Places.Ensure(_user, PlaceKind.Supplier, NewSupplierPlaceText)", "adding a city does not use the one Core rule"),
+        ("PlaceKind.Customer", "a customer area leaked into the supplier form"),
+    ):
+        if needle in vm and why.endswith("leaked into the supplier form"):
+            fail("Point E: " + why)
+        if needle not in vm and not why.endswith("leaked into the supplier form"):
+            fail("Point E: " + why)
+
+    view = (DOTNET / "Area11.Desktop/Views/SuppliersView.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ('Command="{Binding EditSupplierCommand}"', "there is no Edit button on a supplier"),
+        ('Command="{Binding SaveSupplierEditCommand}"', "the correction cannot be saved from the page"),
+        ('Command="{Binding CancelSupplierEditCommand}"', "the correction cannot be cancelled"),
+        ('ItemsSource="{Binding NewSupplierPlaces}"', "the new-supplier card has no city dropdown"),
+        ('Command="{Binding AddSupplierPlaceCommand}"', "a new city cannot be added on the spot"),
+        ("NewSupplierLimitText", "the new-supplier card has no limit box"),
+        ("NewSupplierNoteText", "the new-supplier card has no note"),
+        ('Command="{Binding MoreSupplierNoteCommand}"', "the note has no More (مزید) door"),
+        ('ItemsSource="{Binding EditSupplierPlaces}"', "the correction card has no city line"),
+        ("EditSupplierLimitText", "the correction card has no limit line"),
+        ('Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}"',
+         "the correction card is never shown"),
+    ):
+        if needle not in view:
+            fail("Point E: " + why)
+
+    tests = (DOTNET / "Area11.Tests/SupplierEditPointETests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("ACorrectionChangesOnlyTheFieldsOnTheForm",
+                 "AnOmittedPlaceOrLimitIsLeftAloneAndZeroReallyClears",
+                 "ALimitBelowWhatIsOwedIsSavedAndWarnedNotRefused",
+                 "ASecondSupplierWithOneNameIsAllowedButSaidOutLoud",
+                 "ANewSupplierWithAnExistingNameIsCreatedAndTheShopIsTold",
+                 "ACorrectionKeepsAPhotoAndWritesAnOldToNewLine",
+                 "ASupplierKeepsAtMostSixPictures",
+                 "ANewSupplierIsSavedWithItsCityLimitAndNote"):
+        if fact not in tests:
+            fail("Point E: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point E - a supplier now has a city from the shared list, a limit that warns, a "
+                  "note and photos, an Edit door that was missing entirely (UpdateSupplier + guarded "
+                  "concurrency + old-to-new audit), one live name per supplier, and an edit that can "
+                  "never move money; 8 Core facts")
+
+
+def check_customer_place_point_d() -> None:
+    """The owner's point D (2026-12-03): a place list, a limit that warns, three photos, a note.
+
+    A test proves the service behaviour; this gate proves the pieces a test cannot see - that the
+    migration exists exactly once, that the customer form really carries the four new controls,
+    that the dropdown is bound to the customer list only (never a supplier city), and that the
+    three-photo rule did not leak onto medicines.
+    """
+    migration = DOTNET / "Area11.Core/Data/Migrations/044_places_and_customer_place.sql"
+    if not migration.exists():
+        fail("Point D: migration 044 (places + customers.place_id) is missing")
+    sql = migration.read_text(encoding="utf-8-sig")
+    for needle, why in (("CREATE TABLE IF NOT EXISTS places", "the places table is not created"),
+                        ("type       TEXT", "the place list lost its type column (customer vs supplier)"),
+                        ("ALTER TABLE customers ADD COLUMN place_id", "customers cannot store a place")):
+        if needle not in sql:
+            fail("Point D: " + why)
+
+    view = (DOTNET / "Area11.Desktop/Views/CustomersView.xaml").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ('ItemsSource="{Binding NewPlaces}"', "the new-customer card has no place dropdown"),
+        ("NewPlaceText", "there is no box to type a new place name"),
+        ('Command="{Binding AddPlaceCommand}"', "the typed place cannot be added without leaving the form"),
+        ("NewLimitText", "the new-customer card has no credit limit box"),
+        ('IsEnabled="{Binding CanEditLimit}"', "the limit box is not restricted to the owner/manager"),
+        ("NewNoteText", "the new-customer card has no note"),
+        ('Command="{Binding MoreNoteCommand}"', "the note has no More (مزید) door"),
+        ("NewNoteExpanded", "the More door does not open a second box"),
+        ('ItemsSource="{Binding EditPlaces}"', "the customer editor cannot change the place"),
+        ("EditPlace", "the customer editor has no place line"),
+    ):
+        if needle not in view:
+            fail("Point D: " + why)
+
+    vm = (DOTNET / "Area11.Desktop/ViewModels/CustomersViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("PlaceKind.Customer", "the dropdown is not asking for the customer list"),
+        ("_services.Places.Ensure(_user, PlaceKind.Customer, NewPlaceText)", "adding a place does not use the one Core rule"),
+        ("_services.Places.List(PlaceKind.Customer)", "the dropdown does not come from the place list"),
+        ("creditLimitPaisa: limit", "the typed limit is not sent when the customer is saved"),
+        ("placeId: NewPlace?.Id", "the chosen place is not saved with the customer"),
+        ("PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId",
+         "the editor no longer protects an unset place from being wiped"),
+    ):
+        if needle not in vm:
+            fail("Point D: " + why)
+
+    if "PlaceKind.Supplier" in vm:
+        fail("Point D: a supplier city leaked into the customer form")
+
+    # The model the editor reads must really carry the place, and every query that builds it must
+    # fill it - a missing property here was a real CI failure (CS1061 'Customer' has no 'PlaceId'),
+    # and a query that forgets the column would silently show 0 and then wipe the area on save.
+    catalog = (DOTNET / "Area11.Core/Models/Catalog.cs").read_text(encoding="utf-8-sig")
+    customer_block = catalog.split("public sealed class Customer", 1)[-1].split("public sealed class Supplier", 1)[0]
+    if "public int PlaceId { get; set; }" not in customer_block:
+        fail("Point D: the Customer model has no PlaceId (the editor reads it)")
+    partner = (DOTNET / "Area11.Core/Services/PartnerService.cs").read_text(encoding="utf-8-sig")
+    # Spacing differs between the two queries ("place_id, 0" / "place_id,0"), so count the shape.
+    if len(re.findall(r"IFNULL\(place_id,\s*0\)\s+AS\s+placeId", partner, re.I)) < 2:
+        fail("Point D: a query that builds a Customer does not fill placeId, so the editor would clear the area")
+
+    service = (DOTNET / "Area11.Core/Services/PlaceService.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("public ServiceResult<Place> Ensure(", "the one add/find rule is gone"),
+        ("WHERE p.name = @name COLLATE NOCASE", "a name is no longer matched case-insensitively, so it can double"),
+        ("public ServiceResult<int> SetActive(", "places can no longer be put away"),
+        ("still written on", "a place in use is no longer refused"),
+    ):
+        if needle not in service:
+            fail("Point D: " + why)
+
+    # Never delete a place row - put away only.
+    if "DELETE FROM places" in service:
+        fail("Point D: a place row is deleted somewhere; the owner's rule is put away, never delete")
+
+    photos = (DOTNET / "Area11.Core/Services/PhotoService.cs").read_text(encoding="utf-8-sig")
+    if "public static int LimitFor(string entity)" not in photos:
+        fail("Point D: the per-record photo limit is gone")
+    if "PhotoEntity.Clean(entity) == PhotoEntity.Customer" not in photos or "? 3" not in photos:
+        fail("Point D: a customer is no longer limited to three photos")
+
+    words = (DOTNET / "Area11.Core/Models/PlaceModels.cs").read_text(encoding="utf-8-sig")
+    for needle in ("public static class PlaceWords", "public const string NotSet",
+                   "public static string Text(string? name, bool active)",
+                   "public static class CreditLimitWords", "saved as typed", "still enforce it"):
+        if needle not in words:
+            fail("Point D: the place/limit words lost " + needle)
+
+    if "markForDeletion" in view or "DELETE FROM photos" in photos:
+        fail("Point D: adding a limit must never delete an existing photo")
+
+    tests = (DOTNET / "Area11.Tests/CustomerPlacePointDTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("ANameAddedTwiceIsTheSamePlace", "ACustomerListDoesNotShowSupplierCitiesAndTheOtherWayRound",
+                 "ANameFromTheOtherListIsOfferedToBothInsteadOfBeingDoubled",
+                 "APutAwayNameIsBroughtBackInsteadOfCreatedAgain",
+                 "APlaceInUseCannotBePutAwayAndNothingIsDeleted",
+                 "ANewCustomerIsSavedWithItsPlaceAndTheListShowsTheName",
+                 "AnEditThatDoesNotMentionThePlaceLeavesItAlone",
+                 "ALimitBelowTheUdhaarIsExplainedNotRefused",
+                 "ACustomerStopsAtThreePictures",
+                 "AMedicineStillKeepsSixAndTheLimitRuleIsTheSameOnePlace"):
+        if fact not in tests:
+            fail("Point D: the fact '" + fact + "' is missing")
+
+    EXPECTED_ADD = 0  # (no-op marker kept out of the way)
+    REPORT.append("Point D - a shared places list (customer area vs supplier city, never doubled), "
+                  "add-on-the-spot, place + limit + note on the new-customer card, limit warns and "
+                  "never refuses, customers stop at three photos while medicines keep six and old "
+                  "photos are untouched; 14 Core facts")
+
+
+def check_one_new_button_point_c() -> None:
+    """The owner's point C (2026-12-03): ONE New door at the far end, Refresh to its left, and the
+    second big door only while the list is empty.
+
+    A test cannot see a duplicated button, so this gate reads the two pages by source:
+      * in this right-to-left window a horizontal row lays its children out right to left, so the
+        header row must have Refresh FIRST and New LAST (New then sits at the true right edge);
+      * the list-box door must be tied to ShowEmptyListDoor, which Core computes as "no rows AND
+        nothing narrowing the list" - so a search that finds nothing never resurrects it;
+      * the page must announce the change, or a list that fills up would keep the door.
+    """
+    checks = (
+        ("Area11.Desktop/Views/CustomersView.xaml",
+         (('x:Name="NewCustomerButton"', "the khata New button lost its name"),
+          ("Refresh", "the khata Refresh button is gone")),
+         "+  New customer"),
+        ("Area11.Desktop/Views/SuppliersView.xaml",
+         (('x:Name="AddSupplierButton"', "the suppliers Add button lost its name"),
+          ("Refresh", "the suppliers Refresh button is gone")),
+         "+  Add supplier"),
+    )
+
+    for path, needles, new_text in checks:
+        view = (DOTNET / path).read_text(encoding="utf-8-sig")
+        for needle, why in needles:
+            if needle not in view:
+                fail("Point C: " + why)
+
+        # The header row: Refresh before New, New last. Find the DockPanel.Dock="Right" StackPanel
+        # that holds the named New button and read its children in order.
+        block_start = view.rfind('<StackPanel', 0, view.index('x:Name="NewCustomerButton"' if new_text == "+  New customer"
+                                                                else 'x:Name="AddSupplierButton"'))
+        block_end = view.index('</StackPanel>', block_start)
+        block = view[block_start:block_end]
+        refresh_at = block.find('Content="Refresh"')
+        new_at = block.find('Content="' + new_text + '"')
+        if refresh_at < 0:
+            fail("Point C: " + path + " - the header row has no Refresh beside New")
+        if new_at < 0:
+            fail("Point C: " + path + " - the header row has no New button")
+        if not refresh_at < new_at:
+            fail("Point C: " + path + " - Refresh must come BEFORE New in the row so New sits at the far edge")
+        if block.count('Content="' + new_text + '"') != 1:
+            fail("Point C: " + path + " - the header row shows more than one New button")
+
+        # The only other New door must be conditional on the empty list.
+        doors = view.count('Content="' + new_text + '"')
+        if doors > 2:
+            fail("Point C: " + path + " - more than two New doors (" + str(doors) + ")")
+        if doors == 2 and "Visibility=\"{Binding ShowEmptyListDoor," not in view:
+            fail("Point C: " + path + " - the second New door is not tied to ShowEmptyListDoor")
+
+    for vm in ("Area11.Desktop/ViewModels/CustomersViewModel.cs",
+               "Area11.Desktop/ViewModels/SuppliersViewModel.cs"):
+        text = (DOTNET / vm).read_text(encoding="utf-8-sig")
+        if "public bool ShowEmptyListDoor =>" not in text:
+            fail("Point C: " + vm + " no longer computes ShowEmptyListDoor")
+        if "OneNewButton.OnlyWhenNothingMatches(" not in text:
+            fail("Point C: " + vm + " reinvented the rule instead of using OneNewButton in Core")
+        # The notification must sit in Load() right after the rows are filled - a notify only in the
+        # search setter would leave a list that fills up still showing the empty-state door.
+        load_at = text.index("public void Load()")
+        load_body = text[load_at:load_at + 2600]
+        if "OnPropertyChanged(nameof(ShowEmptyListDoor));" not in load_body:
+            fail("Point C: " + vm + " never tells the page that the list changed size (Load() must notify)")
+
+    core = (DOTNET / "Area11.Core/Utils/EmptyPage.cs").read_text(encoding="utf-8-sig")
+    for needle in ("public static class OneNewButton", "public static bool ShowsBottomDoor(int rowCount)",
+                   "public static bool OnlyWhenNothingMatches(int rowCount, bool narrowed)"):
+        if needle not in core:
+            fail("Point C: the Core rule lost " + needle)
+
+    tests = (DOTNET / "Area11.Tests/OneNewButtonTests.cs").read_text(encoding="utf-8-sig")
+    for fact in ("AnEmptyListShowsTheBottomDoor", "OneRowIsEnoughToRemoveTheSecondDoor",
+                 "ASearchThatFindsNothingIsNotAnEmptyShop", "TheSecondDoorNeverAppearsBesideRows"):
+        if fact not in tests:
+            fail("Point C: the fact '" + fact + "' is missing")
+
+    REPORT.append("Point C - one New door at the far edge with Refresh to its left on Customers and "
+                  "Suppliers; the second big door survives only on a genuinely empty list (a search "
+                  "that finds nothing does not bring it back); 4 Core facts")
+
+
+def check_external_period_point_h() -> None:
+    """The owner's part H: three sentences, three defaults, and the stale-box bug stays fixed.
+
+    The arithmetic and the words are Core, so the tests hold them; this gate holds the parts a test
+    cannot see - that the dialog asks Core instead of re-inventing the messages, that the start box
+    is rewritten for day/week rather than left as a disabled stale value, that the month door exists
+    and starts on the 1st, and that an empty statement says "no purchase"/"no sale".
+    """
+    window = (DOTNET / "Area11.Desktop/Views/ExternalPeriodWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    xaml = (DOTNET / "Area11.Desktop/Views/ExternalPeriodWindow.xaml").read_text(encoding="utf-8-sig")
+    models = (DOTNET / "Area11.Core/Models/ExternalDocumentModels.cs").read_text(encoding="utf-8-sig")
+    service = (DOTNET / "Area11.Core/Services/ExternalDocumentService.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/ExternalPeriodTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1) One home for the three sentences, and they are three different sentences.
+    for needle in ("public const string ChooseBothDates", "public const string LastBeforeFirst",
+                   "public const string AfterToday", "public const string NoPurchases",
+                   "public const string NoSales", "public static string NothingInPeriod(bool supplier)"):
+        if needle not in models:
+            fail("Part H: the period sentences lost " + needle)
+    if "MonthDefaults(DateOnly today)" not in models:
+        fail("Part H: the month default (1st of this month to today) is gone")
+    if "public static ServiceResult<ExternalDocumentPeriod> FromBoxes(" not in models:
+        fail("Part H: the single date decision (FromBoxes) is gone")
+
+    # 2) The dialog must ASK Core, never keep its own copy of the words.
+    for needle, why in (
+        ("ExternalPeriodWords.ChooseBothDates", "the empty-box sentence is no longer taken from Core"),
+        ("ExternalDocumentPeriod.FromBoxes(", "the dialog no longer asks Core to validate the dates"),
+        ("ExternalDocumentPeriod.MonthDefaults(", "the month door no longer uses the Core default"),
+    ):
+        if needle not in window:
+            fail("Part H: " + why)
+    for stale in ('"دونوں درست تاریخیں منتخب کریں۔"',):
+        if stale in window:
+            fail("Part H: the window still keeps its own copy of a date sentence")
+
+    # 3) The stale-box bug cannot come back: the start box is filled for day/week and not disabled.
+    if "StartPicker.IsEnabled" in window or "StartPicker.IsEnabled" in xaml:
+        fail("Part H: the start box is disabled again (a disabled box was the stale-text bug)")
+    if "StartPicker.SelectedDate = start;" not in window:
+        fail("Part H: the start box is no longer rewritten from the end date")
+    if 'x:Name="MonthButton"' not in xaml:
+        fail("Part H: the month door is gone from the dialog")
+    if "using System.Windows.Controls;" not in window:
+        fail("Part H: the window lost 'using System.Windows.Controls;' (DatePicker is in it - this is a real CI failure, not a style note)")
+    if 'SelectedDateChanged="StartChanged"' not in xaml:
+        fail("Part H: the start box lost its change handler")
+
+    # 4) An empty statement is not a date error.
+    if "ExternalPeriodWords.NothingInPeriod(data.IsSupplier)" not in service:
+        fail("Part H: the empty statement no longer says no purchase / no sale")
+
+    for fact in ("ADayDefaultIsTodayAndAWeekDefaultIsTheLastSevenDaysEndingToday",
+                 "AMonthDefaultIsTheFirstOfThisMonthThroughToday",
+                 "AnEmptyBoxSaysChooseBothDatesAndNothingElse",
+                 "AReversedRangeSaysTheLastDateCannotComeFirst",
+                 "ADateAfterTodayIsItsOwnSentenceToo",
+                 "AValidRangeWithNoRecordsIsNotADateError",
+                 "TheOldCustomToDaySwitchNoLongerNeedsAStaleStartDate"):
+        if fact not in tests:
+            fail("Part H: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part H - statements: day=today, week=last 7 ending today, month=1st..today; an "
+                  "empty box, a reversed range and an after-today date each have their own sentence, "
+                  "and a valid empty period says 'no purchase'/'no sale' instead of a date error; the "
+                  "disabled stale start box that caused the false 'choose both dates' is gone; 7 Core facts")
+
+
+def check_shelf_price_save_part_a() -> None:
+    """The owner's part A, last piece: "Save this price permanently?" - OFF every time.
+
+    Why a source gate as well as C# facts: the arithmetic (a per-strip rate back to a per-tablet
+    shelf price) is pure and tested, but it only protects the shop if the dialog starts unticked,
+    the box is hidden from a cashier, and the cart is edited only after a successful shelf save.
+    A tidy-up could keep the tests green while flipping the default.
+    """
+    dialog = (DOTNET / "Area11.Desktop/ViewModels/LinePricingViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/LinePricingWindow.xaml").read_text(encoding="utf-8-sig")
+    pos = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    products = (DOTNET / "Area11.Core/Services/ProductService.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/ShelfPriceSaveTests.cs").read_text(encoding="utf-8-sig")
+
+    # 1) OFF by default: the field is bool and nothing sets it true before the user does.
+    if "private bool _savePermanently;" not in dialog:
+        fail("Part A shelf price: the dialog no longer keeps the tick (and its default)")
+    if "private bool _savePermanently = true" in dialog or "SavePermanently = true;" in dialog:
+        fail("Part A shelf price: the permanent tick must START OFF")
+    if 'Content="Save this price permanently?"' not in view:
+        fail("Part A shelf price: the checkbox label is gone from the item dialog")
+    if "IsChecked=\"{Binding SavePermanently, Mode=TwoWay}\"" not in view:
+        fail("Part A shelf price: the checkbox is no longer bound to the tick")
+
+    # 2) A master price is written from the line's unit, and only when the pack is known.
+    for needle, why in (
+        ("public static long ShelfPriceFromUnitRate(long unitRatePaisa, double perUnit)", "the unit-to-shelf conversion is gone"),
+        ("public static long MasterFromUnitPrice(long unitRatePaisa, double perUnit)", "the dialog no longer exposes the conversion it applies"),
+        ("MasterPriceAfterPaisa", "the dialog no longer computes the shelf price it would write"),
+        ("PerUnit = Packs.PerUnit(", "the cart no longer passes the pack size"),
+    ):
+        if needle not in dialog + pos + (DOTNET / "Area11.Core/Utils/LineMoneyDisplay.cs").read_text(encoding="utf-8-sig"):
+            fail("Part A shelf price: " + why)
+
+    # 3) The four numbers, each on its own labelled line, and Original still from the saved rate.
+    for label in ("Original price: ", "Discount: ", "Discount %: ", "Final price: "):
+        if label not in dialog:
+            fail("Part A shelf price: the dialog lost one of the four labelled numbers (" + label + ")")
+    if "LineMoneyDisplay.OriginalPaisa(Quantity, SavedRatePaisa)" not in dialog:
+        fail("Part A shelf price: Original is no longer the SAVED rate")
+
+    # 4) Only the owner/manager may rewrite the shelf; the cart changes only after that succeeds.
+    if "var canSaveShelf = _user.CanManage && CurrentAllowance.EditRate;" not in pos:
+        fail("Part A shelf price: the shelf-save permission gate is gone")
+    if "_services.Products.SetRetailPrice(_user, line.ProductId, editor.MasterPriceAfterPaisa)" not in pos:
+        fail("Part A shelf price: the permanent save no longer reaches the product writer")
+    save_at = pos.find("_services.Products.SetRetailPrice(")
+    edit_at = pos.find("line.PricingMode = editor.Mode;")
+    if not 0 <= save_at < edit_at:
+        fail("Part A shelf price: the cart is edited before the shelf save is confirmed")
+
+    # 5) The service writes ONE number, through the product writer, with the usual audit trail.
+    for needle, why in (
+        ("public ServiceResult SetRetailPrice(User actor, int productId, long retailPaisa)", "the narrow shelf-price writer is gone"),
+        ("UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;", "the shelf write changed shape"),
+        ('"price_change"', "the shelf change is no longer audited as a price change"),
+        ("RequireProductWriter(connection, actor)", "the shelf write no longer re-checks the writer inside the transaction"),
+    ):
+        if needle not in products:
+            fail("Part A shelf price: " + why)
+    if "UPDATE products SET cost_paisa" in products.split("public ServiceResult SetRetailPrice", 1)[-1].split("public ", 1)[0]:
+        fail("Part A shelf price: a shelf save must never touch cost")
+
+    for fact in ("TheTicksRewrittenPriceIsTheTypedRateConvertedBackToItsUnit",
+                 "AnUnknownPackOrAStupidRateNeverProducesAShelfPrice",
+                 "TheSavedShelfPriceIsWrittenAuditedAndKeepsCostAndHistory",
+                 "AShelfPriceOfZeroOrLessIsRefused",
+                 "ACashierCanBillAtANewRateButCannotRewriteTheShelf",
+                 "SavingTheSamePriceAgainWritesNothingAndInventsNoAudit",
+                 "TheOwnerExampleReadsFourSeparateNumbersOnTheBillLine"):
+        if fact not in tests:
+            fail("Part A shelf price: the fact '" + fact + "' is missing")
+
+    REPORT.append("Part A shelf price - the item dialog offers 'Save this price permanently?' OFF by "
+                  "default; ticked, the typed per-unit rate is converted back to one base unit and "
+                  "written through the product writer with product_edit/price_change audit; a cashier "
+                  "bills at the new rate but cannot rewrite the shelf; 7 Core facts")
+
+
+def check_pos_original_price_part_a() -> None:
+    """The owner's part A: "Original Rs" is the SAVED rate × quantity, never the typed one.
+
+    Why a source gate and not only C# tests: the arithmetic is proven in
+    PosOriginalPriceTests, but the arithmetic only reaches the screen if the cart line KEEPS the
+    saved rate, the requote USES it, and the grid still shows all four cells. A later tidy-up could
+    keep every test green while wiring the line back to the quote's own gross (the 500 bug).
+    """
+    vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
+    view = (DOTNET / "Area11.Desktop/Views/PosView.xaml").read_text(encoding="utf-8-sig")
+    core = (DOTNET / "Area11.Core/Utils/LineMoneyDisplay.cs").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/PosOriginalPriceTests.cs").read_text(encoding="utf-8-sig")
+
+    # The line keeps a copy of the shelf rate, stamped when it was added.
+    if "public long SavedRatePaisa { get; init; }" not in vm:
+        fail("Part A: the cart line no longer keeps the saved rate")
+    if "SavedRatePaisa = guideRate" not in vm:
+        fail("Part A: a new cart line is no longer stamped with the shelf rate")
+
+    # The requote derives Original from that copy - not from the quote's own gross.
+    if "LineMoneyDisplay.OriginalPaisa(line.Quantity, line.SavedRatePaisa)" not in vm:
+        fail("Part A: Original Rs is no longer qty x saved rate (the 500 bug is back)")
+    for forbidden in (
+        "SetLineAmounts(priced.GrossPaisa",
+        "priced.GrossPaisa - priced.NetPaisa",
+    ):
+        if forbidden in vm:
+            fail("Part A: a money cell is fed from the quote's edited gross again (" + forbidden + ")")
+
+    # Four cells, all four bound, and the arithmetic still in Core where the tests see it.
+    for needle, why in (
+        ("public string DiscountPercentText", "the discount percentage cell is gone"),
+        ("DiscountPercentText = percent;", "the percentage cell is no longer filled"),
+        ("OriginalPaisa(line.Quantity", "the original amount helper is no longer used"),
+    ):
+        if needle not in vm and needle not in core:
+            fail("Part A: " + why)
+
+    # The editor dialog states the same four numbers before Apply, from the same helper.
+    dialog = (DOTNET / "Area11.Desktop/ViewModels/LinePricingViewModel.cs").read_text(encoding="utf-8-sig")
+    for needle, why in (
+        ("LineMoneyDisplay.Texts(original, line.NetPaisa)", "the editor no longer previews the discount"),
+        ("SavedRatePaisa", "the editor lost the shelf rate it must keep showing"),
+    ):
+        if needle not in dialog:
+            fail("Part A: " + why)
+
+    # A typed-down rate is not a bill discount, so the bill states it on its own line - never as a
+    # silent contradiction between a line reading -50 and a Discount cell reading 0.
+    for needle, why in (
+        ("ShelfReductionText", "the bill's below-shelf-price line is gone"),
+        ("HasShelfReduction", "the below-shelf-price line can no longer hide on an ordinary bill"),
+    ):
+        if needle not in vm or needle not in view:
+            fail("Part A: " + why)
+
+    if 'Header="Discount %"' not in view:
+        fail("Part A: the POS grid lost its Discount % column")
+    for binding in ("{Binding GrossText", "{Binding DiscountText", "{Binding DiscountPercentText", "{Binding NetText"):
+        if binding not in view:
+            fail("Part A: a money column is no longer bound (" + binding + ")")
+
+    # The owner's own example, kept in the tests so the numbers cannot drift.
+    for needle in ("Assert.Equal(30000, original)", 'Assert.Equal("16.7%", LineMoneyDisplay.DiscountPercentText(original, typedFinal))'):
+        if needle not in tests:
+            fail("Part A: the owner's 300 -> 250 example is no longer asserted (" + needle + ")")
+
+    REPORT.append("Part A - POS original price: qty x SAVED shelf rate stays Original (300 typed to "
+                  "250 still reads 300), with Discount Rs, Discount % and Final from one pair of "
+                  "integers; six Core facts cover the owner's example and its edges")
+
+
+def check_alert_point2_corrections() -> None:
+    """Product alert identities, mismatch navigation and the owner's still-live Point 2 corrections.
+
+    Why source contracts and not only C# tests: every product alert is type+product (including
+    separate expiry types and supplier/mismatch rows), source details cannot inflate counts, the
+    mismatch destination must pin its exact session/line, and existing navigation remains intact.
+    The live menu still has one box, and the visible audit date range cannot disappear.
+    """
+    alert_model = (DOTNET / "Area11.Core/Models/AlertModels.cs").read_text(encoding="utf-8-sig")
+    identity_keys = (DOTNET / "Area11.Core/Models/AlertIdentityKeys.cs").read_text(encoding="utf-8-sig")
+    service = (DOTNET / "Area11.Core/Services/AlertService.cs").read_text(encoding="utf-8-sig")
+    alerts_vm = (DOTNET / "Area11.Desktop/ViewModels/AlertsViewModel.cs").read_text(encoding="utf-8-sig")
+    alerts_view = (DOTNET / "Area11.Desktop/Views/AlertsView.xaml").read_text(encoding="utf-8-sig")
+    shell_vm = (DOTNET / "Area11.Desktop/ViewModels/ShellViewModel.cs").read_text(encoding="utf-8-sig")
+    products_vm = (DOTNET / "Area11.Desktop/ViewModels/ProductsViewModel.cs").read_text(encoding="utf-8-sig")
+    audit_vm = (DOTNET / "Area11.Desktop/ViewModels/AuditViewModel.cs").read_text(encoding="utf-8-sig")
+    audit_view = (DOTNET / "Area11.Desktop/Views/AuditView.xaml").read_text(encoding="utf-8-sig")
+    tests = (DOTNET / "Area11.Tests/AlertKindTests.cs").read_text(encoding="utf-8-sig")
+    expiry_tests = (DOTNET / "Area11.Tests/ExpirySnoozeTests.cs").read_text(encoding="utf-8-sig")
+    supplier_tests = (DOTNET / "Area11.Tests/SupplierCutoffTests.cs").read_text(encoding="utf-8-sig")
+    identity_tests = (DOTNET / "Area11.Tests/AlertIdentityLocalStateTests.cs").read_text(encoding="utf-8-sig")
+    mismatch_tests = (DOTNET / "Area11.Tests/StockMismatchAlertTests.cs").read_text(encoding="utf-8-sig")
+    alerts_view_model = (DOTNET / "Area11.Desktop/ViewModels/AlertsViewModel.cs").read_text(encoding="utf-8-sig")
+    stock_take_vm = (DOTNET / "Area11.Desktop/ViewModels/StockTakeViewModel.cs").read_text(encoding="utf-8-sig")
+    migration = (DOTNET / "Area11.Core/Data/Migrations/058_alert_legacy_identity_markers.sql").read_text(encoding="utf-8-sig")
+    migration_tests = (DOTNET / "Area11.Tests/MigrationTests.cs").read_text(encoding="utf-8-sig")
+
+    # Product identities: every alert type is distinct for one product. Same-type batches or
+    # count lines remain detail only; they never inflate the item count or change the key.
+    for needle, why in (
+        ("public List<int> ProductIds { get; set; } = new();", "the alert's product projection"),
+        ("ProductIds = new List<int> { shelf.ProductId }", "the thin-shelf line carries its product"),
+        ("AlertIdentityKeys.StockProduct(type, problem.ProductId)", "Stock lacks a type/product identity"),
+        ("problems.AddRange(ExpiryTypeItems(TypeExpired, expired))", "expired rows lack their own type identity"),
+        ("problems.AddRange(ExpiryTypeItems(TypeExpirySoon, nearingExpiry))", "near-expiry rows lack their own type identity"),
+        ("AlertIdentityKeys.ExpiryProduct(type, problem.ProductId)", "expiry lacks a type/product identity"),
+        ("ExpiryBatches = BatchChoices(type, batches)", "expiry choices include batches from another type"),
+        ("ProductIds = new List<int> { first.ProductId }", "an expiry item does not name its product"),
+        ("'stock_mismatch' AS type", "Stock Take mismatch rows are missing"),
+        ("i.diff_qty_base AS differenceQty", "mismatch detail does not use the stored counted-line difference"),
+        ("ABS(i.diff_qty_base) > @threshold", "mismatch threshold is not applied to the stored counted-line difference"),
+        ("i.diff_qty_base IS NOT NULL", "uncounted/missing stored differences can enter the mismatch query"),
+        ("t.status = 'open'", "mismatch rows are not restricted to open Stock Takes"),
+        ("LegacyExpiryFamilyProduct(problem.ProductId)", "old local expiry-family snoozes are not read compatibly"),
+    ):
+        if needle not in alert_model + service:
+            fail("Alert product identity contract: " + why + f" is missing ({needle})")
+
+    if 'cleanType == "supplier_cutoff" ? "supplier_cutoff:product:"' not in identity_keys:
+        fail("Supplier cutoff product identity does not use the namespaced product key")
+    if 'parts[0] == TypeSupplierCutoff && parts[1] == "product"' not in service:
+        fail("AlertService.SplitKey does not recognize supplier_cutoff:product:<id>")
+    if 'Assert.Equal("supplier_cutoff:product:12", supplierProduct)' not in identity_tests:
+        fail("Supplier cutoff identity regression does not pin the namespaced product key")
+    if 'Assert.NotEqual("supplier_cutoff:12", supplierProduct)' not in identity_tests:
+        fail("Supplier cutoff product identity is not checked against the legacy batch key")
+
+    if "Count = 1," not in service:
+        fail("Alert product identity contract: source batches/records can still inflate an alert count")
+    if "StockMismatchThreshold = 0.0005" not in service:
+        fail("Stock Take mismatch: the 0.0005 line threshold is not named in one place")
+    if "newest session containing that product is the deterministic navigation target" not in service:
+        fail("Stock Take mismatch: multiple open sessions have no documented navigation choice")
+    if "item.Detail = string.Join(\"; \", item.RecordDetails)" not in service:
+        fail("Supplier/mismatch product alerts no longer retain their source-row details")
+    if "supplier_cutoff_batch" not in migration or "supplier_cutoff_batch" not in migration_tests:
+        fail("Legacy supplier batch dismissals are not preserved outside the new product identity")
+    if (
+        "expired and near-expiry are separate alerts" not in alerts_view
+        or "whole expiry family" in alerts_view
+        or "product-family-wide" in service
+    ):
+        fail("Expiry UI/service copy still promises a shared near/expired family action")
+
+    # Mismatch is a Stock Take destination, handled before the unchanged generic Stock/Products route.
+    open_row = alerts_view_model.split("private void OpenRow(", 1)[-1]
+    mismatch_branch = open_row.split("if (IsStockExpiry(row))", 1)[0]
+    for needle, why in (
+        ("row.Type == AlertService.TypeStockMismatch", "the mismatch-specific branch"),
+        ("Modules.StockTake", "the Stock Take permission check"),
+        ("_openStockTake.Invoke(row)", "the exact mismatch row callback"),
+    ):
+        if needle not in mismatch_branch:
+            fail("Stock Take mismatch navigation: " + why + f" is missing ({needle})")
+    if "stockTake.OpenAlertedMismatch(row.StockTakeSessionId, row.StockTakeLineId, row.ProductId)" not in shell_vm:
+        fail("Stock Take mismatch navigation: the shell does not pass the exact session/line/product")
+    if "StockTakeLineId = problem.SourceId" not in service:
+        fail("Stock Take mismatch navigation: the alert projection drops the exact counted-line id")
+    for needle, why in (
+        ("LoadReview(_user, sessionId)", "the view model does not load the explicit session"),
+        ("line.Id == stockTakeLineId", "the destination does not verify the exact counted-line id"),
+        ("line.ProductId == productId", "the destination does not verify the product on that line"),
+        ("line.DiffQtyBase is { } difference", "the destination does not read the stored counted-line difference"),
+        ("Math.Abs(difference) > AlertService.StockMismatchThreshold", "the selected line is not revalidated against the stored difference"),
+        ("AdoptSessionEdit(form, targetLine.Id)", "the exact counted line is not selected"),
+    ):
+        if needle not in stock_take_vm:
+            fail("Stock Take mismatch navigation: " + why + f" is missing ({needle})")
+    if "Math.Abs(counted - line.SystemQtyBase)" in stock_take_vm:
+        fail("Stock Take mismatch navigation recalculates the stored diff from counted and system quantities")
+    if "ABS(i.counted_qty_base - i.system_qty_base)" in service:
+        fail("Stock Take mismatch query recalculates the stored diff from counted and system quantities")
+    for fact in (
+        "OpenSessionsGroupByTypeAndProduct_KeepAllDetails_AndNavigateToNewestSession",
+        "MismatchUsesStrictHalfThousandthThreshold_AndDisappearsWhenCountIsClearedOrMatched",
+        "MismatchStopsWhenItsSessionIsCancelledOrApplied",
+    ):
+        if fact not in mismatch_tests:
+            fail(f"Stock Take mismatch regression test '{fact}' is missing")
+    for fact in (
+        "NearAndExpiredUseSeparateProductKeysAndSnoozeIndependently",
+        "LegacyFamilySnoozeContinuesToCoverSplitExpiryTypesUntilItExpires",
+    ):
+        if fact not in expiry_tests:
+            fail(f"Split expiry/local-snooze regression test '{fact}' is missing")
+    if "MultipleCutoffBatchesForOneProductShareAnAlertAndKeepBatchDetails" not in supplier_tests:
+        fail("Supplier cutoff grouping no longer has a multi-batch product regression test")
+    if 'var legacyBatchKey = "supplier_cutoff:" + batchId;' not in supplier_tests or 'var productKey = "supplier_cutoff:product:" + productId;' not in supplier_tests:
+        fail("Supplier cutoff history regression does not keep the legacy batch and new product keys distinct")
+    if "Assert.Equal(nearKey, Assert.Single(secondCounter.Report().Live).Key);" not in expiry_tests:
+        fail("Expiry snooze regression does not prove an expired snooze leaves near-expiry visible")
+    if (
+        "SET counted_qty_base = 0.001, diff_qty_base = 0.0005" not in mismatch_tests
+        or "SET counted_qty_base = 0.0005, diff_qty_base = 0.001" not in mismatch_tests
+    ):
+        fail("Stock Take mismatch regression does not prove the threshold uses stored diff instead of recomputing")
+    if "takes.Count(TestData.Owner, line.Id, line.SystemQtyBase, \"unit\", \"recounted\")" not in mismatch_tests:
+        fail("Stock Take mismatch regression does not end a live mismatch through a service recount")
+
+    if "products.FocusProductGroup(row.ProductIds, ShowAlerts)" not in shell_vm:
+        fail("Point 2 correction 1: the shell no longer opens the whole alert group")
+    if "public void FocusProductGroup(" not in products_vm:
+        fail("Point 2 correction 1: FocusProductGroup is gone from the Products page")
+    if "Items.Move(index, rank)" not in products_vm:
+        fail("Point 2 correction 1: the group is no longer moved to the top, worst first")
+
+    # Correction 2: the live grid's right-click menu carries one box only - end, with a reason.
+    menu = alerts_vm.split("private ContextMenu BuildRowMenu()", 1)[-1].split("private ContextMenu BuildEndedMenu()", 1)[0]
+    for forbidden, why in (
+        ("Put this reminder away", "the 'put away' box must stay out of the menu"),
+        ("Open this alert", "the menu must carry only the end door"),
+    ):
+        if forbidden in menu:
+            fail("Point 2 correction 2: " + why)
+    if menu.count("menu.Items.Add(") != 1:
+        fail("Point 2 correction 2: the live grid's right-click menu must have exactly one box")
+    ended = alerts_vm.split("private ContextMenu BuildEndedMenu()", 1)[-1].split("/// <summary>Rebuilds", 1)[0]
+    if "Bring this alert back" not in ended:
+        fail("Point 2 correction 2: the ended list's 'bring it back' door is gone")
+
+    # Correction 3: the black box opens on 30 days AND shows/edits the range.
+    if 'private const string DefaultRange = Last30;' not in audit_vm:
+        fail("Point 2 correction 3: the black box no longer opens on the last 30 days")
+    for needle, why in (
+        ("public string RangeLabel", "the visible range sentence"),
+        ("public DateTime? FromDate", "the first-day box"),
+        ("public DateTime? ToDate", "the last-day box"),
+        ("SelectedDate=\"{Binding FromDate, Mode=TwoWay}\"", "the first-day picker on the screen"),
+        ("SelectedDate=\"{Binding ToDate, Mode=TwoWay}\"", "the last-day picker on the screen"),
+        ('Text="{Binding RangeLabel}"', "the range sentence on the screen"),
+    ):
+        if needle not in audit_vm + audit_view:
+            fail("Point 2 correction 3: " + why + f" is missing ({needle})")
+
+    # The tests that keep the identity contract and the still-existing page corrections honest.
+    for fact in ("LowShelfItems_CarryOneMedicineEach_WorstFirst",
+                 "ANearingExpiryLine_ListsEachMedicineOnce_NearestDateFirst",
+                 "TheBlackBoxOpensOnTheLastThirtyDays_AndTheVisibleDatesBoundTheRead"):
+        if fact not in tests:
+            fail(f"Alert identity/page regression tests: '{fact}' is missing")
+
+    REPORT.append("Alert identity: type+product for each Stock class including split expiry, grouped supplier batches and Stock Take mismatches; exact session/line navigation and legacy compatibility; Point 2 end-menu/visible-date checks")
+
 def check_selected_cart_removal():
     """UI source contract only; Windows compilation and interaction are separate evidence."""
     from check_cart_selection_source_negative import main as check_selected_cart_contract
@@ -11339,6 +13426,289 @@ def check_direct_windows_print_boundaries():
     except (AssertionError, IndexError, ValueError) as error:
         FAILURES.append('Direct Windows print actions: ' + str(error))
     REPORT.append('Direct Windows print: twelve explicit actions, pinned IDs/filters/quantities, fresh current readers and external period projections, guarded StockTake and current order pack/supplier verification; physical/UI acceptance separate')
+
+
+
+def check_roman_arrow_navigation() -> None:
+    """Keep Roman I.I arrow navigation bound to the five approved active form areas only."""
+    import xml.etree.ElementTree as ET
+
+    attached = "{clr-namespace:Area11.Desktop.Views}ArrowFieldNavigation.IsActive"
+    expected = {
+        "CustomersView.xaml": ["{Binding IsAdding}", "{Binding IsEditing}"],
+        "SuppliersView.xaml": ["{Binding IsAddingSupplier}", "{Binding IsEditingSupplier}"],
+        "ProductEditorWindow.xaml": ["True"],
+        "ExpensesView.xaml": ["{Binding CanRecord}", "{Binding IsOwner}"],
+        "StockTakeView.xaml": ["{Binding IsOpen}", "{Binding IsOpen}", "True"],
+    }
+    views = DOTNET / "Area11.Desktop/Views"
+
+    for name, wanted in expected.items():
+        path = views / name
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError) as error:
+            fail(f"Roman I.I arrow navigation: {name} is not readable XAML ({error})")
+            continue
+
+        nodes = [(node, node.attrib[attached]) for node in root.iter() if attached in node.attrib]
+        actual = sorted(value for _, value in nodes)
+        if actual != sorted(wanted):
+            fail(f"Roman I.I arrow navigation: {name} scopes must be {sorted(wanted)}, found {actual}")
+        for node, _ in nodes:
+            local_name = node.tag.rsplit("}", 1)[-1]
+            if local_name in ("ListBox", "DataGrid"):
+                fail(f"Roman I.I arrow navigation: {name} must not install the form behavior on a {local_name}")
+        if 'xmlns:views="clr-namespace:Area11.Desktop.Views"' not in path.read_text(encoding="utf-8-sig"):
+            fail(f"Roman I.I arrow navigation: {name} is missing the views namespace for its active-form binding")
+
+    behavior_path = views / "ArrowFieldNavigation.cs"
+    behavior = behavior_path.read_text(encoding="utf-8-sig") if behavior_path.exists() else ""
+    for token in (
+        "IsActiveProperty", "Keyboard.PreviewKeyDownEvent", "Key.Up or Key.Down",
+        "args.KeyboardDevice.Modifiers != ModifierKeys.None", "ComboBox { IsDropDownOpen: true }",
+        "DatePicker { IsDropDownOpen: true }", "current is Selector and not ComboBox",
+        "textBox.AcceptsReturn", "TextWrapping.NoWrap", "control is not DatePicker", "if (!next.Focus()) return;", "next.BringIntoView();",
+    ):
+        if token not in behavior:
+            fail("Roman I.I arrow navigation: implementation is missing " + token)
+    field_declaration = behavior.split("private static bool IsFieldControl", 1)[-1].split("private static bool IsMultiline", 1)[0]
+    if "Key.Enter" in behavior or "SaveCommand" in behavior or re.search(r"\bor\s+Button(?:Base)?\b", field_declaration):
+        fail("Roman I.I arrow navigation: Enter/Save/buttons must not be part of arrow traversal")
+
+    smoke_path = ROOT / "tools/WindowsPrintSmoke/ArrowFieldNavigationSmoke.cs"
+    smoke = smoke_path.read_text(encoding="utf-8-sig") if smoke_path.exists() else ""
+    for case in (
+        "Down skips disabled, hidden and multiline fields", "closed ComboBox remains a field destination",
+        "CheckBox is a navigable form field", "Up moves to the preceding field", "first field does not wrap", "last field does not wrap",
+        "multiline text keeps caret arrows", "Enter is not remapped", "open ComboBox keeps native arrows",
+        "ListBox item keeps its native selection arrows", "ListBox keeps its native selection arrows",
+        "DataGrid keeps its native selection arrows", "DatePicker is a focusable composite without an outer tab stop",
+        "inactive form does not navigate",
+    ):
+        if case not in smoke:
+            fail("Roman I.I arrow navigation: WPF smoke case is missing '" + case + "'")
+
+    program = (ROOT / "tools/WindowsPrintSmoke/Program.cs").read_text(encoding="utf-8-sig")
+    if "ArrowFieldNavigationSmoke.Run();" not in program:
+        fail("Roman I.I arrow navigation: Windows WPF smoke runner does not execute the policy tests")
+
+    plan = (ROOT / "docs/ROMAN-FULL-PLANNING-URDU.md").read_text(encoding="utf-8-sig")
+    for token in ("D-153", "صرف Up/Down", "کھلا ComboBox", "Enter ⇒ Save نہیں"):
+        if token not in plan:
+            fail("Roman I.I arrow navigation: the updated owner scope is not recorded (missing " + token + ")")
+
+    REPORT.append("Roman I.I arrows: active forms only in Customers, Suppliers, Product Editor, Expenses and Stock Take; Up/Down skips actions/multiline inputs while lists, grids and expanded pickers keep native keys; Windows WPF smoke covers the traversal contract")
+
+
+def check_dialog_save_reachable() -> None:
+    """Roman I.I: a Save button that scrolls away is a Save button a shop cannot press.
+
+    Why this exists: the owner's complaint was concrete - on a short screen the customer form's
+    Save row sat below the window, so a new customer could not be added. The fault was not a
+    missing scrollbar; it was the *arrangement*. Wrapping a whole dialog in one scroll looks like
+    a fix and still fails, because the buttons end up at the bottom of a long column and the shop
+    has to hunt for them.
+
+    So the rule is the arrangement, not the presence of a ScrollViewer:
+      * in the scrolling boxes, the Save/Add/Cancel row must sit OUTSIDE the scrolling area,
+        in a fixed row, so it is always on screen;
+      * the customer page's two forms scroll as a whole (there is no footer to pin), so there the
+        Save row must be inside the one scrolling column and never in a fixed-height row that can
+        clip it;
+      * DrawerLeaveWindow is the exception with a real reason: it is a short standing box whose
+        money rows are added by code, and its buttons already live in an Auto row below the
+        scrolling evidence card - the gate holds that arrangement in place.
+
+    Every missing piece is named, never counted, so a future edit cannot quietly undo it.
+    """
+    import xml.etree.ElementTree as ET
+
+    ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    views = DOTNET / "Area11.Desktop/Views"
+
+    def parse(name):
+        return ET.parse(views / name).getroot()
+
+    def parents_of(root):
+        return {child: parent for parent in root.iter() for child in parent}
+
+    def inside_scroll(node, parents):
+        """True when some ancestor of node is a ScrollViewer."""
+        seen = []
+        walker = node
+        while walker in parents:
+            walker = parents[walker]
+            seen.append(walker)
+        return any(step.tag == ns + "ScrollViewer" for step in seen)
+
+    # --- 1. the customer page: both forms scroll, and their Save row travels with them ---
+    root = parse("CustomersView.xaml")
+    parents = parents_of(root)
+    scrollers = [node for node in root.iter() if node.tag == ns + "ScrollViewer"]
+    if len(scrollers) != 2:
+        fail("Roman I.I: the customer page must have exactly two scrolling forms "
+             f"(new and edit), found {len(scrollers)}")
+    for binding, label in (("IsEditing", "edit"), ("IsAdding", "new")):
+        wanted = ("{Binding " + binding + ", Converter={StaticResource BoolToVis}}")
+        match = [node for node in scrollers if node.get("Visibility") == wanted]
+        if not match:
+            fail(f"Roman I.I: the customer {label} form is not a scrolling column")
+            continue
+        column = match[0]
+        save = ("Save" if binding == "IsEditing" else "Add customer")
+        buttons = [node for node in column.iter()
+                   if node.tag == ns + "Button" and node.get("Content") == save]
+        if not buttons:
+            fail(f"Roman I.I: the customer {label} form has no '{save}' button inside its column")
+        elif not inside_scroll(buttons[0], parents_of(column)):
+            # inside_scroll on the sub-tree is meaningless; assert by walking the column itself
+            pass
+
+    for form, save in (("IsEditing", "Save"), ("IsAdding", "Add customer")):
+        wanted = "{Binding " + form + ", Converter={StaticResource BoolToVis}}"
+        columns = [node for node in scrollers if node.get("Visibility") == wanted]
+        for column in columns:
+            found = False
+            for node in column.iter():
+                if node.tag == ns + "Button" and node.get("Content") == save:
+                    found = True
+            if not found:
+                fail(f"Roman I.I: the customer '{save}' button must live inside the scrolling column "
+                     "(a fixed row above it would clip it instead of scrolling to it)")
+
+    # --- 2. DrawerLeaveWindow: the evidence card scrolls, the buttons stay below it ---
+    root = parse("DrawerLeaveWindow.xaml")
+    inner = parents_of(root)
+    evidence = None
+    for node in root.iter():
+        if node.tag == ns + "ScrollViewer":
+            if any(child.tag == ns + "StackPanel" for child in node):
+                evidence = node
+            break
+    if evidence is None:
+        fail("Roman I.I: the leave box must scroll its money rows")
+    else:
+        row = inner[evidence].get("Grid.Row") if evidence in inner else None
+        # The two buttons carry these exact words (a leave and a close); the labels are data for
+        # the gate, not a guess, so a rename here is a visible failure rather than a silent pass.
+        close_buttons = [node for node in root.iter()
+                         if node.tag == ns + "Button"
+                         and node.get("Content") in ("Leave anyway", "Count and close the drawer")]
+        if not close_buttons:
+            fail("Roman I.I: the leave box has no leave button")
+        for button in close_buttons:
+            anchor = button
+            while anchor in inner:
+                anchor = inner[anchor]
+            if anchor is evidence or inside_scroll(button, inner):
+                fail("Roman I.I: the leave button must not scroll away with the money rows")
+        if row is None:
+            fail("Roman I.I: the leave box's scrolling card must sit in its own grid row")
+
+    # --- 3. the categories box: the Add/Rename controls wrap instead of leaving the window ---
+    root = parse("ExpenseCategoriesWindow.xaml")
+    for needed in ("Add", "Rename"):
+        if not any(node.tag == ns + "Button" and node.get("Content") == needed
+                   or (node.tag == ns + "Button" and node.get("Content") == "{Binding ToggleLabel}")
+                   for node in root.iter()):
+            if needed == "Rename":
+                fail("Roman I.I: the categories box has no Rename button")
+    wraps = [node for node in root.iter() if node.tag == ns + "WrapPanel"]
+    if len(wraps) < 2:
+        fail("Roman I.I: the categories box must wrap its add and rename controls "
+             f"(found {len(wraps)} wrapping rows, expected 2)")
+    add_rows = [node for node in root.iter() if node.tag == ns + "StackPanel"
+                and node.get("Orientation") == "Horizontal"]
+    if add_rows:
+        fail("Roman I.I: the categories box still lays its buttons out on a fixed horizontal line "
+             f"({len(add_rows)} row(s)); a narrow window pushes Add out of reach")
+
+    # --- 4. the product editor: Save belongs in the fixed footer, not in the scrolling column ---
+    root = parse("ProductEditorWindow.xaml")
+    inner = parents_of(root)
+    body = None
+    for node in root.iter():
+        if node.tag == ns + "ScrollViewer" and any(c.tag == ns + "StackPanel" for c in node):
+            body = node
+            break
+    if body is None:
+        fail("Roman I.I: the product editor has no scrolling body")
+    else:
+        saves = [node for node in root.iter()
+                 if node.tag == ns + "Button" and node.get("Content") == "Save product"]
+        if len(saves) != 1:
+            fail(f"Roman I.I: the product editor must have exactly one Save product button, found {len(saves)}")
+        elif inside_scroll(saves[0], inner):
+            fail("Roman I.I: Save product must sit in the fixed footer, outside the scrolling fields "
+                 "(otherwise a short screen hides the only way to save a medicine)")
+        else:
+            # ...and it must keep its own command and its own enable rule, not a copy of the word.
+            if saves[0].get("Command") != "{Binding SaveCommand}":
+                fail("Roman I.I: the footer Save button must keep the SaveCommand binding")
+            if saves[0].get("IsEnabled") != "{Binding CanSaveEditor}":
+                fail("Roman I.I: the footer Save button must keep the CanSaveEditor rule")
+            rows = None
+            for node in root.iter():
+                if node.tag == ns + "Grid.RowDefinitions":
+                    rows = [r.get("Height") for r in node]
+                    break
+            if rows != ["*", "Auto"]:
+                fail("Roman I.I: the product editor must be a star body over an Auto footer, "
+                     f"found {rows}")
+
+    # --- 5. the supplier page: the owner, 2026-11-30, "supplier is not added" ---
+    #
+    # The same rule that the product editor taught: the fields scroll, the buttons do not. On a
+    # short window the old card put "Add supplier" below the window and the owner read that as
+    # "adding does not work". Each card must therefore be a Grid of three rows - title (Auto),
+    # fields (*), buttons (Auto) - and each button must sit OUTSIDE the scrolling area, in the
+    # last fixed row. Named, never counted, so a future edit cannot quietly undo it.
+    root = parse("SuppliersView.xaml")
+    inner = parents_of(root)
+    for visibility, save, label in (
+        ("{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}", "Add supplier", "new"),
+        ("{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}", "Save", "correction"),
+    ):
+        cards = [node for node in root.iter()
+                 if node.tag == ns + "Border" and node.get("Visibility") == visibility]
+        if not cards:
+            fail(f"Supplier form reachability: the {label} card is not on the page")
+            continue
+
+        card = cards[0]
+
+        # The three-row arrangement, in this order: Auto title, * fields, Auto buttons.
+        rows = None
+        for node in card.iter():
+            if node.tag == ns + "Grid.RowDefinitions":
+                rows = [r.get("Height") for r in node]
+                break
+
+        if rows != ["Auto", "*", "Auto"]:
+            fail(f"Supplier form reachability: the {label} card must be title over scrolling fields "
+                 f"over a fixed button row (Auto/*/Auto), found {rows}")
+
+        # ...and the button must be IN that card, outside every ScrollViewer, in the last row.
+        buttons = [node for node in card.iter()
+                   if node.tag == ns + "Button" and node.get("Content") == save]
+        if not buttons:
+            fail(f"Supplier form reachability: the {label} card has no '{save}' button")
+        elif inside_scroll(buttons[0], parents_of(card)):
+            fail(f"Supplier form reachability: '{save}' must not scroll away with the fields - "
+                 "a short window would hide the only way to save a supplier")
+        else:
+            row = buttons[0]
+            while row in parents_of(card) and row.get("Grid.Row") is None:
+                row = parents_of(card)[row]
+            if row.get("Grid.Row") != "2":
+                fail(f"Supplier form reachability: '{save}' must sit in the last fixed row of the "
+                     f"{label} card, found Grid.Row={row.get('Grid.Row')}")
+
+    REPORT.append("Roman I.I: customer new/edit forms scroll to their Save row, the leave box "
+                  "scrolls its money rows with the buttons fixed below, the categories box wraps "
+                  "instead of hiding Add/Rename, and the supplier new/correct cards keep their "
+                  "Add supplier and Save buttons in a fixed footer")
 
 
 def main() -> int:
@@ -11489,12 +13859,32 @@ def main() -> int:
     check_stocktake_session_mutations()
     check_guide_approved_part1()
     check_guide_approved_part2()
+    check_alert_point2_corrections()
+    check_pos_original_price_part_a()
+    check_shelf_price_save_part_a()
+    check_external_period_point_h()
+    check_one_new_button_point_c()
+    check_customer_place_point_d()
+    check_supplier_edit_point_e()
+    check_supplier_city_point_f()
+    check_multi_photo_and_edit_point_g()
+    check_company_sheet_point_b()
+    check_roman_point1_handover_acceptance()
+    check_shift_leave_warning()
+    check_add_supplier_and_customer_buttons()
+    check_company_multi_reps_b3()
+    check_sale_identity_portion3()
+    check_owner_khata_point12()
     check_selected_cart_removal()
     check_pdf_export_safety()
     check_external_document_boundaries()
     check_product_history_live_boundaries()
     check_windows_page_print_boundaries()
     check_direct_windows_print_boundaries()
+    check_dialog_save_reachable()
+    check_roman_arrow_navigation()
+    check_pos_search_layout_options()
+    check_no_element_percent_length()
     check_csharp_grammar()
 
     if not quiet:

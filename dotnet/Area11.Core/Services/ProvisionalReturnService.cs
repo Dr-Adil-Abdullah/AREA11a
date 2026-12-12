@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -37,52 +38,111 @@ public sealed class ProvisionalReturnService
     private readonly NumberingService _numbering;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly SettingsService? _settings;
+    private readonly OperationIdentityService? _identity;
 
     public ProvisionalReturnService(
         Database db,
         AuditService audit,
         NumberingService numbering,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        SettingsService? settings = null,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
         _numbering = numbering;
         _permissions = permissions;
         _log = log;
+        _settings = settings;
+        _identity = identity;
     }
 
     /// <summary>Takes the medicine back, adds it to the shelf and pays the customer out.</summary>
-    public ServiceResult<ProvisionalResult> Create(ProvisionalInput input, User user)
+    public ServiceResult<ProvisionalResult> Create(ProvisionalInput input, User user, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
+        if (input is null)
+            return new ServiceResult<ProvisionalResult> { Error = "Nothing to save.", NoCommitConfirmed = true };
         if (!_permissions.Can(user, Modules.Returns))
-        {
             return new ServiceResult<ProvisionalResult> { Error = "You do not have permission to take a return.", NoCommitConfirmed = true };
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            OperationIdentityService.BeginOutcome begin;
+            try
+            {
+                begin = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationProvisionalReturnCreate,
+                    CanonicalContent(input), "No-bill cash return");
+            }
+            catch (Exception exception)
+            {
+                _log.Error("The no-bill return identity could not be opened.", exception);
+                return new ServiceResult<ProvisionalResult> { Error = "The PR action could not be started safely. Nothing was saved.", NoCommitConfirmed = true };
+            }
+            if (begin.Kind == OperationIdentityBeginKind.AlreadyCommitted)
+            {
+                try
+                {
+                    var prior = System.Text.Json.JsonSerializer.Deserialize<ProvisionalResult>(begin.ResultJson ?? "null", Json.ReadOptions);
+                    if (prior is not null)
+                    {
+                        prior.Warnings.Add("This PR was already saved earlier; it was not refunded or stocked a second time.");
+                        return ServiceResult<ProvisionalResult>.Success(prior, prior.Warnings.ToArray());
+                    }
+                }
+                catch (System.Text.Json.JsonException) { }
+                return ServiceResult<ProvisionalResult>.Fail("This PR was already saved; verify its history before continuing.");
+            }
+            if (begin.Kind != OperationIdentityBeginKind.Proceed)
+                return new ServiceResult<ProvisionalResult> { Error = begin.Error
+                    ?? "An earlier PR attempt is unconfirmed. Verify PR, stock and payment history before retrying.",
+                    NoCommitConfirmed = false };
         }
 
         try
         {
-            return _db.Tx(connection =>
+            var result = _db.Tx(connection =>
             {
                 user = RequireReader(connection, user);
-                return Save(connection, input, user);
+                return Save(connection, input, user, operationId, useIdentity);
             }, outcome);
+            return result;
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ProvisionalResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The PR outcome could not be confirmed. Verify its history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("The no-bill return could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ProvisionalResult> { Error = outcome.NoCommitConfirmed
                 ? "The PR action was not saved; no commit was made."
                 : "The PR outcome could not be confirmed. Verify its history, stock and payment before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
     }
+
+    private static string CanonicalContent(ProvisionalInput input) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            name = (input.CustomerName ?? string.Empty).Trim(),
+            phone = NormalizePhone(input.Phone),
+            input.RefundPaisa,
+            reason = (input.Reason ?? string.Empty).Trim(),
+            notes = (input.Notes ?? string.Empty).Trim(),
+            lines = (input.Lines ?? new List<ProvisionalLineInput>())
+                .Select(line => new { line.ProductId, qty = line.QtyEntered.ToString("R", CultureInfo.InvariantCulture), unit = (line.Unit ?? string.Empty).Trim().ToLowerInvariant() })
+                .OrderBy(line => line.ProductId).ThenBy(line => line.unit, StringComparer.Ordinal)
+        }, Json.WriterOptions);
+
+    private static string NormalizePhone(string? phone) =>
+        new((phone ?? string.Empty).Where(char.IsDigit).ToArray());
 
     /// <summary>The blinking list and related actions require current Returns access.</summary>
     public ServiceResult CheckAccess(User? user, bool decision = false)
@@ -252,12 +312,13 @@ ORDER BY i.id;", new { id = provisionalId });
                 }
 
                 var sale = _db.QuerySingle<SaleIdentityRow>(connection,
-                    "SELECT id, code FROM sales WHERE upper(code) = upper(@code);", new { code = clean });
+                    "SELECT id, code, customer_id AS customerId FROM sales WHERE upper(code) = upper(@code);", new { code = clean });
 
                 if (sale is null)
                 {
                     throw new ValidationException("No bill found with the number " + clean + ".");
                 }
+                SaleExceptionService.RequireSaleNotDisputed(_db, connection, sale.Id);
 
                 if (oldLink && row.LinkedSaleId is int previousSaleId && previousSaleId != sale.Id)
                 {
@@ -324,12 +385,14 @@ VALUES(@provisionalItemId, @saleItemId, @qtyBase, @expected, @refund, @at);",
                 var updated = _db.Execute(connection, @"
 UPDATE provisional_returns
 SET status = 'linked', linked_sale_id = @saleId, linked_code = @code, linked_at = @at,
-    linked_by = @userId, linked_expected_paisa = @expected, linked_unallocated_paisa = @unallocated
+    linked_by = @userId, linked_expected_paisa = @expected, linked_unallocated_paisa = @unallocated,
+    customer_id = COALESCE(customer_id, @customerId)
 WHERE id = @id
   AND (status = 'pending' OR (status = 'linked' AND linked_expected_paisa IS NULL));",
                     new
                     {
                         saleId = sale.Id,
+                        customerId = sale.CustomerId,
                         code = sale.Code,
                         at = stamp,
                         userId = user.Id,
@@ -527,41 +590,66 @@ LIMIT @limit;",
 
     // ------------------------------------------------------------------ saving
 
-    private ServiceResult<ProvisionalResult> Save(SqliteConnection connection, ProvisionalInput input, User user)
+    private ServiceResult<ProvisionalResult> Save(SqliteConnection connection, ProvisionalInput input, User user,
+        string? operationId, bool useIdentity)
     {
         var lines = (input.Lines ?? new List<ProvisionalLineInput>())
             .Where(line => line.ProductId > 0 && line.QtyEntered > 0)
             .ToList();
+        if (lines.Count == 0) throw new ValidationException("Add at least one medicine and its quantity.");
+        if (input.RefundPaisa < 0) throw new ValidationException("The refund cannot be a minus number.");
 
-        if (lines.Count == 0)
-        {
-            throw new ValidationException("Add at least one medicine and its quantity.");
-        }
+        var maxPerReturn = LimitPaisa("returns.prMaxPerReturnRupees", 5000);
+        if (input.RefundPaisa > maxPerReturn)
+            throw new ValidationException("A no-bill refund is limited to " + Money.Format(maxPerReturn)
+                + " per PR. Use the original bill return when the amount is larger.");
+        var dailyLimit = LimitPaisa("returns.prDailyPerCashierRupees", 20000);
+        var dayStart = Clock.Today() + " 00:00:00";
+        var tomorrow = DateTime.ParseExact(Clock.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            .AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " 00:00:00";
+        var dailyUsed = Convert.ToInt64(_db.Scalar(connection, @"
+SELECT IFNULL(SUM(refund_paisa), 0) FROM provisional_returns
+WHERE user_id = @userId AND date >= @from AND date < @to;",
+            new { userId = user.Id, from = dayStart, to = tomorrow }) ?? 0L);
+        if (input.RefundPaisa > 0 && (dailyLimit <= 0 || (decimal)dailyUsed + input.RefundPaisa > dailyLimit))
+            throw new ValidationException("This cashier's daily no-bill refund limit is " + Money.Format(dailyLimit)
+                + "; already paid today: " + Money.Format(dailyUsed) + ". The PR was not saved.");
 
-        if (input.RefundPaisa < 0)
-        {
-            throw new ValidationException("The refund cannot be a minus number.");
-        }
-
+        var cashShiftId = input.RefundPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "no-bill cash refund", input.RefundPaisa)
+            : (int?)null;
         var warnings = new List<string>();
         var stamp = Clock.Now();
-        var code = _numbering.Take(connection, "provisional");
         var name = string.IsNullOrWhiteSpace(input.CustomerName) ? null : input.CustomerName!.Trim();
         var phone = string.IsNullOrWhiteSpace(input.Phone) ? null : input.Phone!.Trim();
-
+        var phoneKey = NormalizePhone(phone);
+        var customerId = phoneKey.Length == 0 ? (int?)null : _db.QuerySingle<int?>(connection, @"
+SELECT id FROM customers
+WHERE active = 1 AND replace(replace(replace(replace(replace(IFNULL(phone, ''), '-', ''), ' ', ''), '+', ''), '(', ''), ')', '') = @phoneKey
+ORDER BY id LIMIT 1;", new { phoneKey });
+        var sameCustomerDays = Math.Clamp(_settings?.GetInt("returns.prSameCustomerDays", 7) ?? 7, 0, 365);
+        if (phoneKey.Length > 0 && sameCustomerDays > 0)
+        {
+            var from = Clock.DateDaysAgo(sameCustomerDays) + " 00:00:00";
+            var priorCount = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM provisional_returns
+WHERE phone_key = @phoneKey AND status <> 'cancelled' AND date >= @from AND date <= @at;",
+                new { phoneKey, from, at = stamp }) ?? 0);
+            if (priorCount > 0)
+                warnings.Add("This phone has another no-bill return within " + sameCustomerDays
+                    + " days. Check the original bill and previous PR before handing over cash.");
+        }
         if (name is null && phone is null)
-        {
             warnings.Add("No name and no phone: this entry can never be matched to a bill later.");
-        }
-
         if (input.RefundPaisa == 0)
-        {
             warnings.Add("The refund is zero - the customer went home with no money.");
-        }
 
+        var code = _numbering.Take(connection, "provisional");
         _db.Execute(connection, @"
-INSERT INTO provisional_returns(code, date, phone, customer_name, reason, notes, refund_paisa, status, user_id, created_at)
-VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending', @userId, @at);",
+INSERT INTO provisional_returns(code, date, phone, customer_name, reason, notes, refund_paisa, status,
+  user_id, created_at, shift_id, customer_id, phone_key)
+VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending',
+  @userId, @at, @shiftId, @customerId, @phoneKey);",
             new
             {
                 code,
@@ -572,7 +660,10 @@ VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending', @userId
                 notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes!.Trim(),
                 refund = input.RefundPaisa,
                 userId = user.Id,
-                at = stamp
+                at = stamp,
+                shiftId = cashShiftId,
+                customerId,
+                phoneKey = phoneKey.Length == 0 ? null : phoneKey
             });
 
         var headerId = (int)_db.NextId(connection);
@@ -653,15 +744,16 @@ VALUES(@provisionalId, @productId, @qtyBase, @batchId, @qtyEntered, @unit, 0, @c
         if (input.RefundPaisa > 0)
         {
             _db.Execute(connection, @"
-INSERT INTO payments(date, method, amount_paisa, provisional_return_id, user_id, note)
-VALUES(@date, 'cash', @amount, @provisionalId, @userId, @note);",
+INSERT INTO payments(date, method, amount_paisa, provisional_return_id, user_id, note, shift_id)
+VALUES(@date, 'cash', @amount, @provisionalId, @userId, @note, @shiftId);",
                 new
                 {
                     date = stamp,
                     amount = -input.RefundPaisa,
                     provisionalId = headerId,
                     userId = user.Id,
-                    note = "No-bill cash refund " + code
+                    note = "No-bill cash refund " + code,
+                    shiftId = cashShiftId
                 });
         }
 
@@ -669,14 +761,17 @@ VALUES(@date, 'cash', @amount, @provisionalId, @userId, @note);",
             oldValue: null,
             newValue: "no-bill return of " + Money.Format(input.RefundPaisa) + " for " + savedLines.Count.ToString() + " item(s)");
 
-        return ServiceResult<ProvisionalResult>.Success(new ProvisionalResult
+        var saved = new ProvisionalResult
         {
             Id = headerId,
             Code = code,
             RefundPaisa = input.RefundPaisa,
             ItemCount = savedLines.Count,
             Warnings = warnings
-        }, warnings.ToArray());
+        };
+        if (useIdentity && operationId is not null && _identity is not null)
+            _identity.Complete(connection, operationId, System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+        return ServiceResult<ProvisionalResult>.Success(saved, warnings.ToArray());
     }
 
     // -------------------------------------------------------------------- reads
@@ -703,6 +798,14 @@ LEFT JOIN users u ON u.id = p.user_id
 ORDER BY p.id DESC;", parameters);
 
     // ------------------------------------------------------------------- helpers
+
+    private long LimitPaisa(string key, double fallbackRupees)
+    {
+        var rupees = _settings?.GetDouble(key, fallbackRupees) ?? fallbackRupees;
+        if (!double.IsFinite(rupees) || rupees <= 0) return 0;
+        if (rupees >= long.MaxValue / 100d) return long.MaxValue;
+        return Calc.Round(rupees * 100d);
+    }
 
     /// <summary>
     /// Reads the original lines with BOTH kinds of earlier returns removed. A linked PR allocation
@@ -998,6 +1101,8 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
         public int Id { get; set; }
 
         public string Code { get; set; } = string.Empty;
+
+        public int? CustomerId { get; set; }
     }
 
     private sealed class ReconcileItem

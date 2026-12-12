@@ -12,6 +12,7 @@ namespace Area11.Core.Services;
 /// </summary>
 public sealed class PurchaseService
 {
+    private readonly OperationIdentityService _identity;
     private readonly Database _db;
     private readonly AuditService _audit;
     private readonly NumberingService _numbering;
@@ -25,8 +26,9 @@ public sealed class PurchaseService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log, OperationIdentityService? identity = null)
     {
+        _identity = identity ?? new OperationIdentityService(db, audit, log);
         _db = db;
         _audit = audit;
         _numbering = numbering;
@@ -35,7 +37,14 @@ public sealed class PurchaseService
         _log = log;
     }
 
-    public ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user)
+    public ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user) =>
+        input.RequestId == Guid.Empty ? ServiceResult<PurchaseResult>.Fail("A purchase request id is required.")
+        : Create(input, user, "purchase.request." + input.RequestId.ToString("N"));
+
+    internal ServiceResult<PurchaseResult> CreateFromDraft(PurchaseInput input, User? user, int draftId) =>
+        Create(input, user, "purchase.post." + draftId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    private ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user, string operationId)
     {
         var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Purchases))
@@ -53,8 +62,38 @@ public sealed class PurchaseService
             var result = _db.Tx(connection =>
             {
                 RequireEntryReader(connection, user);
+                var method = NormalizePaidMethod(input.PaidMethod);
+                var wallet = input.WalletTag?.Trim().ToLowerInvariant();
+                // Keep historic fingerprints (including old tagless receipts) replayable. A new
+                // online request binds the selected source; a retry may not swap it for another.
+                var identityMethod = method == "online" && input.PaidPaisa > 0 && !string.IsNullOrEmpty(wallet)
+                    ? "online:" + wallet : method;
+                var content = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
+                    Method = identityMethod, input.Lines,
+                    Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
+                }, Json.WriterOptions);
+                var begin = _identity.BeginInPostingTransaction(connection, operationId,
+                    OperationIdentityService.OperationPurchaseCreate, content, "Purchase posting");
+                if (begin.Kind == OperationIdentityBeginKind.AlreadyCommitted)
+                {
+                    // Authorization above also gates the stored cost-bearing receipt. Never return a
+                    // placeholder success (or restore a terminal draft) for a damaged receipt.
+                    PurchaseResult? prior = null;
+                    try { prior = System.Text.Json.JsonSerializer.Deserialize<PurchaseResult>(begin.ResultJson ?? "null", Json.ReadOptions); }
+                    catch (System.Text.Json.JsonException) { }
+                    if (prior is not { PurchaseId: > 0, Warnings: not null, CostKnown: true } || string.IsNullOrWhiteSpace(prior.Code))
+                        return ServiceResult<PurchaseResult>.Fail("Already posted; verify purchase history. The saved receipt is unavailable.");
+                    prior.Warnings.Add("Already posted; the original invoice was returned without receiving again.");
+                    return ServiceResult<PurchaseResult>.Success(prior, prior.Warnings.ToArray());
+                }
+                if (begin.Kind != OperationIdentityBeginKind.Proceed)
+                    return ServiceResult<PurchaseResult>.Fail(begin.Error ?? "Verify the earlier purchase before posting again.");
                 var saved = Save(connection, input, user!);
                 if (saved.Value is { } value) value.CostKnown = true;
+                if (!saved.Ok || saved.Value is null) throw new ValidationException("Purchase posting returned no invoice.");
+                _identity.Complete(connection, operationId, System.Text.Json.JsonSerializer.Serialize(saved.Value, Json.WriterOptions));
                 return saved;
             }, outcome);
             return result;
@@ -86,6 +125,107 @@ public sealed class PurchaseService
         {
             _log.Error("Purchase preparation access could not be checked.", exception);
             return ServiceResult.Fail("Purchase preparation access could not be checked. Refresh and try again.");
+        }
+    }
+
+    private SupplierCreditRow ReadSupplier(SqliteConnection connection, int supplierId) =>
+        _db.QuerySingle<SupplierCreditRow>(connection, @"
+SELECT id, name, IFNULL(balance_paisa, 0) AS balancePaisa,
+       IFNULL(credit_limit_paisa, 0) AS creditLimitPaisa
+FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
+        ?? throw new ValidationException("That supplier is no longer active.");
+
+    /// <summary>Supplier limits cap newly unpaid purchase value; prior over-limit balances are never rewritten.</summary>
+    private static (string? Error, string? Warning) ReviewSupplierCredit(
+        SupplierCreditRow supplier, long totalPaisa, long paidPaisa)
+    {
+        var limit = supplier.CreditLimitPaisa;
+        if (limit <= 0 || totalPaisa <= 0) return (null, null);
+
+        var paid = Math.Clamp(paidPaisa, 0, totalPaisa);
+        var newCredit = totalPaisa - paid;
+        var payableAfter = (decimal)supplier.BalancePaisa + newCredit;
+        if (newCredit > 0 && payableAfter > limit)
+        {
+            var minimumPaid = (long)Math.Clamp((decimal)totalPaisa + supplier.BalancePaisa - limit,
+                0m, totalPaisa);
+            return (supplier.Name + "'s supplier credit limit is " + Money.Format(limit)
+                + ". Pay at least " + Money.Format(minimumPaid)
+                + " now by cash, online or card, or reduce the purchase; nothing was saved.", null);
+        }
+
+        if (newCredit == 0 && supplier.BalancePaisa > limit)
+            return (null, "The existing payable remains above the supplier credit limit. This purchase adds no unpaid amount.");
+        if (newCredit == 0 && supplier.BalancePaisa == limit)
+            return (null, "The existing payable already fills the supplier credit limit. This purchase adds no unpaid amount.");
+        if (payableAfter == limit)
+            return (null, "The supplier credit limit is now full.");
+        return (null, null);
+    }
+
+    private ProductRow ReadProduct(SqliteConnection connection, int productId) =>
+        _db.QuerySingle<ProductRow>(connection,
+            "SELECT id, name, base_unit, box_strips, strip_tablets, cost_paisa, retail_paisa FROM products WHERE id = @id AND active = 1;",
+            new { id = productId }) ?? throw new ValidationException("A selected product no longer exists.");
+
+    private static double BaseQuantity(ProductRow product, string unit, double quantity) =>
+        Calc.ToBase(quantity, unit switch
+        {
+            "box" when product.BoxStrips > 0 => (double)Math.Max(1, product.BoxStrips) * Math.Max(1, product.StripTablets),
+            "strip" => Math.Max(1, product.StripTablets),
+            _ => 1d
+        });
+
+    private static long LineAmount(PurchaseLineInput line, double qtyBase) =>
+        line.IsSample ? 0 : Calc.Round(Math.Max(0, line.CostPaisa) * qtyBase);
+
+    // Read-only, immediately before either desktop posting door. This is an advisory, not
+    // a reservation of till cash. Posting remains responsible for its own fresh authorization.
+    public ServiceResult CheckCashBeforePosting(User user, PurchaseInput input, ShiftService shifts)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = RequireEntryReader(connection, user);
+            var supplier = ReadSupplier(connection, input.SupplierId);
+            var total = input.Lines.Sum(line => LineAmount(line, BaseQuantity(ReadProduct(connection, line.ProductId),
+                (line.Unit ?? "box").Trim().ToLowerInvariant(), line.Quantity)));
+            var paid = Math.Clamp(input.PaidPaisa, 0, total);
+            var credit = ReviewSupplierCredit(supplier, total, paid);
+            if (credit.Error is not null) return ServiceResult.Fail(credit.Error);
+
+            var warnings = new List<string>();
+            if (credit.Warning is not null) warnings.Add(credit.Warning);
+
+            if (paid <= 0 || NormalizePaidMethod(input.PaidMethod) != "cash")
+                return ServiceResult.Success(warnings.ToArray());
+
+            // Do not disclose a shortage (or even that the till is open) to a purchase-only operator.
+            if (!_permissions.Can(reader, Modules.Cash))
+            {
+                warnings.Add("Drawer balance is not visible. Confirm the cash payment before continuing.");
+                return ServiceResult.Success(warnings.ToArray());
+            }
+
+            var shift = shifts.OpenDrawerFor(connection);
+            if (shift is null)
+            {
+                warnings.Add("There is no open drawer. Continue with this cash purchase?");
+            }
+            else
+            {
+                var available = shifts.ExpectedFor(connection, shift);
+                if (paid > available)
+                    warnings.Add("Cash paid now is " + Money.Format(paid)
+                        + ", but the drawer has " + Money.Format(available) + ". Continue with this purchase?");
+            }
+            return ServiceResult.Success(warnings.ToArray());
+        }
+        catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("The purchase cash check failed.", ex);
+            return ServiceResult.Fail("The cash payment could not be checked. Refresh before posting.");
         }
     }
 
@@ -218,10 +358,7 @@ ORDER BY i.id;", new { id = purchaseId });
 
     private ServiceResult<PurchaseResult> Save(SqliteConnection connection, PurchaseInput input, User user)
     {
-        var supplier = _db.QuerySingle<Supplier>(connection,
-            "SELECT id, name, balance_paisa FROM suppliers WHERE id = @id AND active = 1;",
-            new { id = input.SupplierId })
-            ?? throw new ValidationException("Select a supplier first.");
+        var supplier = ReadSupplier(connection, input.SupplierId);
 
         var stamp = Clock.Now();
         var code = _numbering.Take(connection, "purchase");
@@ -261,20 +398,9 @@ VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @c
                 throw new ValidationException("Every purchase line needs a quantity greater than zero.");
             }
 
-            var product = _db.QuerySingle<ProductRow>(connection,
-                "SELECT id, name, base_unit, box_strips, strip_tablets, cost_paisa, retail_paisa FROM products WHERE id = @id AND active = 1;",
-                new { id = line.ProductId })
-                ?? throw new ValidationException("A selected product no longer exists.");
-
+            var product = ReadProduct(connection, line.ProductId);
             var unit = (line.Unit ?? "box").Trim().ToLowerInvariant();
-            var unitsPerSelected = unit switch
-            {
-                "box" => product.BoxStrips > 0 ? (double)(Math.Max(1, product.BoxStrips) * Math.Max(1, product.StripTablets)) : 1d,
-                "strip" => (double)Math.Max(1, product.StripTablets),
-                _ => 1d
-            };
-
-            var qtyBase = Calc.ToBase(line.Quantity, unitsPerSelected);
+            var qtyBase = BaseQuantity(product, unit, line.Quantity);
             if (!double.IsFinite(qtyBase) || qtyBase <= 0)
             {
                 throw new ValidationException("Every purchase line needs a real quantity greater than zero.");
@@ -301,7 +427,7 @@ VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @c
 
             var costPaisa = line.IsSample ? 0 : Math.Max(0, line.CostPaisa);
             var retailPaisa = line.RetailPaisa > 0 ? line.RetailPaisa : product.RetailPaisa;
-            var lineTotal = line.IsSample ? 0 : Calc.Round(costPaisa * qtyBase);
+            var lineTotal = LineAmount(line, qtyBase);
 
             _db.Execute(connection, @"
 INSERT INTO batches(product_id, batch_no, expiry_date, expiry_ym, qty_base, cost_paisa, retail_paisa,
@@ -371,6 +497,13 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
         }
 
         var paid = Math.Clamp(input.PaidPaisa, 0, totalPaisa);
+        var method = NormalizePaidMethod(input.PaidMethod);
+        var cashShiftId = paid > 0 && method == "cash"
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", paid)
+            : (int?)null;
+        var creditReview = ReviewSupplierCredit(supplier, totalPaisa, paid);
+        if (creditReview.Error is not null) throw new ValidationException(creditReview.Error);
+        if (creditReview.Warning is not null) warnings.Add(creditReview.Warning);
 
         _db.Execute(connection, @"
 UPDATE purchases SET subtotal_paisa = @total, total_paisa = @total, paid_paisa = @paid,
@@ -386,11 +519,28 @@ UPDATE purchases SET subtotal_paisa = @total, total_paisa = @total, paid_paisa =
         {
             // Phase 3 (owner, Nov 2026): the supplier is sometimes paid from the bank, and bank
             // money must not move the drawer. The drawer counts only `cash` rows, so the method
-            // written here decides which till the money came from.
-            var method = NormalizePaidMethod(input.PaidMethod);
+            // written here decides which till the money came from. `method` was normalized once
+            // above and is reused for the payment row and wallet posting.
+            if (method == "online")
+            {
+                if (string.IsNullOrWhiteSpace(input.WalletTag))
+                    throw new ValidationException("Open the purchase, select the wallet under Paid how, then post again.");
+                var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                    new OnlineLedgerService.Line
+                    {
+                        Tag = input.WalletTag, Direction = "out", Cause = "purchase", AmountPaisa = paid,
+                        PurchaseId = purchaseId, SupplierId = supplier.Id, Date = stamp, Note = $"Purchase {code}",
+                        ShiftId = _db.QuerySingle<int?>(connection, "SELECT id FROM shifts WHERE status='open' ORDER BY id DESC LIMIT 1;")
+                    });
+                if (!sent.Ok) throw new ValidationException(_permissions.Can(user, Modules.Cash)
+                    ? sent.Error ?? "The wallet payment could not be recorded."
+                    : "The wallet payment could not be recorded. Check the selected wallet with the owner.");
+            }
+            // This is the purchase payment read by the supplier book; the wallet outflow
+            // above has the same purchase_id and is not an incoming payments mirror.
             _db.Execute(connection, @"
-INSERT INTO payments(date, method, amount_paisa, purchase_id, supplier_id, user_id, note)
-VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note);",
+INSERT INTO payments(date, method, amount_paisa, purchase_id, supplier_id, user_id, note, shift_id)
+VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId);",
                 new
                 {
                     at = stamp,
@@ -399,7 +549,8 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note);",
                     purchaseId,
                     supplierId = input.SupplierId,
                     userId = user.Id,
-                    note = $"Purchase {code}"
+                    note = $"Purchase {code}",
+                    shiftId = method == "cash" ? cashShiftId : null
                 });
 
             _db.Execute(connection,
@@ -436,6 +587,14 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note);",
     {
         var clean = (method ?? "cash").Trim().ToLowerInvariant();
         return clean is "cash" or "online" or "card" ? clean : "cash";
+    }
+
+    private sealed class SupplierCreditRow
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public long BalancePaisa { get; set; }
+        public long CreditLimitPaisa { get; set; }
     }
 
     private sealed class PurchaseInvoiceHeader

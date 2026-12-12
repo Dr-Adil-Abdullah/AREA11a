@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -55,6 +55,31 @@ public sealed class StockService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+    }
+
+    // Separate from live/ended alerts: dismissing a bell must never hide a dated shelf batch.
+    public ServiceResult<List<ExpiryDiaryRow>> ExpiryDiary(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Catalog);
+            var rows = _db.Query<ExpiryDiaryRow>(connection, @"
+SELECT b.id AS batchId, p.name AS medicine, b.batch_no AS batchNo, b.qty_base AS quantity,
+       COALESCE(NULLIF(b.expiry_date, ''), date(b.expiry_ym || '-01', '+1 month', '-1 day')) AS expiryDate
+FROM batches b JOIN products p ON p.id = b.product_id
+WHERE b.active = 1 AND p.active = 1 AND b.qty_base > 0 AND julianday(expiryDate) IS NOT NULL
+ORDER BY expiryDate, p.name COLLATE NOCASE, b.id;");
+            var levels = _settings.ExpiryBands;
+            foreach (var row in rows) row.Band = levels.LabelFor(row.ExpiryDate);
+            return ServiceResult<List<ExpiryDiaryRow>>.Success(rows);
+        }
+        catch (ValidationException ex) { return ServiceResult<List<ExpiryDiaryRow>>.Fail(ex.Message); }
+        catch (Exception ex)
+        {
+            _log.Error("Expiry diary could not be read.", ex);
+            return ServiceResult<List<ExpiryDiaryRow>>.Fail("Expiry dates could not be loaded. Refresh to retry.");
+        }
     }
 
     /// <summary>The live batches of one medicine, oldest expiry first - where the medicine actually is.</summary>
@@ -146,6 +171,56 @@ ORDER BY id LIMIT 1;", new { productId, batchId });
         {
             _log.Error("The batch cost could not be prepared.", exception);
             return ServiceResult<BatchCostPreparation>.Fail("The batch cost could not be prepared. Refresh and try again.");
+        }
+    }
+
+    /// <summary>
+    /// The batches of one medicine, for SHOWING - the detail window the stock boxes open (owner,
+    /// 2026-11-30). This is the read half of the batch list; <see cref="Batches"/> is the writing
+    /// workflow's half and deliberately refuses a plain catalog read, because a screen that can call
+    /// a write-off read by accident is how stock gets touched twice. Nothing here writes, and the
+    /// cost is masked by the same policy every other product read uses.
+    /// </summary>
+    public ServiceResult<List<BatchRow>> BatchesForView(User? user, int productId)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Catalog);
+            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+
+            var rows = _db.Query<BatchRow>(connection, @"
+SELECT b.id AS id, b.product_id AS productId, b.batch_no AS batchNo, b.expiry_date AS expiryDate,
+       b.qty_base AS qtyBase, b.cost_paisa AS costPaisa, s.name AS supplierName
+FROM batches b
+LEFT JOIN suppliers s ON s.id = b.supplier_id
+WHERE b.product_id = @productId AND b.active = 1
+ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b.id ASC;",
+                new { productId });
+
+            // `CostKnown` is a FLAG, not a column: it has to be set on every row, in both directions.
+            // The first version only cleared it when the cost was hidden, so a permitted reader got
+            // `CostKnown=false` next to a real 1,800 - a row that says "no cost" and carries one.
+            // CI caught it; the flag and the number must always agree.
+            foreach (var row in rows)
+            {
+                row.CostKnown = canSeeCost;
+
+                if (!canSeeCost)
+                {
+                    // A batch cost is a direct product cost: D-114 masks it unless the cost permission
+                    // is there, and a masked row must never read as a free one.
+                    row.CostPaisa = 0;
+                }
+            }
+
+            return ServiceResult<List<BatchRow>>.Success(rows);
+        }
+        catch (ValidationException exception) { return ServiceResult<List<BatchRow>>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("A medicine's batches could not be read for the detail view.", exception);
+            return ServiceResult<List<BatchRow>>.Fail("The batches could not be read.");
         }
     }
 

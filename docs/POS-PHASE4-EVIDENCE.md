@@ -152,6 +152,7 @@ Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, 
 | doctors | Doctors | Rep | doctors/reps/sales profit | Products or Customers navigation; each block separately gated; profit visibility separate | 18 | T; direct profit query projection pending |
 | shift | Shift | Shift/HandoverSlip | shifts/payments/handovers | Cash + per-operation role rules | 03 | T; transaction/race and drawer report failure review pending |
 | expenses | Expenses | Expense/ExpenseCategory | expenses/drawings/categories | Cash + drawing/expense role rules | 22 | T; stock tag is label only, not stock receiving; broader money audit pending |
+| safeCash | SafeCash | SafeCash | verified Safe opening, denomination counts, cash movements and variances | Owner opening; Owner/Manager/Cashier count/read; CashShiftGuard for movements | 03,22 | F source review + authored service cases; migrations 060/061, .NET/WPF and Windows validation pending |
 | reports | Reports | Report | sales/returns/expenses/ledger aggregates | Reports; Profit separate | 23 | T + prior Extra evidence; per-report role matrix pending |
 | tax | Tax | Tax | monthly sale/return tax snapshots | Reports | 23 | T; compatibility retained, no sales-tax policy introduced |
 | audit | Audit | AuditHistory | audit_logs | Audit | 25 | T; read-only history, no universal undo; payload/export disclosure pending |

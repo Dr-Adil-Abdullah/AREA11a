@@ -1,5 +1,6 @@
 using Area11.Core.Models;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 using Xunit;
 
 namespace Area11.Tests;
@@ -47,7 +48,7 @@ public sealed class SettingsTests
     public void AppNameRequiresOwnerAndOneToFortyLetters()
     {
         using var test = new TestDatabase();
-        Assert.Equal("Area11", test.Settings.GetString("brand.appName"));
+        Assert.Equal("Jasmine POS", test.Settings.GetString("brand.appName"));
         Assert.False(test.Settings.Set("brand.appName", "MediCare", TestData.Cashier(test)).Ok);
         Assert.False(test.Settings.Set("brand.appName", "   ", Owner).Ok);
         Assert.False(test.Settings.Set("brand.appName", new string('A', 41), Owner).Ok);

@@ -150,8 +150,10 @@ public sealed class SplitPaymentTests
         var customer = TestData.AddCustomer(test, limitPaisa: 5000);
         var sales = TestData.Sales(test);
 
-        // Two settings decide this: the block must be ON (it ships OFF) and the person must not be
-        // the owner (spec 13.4.2 always allows the owner), so the limit is tested from the counter.
+        // Two settings decide this: the block must be ON and the person must not be the owner
+        // (spec 13.4.2 always allows the owner), so the limit is tested from the counter. The block
+        // now ships ON (owner, 2026-12-06) and is still set here explicitly, so this test proves the
+        // rule and not the default.
         Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);
         var cashier = TestData.Cashier(test);
 
@@ -172,38 +174,55 @@ public sealed class SplitPaymentTests
     }
 
     [Fact]
-    public void TheOwner_MayCrossTheLimit_AndTheManagerOnlyWhenTheSettingAllows()
+    public void AZeroCustomerLimitMeansNoCreditCeiling()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var customer = TestData.AddCustomer(test); // 0 = no limit.
+        var input = Split(product, ("cash", 20000), ("credit", 10000));
+        input.CustomerId = customer;
+
+        var result = TestData.Sales(test).Create(input, TestData.Cashier(test));
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(10000L, result.Value!.DuePaisa);
+    }
+
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("manager")]
+    [InlineData("cashier")]
+    public void NoRoleOrLegacySettingCanBypassTheCustomerCreditLimit(string role)
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var customer = TestData.AddCustomer(test, limitPaisa: 5000);
         var sales = TestData.Sales(test);
+        var actor = role switch
+        {
+            "owner" => TestData.Owner,
+            "manager" => TestData.AddUser(test, "manager"),
+            _ => TestData.Cashier(test)
+        };
+
+        // Simulate an upgraded shop that still has the old bypass switches stored. They are ignored.
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
+('credit.blockOverLimit','false','2026-11-30 00:00:00'),
+('credit.managerCanOverride','true','2026-11-30 00:00:00');"));
+        test.Settings.Reload();
 
         var over = Split(product, ("cash", 20000), ("credit", 10000));
         over.CustomerId = customer;
+        var result = sales.Create(over, actor);
 
-        Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);
-
-        // Owner: always allowed (spec 13.4.2), and it is written down in the black box by the sale.
-        var byOwner = sales.Create(over, TestData.Owner);
-        Assert.True(byOwner.Ok, byOwner.Error);
-        Assert.Equal(10000L, byOwner.Value!.DuePaisa);
-
-        // A second bill for the same customer from the cashier is refused on top of that khata.
-        var cashier = TestData.Cashier(test);
-        var again = Split(product, ("cash", 20000), ("credit", 10000));
-        again.CustomerId = customer;
-        Assert.False(sales.Create(again, cashier).Ok);
-
-        var manager = TestData.AddUser(test, "manager");
-        Assert.True(test.Settings.Set("credit.managerCanOverride", false, TestData.Owner).Ok);
-        var before = test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;"));
-        Assert.False(sales.Create(again, manager).Ok);
-        Assert.Equal(before, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
-        Assert.True(test.Settings.Set("credit.managerCanOverride", true, TestData.Owner).Ok);
-        var byManager = sales.Create(again, manager);
-        Assert.True(byManager.Ok, byManager.Error);
-        Assert.Equal(10000L, byManager.Value!.DuePaisa);
+        Assert.False(result.Ok);
+        Assert.Contains("credit limit", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no role can bypass", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM payments;")));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c,
+            "SELECT balance_paisa FROM customers WHERE id=@id;", new { id = customer })));
     }
 
     [Fact]

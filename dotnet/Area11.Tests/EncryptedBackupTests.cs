@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -101,6 +102,142 @@ public sealed class EncryptedBackupTests
         Assert.True(restored.Ok, restored.Error);
         Assert.Equal(1L, fixture.CountProducts());
         // This simulates credential independence, NOT a genuine new-PC/DPAPI test.
+    }
+
+    [Fact]
+    public void EncryptedRestore_PreservesPartnerContactsAndPlaceExternalIds()
+    {
+        using var fixture = new EncryptedBackupFixture();
+        var customerId = TestData.AddCustomer(fixture.Test, name: "Backed-up Customer");
+        var supplierId = TestData.AddSupplier(fixture.Test, name: "Backed-up Supplier");
+        var area = new PlaceService(fixture.Test.Database, fixture.Test.Audit, fixture.Test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Customer, "Satellite Town").Value!;
+        var city = new PlaceService(fixture.Test.Database, fixture.Test.Audit, fixture.Test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Supplier, "Lahore").Value!;
+        fixture.Test.Database.Tx(connection =>
+        {
+            fixture.Test.Database.Execute(connection, @"
+UPDATE customers SET phone2 = '0321-7654321', address = 'House 10, Street 2', place_id = @placeId WHERE id = @id;",
+                new { id = customerId, placeId = area.Id });
+            fixture.Test.Database.Execute(connection, @"
+UPDATE suppliers SET address = 'Warehouse 6, Lahore', place_id = @placeId WHERE id = @id;",
+                new { id = supplierId, placeId = city.Id });
+        });
+
+        var made = fixture.Service.Create(TestData.Owner);
+        Assert.True(made.Ok, made.Error);
+        fixture.Test.Database.Tx(connection =>
+        {
+            fixture.Test.Database.Execute(connection, @"
+UPDATE customers SET phone2 = 'changed after backup', address = 'changed after backup' WHERE id = @id;",
+                new { id = customerId });
+            fixture.Test.Database.Execute(connection,
+                "UPDATE places SET external_id = 'changed-area-id' WHERE id = @id;", new { id = area.Id });
+        });
+
+        var restored = fixture.Service.Restore(made.Value!.FullPath, TestData.Owner);
+        Assert.True(restored.Ok, restored.Error);
+
+        using var connection = fixture.Test.Database.Open();
+        Assert.Equal("0321-7654321", fixture.Test.Database.Scalar(connection,
+            "SELECT phone2 FROM customers WHERE id = @id;", new { id = customerId })?.ToString());
+        Assert.Equal("House 10, Street 2", fixture.Test.Database.Scalar(connection,
+            "SELECT address FROM customers WHERE id = @id;", new { id = customerId })?.ToString());
+        Assert.Equal("Warehouse 6, Lahore", fixture.Test.Database.Scalar(connection,
+            "SELECT address FROM suppliers WHERE id = @id;", new { id = supplierId })?.ToString());
+        Assert.Equal(area.ExternalId, fixture.Test.Database.Scalar(connection,
+            "SELECT external_id FROM places WHERE id = @id;", new { id = area.Id })?.ToString());
+        Assert.Equal(city.ExternalId, fixture.Test.Database.Scalar(connection,
+            "SELECT external_id FROM places WHERE id = @id;", new { id = city.Id })?.ToString());
+        Assert.Equal(area.Id, Convert.ToInt32(fixture.Test.Database.Scalar(connection,
+            "SELECT place_id FROM customers WHERE id = @id;", new { id = customerId })));
+        Assert.Equal(city.Id, Convert.ToInt32(fixture.Test.Database.Scalar(connection,
+            "SELECT place_id FROM suppliers WHERE id = @id;", new { id = supplierId })));
+    }
+
+    [Fact]
+    public void EncryptedA11Bak_WithPre059Database_RestoresAndReceivesPendingMigration()
+    {
+        using var fixture = new EncryptedBackupFixture();
+        var oldRoot = Path.Combine(fixture.Root, "before-059");
+        var migrationsFolder = Path.Combine(oldRoot, "migrations");
+        Directory.CreateDirectory(migrationsFolder);
+        var migrations = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+            .OrderBy(path => Path.GetFileName(path) ?? string.Empty, StringComparer.Ordinal).ToArray();
+        var before059 = migrations.Where(path => string.CompareOrdinal(
+            Path.GetFileName(path), "059_partner_contacts_and_place_external_id.sql") < 0).ToArray();
+        foreach (var source in before059)
+            File.Copy(source, Path.Combine(migrationsFolder, Path.GetFileName(source) ?? string.Empty));
+
+        var legacyDatabasePath = Path.Combine(oldRoot, "area11.db");
+        var legacyDatabase = new Database(legacyDatabasePath, pooling: false, durable: false);
+        var legacyLog = new LogService(Path.Combine(oldRoot, "logs"));
+        var legacyRunner = new MigrationRunner(legacyDatabase, legacyLog);
+        Assert.Equal(before059.Length, legacyRunner.ApplyPending(migrationsFolder));
+        var legacyPlaceCount = legacyDatabase.Tx(connection =>
+        {
+            legacyDatabase.Execute(connection, @"
+INSERT INTO places(id, name, type, active, created_at)
+VALUES(31, 'Legacy Area', 'customer', 1, '2026-01-01 09:00:00'),
+      (32, 'Legacy City', 'supplier', 1, '2026-01-01 09:00:00');");
+            legacyDatabase.Execute(connection, @"
+INSERT INTO customers(id, name, phone, category, notes, active, created_at, place_id)
+VALUES(401, 'Legacy Customer', '0300-5550011', 'normal', 'keep this note', 1, '2026-01-01', 31);");
+            legacyDatabase.Execute(connection, @"
+INSERT INTO suppliers(id, name, phone, address, active, created_at, place_id)
+VALUES(402, 'Legacy Supplier', '042-5550011', 'Old supplier street', 1, '2026-01-01', 32);");
+            return Convert.ToInt32(legacyDatabase.Scalar(connection, "SELECT COUNT(1) FROM places;") ?? 0L);
+        });
+
+        var legacyZip = Path.Combine(oldRoot, "legacy.zip");
+        using (var file = File.Create(legacyZip))
+        using (var archive = new ZipArchive(file, ZipArchiveMode.Create))
+        {
+            var databaseEntry = archive.CreateEntry("area11.db", CompressionLevel.Optimal);
+            using (var output = databaseEntry.Open())
+            using (var input = File.OpenRead(legacyDatabasePath))
+                input.CopyTo(output);
+            var manifest = archive.CreateEntry("area11-backup.txt", CompressionLevel.NoCompression);
+            using var writer = new StreamWriter(manifest.Open());
+            writer.WriteLine("area11-backup");
+            writer.WriteLine("version=pre-059 synthetic fixture");
+            writer.WriteLine("photos=0");
+        }
+
+        var legacyPackage = Path.Combine(oldRoot, "legacy-before-059.a11bak");
+        using (var packageInput = File.OpenRead(legacyZip))
+        using (var packageOutput = File.Create(legacyPackage))
+            BackupPackage.Encrypt(packageInput, packageOutput, TestBackupPasswordStore.Password);
+
+        var restored = fixture.Service.Restore(legacyPackage, TestData.Owner);
+        Assert.True(restored.Ok, restored.Error);
+        Assert.Equal(migrations.Length - before059.Length,
+            new MigrationRunner(fixture.Test.Database, fixture.Test.Log)
+                .ApplyPending(TestDatabase.MigrationsFolder));
+
+        using var connection = fixture.Test.Database.Open();
+        Assert.Equal("0300-5550011", fixture.Test.Database.Scalar(connection,
+            "SELECT phone FROM customers WHERE id = 401;")?.ToString());
+        Assert.Equal("keep this note", fixture.Test.Database.Scalar(connection,
+            "SELECT notes FROM customers WHERE id = 401;")?.ToString());
+        Assert.Null(fixture.Test.Database.Scalar(connection, "SELECT phone2 FROM customers WHERE id = 401;"));
+        Assert.Null(fixture.Test.Database.Scalar(connection, "SELECT address FROM customers WHERE id = 401;"));
+        Assert.Equal("Old supplier street", fixture.Test.Database.Scalar(connection,
+            "SELECT address FROM suppliers WHERE id = 402;")?.ToString());
+        Assert.Equal(31, Convert.ToInt32(fixture.Test.Database.Scalar(connection,
+            "SELECT place_id FROM customers WHERE id = 401;")));
+        Assert.Equal(32, Convert.ToInt32(fixture.Test.Database.Scalar(connection,
+            "SELECT place_id FROM suppliers WHERE id = 402;")));
+        var externalIds = fixture.Test.Database.Query<string>(connection,
+            "SELECT external_id FROM places ORDER BY id;");
+        Assert.Equal(legacyPlaceCount, externalIds.Count);
+        Assert.Equal(legacyPlaceCount, externalIds.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(externalIds, externalId => Assert.True(
+            externalId.Length is 32 or 36
+            && externalId.All(character => char.IsAsciiHexDigit(character) || character == '-')));
+        Assert.All(fixture.Test.Database.Query<string>(connection,
+            "SELECT external_id FROM places WHERE id IN (31, 32) ORDER BY id;"),
+            externalId => Assert.Matches("^[0-9a-f]{32}$", externalId));
     }
 
     [Fact]

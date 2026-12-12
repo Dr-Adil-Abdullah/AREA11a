@@ -2892,7 +2892,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Supplier چنیں، اصل آئی ہوئی lines، sample/bonus، Paid now اور invoice۔",
+          "text": "Supplier، اصل delivery lines، sample/bonus، Paid now اور invoice ملائیں؛ موجودہ payable + نیا unpaid حصہ nonzero limit سے اوپر نہ جائے۔",
           "rows": []
         },
         {
@@ -2948,7 +2948,7 @@
         },
         {
           "kind": "item",
-          "text": "4. Save کے بعد PINV/status پڑھیں؛ printerfail پر نئی purchase نہیں۔",
+          "text": "4. ہر role کیلئے موجودہ payable + نیا unpaid حصہ nonzero limit سے اوپر ہو تو posting رد اور stock/payable unchanged؛ Paid now بڑھا کر دوبارہ review کریں۔ کامیابی کے بعد PINV/status پڑھیں؛ printerfail پر نئی purchase نہیں۔",
           "rows": []
         },
         {
@@ -2958,7 +2958,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Cost+main اور موجودہ Purchases access کی شرائط برقرار۔",
+          "text": "Cost+main اور Purchases access لازم؛ ہر role کیلئے موجودہ payable + نیا unpaid حصہ nonzero supplier limit سے اوپر ہو تو posting رد۔ Paid now کو cash/online/card سے بڑھائیں؛ online کیلئے wallet۔ پورا bill paid ہو تو existing payable limit پر/اوپر ہونے کے باوجود delivery allowed مگر warning؛ 0 = no limit۔",
           "rows": []
         },
         {
@@ -3964,7 +3964,7 @@
       "blocks": [
         {
           "kind": "paragraph",
-          "text": "Credit limit نئی ادھار فروخت کی جائز حد ہے۔",
+          "text": "Nonzero customer credit limit ہر role کیلئے hard ceiling ہے، owner اور manager بھی bypass نہیں کر سکتے۔ صرف نیا unpaid/khata حصہ balance میں add ہوتا ہے؛ cash، card اور online ادائیگی اس check میں شامل نہیں؛ 0 = no limit۔",
           "rows": []
         },
         {
@@ -3974,7 +3974,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "مجاز شخص گاہک کی حد درست کرے اور موجودہ balance دیکھے۔",
+          "text": "گاہک کی limit صرف owner یا explicit `customers.creditlimit` grant والا شخص بدل سکتا ہے؛ Manager role بذاتِ خود کافی نہیں۔ تبدیلی سے پہلے موجودہ balance دیکھیں۔",
           "rows": []
         },
         {
@@ -4012,12 +4012,12 @@
         },
         {
           "kind": "item",
-          "text": "2. صرف جائز کاروباری فیصلے پر حد بدلیں، Save کا جواب پڑھیں۔",
+          "text": "2. صرف owner یا explicit `customers.creditlimit` grant کے ساتھ حد بدلیں؛ Manager role اکیلا کافی نہیں۔ Save کا جواب پڑھیں۔",
           "rows": []
         },
         {
           "kind": "item",
-          "text": "3. Counter پر دوبارہ Due/creditvalidation دیکھیں۔",
+          "text": "3. Counter پر نیا unpaid حصہ check کریں؛ cash/card/online بل پر hard limit نہیں لگتی۔",
           "rows": []
         },
         {
@@ -4027,7 +4027,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Limit بڑھ نے سے پرانا قرض ادا/معاف نہیں ہوتا۔",
+          "text": "Limit کم یا بڑھانے سے پرانا balance نہیں بدلتا؛ نیا unpaid حصہ balance کو limit سے اوپر لے جائے تو ہر role کا bill block ہوگا۔",
           "rows": []
         },
         {

@@ -33,6 +33,68 @@ public sealed class MigrationTests
 
         Assert.Equal(files, recorded);
         Assert.Equal(files.Count, recorded.Distinct().Count());
+        LegacyAlertIdentityMigration_PreservesRowsAndMarksOldSemantics();
+    }
+
+    private static void LegacyAlertIdentityMigration_PreservesRowsAndMarksOldSemantics()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "area11-legacy-alert-migration", Guid.NewGuid().ToString("N"));
+        var beforeFolder = Path.Combine(folder, "before-058");
+        Directory.CreateDirectory(beforeFolder);
+
+        var migrations = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+            .OrderBy(path => Path.GetFileName(path) ?? string.Empty, StringComparer.Ordinal).ToArray();
+        var before = migrations.Where(path => string.CompareOrdinal(
+            Path.GetFileName(path), "058_alert_legacy_identity_markers.sql") < 0).ToArray();
+        foreach (var source in before)
+        {
+            var name = Path.GetFileName(source) ?? throw new InvalidOperationException("A migration file has no name.");
+            File.Copy(source, Path.Combine(beforeFolder, name));
+        }
+
+        try
+        {
+            var database = new Database(Path.Combine(folder, "legacy.db"), pooling: false, durable: false);
+            var log = new LogService(Path.Combine(folder, "logs"));
+            var runner = new MigrationRunner(database, log);
+            Assert.Equal(before.Length, runner.ApplyPending(beforeFolder));
+
+            database.Tx(connection =>
+            {
+                database.Execute(connection, @"
+INSERT INTO alert_dismissals(alert_key, alert_type, entity_id, reason, user_name, created_at)
+VALUES('lowstock:2', 'lowstock', 2, 'old low-stock count', 'Owner', '2026-11-29 10:00:00'),
+      ('quarantine:9', 'quarantine', 9, 'old return id', 'Owner', '2026-11-29 10:01:00'),
+      ('expired:4', 'expired', 4, 'old expired group', 'Owner', '2026-11-29 10:02:00'),
+      ('expiry_soon:3', 'expiry_soon', 3, 'old near group', 'Owner', '2026-11-29 10:03:00'),
+      ('supplier_cutoff:7', 'supplier_cutoff', 7, 'old batch cutoff', 'Owner', '2026-11-29 10:04:00');");
+            });
+
+            Assert.Equal(migrations.Length - before.Length, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            using var migrated = database.Open();
+            Assert.Equal(new[]
+            {
+                "expired_group:3", "expiry_legacy:4", "lowstock_group:1", "quarantine_return:2",
+                "supplier_cutoff_batch:5"
+            }, database.Query<string>(migrated,
+                "SELECT identity_kind || ':' || dismissal_id FROM alert_dismissal_legacy_identity ORDER BY identity_kind;"));
+            Assert.Equal(new[]
+            {
+                "1|lowstock:2|lowstock|2|old low-stock count|Owner|2026-11-29 10:00:00||",
+                "2|quarantine:9|quarantine|9|old return id|Owner|2026-11-29 10:01:00||",
+                "3|expired:4|expired|4|old expired group|Owner|2026-11-29 10:02:00||",
+                "4|expiry_soon:3|expiry_soon|3|old near group|Owner|2026-11-29 10:03:00||",
+                "5|supplier_cutoff:7|supplier_cutoff|7|old batch cutoff|Owner|2026-11-29 10:04:00||"
+            }, database.Query<string>(migrated, @"
+SELECT id || '|' || alert_key || '|' || alert_type || '|' || entity_id || '|' || reason || '|'
+       || user_name || '|' || created_at || '|' || IFNULL(restored_at, '') || '|' || IFNULL(snooze_until, '')
+FROM alert_dismissals ORDER BY id;"));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     [Fact]
@@ -46,9 +108,9 @@ public sealed class MigrationTests
                      "settings", "users", "products", "batches", "sales", "sale_items", "purchases",
                      "suppliers", "customers", "payments", "stock_movements", "shifts", "sale_returns",
                      "provisional_returns", "provisional_return_allocations", "supplier_returns", "stock_takes", "audit_logs",
-                     "alert_dismissals", "user_permissions", "photos", "units", "product_category_tags",
+                     "alert_dismissals", "alert_dismissal_legacy_identity", "user_permissions", "photos", "units", "product_category_tags",
                      "form_field_definitions", "document_drafts", "generic_formulas", "brands", "shift_discrepancies",
-                     "_migrations"
+                     "shift_handover_acceptances", "_migrations"
                  })
         {
             var exists = Convert.ToInt64(test.Database.Scalar(connection,
@@ -56,6 +118,116 @@ public sealed class MigrationTests
                 new { name = table }) ?? 0L);
 
             Assert.True(exists > 0, $"Table '{table}' is missing.");
+        }
+    }
+
+    [Fact]
+    public void PartnerContactAndPlaceIdentityMigration_PreservesLegacyDataAndBackfillsOpaqueIds()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "area11-partner-migration", Guid.NewGuid().ToString("N"));
+        var legacyFolder = Path.Combine(folder, "before-059");
+        Directory.CreateDirectory(legacyFolder);
+        var migrations = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+            .OrderBy(path => Path.GetFileName(path) ?? string.Empty, StringComparer.Ordinal).ToArray();
+        var before059 = migrations.Where(path => string.CompareOrdinal(
+            Path.GetFileName(path), "059_partner_contacts_and_place_external_id.sql") < 0).ToArray();
+        foreach (var source in before059)
+            File.Copy(source, Path.Combine(legacyFolder, Path.GetFileName(source) ?? string.Empty));
+
+        try
+        {
+            var database = new Database(Path.Combine(folder, "legacy.db"), pooling: false, durable: false);
+            var log = new LogService(Path.Combine(folder, "logs"));
+            var runner = new MigrationRunner(database, log);
+            Assert.Equal(before059.Length, runner.ApplyPending(legacyFolder));
+
+            // Simulate the legacy state left when a customer area called Lahore predates migration
+            // 046: its name check would have skipped the supplier-city seed. Do not give this
+            // different kind of place the shared External ID reserved for the supplier starter city.
+            database.Tx(connection =>
+            {
+                database.Execute(connection, @"
+DELETE FROM places WHERE name = 'Lahore' COLLATE NOCASE AND type = 'supplier';");
+                database.Execute(connection, @"
+INSERT INTO places(name, type, active, created_at)
+VALUES('Lahore', 'customer', 1, '2026-01-01 09:00:00');");
+            });
+
+            var ids = database.Tx(connection =>
+            {
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(connection,
+                    "SELECT COUNT(1) FROM pragma_table_info('customers') WHERE name IN ('phone2', 'address');") ?? 0L));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(connection,
+                    "SELECT COUNT(1) FROM pragma_table_info('places') WHERE name = 'external_id';") ?? 0L));
+
+                database.Execute(connection, @"
+INSERT INTO places(name, type, active, created_at)
+VALUES('Legacy Customer Area', 'customer', 1, '2026-01-01 09:00:00');");
+                var areaId = (int)database.NextId(connection);
+                database.Execute(connection, @"
+INSERT INTO places(name, type, active, created_at)
+VALUES('Legacy Supplier City', 'supplier', 1, '2026-01-01 09:00:00');");
+                var cityId = (int)database.NextId(connection);
+                database.Execute(connection, @"
+INSERT INTO customers(id, name, phone, category, notes, active, created_at, place_id)
+VALUES(101, 'Legacy Customer', '0300-1230000', 'normal', 'Old notes are not a contact address', 1, '2026-01-01', @areaId);",
+                    new { areaId });
+                database.Execute(connection, @"
+INSERT INTO suppliers(id, name, phone, address, active, created_at, place_id)
+VALUES(202, 'Legacy Supplier', '042-1230000', 'Old supplier street', 1, '2026-01-01', @cityId);",
+                    new { cityId });
+                var placeCount = Convert.ToInt32(database.Scalar(connection, "SELECT COUNT(1) FROM places;") ?? 0L);
+                return (areaId, cityId, placeCount);
+            });
+
+            Assert.Equal(migrations.Length - before059.Length,
+                runner.ApplyPending(TestDatabase.MigrationsFolder));
+            using (var connection = database.Open())
+            {
+                Assert.Equal("0300-1230000", database.Scalar(connection,
+                    "SELECT phone FROM customers WHERE id = 101;")?.ToString());
+                Assert.Equal("Old notes are not a contact address", database.Scalar(connection,
+                    "SELECT notes FROM customers WHERE id = 101;")?.ToString());
+                Assert.Null(database.Scalar(connection, "SELECT phone2 FROM customers WHERE id = 101;"));
+                Assert.Null(database.Scalar(connection, "SELECT address FROM customers WHERE id = 101;"));
+                Assert.Equal(ids.areaId, Convert.ToInt32(database.Scalar(connection,
+                    "SELECT place_id FROM customers WHERE id = 101;")));
+                Assert.Equal("Old supplier street", database.Scalar(connection,
+                    "SELECT address FROM suppliers WHERE id = 202;")?.ToString());
+                Assert.Equal(ids.cityId, Convert.ToInt32(database.Scalar(connection,
+                    "SELECT place_id FROM suppliers WHERE id = 202;")));
+
+                var externalIds = database.Query<string>(connection,
+                    "SELECT external_id FROM places ORDER BY id;");
+                Assert.Equal(ids.placeCount, externalIds.Count);
+                Assert.All(externalIds, externalId => Assert.True(
+                    externalId.Length is 32 or 36
+                    && externalId.All(character => char.IsAsciiHexDigit(character) || character == '-')));
+                Assert.Equal(ids.placeCount, externalIds.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+                Assert.Equal("8b964a2e-775b-45d0-9a91-3dfce4f00001", database.Scalar(connection,
+                    "SELECT external_id FROM places WHERE name = 'Gujranwala' COLLATE NOCASE AND type = 'supplier';")?.ToString());
+                Assert.Matches("^[0-9a-f]{32}$", database.Scalar(connection,
+                    "SELECT external_id FROM places WHERE name = 'Lahore' COLLATE NOCASE AND type = 'customer';")?.ToString() ?? string.Empty);
+                Assert.All(database.Query<string>(connection, @"
+SELECT external_id FROM places WHERE id IN (@areaId, @cityId) ORDER BY id;",
+                    new { areaId = ids.areaId, cityId = ids.cityId }),
+                    externalId => Assert.Matches("^[0-9a-f]{32}$", externalId));
+                Assert.Equal(1L, Convert.ToInt64(database.Scalar(connection, @"
+SELECT COUNT(1) FROM sqlite_master WHERE type = 'index' AND name = 'idx_places_external_id';") ?? 0L));
+                Assert.Equal(1L, Convert.ToInt64(database.Scalar(connection, @"
+SELECT COUNT(1) FROM pragma_index_list('places')
+WHERE name = 'idx_places_external_id' AND [unique] = 1;") ?? 0L));
+            }
+
+            Assert.Equal(0, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            using var afterRerun = database.Open();
+            Assert.Equal((long)ids.placeCount, Convert.ToInt64(database.Scalar(afterRerun,
+                "SELECT COUNT(DISTINCT external_id) FROM places;") ?? 0L));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         }
     }
 

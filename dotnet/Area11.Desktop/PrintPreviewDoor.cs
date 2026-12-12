@@ -47,6 +47,7 @@ internal static class PrintPreviewDoor
     private static void ShowWindow(AppServices services, PrintPreviewViewModel viewModel)
     {
         ArgumentNullException.ThrowIfNull(services);
+        viewModel.PagesRequested = documents => PagePreviewDoor.Show(services, documents, viewModel.WindowTitle);
         var window = new PrintPreviewWindow(viewModel);
         var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
                     ?? Application.Current?.MainWindow;

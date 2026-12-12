@@ -16,7 +16,7 @@ namespace Area11.Desktop.ViewModels;
 /// stored khata equals its own history. When it does not, the page says so in red and prints the
 /// difference - a balance the app cannot explain is worse than no balance at all.
 ///
-/// No rule lives here. CustomerLedgerService refuses an over-payment, writes the collection into
+/// No rule lives here. CustomerLedgerService explains an advance, writes the collection into
 /// `payments`, and rebuilds the running balance with the same clamps the rest of the app uses.
 /// </summary>
 public sealed class CustomersViewModel : ObservableObject, IEmptyPage
@@ -30,6 +30,14 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         "Customers",
         searched: SearchText.Trim().Length > 0);
 
+    /// <summary>
+    /// Point C (owner, 2026-12-03): the second New door - the one inside the list box - is shown
+    /// only while the list is genuinely empty. A search that finds nothing is NOT an empty shop,
+    /// so it does not bring the door back. Recomputed from the list, never a stored flag.
+    /// </summary>
+    public bool ShowEmptyListDoor =>
+        OneNewButton.OnlyWhenNothingMatches(Customers.Count, SearchText.Trim().Length > 0 || OnlyCredit);
+
     private readonly PostingAttemptGuard _newRecordSave = new();
     private readonly PostingAttemptGuard _editRecordSave = new();
     private readonly AppServices _services;
@@ -38,21 +46,22 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     private string _searchText = string.Empty;
     private string _amountText = string.Empty;
-    private string _method = "cash";
     private string _note = string.Empty;
 
     // The month box starts at the month we are in: the commonest statement is "this month".
     private string _statementMonth = Clock.MonthKey();
     private int _lastPaymentId;
     private bool _canPrintReceipt;
-    private string _statusText = "Search a customer, or tick 'Only with udhaar' to see who owes money.";
+    private string _statusText = "Search by name, either phone, address or area, or tick 'Only with udhaar' to see who owes money.";
     private bool _isStatusError;
     private bool _onlyCredit;
     private bool _hasCustomer;
     private bool _booksMatch = true;
     private string _booksLabel = "Pick a customer to see the khata.";
     private string _nameText = string.Empty;
+    private string? _headerPhoto;
     private string _phoneText = string.Empty;
+    private string _addressText = string.Empty;
     private string _categoryText = string.Empty;
     private string _balanceText = "Rs 0";
     private string _limitText = "-";
@@ -72,17 +81,35 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private bool _isAdding;
     private string _newName = string.Empty;
     private string _newPhone = string.Empty;
+    private string _newPhone2 = string.Empty;
+    private string _newAddress = string.Empty;
     private string _newCategory = "Normal";
+    private Place? _newPlace;
+    private string _newPlaceText = string.Empty;
+    private string _newLimitText = string.Empty;
+    private string _newNoteText = string.Empty;
+    private string _newNoteMoreText = string.Empty;
+    private bool _newNoteExpanded;
 
     private bool _isEditing;
     private int _editingCustomerId;
     private bool _lastCustomerLoadSucceeded;
     private bool _collectInProgress;
     private readonly PostingAttemptGuard _collectionPosting = new();
+
+    /// <summary>Portion 4: durable identity of the collection attempt this form state represents.</summary>
+    private string _collectionOperationId = Guid.NewGuid().ToString("N");
     private string _editName = string.Empty;
     private string _editPhone = string.Empty;
+    private string _editPhone2 = string.Empty;
+    private string _editAddress = string.Empty;
     private string _editCategory = "Normal";
     private string _editLimitText = string.Empty;
+    // Point G: the note can be corrected too - it was typed on the new-customer card and there was
+    // no way back to it. Split into "one line" + "the rest" exactly like the supplier's note.
+    private string _editNoteText = string.Empty;
+    private string _editNoteMoreText = string.Empty;
+    private bool _editNoteExpanded;
 
     public CustomersViewModel(AppServices services, User user, Action? onChanged = null)
     {
@@ -91,6 +118,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _onChanged = onChanged;
 
         RefreshCommand = new RelayCommand(Load);
+        OwnerKhataCommand = new RelayCommand(OpenOwnerKhata, () => CanOpenOwnerKhata);
         PhotosCommand = new RelayCommand(OpenPhotos);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer);
@@ -108,9 +136,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         EditCommand = new RelayCommand(BeginEdit);
         SaveEditCommand = new RelayCommand(SaveEdit);
         CancelEditCommand = new RelayCommand(CancelEdit);
+        EditNoteMoreCommand = new RelayCommand(() => EditNoteExpanded = !EditNoteExpanded);
         AddNewCommand = new RelayCommand(BeginAdd);
         SaveNewCommand = new RelayCommand(SaveNew);
         CancelNewCommand = new RelayCommand(CancelAdd);
+        AddPlaceCommand = new RelayCommand(AddNewPlace);
+        MoreNoteCommand = new RelayCommand(ToggleNoteMore);
 
         Load();
     }
@@ -119,11 +150,14 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<LedgerLine> Lines { get; } = new();
 
-    public IReadOnlyList<string> Methods { get; } = CustomerLedgerService.CollectionMethods;
-
     public RelayCommand PrintWindowsCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
+
+    /// <summary>Owner-only explicit route to the marked account; it is not an ordinary list entry.</summary>
+    public RelayCommand OwnerKhataCommand { get; }
+
+    public bool CanOpenOwnerKhata => _user.IsOwner && _accessAllowed;
 
     /// <summary>The photo gallery of the customer on the page (F-41, D-21).</summary>
     public RelayCommand PhotosCommand { get; }
@@ -160,6 +194,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand CancelEditCommand { get; }
 
+    /// <summary>«مزید» on the edit card: the rest of the note, kept as the same note.</summary>
+    public RelayCommand EditNoteMoreCommand { get; }
+
     /// <summary>Opens the "new customer" card - the form the owner asked for (D-50).</summary>
     public RelayCommand AddNewCommand { get; }
 
@@ -170,8 +207,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     /// <summary>The three words the products table uses for rates - shown as typed, stored in lower case.</summary>
     public IReadOnlyList<string> Categories { get; } = new[] { "Normal", "VIP", "Doctor" };
 
-    /// <summary>The limit is money: only the owner or a manager may change it (F-11).</summary>
-    public bool CanEditLimit => _user.CanManage;
+    /// <summary>The limit is money: the owner or a specifically delegated user may change it.</summary>
+    public bool CanEditLimit => _accessAllowed && _services.Permissions.Can(_user, Modules.CustomersCreditLimit);
 
     public bool CanCollect => _accessAllowed;
 
@@ -180,7 +217,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     public string SearchText
     {
         get => _searchText;
-        set => SetProperty(ref _searchText, value);
+        set
+        {
+            // Point C: typing narrows the list, so an empty answer is "nothing matches" and the
+            // second New door must not appear as if the shop were new.
+            if (SetProperty(ref _searchText, value)) OnPropertyChanged(nameof(ShowEmptyListDoor));
+        }
     }
 
     public bool OnlyCredit
@@ -201,11 +243,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _amountText, value);
     }
 
-    public string Method
-    {
-        get => _method;
-        set => SetProperty(ref _method, value);
-    }
+    public AccountPaymentChoice PaymentChoice { get; } = new(CustomerLedgerService.CollectionMethods, "Receiving wallet");
 
     public string Note
     {
@@ -243,6 +281,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             {
                 if (differentCustomer)
                 {
+                    PaymentChoice.Wallet = null;
                     LastPaymentId = 0;
                     CanPrintReceipt = false;
                 }
@@ -297,6 +336,50 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         }
     }
 
+    public RelayCommand AddPlaceCommand { get; }
+
+    public RelayCommand MoreNoteCommand { get; }
+
+    /// <summary>
+    /// Owner's point D: the name typed beside the place dropdown becomes a real line in the list and
+    /// is chosen immediately - "add a name on the spot, no second window". A name that already exists
+    /// is reused (the service returns the existing row), so "lahore" never becomes a second Lahore.
+    /// </summary>
+    private void AddNewPlace()
+    {
+        if (!UpdateAccess()) return;
+        var result = _services.Places.Ensure(_user, PlaceKind.Customer, NewPlaceText);
+        if (!result.Ok || result.Value is null)
+        {
+            NewPlaceStatus = result.Error ?? "That place could not be saved.";
+            return;
+        }
+
+        var place = result.Value;
+        // Reload so the list is the database's answer, not a local guess, then keep the same line
+        // chosen (Ensure may have returned a row that was already there).
+        ReloadNewPlaces();
+        NewPlace = NewPlaces.FirstOrDefault(row => row.Id == place.Id) ?? NewPlaces.FirstOrDefault();
+        NewPlaceText = string.Empty;
+        NewPlaceStatus = "Saved: " + place.Name + ". It is chosen below.";
+    }
+
+    private void ReloadNewPlaces()
+    {
+        NewPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Customer);
+        if (!list.Ok || list.Value is null) return;
+        foreach (var place in list.Value) NewPlaces.Add(place);
+        // Keep "no place" reachable AND visible: a person may genuinely not know the area, and a
+        // blank box with nothing chosen is what handed the previous customer's area to the next one.
+        PlaceWords.NoPlace(NewPlaces);
+        var chosen = NewPlace?.Id ?? 0;
+        NewPlace = NewPlaces.FirstOrDefault(row => row.Id == chosen) ?? NewPlaces[0];
+    }
+
+    /// <summary>"مزید" opens the long box; the short line above it is never hidden.</summary>
+    private void ToggleNoteMore() => NewNoteExpanded = !NewNoteExpanded;
+
     /// <summary>The "+ New" button is dead while a card is already open - one card at a time.</summary>
     public bool CanOpenAddForm => !_isAdding && !_isEditing;
 
@@ -331,6 +414,18 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _editPhone, value);
     }
 
+    public string EditPhone2
+    {
+        get => _editPhone2;
+        set => SetProperty(ref _editPhone2, value);
+    }
+
+    public string EditAddress
+    {
+        get => _editAddress;
+        set => SetProperty(ref _editAddress, value);
+    }
+
     public string EditCategory
     {
         get => _editCategory;
@@ -342,6 +437,29 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         get => _editLimitText;
         set => SetProperty(ref _editLimitText, value);
     }
+
+    public string EditNoteText
+    {
+        get => _editNoteText;
+        set => SetProperty(ref _editNoteText, value);
+    }
+
+    public string EditNoteMoreText
+    {
+        get => _editNoteMoreText;
+        set => SetProperty(ref _editNoteMoreText, value);
+    }
+
+    public bool EditNoteExpanded
+    {
+        get => _editNoteExpanded;
+        set
+        {
+            if (SetProperty(ref _editNoteExpanded, value)) OnPropertyChanged(nameof(EditNoteMoreLabel));
+        }
+    }
+
+    public string EditNoteMoreLabel => EditNoteExpanded ? "کم کریں" : "مزید";
 
     public bool BooksMatch
     {
@@ -363,6 +481,13 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _booksLabel, value);
     }
 
+    /// <summary>The cover photo of the shown customer, or null for initials (D-127 person card).</summary>
+    public string? HeaderPhoto
+    {
+        get => _headerPhoto;
+        private set => SetProperty(ref _headerPhoto, value);
+    }
+
     public string NameText
     {
         get => _nameText;
@@ -373,6 +498,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     {
         get => _phoneText;
         private set => SetProperty(ref _phoneText, value);
+    }
+
+    public string AddressText
+    {
+        get => _addressText;
+        private set => SetProperty(ref _addressText, value);
     }
 
     public string CategoryText
@@ -461,10 +592,115 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _newPhone, value);
     }
 
+    public string NewPhone2
+    {
+        get => _newPhone2;
+        set => SetProperty(ref _newPhone2, value);
+    }
+
+    public string NewAddress
+    {
+        get => _newAddress;
+        set => SetProperty(ref _newAddress, value);
+    }
+
     public string NewCategory
     {
         get => _newCategory;
         set => SetProperty(ref _newCategory, value);
+    }
+
+    // ---------------- owner's point D: place, limit, note on the new-customer card ----------------
+
+    /// <summary>The towns/areas offered by the list - customers only, never a supplier city.</summary>
+    public ObservableCollection<Place> NewPlaces { get; } = new();
+
+    /// <summary>The line chosen in the dropdown; null means "place not set".</summary>
+    public Place? NewPlace
+    {
+        get => _newPlace;
+        set
+        {
+            if (SetProperty(ref _newPlace, value)) OnPropertyChanged(nameof(NewPlaceChosen));
+        }
+    }
+
+    /// <summary>A name typed beside the dropdown, added to the list without leaving the form.</summary>
+    public string NewPlaceText
+    {
+        get => _newPlaceText;
+        set => SetProperty(ref _newPlaceText, value);
+    }
+
+    private string _newPlaceStatus = string.Empty;
+
+    /// <summary>What the Add button said, good or bad - never silent.</summary>
+    public string NewPlaceStatus
+    {
+        get => _newPlaceStatus;
+        private set => SetProperty(ref _newPlaceStatus, value);
+    }
+
+    public bool NewPlaceChosen => NewPlace is not null;
+
+    /// <summary>
+    /// The credit limit typed on the new card, in rupees as text. Saved as typed; a limit below what
+    /// the customer already owes produces a WARNING, never a refusal (owner's point D).
+    /// </summary>
+    public string NewLimitText
+    {
+        get => _newLimitText;
+        set => SetProperty(ref _newLimitText, value);
+    }
+
+    /// <summary>The owner's "note + مزید": a short line now, the rest behind More.</summary>
+    public string NewNoteText
+    {
+        get => _newNoteText;
+        set => SetProperty(ref _newNoteText, value);
+    }
+
+    public string NewNoteMoreText
+    {
+        get => _newNoteMoreText;
+        set => SetProperty(ref _newNoteMoreText, value);
+    }
+
+    /// <summary>True when the long note box is open; the short line stays visible above it.</summary>
+    public bool NewNoteExpanded
+    {
+        get => _newNoteExpanded;
+        private set
+        {
+            if (SetProperty(ref _newNoteExpanded, value)) OnPropertyChanged(nameof(NewNoteMoreLabel));
+        }
+    }
+
+    public string NewNoteMoreLabel => NewNoteExpanded ? "کم کریں" : "مزید";
+
+    // ------------------------- the same place line on the editor -------------------------
+
+    public ObservableCollection<Place> EditPlaces { get; } = new();
+
+    public Place? EditPlace
+    {
+        get => _editPlace;
+        set
+        {
+            if (SetProperty(ref _editPlace, value)) _editPlaceTouched = true;
+        }
+    }
+
+    private Place? _editPlace;
+    private bool _editPlaceTouched;
+    private int _editPlaceId;
+
+    private void ReloadEditPlaces()
+    {
+        EditPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Customer);
+        if (!list.Ok || list.Value is null) return;
+        foreach (var place in list.Value) EditPlaces.Add(place);
     }
 
     public void Load()
@@ -472,6 +708,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _lastCustomerLoadSucceeded = false;
         if (!UpdateAccess()) return;
         var keep = Selected?.Id;
+        var previousOwner = Selected is { IsOwner: true } selectedOwner ? selectedOwner : null;
 
         var result = _services.Ledger.List(_user, SearchText, OnlyCredit);
 
@@ -489,8 +726,27 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Customers.Add(row);
         }
 
-        _lastCustomerLoadSucceeded = true;
+        var ownerLoadSucceeded = true;
+        if (previousOwner is not null)
+        {
+            var owner = _services.Partners.GetOwnerCustomer(_user);
+            if (owner.Ok && owner.Value is { } currentOwner && currentOwner.Id == previousOwner.Id)
+            {
+                Customers.Add(SummaryOf(currentOwner));
+            }
+            else
+            {
+                // Keep the displayed target instead of silently switching a refreshed account page
+                // to an unrelated customer. The failed re-read blocks another collection.
+                Customers.Add(previousOwner);
+                ownerLoadSucceeded = false;
+            }
+        }
+
+        PaymentChoice.Load(_services.Sales.KnownOnlineTags());
+        _lastCustomerLoadSucceeded = ownerLoadSucceeded;
         Selected = Customers.FirstOrDefault(row => row.Id == keep) ?? Customers.FirstOrDefault();
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
 
         if (Customers.Count == 0)
         {
@@ -500,15 +756,65 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         }
     }
 
+    private void OpenOwnerKhata()
+    {
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can open the owner's khata.", true);
+            return;
+        }
+        if (_collectInProgress || IsAdding || IsEditing)
+        {
+            SetStatus("Finish or cancel the current customer form or collection before opening the owner's khata.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+
+        var result = _services.Partners.EnsureOwnerCustomer(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The owner's khata could not be opened. Refresh and verify before retrying.", true);
+            return;
+        }
+
+        var summary = SummaryOf(result.Value);
+        var previous = Customers.FirstOrDefault(row => row.Id == summary.Id);
+        if (previous is not null) Customers.Remove(previous);
+        Customers.Add(summary);
+        Selected = summary;
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
+        SetStatus("Owner's khata is open in the regular customer ledger. Its mark does not apply VIP pricing.", false);
+    }
+
+    private static CustomerSummary SummaryOf(Customer customer) => new()
+    {
+        Id = customer.Id,
+        Name = customer.Name,
+        Phone = customer.Phone,
+        Phone2 = customer.Phone2,
+        Address = customer.Address,
+        Category = "normal",
+        CreditLimitPaisa = customer.CreditLimitPaisa,
+        BalancePaisa = customer.BalancePaisa,
+        LoyaltyPoints = customer.LoyaltyPoints,
+        IsOwner = true
+    };
+
     /// <summary>Fills the page from the service - the numbers and the whole history.</summary>
     private void PrintWindows()
     {
         if (_collectInProgress || !UpdateAccess()) return;
         var paymentId = LastPaymentId;
         if (Selected is null || paymentId <= 0) { SetStatus("Receive a collection first.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.Ledger.PaymentReceipt(_user, paymentId));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.Ledger.PaymentReceipt(_user, paymentId);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.Ledger.PaymentReceipt(_user, paymentId));
+        SetStatus("Print preview closed.", false);
     }
 
     private void ShowCustomer()
@@ -530,7 +836,8 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         var summary = data.Summary;
         HasCustomer = true;
         NameText = summary.Name;
-        PhoneText = summary.PhoneLabel;
+        PhoneText = summary.ContactLabel;
+        AddressText = summary.AddressLabel;
         CategoryText = summary.CategoryLabel;
         LimitText = summary.LimitText;
         StarsText = summary.StarsLabel + " " + summary.TitleLabel;
@@ -549,6 +856,9 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         BalanceText = Money.Format(data.StoredPaisa);
         BooksMatch = data.BooksMatch;
         BooksLabel = data.BooksLabel;
+
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Customer, new[] { Selected.Id });
+        HeaderPhoto = covers.TryGetValue(Selected.Id, out var cover) ? cover : null;
     }
 
     /// <summary>Opens the photo window for the customer whose khata is on the screen.</summary>
@@ -590,8 +900,13 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             var customerId = Selected.Id;
             var name = Selected.Name;
 
+            if (PaymentChoice.IsOnline && PaymentChoice.Wallet is null)
+            {
+                SetStatus("Select the receiving wallet before recording this collection.", true);
+                return;
+            }
             if (!_collectionPosting.TryBegin()) return;
-            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), Method, Note);
+            var result = _services.Ledger.Collect(_user, customerId, Money.ToPaisa(rupees), PaymentChoice.Method, Note, _collectionOperationId, tag: PaymentChoice.Wallet);
 
             if (!result.Ok)
             {
@@ -602,6 +917,10 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             }
 
             _collectionPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            // The committed identity is consumed; the next collection is a fresh request.
+            _collectionOperationId = Guid.NewGuid().ToString("N");
+            PaymentChoice.Wallet = null;
+            var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var collection = result.Value!;
             // Clear the authored amount immediately after commit, before callbacks/printing.
             try
@@ -629,8 +948,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
                 (bool Ok, string Message) printed = _services.Settings.GetBool("printer.autoPrint", true)
                     ? PrintPaymentReceipt(collection.PaymentId)
                     : (true, "Press Receipt for the paper.");
+                // Part 5: a negative khata is not a typo - it is the customer's own money with us, and
+                // the sentence has to say so. "Khata now Rs -1" alone would look like a fault.
+                var advanceSaid = collection.AdvanceNote is null ? string.Empty : " " + collection.AdvanceNote;
                 SetStatus("SAVED. " + name + ": " + Money.Format(collection.AmountPaisa) + " received (" + collection.Code
-                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + ". " + printed.Message, !printed.Ok);
+                          + "). Khata now " + Money.Format(collection.NewBalancePaisa) + "." + advanceSaid + " "
+                          + printed.Message + savedWarnings, !printed.Ok);
                 AmountText = string.Empty;
                 Note = string.Empty;
                 _collectionPosting.CompleteReset();
@@ -790,8 +1113,19 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
 
         NewEditor.LoadNew();
         NewName = string.Empty;
-        NewPhone = string.Empty;
+        NewPhone = NewPhone2 = NewAddress = string.Empty;
         NewCategory = "Normal";
+        // Point D: the card opens on a clean place, no limit and no note - never the previous person's.
+        ReloadNewPlaces();
+        // Point G: the dropdown needs a real "nothing chosen" line, or the next customer silently
+        // inherits the previous customer's area (found while testing this point).
+        NewPlace = PlaceWords.NoPlace(NewPlaces);
+        NewPlaceText = string.Empty;
+        NewPlaceStatus = string.Empty;
+        NewLimitText = string.Empty;
+        NewNoteText = string.Empty;
+        NewNoteMoreText = string.Empty;
+        NewNoteExpanded = false;
         IsEditing = false;
         IsAdding = true;
 
@@ -828,9 +1162,31 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             SetStatus("Verify the previous customer creation before reopening this page. Do not add it again.", true);
             return;
         }
+        // Point D: the limit is money, so only a user with credit-limit permission may set it. A cashier's form still creates the customer, without the limit.
+        long? limit = null;
+        if (CanEditLimit && !string.IsNullOrWhiteSpace(NewLimitText))
+        {
+            if (!Money.TryParse(NewLimitText, out var rupees) || rupees < 0)
+            {
+                SetStatus("The credit limit must be a number, for example 5000. Use 0 for no limit.", true);
+                return;
+            }
+            limit = Money.ToPaisa(rupees);
+        }
+
         try
         {
-            var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory, NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave());
+            // The note is one text: the short line, then the long box when it was opened. Joined with
+            // a blank line so the two read as two paragraphs, never as one run-on sentence.
+            var note = string.Join("\n\n", new[] { NewNoteText, NewNoteExpanded ? NewNoteMoreText : string.Empty }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()));
+
+            var result = _services.Partners.CreateCustomer(_user, NewName, NewPhone, NewCategory,
+                NewEditor.AnswerValues(), NewEditor.StagedPhotoForSave(),
+                placeId: NewPlace?.Id, creditLimitPaisa: limit,
+                notes: string.IsNullOrWhiteSpace(note) ? null : note,
+                phone2: NewPhone2, address: NewAddress);
             if (!result.Ok)
             {
                 _newRecordSave.ObserveFailure(result);
@@ -840,8 +1196,15 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             _newRecordSave.AcknowledgeCommit();
             var newId = result.Value;
             IsAdding = false;
-            NewName = NewPhone = string.Empty;
+            NewName = NewPhone = NewPhone2 = NewAddress = string.Empty;
             NewCategory = "Normal";
+            NewPlace = PlaceWords.NoPlace(NewPlaces);
+            NewPlaceText = string.Empty;
+            NewPlaceStatus = string.Empty;
+            NewLimitText = string.Empty;
+            NewNoteText = string.Empty;
+            NewNoteMoreText = string.Empty;
+            NewNoteExpanded = false;
             NewEditor.LoadNew();
             SearchText = string.Empty;
             OnlyCredit = false;
@@ -854,7 +1217,12 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             }
             ShowCustomer();
             _onChanged?.Invoke();
-            SetStatus("Added: " + NameText + ". The khata starts at zero.", false);
+            // Owner's point D: the limit is a warning, never a refusal. A new customer has no udhaar
+            // yet, so this answers "will the very first credit bill be refused?" - and says so plainly.
+            var limitWarning = limit is > 0
+                ? " The limit " + Money.Format(limit.Value) + " is saved and the counter will enforce it on credit bills."
+                : string.Empty;
+            SetStatus("Added: " + NameText + ". The khata starts at zero." + limitWarning, false);
             _newRecordSave.CompleteReset();
         }
         catch (Exception exception)
@@ -905,8 +1273,21 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         _editingCustomerId = current.Id;
         EditName = current.Name;
         EditPhone = current.Phone ?? string.Empty;
+        EditPhone2 = current.Phone2 ?? string.Empty;
+        EditAddress = current.Address ?? string.Empty;
         EditCategory = current.Category?.Trim().ToLowerInvariant() switch { "vip" => "VIP", "doctor" => "Doctor", _ => "Normal" };
         EditLimitText = Money.Edit(current.CreditLimitPaisa);
+        // Point G: the note the owner typed on the card is now on the correction card too.
+        var noteParts = (current.Notes ?? string.Empty).Split("\n\n", StringSplitOptions.None);
+        EditNoteText = noteParts.Length > 0 ? noteParts[0].Trim() : string.Empty;
+        EditNoteMoreText = noteParts.Length > 1 ? string.Join("\n\n", noteParts.Skip(1)).Trim() : string.Empty;
+        EditNoteExpanded = EditNoteMoreText.Length > 0;
+        // Point D: the editor opens on the customer's own area; an unset place stays unset and is
+        // SENT as 0 only when the person actually chooses "no place", so a phone fix cannot wipe it.
+        ReloadEditPlaces();
+        EditPlace = EditPlaces.FirstOrDefault(row => row.Id == current.PlaceId);
+        _editPlaceTouched = false;
+        _editPlaceId = current.PlaceId;
         IsEditing = true;
 
         SetStatus("Correct the name, phone, category or limit, then press Save.", false);
@@ -947,8 +1328,16 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
             Id = _editingCustomerId,
             Name = EditName,
             Phone = EditPhone,
+            Phone2 = EditPhone2,
+            Address = EditAddress,
             Category = EditCategory,
-            CreditLimitPaisa = limit
+            CreditLimitPaisa = limit,
+            // null keeps the stored place - only a real choice (or "no place") sends a value.
+            PlaceId = _editPlaceTouched ? (EditPlace?.Id ?? 0) : _editPlaceId,
+            // Point G: the note is sent only because the card shows it; Core writes nothing else.
+            Notes = string.Join("\n\n", new[] { EditNoteText, EditNoteExpanded ? EditNoteMoreText : string.Empty }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()))
         };
 
         if (!EditEditor.LoadedSuccessfully)
@@ -1016,6 +1405,7 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     {
         var wasAllowed = _accessAllowed;
         if (UpdateAccess() && !wasAllowed) Load();
+        OnPropertyChanged(nameof(CanEditLimit));
     }
 
     private bool UpdateAccess()
@@ -1052,14 +1442,19 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
     private void SetAccessAllowed(bool allowed)
     {
         if (SetProperty(ref _accessAllowed, allowed, nameof(CanCollect)))
+        {
             OnPropertyChanged(nameof(IsNotAllowed));
+            OnPropertyChanged(nameof(CanOpenOwnerKhata));
+            OwnerKhataCommand.RaiseCanExecuteChanged();
+        }
     }
 
     private void ClearAccount()
     {
         HasCustomer = false;
         Lines.Clear();
-        NameText = PhoneText = CategoryText = string.Empty;
+        NameText = PhoneText = AddressText = CategoryText = string.Empty;
+        HeaderPhoto = null;
         BalanceText = LimitText = LifetimeText = ProfitText = ReturnsText = "hidden";
         StarsText = PointsText = BillsText = LastBillText = "—";
         BooksMatch = false;
@@ -1071,17 +1466,20 @@ public sealed class CustomersViewModel : ObservableObject, IEmptyPage
         IsEditing = false;
         _editingCustomerId = 0;
         _editVersion = null;
-        EditName = EditPhone = EditLimitText = string.Empty;
+        EditName = EditPhone = EditPhone2 = EditAddress = EditLimitText = string.Empty;
+        EditNoteText = EditNoteMoreText = string.Empty;
+        EditNoteExpanded = false;
         EditCategory = "Normal";
         EditEditor.Load(0);
     }
 
     private void ClearSensitiveData()
     {
+        PaymentChoice.Clear();
         AmountText = Note = string.Empty;
         _lastCustomerLoadSucceeded = false;
         ClearEditForm();
-        NewName = NewPhone = string.Empty;
+        NewName = NewPhone = NewPhone2 = NewAddress = string.Empty;
         NewCategory = "Normal";
         NewEditor.Load(0);
         Editor.Load(0);

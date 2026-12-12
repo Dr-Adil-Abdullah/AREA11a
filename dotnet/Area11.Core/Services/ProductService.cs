@@ -70,10 +70,12 @@ ORDER BY p.name COLLATE NOCASE;";
     private readonly string? _photosFolder;
     private readonly PermissionService _permissions;
     private readonly SettingsService? _settings;
+    private readonly OperationIdentityService? _identity;
 
     /// <param name="photosFolder">Tests pass their own folder; the shop uses %ProgramData%\Area11\photos.</param>
     public ProductService(Database db, AuditService audit, LogService log, string? photosFolder = null,
-        PermissionService? permissions = null, SettingsService? settings = null)
+        PermissionService? permissions = null, SettingsService? settings = null,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -81,10 +83,43 @@ ORDER BY p.name COLLATE NOCASE;";
         _photosFolder = photosFolder;
         _permissions = permissions ?? new PermissionService(db, log, audit);
         _settings = settings;
+        _identity = identity;
     }
 
     private PhotoService Photos() =>
         new(_db, _audit, new PermissionService(_db, _log, _audit), _log, _photosFolder);
+
+    // A separate, display-only projection. Neither the cart nor the normal counter catalogue
+    // receives cost or profit fields. No bulk price/cost dictionary leaves this reader.
+    public IReadOnlyDictionary<int, double> CounterGridMargins(User? user, IEnumerable<int> productIds)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                var reader = ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Counter);
+                var settings = _settings ?? new SettingsService(_db, _audit, _log, _permissions);
+                if (!ProfitPolicy.CanSee(_permissions, settings, reader)) return new Dictionary<int, double>();
+                var ids = System.Text.Json.JsonSerializer.Serialize(productIds.Distinct().ToArray());
+                return _db.Query<CardMargin>(connection, @"
+SELECT id, (retail_paisa - cost_paisa) * 100.0 / retail_paisa AS percent FROM products
+WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@ids));", new { ids })
+                    .ToDictionary(r => r.Id, r => r.Percent);
+            });
+        }
+        catch (ValidationException) { return new Dictionary<int, double>(); }
+        catch (Exception ex)
+        {
+            _log.Error("Counter grid margins unavailable.", ex);
+            return new Dictionary<int, double>();
+        }
+    }
+
+    private sealed class CardMargin
+    {
+        public int Id { get; set; }
+        public double Percent { get; set; }
+    }
 
     public ServiceResult<List<Product>> Search(
         User? user,
@@ -347,7 +382,7 @@ WHERE p.active = 1
     /// required photo field sees it; confirmed rollback permits copy cleanup; unknown outcomes retain the copy for verification.
     /// </summary>
     public ServiceResult<int> Create(User actor, ProductPatch input, IReadOnlyDictionary<int, string?>? customValues = null,
-        string? stagedPhotoPath = null)
+        string? stagedPhotoPath = null, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new() { Error = error, NoCommitConfirmed = true };
@@ -396,6 +431,31 @@ WHERE p.active = 1
         {
             strengthUnit = string.Empty;
         }
+
+        var identity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null
+            ? _identity.BeginComposed(operationId!, OperationIdentityService.OperationProductCreate,
+                CanonicalProductContent(input, customValues, staged), TrimNoteForIdentity(name))
+            : null;
+
+        if (identity is not null && identity.Kind != OperationIdentityBeginKind.Proceed)
+        {
+            return identity.Kind switch
+            {
+                OperationIdentityBeginKind.AlreadyCommitted =>
+                    ServiceResult<int>.Success(ParseCommittedId(identity.ResultJson),
+                        new[] { "This product was already saved earlier; the save was not repeated." }),
+                OperationIdentityBeginKind.VerificationRequired =>
+                    new ServiceResult<int> { Error = "An interrupted save of this product was never verified. Ask the owner or manager to verify it before trying again.",
+                        NoCommitConfirmed = true },
+                OperationIdentityBeginKind.ResolvedAlready =>
+                    new ServiceResult<int> { Error = "An interrupted save of this product was already verified and closed. Open a fresh editor to enter it again.",
+                        NoCommitConfirmed = true },
+                _ => new ServiceResult<int> { Error = identity.Error ?? "That save is refused.",
+                    NoCommitConfirmed = true }
+            };
+        }
+
+        var useIdentity = identity is not null;
 
         string? stagedCopy = null;
         try
@@ -479,6 +539,13 @@ VALUES
                 _audit.Record(connection, actor, "Inventory", "product_create", "products", newId.ToString(),
                     newValue: $"{{\"name\":\"{name}\",\"retailPaisa\":{input.RetailPaisa ?? 0}}}");
 
+                if (useIdentity && operationId is not null)
+                {
+                    // Atomic with the business write: the committed result and its identity agree.
+                    _identity!.Complete(connection, operationId,
+                        System.Text.Json.JsonSerializer.Serialize(new { id = newId }));
+                }
+
                 return newId;
             }, outcome);
 
@@ -487,6 +554,7 @@ VALUES
         catch (ValidationException exception)
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -494,12 +562,14 @@ VALUES
         catch (SqliteException exception) when (exception.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "That barcode already belongs to another product."
                 : "The record outcome is unconfirmed. Verify records and gallery before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             PhotoService.DiscardCopy(stagedCopy, outcome, _log);
+            if (useIdentity && outcome.NoCommitConfirmed && operationId is not null) _identity!.ObserveRolledBack(operationId);
             _log.Error("A product could not be created.", exception);
             return new ServiceResult<int> { Error = outcome.NoCommitConfirmed ? "The product was not saved. Any leftover photo copy is logged."
                 : "The record outcome is unconfirmed. Any staged photo copy was retained; verify records and gallery before retrying.",
@@ -545,6 +615,57 @@ VALUES
             missing.Add("Selling price");
         }
         return missing;
+    }
+
+    /// <summary>
+    /// The counter's "save this price permanently?" tick (owner's part A). It writes ONE number -
+    /// the product's own retail rate - through the product writer's permission, with the same
+    /// `product_edit`/`price_change` audit trail the Products page leaves. Nothing else is touched:
+    /// cost, pack formula, rack, categories and history all stay as they were, and the bill that
+    /// prompted it is a separate record written by <see cref="SaleService"/>.
+    ///
+    /// It is deliberately narrow: a negative price is refused, a zero is refused (a free shelf is
+    /// never what the cashier meant), and the row must still exist.
+    /// </summary>
+    public ServiceResult SetRetailPrice(User actor, int productId, long retailPaisa)
+    {
+        var outcome = new TransactionOutcome();
+        ServiceResult Refuse(string error) => new() { Error = error, NoCommitConfirmed = outcome.NoCommitConfirmed };
+        if (retailPaisa <= 0)
+        {
+            return new ServiceResult { Error = "A saved shelf price must be above zero. Nothing was changed.", NoCommitConfirmed = true };
+        }
+
+        try
+        {
+            _db.Tx<object?>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                var before = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id = productId });
+                if (before is null) throw new ValidationException("That medicine no longer exists - refresh the counter.");
+                if (before.RetailPaisa == retailPaisa) return null; // nothing to write, no invented audit
+
+                _db.Execute(connection,
+                    "UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;",
+                    new { retail = retailPaisa, at = Clock.Now(), id = productId });
+
+                var after = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id = productId });
+                _audit.RecordChange(connection, writer, "Inventory", "product_edit", "products", productId.ToString(), before, after);
+                _audit.Record(connection, writer, "Inventory", "price_change", "products", productId.ToString(),
+                    oldValue: $"{{\"cost\":{before.CostPaisa},\"retail\":{before.RetailPaisa}}}",
+                    newValue: $"{{\"cost\":{after?.CostPaisa ?? before.CostPaisa},\"retail\":{after?.RetailPaisa ?? retailPaisa}}}");
+                return null;
+            }, outcome);
+            return ServiceResult.Success();
+        }
+        catch (ValidationException exception) { return Refuse(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("A counter price could not be saved permanently.", exception);
+            return Refuse(outcome.NoCommitConfirmed
+                ? "The shelf price was not saved."
+                : "The shelf price save could not be confirmed. Check the medicine's price before retrying.");
+        }
     }
 
     /// <summary>
@@ -2017,6 +2138,34 @@ ORDER BY s.name COLLATE NOCASE, s.id;");
         }
     }
 
+    /// <summary>
+    /// Portion 7 (D-127): every supplier with at least one directory row (preferred mark or a
+    /// genuine purchase behind it), with the freshest history stamp. The Purchases page uses this
+    /// only to order its picker - the preferred suppliers first, then real history, everyone else
+    /// underneath in the usual name order. **Nobody becomes unreachable and nothing is refused.**
+    /// A read problem answers an empty list with a log line - the picker then stays alphabetical.
+    /// </summary>
+    public ServiceResult<List<SupplierDirectoryRank>> GetSupplierDirectoryRanks()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            var rows = _db.Query<SupplierDirectoryRank>(connection, @"
+SELECT d.supplier_id AS supplierId,
+       MAX(d.is_preferred) AS isPreferred,
+       MAX(d.last_purchased_at) AS lastPurchasedAt
+FROM product_supplier_directory d
+GROUP BY d.supplier_id
+ORDER BY d.supplier_id;");
+            return ServiceResult<List<SupplierDirectoryRank>>.Success(rows);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The supplier directory ranks could not be loaded.", exception);
+            return ServiceResult<List<SupplierDirectoryRank>>.Fail("The supplier directory could not be loaded.");
+        }
+    }
+
     /// <summary>Managed units used by product stock and descriptive strength fields.</summary>
     public ServiceResult<List<Unit>> GetUnits(bool activeOnly = true)
     {
@@ -2025,7 +2174,7 @@ ORDER BY s.name COLLATE NOCASE, s.id;");
             return _db.Snapshot(connection =>
             {
             var rows = _db.Query<Unit>(connection, @"
-SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.sort_order AS sortOrder,
+SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.qty_step AS qtyStep, u.sort_order AS sortOrder,
        (SELECT COUNT(1) FROM products p WHERE LOWER(TRIM(p.base_unit)) = u.name) AS productCount,
        (SELECT COUNT(1) FROM products p
         WHERE p.strength_value > 0 AND LOWER(TRIM(p.strength_unit)) = u.name) AS strengthCount
@@ -2043,7 +2192,7 @@ FROM units u
         }
     }
 
-    public ServiceResult<int> AddUnit(User actor, string? name, int? sortOrder = null, bool wholeOnly = false)
+    public ServiceResult<int> AddUnit(User actor, string? name, int? sortOrder = null, bool wholeOnly = false, double? qtyStep = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult<int> Refuse(string error) => new()
@@ -2067,6 +2216,17 @@ FROM units u
             return Refuse("Keep the unit name under 40 characters.");
         }
 
+        var addStep = qtyStep ?? (wholeOnly ? 1d : QuantityStep.DefaultStep);
+        if (!QuantityStep.IsValidStep(addStep) || addStep > QuantityStep.MaxQuantity)
+        {
+            return Refuse("The step must be a positive number at or below 1,000,000,000 (for example 0.25).");
+        }
+
+        if (wholeOnly && !QuantityStep.IsWholeNumber(addStep))
+        {
+            return Refuse("Whole-only units need a whole step of at least 1 (for example 1).");
+        }
+
         try
         {
             return _db.Tx(connection =>
@@ -2084,8 +2244,8 @@ FROM units u
                 }
 
                 _db.Execute(connection,
-                    "INSERT INTO units(name, active, whole_only, sort_order) VALUES(@name, 1, @wholeOnly, @order);",
-                    new { name = clean, wholeOnly, order });
+                    "INSERT INTO units(name, active, whole_only, qty_step, sort_order) VALUES(@name, 1, @wholeOnly, @step, @order);",
+                    new { name = clean, wholeOnly, step = addStep, order });
                 var id = Convert.ToInt32(_db.Scalar(connection,
                     "SELECT id FROM units WHERE rowid = last_insert_rowid();") ?? 0);
                 _audit.RecordChange(connection, actor, "Inventory", "unit_create", "units",
@@ -2102,7 +2262,7 @@ FROM units u
     }
 
     /// <summary>Renames current product labels atomically; historical quantities and documents are untouched.</summary>
-    public ServiceResult UpdateUnit(User actor, int id, string? name, int sortOrder, bool? wholeOnly = null, EditVersion? expected = null)
+    public ServiceResult UpdateUnit(User actor, int id, string? name, int sortOrder, bool? wholeOnly = null, EditVersion? expected = null, double? qtyStep = null)
     {
         var outcome = new TransactionOutcome();
         ServiceResult Refuse(string error) => new()
@@ -2137,15 +2297,36 @@ FROM units u
                 {
                     throw new ValidationException("That unit name is already used, including by a put-away unit.");
                 }
+                var effectiveWholeOnly = wholeOnly ?? before.WholeOnly;
+                var effectiveStep = qtyStep ?? before.QtyStep;
+                if (!QuantityStep.IsValidStep(effectiveStep) || effectiveStep > QuantityStep.MaxQuantity)
+                {
+                    throw new ValidationException("The step must be a positive number at or below 1,000,000,000 (for example 0.25).");
+                }
 
-                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, id, at = Clock.Now() };
+                // Whole-only needs a whole step. A step the form did NOT ask to change (qtyStep is null)
+                // is repaired to the next whole so flipping a default (0.25) unit to whole-only keeps working;
+                // an EXPLICIT non-whole step for a whole-only unit is refused, not repaired.
+                double? stepToPersist = qtyStep;
+                if (effectiveWholeOnly && !QuantityStep.IsWholeNumber(effectiveStep))
+                {
+                    if (qtyStep is not null)
+                    {
+                        throw new ValidationException("Whole-only units need a whole step of at least 1 (for example 1).");
+                    }
+
+                    effectiveStep = Math.Max(1d, Math.Ceiling(effectiveStep));
+                    stepToPersist = effectiveStep;
+                }
+
+                var parameters = new { clean, old = before.Name, order = sortOrder, wholeOnly, qtyStep = stepToPersist, id, at = Clock.Now() };
                 _db.Execute(connection, @"
 UPDATE products SET base_unit = @clean, updated_at = @at
 WHERE LOWER(TRIM(base_unit)) = @old;", parameters);
                 _db.Execute(connection, @"
 UPDATE products SET strength_unit = @clean, updated_at = @at
 WHERE strength_value > 0 AND LOWER(TRIM(strength_unit)) = @old;", parameters);
-                _db.Execute(connection, "UPDATE units SET name = @clean, whole_only = COALESCE(@wholeOnly, whole_only), sort_order = @order WHERE id = @id", parameters);
+                _db.Execute(connection, "UPDATE units SET name = @clean, whole_only = COALESCE(@wholeOnly, whole_only), qty_step = COALESCE(@qtyStep, qty_step), sort_order = @order WHERE id = @id", parameters);
                 _audit.RecordChange(connection, actor, "Inventory", "unit_update", "units",
                     id.ToString(), before, FindUnit(connection, id),
                     "Current product unit labels updated together; no stock quantity or historical document was rewritten.");
@@ -2209,7 +2390,7 @@ WHERE strength_value > 0 AND LOWER(TRIM(strength_unit)) = @old;", parameters);
 
     private Unit? FindUnit(SqliteConnection connection, int id) =>
         _db.QuerySingle<Unit>(connection, @"
-SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.sort_order AS sortOrder,
+SELECT u.id, u.name, u.active, u.whole_only AS wholeOnly, u.qty_step AS qtyStep, u.sort_order AS sortOrder,
        (SELECT COUNT(1) FROM products p WHERE LOWER(TRIM(p.base_unit)) = u.name) AS productCount,
        (SELECT COUNT(1) FROM products p
         WHERE p.strength_value > 0 AND LOWER(TRIM(p.strength_unit)) = u.name) AS strengthCount
@@ -2554,6 +2735,69 @@ LIMIT 4;", new { id = newId, name });
         catch
         {
             return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>Deterministic payload the durable identity is bound to. Object property order and
+    /// invariant JSON make the SHA-256 stable across retries of the same entered details.</summary>
+    private static string CanonicalProductContent(ProductPatch input,
+        IReadOnlyDictionary<int, string?>? customValues, string? stagedPhotoPath)
+    {
+        var custom = customValues is null
+            ? "null"
+            : string.Join(",", customValues.OrderBy(pair => pair.Key)
+                .Select(pair => pair.Key.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (pair.Value ?? string.Empty)));
+
+        var payload = new
+        {
+            name = (input.Name ?? string.Empty).Trim(),
+            generic = input.Generic ?? string.Empty,
+            brand = input.Brand ?? string.Empty,
+            barcode = (input.Barcode ?? string.Empty).Trim(),
+            categoryId = input.CategoryId,
+            companyId = input.CompanyId,
+            genericFormulaId = input.GenericFormulaId,
+            brandId = input.BrandId,
+            clearGenericFormula = input.ClearGenericFormula,
+            clearBrand = input.ClearBrand,
+            preferredSupplierId = input.PreferredSupplierId,
+            clearPreferredSupplier = input.ClearPreferredSupplier,
+            rackNo = input.RackNo ?? string.Empty,
+            room = input.Room ?? string.Empty,
+            packSizeLabel = PackagingPolicy.CleanPackSize(input.PackSizeLabel) ?? string.Empty,
+            baseUnit = NormalizeUnitName(input.BaseUnit) is { Length: > 0 } cleanBase ? cleanBase : "tablet",
+            strengthValue = input.StrengthValue ?? 0,
+            strengthUnit = NormalizeUnitName(input.StrengthUnit),
+            boxStrips = input.BoxStrips ?? 0,
+            stripTablets = input.StripTablets ?? 0,
+            costPaisa = input.CostPaisa ?? 0,
+            retailPaisa = input.RetailPaisa ?? 0,
+            vipPaisa = input.VipPaisa ?? 0,
+            doctorPaisa = input.DoctorPaisa ?? 0,
+            reorderLevel = input.ReorderLevel ?? 0,
+            trackExpiry = input.TrackExpiry,
+            categoryTagIds = (input.CategoryTagIds ?? new List<int>()).OrderBy(id => id).ToArray(),
+            custom,
+            stagedPhotoPath = NullIfEmpty(stagedPhotoPath) ?? string.Empty
+        };
+
+        return System.Text.Json.JsonSerializer.Serialize(payload);
+    }
+
+    private static string TrimNoteForIdentity(string name) =>
+        name.Trim().Length <= 80 ? name.Trim() : name.Trim()[..80];
+
+    private static int ParseCommittedId(string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson)) return 0;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(resultJson);
+            return document.RootElement.TryGetProperty("id", out var id) && id.TryGetInt32(out var value) ? value : 0;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return 0;
         }
     }
 

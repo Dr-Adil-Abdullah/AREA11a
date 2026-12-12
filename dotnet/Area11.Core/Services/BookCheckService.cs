@@ -1,3 +1,4 @@
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -102,7 +103,10 @@ public sealed class BookCheckService
                 PurchasePaidAndDue(connection),
                 PurchaseMoneyRows(connection),
                 KhataNotNegative(connection),
-                MoneyRowsBelong(connection)
+                MoneyRowsBelong(connection),
+                OnlineMirrorMatches(connection),
+                OnlineRefundsAreHonest(connection),
+                OnlineIdsAreUsedOnce(connection)
             };
 
             var report = new BookCheckReport
@@ -379,6 +383,187 @@ LIMIT 201;"));
             checkedRows, findings);
     }
 
+    /// <summary>
+    /// Rule 12 (Part 2): every online rupee on a bill has its line in the online book, and every
+    /// online line that mirrors a bill has its rupee in `payments`.
+    ///
+    /// Why this is exact rather than an estimate: the program writes both rows in one transaction
+    /// through one method, so this pair is an identity, not a habit. A finding here means a row
+    /// came from outside the till - which is precisely what the owner wants named. Older rows
+    /// (before the online book existed) have no tag and are deliberately not compared: their
+    /// `payments` rows are the only record there is, and calling them faults would be a lie.
+    /// </summary>
+    private BookCheckRule OnlineMirrorMatches(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM payments p
+WHERE p.online_entry_id IS NOT NULL
+   OR p.method = 'online';") ?? 0);
+
+        // One side of the identity: a bill's online payment row must point at a line of the book,
+        // and that line must carry the same amount in the same direction.
+        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('PAY-' || p.id) AS Code, p.amount_paisa AS ExpectedPaisa, IFNULL(e.amount_paisa, 0) AS FoundPaisa
+FROM payments p
+LEFT JOIN online_entries e ON e.id = p.online_entry_id
+WHERE p.method = 'online'
+  AND p.online_entry_id IS NOT NULL
+  AND (e.id IS NULL OR e.amount_paisa <> p.amount_paisa OR e.direction <> 'in')
+ORDER BY p.id
+LIMIT 201;"));
+
+        // The other side: a book line that names a bill must have the mirror that bill counts.
+        // `opening` and wallet-only moves name no bill, so they are outside this comparison by
+        // construction, not by exception.
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('ONL-' || e.id) AS Code, e.amount_paisa AS ExpectedPaisa, IFNULL(SUM(p.amount_paisa), 0) AS FoundPaisa
+FROM online_entries e
+LEFT JOIN payments p ON p.online_entry_id = e.id
+WHERE e.direction = 'in' AND e.sale_id IS NOT NULL
+GROUP BY e.id
+HAVING IFNULL(SUM(p.amount_paisa), 0) <> e.amount_paisa
+ORDER BY e.id
+LIMIT 201;")));
+
+        return Rule("An online payment is in the book and on the bill",
+            "Both rows are written in one transaction by one method, so they are the same rupee seen twice. "
+            + "A pair that disagrees was written from outside the till - the bill says one thing and the online balance another.",
+            checkedRows, findings);
+    }
+
+    /// <summary>
+    /// Rule 13 (Part 4): an online refund says what it says, and the money leaves exactly once.
+    ///
+    /// Three identities, all guaranteed by construction, so a finding here means a row written from
+    /// outside the till:
+    ///   * a return's three parts (cash + khata + online) never exceed the refund it claims;
+    ///   * a return marked online holds a real wallet amount, and one marked cash/goods holds none;
+    ///   * the money has left the wallet AT MOST once - never twice for one refund.
+    ///
+    /// What it deliberately does NOT say: that every online refund has already been paid out. An
+    /// unpaid refund is not a fault - it is the owner's own rule ("the money is not refunded until it
+    /// has really left"), and calling it a fault would push a cashier to pretend he had paid.
+    /// </summary>
+    private BookCheckRule OnlineRefundsAreHonest(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM sale_returns
+WHERE IFNULL(online_refund_paisa, 0) <> 0 OR IFNULL(refund_method, '') <> '';") ?? 0);
+
+        var findings = ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, r.refund_paisa AS ExpectedPaisa,
+       (IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
+        + IFNULL(r.online_refund_paisa, 0)) AS FoundPaisa
+FROM sale_returns r
+WHERE IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
+      + IFNULL(r.online_refund_paisa, 0) > r.refund_paisa
+ORDER BY r.id
+LIMIT 201;"));
+
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, r.refund_paisa AS ExpectedPaisa, IFNULL(r.online_refund_paisa, 0) AS FoundPaisa
+FROM sale_returns r
+WHERE (LOWER(IFNULL(r.refund_method, '')) = 'online' AND IFNULL(r.online_refund_paisa, 0) <= 0)
+   OR (LOWER(IFNULL(r.refund_method, '')) IN ('cash', 'product') AND IFNULL(r.online_refund_paisa, 0) <> 0)
+ORDER BY r.id
+LIMIT 201;")));
+
+        findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
+SELECT ('RET-' || r.id) AS Code, 1 AS ExpectedPaisa, COUNT(o.id) AS FoundPaisa
+FROM sale_returns r
+JOIN online_entries o ON o.return_id = r.id AND o.direction = 'out'
+GROUP BY r.id
+HAVING COUNT(o.id) > 1
+ORDER BY r.id
+LIMIT 201;")));
+
+        return Rule("An online refund is paid once and says so",
+            "The three parts of a refund (cash + khata + online) are the same rupees and can never exceed it; "
+            + "an online refund needs a wallet amount and a cash or goods one must not have any; and one refund's "
+            + "money can leave the wallet only once. An unpaid online refund is not a fault - it is money not yet sent.",
+            checkedRows, findings);
+    }
+
+    /// <summary>
+    /// Rule 14 (Part 4): **one wallet receipt, one bill** - a transaction id may name one arrival only.
+    ///
+    /// Why this is a rule and not a preference: the owner tightened it himself ("if possible always
+    /// once, because one receipt must not run in two bills"). The program now refuses a spent id
+    /// inside the same transaction as the write, so a duplicate that reaches the table came from a
+    /// hand edit or an old book.
+    ///
+    /// The past is not rewritten. Rows written before the rule existed carry
+    /// `duplicate_at_write = 1` (migration 054) - the program's own note that it could not have
+    /// prevented them - and they are reported separately, by count, so the owner can see them
+    /// without the red list calling yesterday's honest bill a fault for ever.
+    /// </summary>
+    private BookCheckRule OnlineIdsAreUsedOnce(SqliteConnection connection)
+    {
+        var checkedRows = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM online_entries
+WHERE IFNULL(txn_ref, '') <> '' AND direction IN ('in', 'opening', 'transfer_in');") ?? 0);
+
+        // By WORD, not by whole text: a row holds what the cashier typed ("600+400" is one receipt
+        // for two transfers), so a SQL equality could never see that '400' was already spent. The
+        // rows are read here and each id's words are compared in code, exactly as Write() compares
+        // them - one rule, one reading, so a bill the till accepted can never be called a fault.
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        var duplicates = new Dictionary<int, int>();
+
+        foreach (var row in _db.Query<UsedRow>(connection, @"
+SELECT o.id AS Id, IFNULL(o.txn_ref, '') AS TxnRef, IFNULL(o.duplicate_at_write, 0) AS Marked
+FROM online_entries o
+WHERE IFNULL(o.txn_ref, '') <> '' AND o.direction IN ('in', 'opening', 'transfer_in')
+ORDER BY o.id;"))
+        {
+            foreach (var word in OnlineReference.Read(row.TxnRef).DistinctParts)
+            {
+                if (!used.TryGetValue(word, out var first))
+                {
+                    used[word] = row.Id;
+                    continue;
+                }
+
+                // A marked line is history: the id was already held before this rule existed, and
+                // migration 054 says so. Only an unmarked later claim is a finding.
+                // The id is spent no matter WHO holds it first - including a marked old row.
+                if (first != row.Id && row.Marked == 0)
+                {
+                    duplicates[row.Id] = duplicates.TryGetValue(row.Id, out var count) ? count + 1 : 1;
+                }
+            }
+        }
+
+        var findings = duplicates
+            .OrderBy(pair => pair.Key)
+            .Select(pair => new BookCheckFinding
+            {
+                Code = "ONL-" + pair.Key.ToString(CultureInfo.InvariantCulture),
+                ExpectedPaisa = 1,
+                FoundPaisa = pair.Value
+            })
+            .ToList();
+
+        // The old, marked repeats: named on the owner's page, never as a fault. A separate sentence
+        // keeps "fix this" and "this is history" from looking the same.
+        var marked = Convert.ToInt32(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM online_entries
+WHERE IFNULL(duplicate_at_write, 0) = 1;") ?? 0);
+
+        return new BookCheckRule
+        {
+            Title = "A wallet receipt is used in one bill",
+            Why = "One transfer has one transaction id, so the same id on two arrivals is the same money claimed twice. "
+                  + "The program refuses a spent id as it writes; a duplicate here was written from outside the till."
+                  + (marked > 0
+                      ? " " + marked + " old line(s) already held a repeated id before this rule existed; they are marked, not corrected."
+                      : string.Empty),
+            Checked = checkedRows,
+            Findings = findings.Count > MaxFindings ? findings.Take(MaxFindings).ToList() : findings,
+            Truncated = findings.Count > MaxFindings
+        };
+    }
+
     // -----------------------------------------------------------------------
     // Plumbing
     // -----------------------------------------------------------------------
@@ -417,5 +602,13 @@ LIMIT 201;"));
         public long ExpectedPaisa { get; set; }
 
         public long FoundPaisa { get; set; }
+    }
+
+    /// <summary>One stored reference, its id and whether the old-book mark says it is history.</summary>
+    private sealed class UsedRow
+    {
+        public int Id { get; set; }
+        public string TxnRef { get; set; } = string.Empty;
+        public int Marked { get; set; }
     }
 }

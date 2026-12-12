@@ -122,12 +122,19 @@ SELECT s.id AS id, s.code AS code, s.date AS date, s.status AS status,
        s.tax_paisa AS taxPaisa, s.round_off_paisa AS roundOffPaisa,
        s.total_paisa AS totalPaisa, s.paid_paisa AS paidPaisa, s.due_paisa AS duePaisa,
        (SELECT COUNT(1) FROM sale_items si WHERE si.sale_id = s.id) AS items,
-       (SELECT COUNT(1) FROM sale_returns r WHERE r.sale_id = s.id) AS returns
+       (SELECT COUNT(1) FROM sale_returns r WHERE r.sale_id = s.id) AS returns,
+       CASE WHEN EXISTS (SELECT 1 FROM sale_disputes d WHERE d.sale_id = s.id
+                         AND NOT EXISTS (SELECT 1 FROM sale_dispute_resolutions x
+                                         WHERE x.dispute_id = d.id AND x.outcome <> 'escalated')) THEN 1 ELSE 0 END AS isDisputed,
+       CASE WHEN EXISTS (SELECT 1 FROM sale_disputes d WHERE d.sale_id = s.id) THEN 1 ELSE 0 END AS hasDisputeHistory
 FROM sales s
 LEFT JOIN customers c ON c.id = s.customer_id
-WHERE date(s.date) >= date(@from) AND date(s.date) <= date(@to)
+WHERE (@onlyDisputed = 1 OR (date(s.date) >= date(@from) AND date(s.date) <= date(@to)))
   AND (@method = '' OR s.payment_method = @method)
   AND (@status = '' OR s.status = @status)
+  AND (@onlyDisputed = 0 OR EXISTS (SELECT 1 FROM sale_disputes d WHERE d.sale_id = s.id
+       AND NOT EXISTS (SELECT 1 FROM sale_dispute_resolutions x
+                       WHERE x.dispute_id = d.id AND x.outcome <> 'escalated')))
   AND (@query = '' OR upper(s.code) LIKE upper(@query)
        OR upper(IFNULL(c.name, '')) LIKE upper(@query)
        OR IFNULL(c.phone, '') LIKE @query)
@@ -139,6 +146,7 @@ LIMIT 501;",
                     to = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     method = (want.Method ?? string.Empty).Trim(),
                     status = (want.Status ?? string.Empty).Trim(),
+                    onlyDisputed = want.OnlyDisputed ? 1 : 0,
                     query
                 });
 
@@ -183,7 +191,11 @@ SELECT s.id AS id, s.code AS code, s.date AS date, s.status AS status,
        s.tax_paisa AS taxPaisa, s.round_off_paisa AS roundOffPaisa,
        s.total_paisa AS totalPaisa, s.paid_paisa AS paidPaisa, s.due_paisa AS duePaisa,
        (SELECT COUNT(1) FROM sale_items si WHERE si.sale_id = s.id) AS items,
-       (SELECT COUNT(1) FROM sale_returns r WHERE r.sale_id = s.id) AS returns
+       (SELECT COUNT(1) FROM sale_returns r WHERE r.sale_id = s.id) AS returns,
+       CASE WHEN EXISTS (SELECT 1 FROM sale_disputes d WHERE d.sale_id = s.id
+                         AND NOT EXISTS (SELECT 1 FROM sale_dispute_resolutions x
+                                         WHERE x.dispute_id = d.id AND x.outcome <> 'escalated')) THEN 1 ELSE 0 END AS isDisputed,
+       CASE WHEN EXISTS (SELECT 1 FROM sale_disputes d WHERE d.sale_id = s.id) THEN 1 ELSE 0 END AS hasDisputeHistory
 FROM sales s
 LEFT JOIN customers c ON c.id = s.customer_id
 WHERE s.id = @id;", new { id = saleId });

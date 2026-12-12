@@ -87,3 +87,16 @@
 ⏳ Windows پر اصل WPF row interaction ابھی الگ قبولیت ہے: کم ازکم تین rows میں پہلی/درمیانی/آخری select کرکےRemove،کوئی انتخاب نہیں،Ctrl/Shift selection،empty cart،price/discount totals،blocked/revoked session اورbusy state۔ اس suite کے4131 cases کوان نئے UI clicks کےtests نہیں کہیں گے۔ Printer/installer/live shop نہ چلائے،نہبنائے۔
 
 رپورٹ پررک گئے؛اگلا منصوبہ منفردPDF ہے،مگرخودسےشروعنہیںکیا۔
+
+### حصہ ۵ / فیصلہ ۳ — کارٹ مقدار (v0.171.0 Poppy)
+
+۳۰ نومبر ۲۰۲۶ — مالک کے «نیکسٹ» پر حصہ ۵ پر حملہ (کارٹ مقدار ترمیم) شروع ہو کر مکمل ہوا:
+
+- ٹائپ شدہ **اعشاری کوئی بھی قبول** (خالی/ادھورا/منفی خانہ کبھی صفر نہیں بنتا)؛
+- **+ / − صرف منتخب اکائی کے طے شدہ قدم** سے (managed `units.qty_step`؛ migration 041؛ **ڈیفالٹ 0.25**؛ whole-only یونٹ 1)؛
+- **صفر پر تصدیق لازم** — ٹائپ «0» Enter یا − سے صفر تک اترنا، دونوں پر «Remove from the cart?» (Yes ⇒ سطر ہٹتی ہے، No ⇒ مقدار اصل)؛ حد سے focus ہٹنے پر دیالوگ نہیں کھلتا؛
+- **مقدار کبھی دستیاب base اسٹاک سے زیادہ نہیں** — اسی پروڈکٹ کی تمام سطروں کی اجتماعی طلب کا حساب؛ ناکامی پر بچی ہوئی مقدار پیغام میں؛
+- **whole-only یونٹ کی بیس طلب پوری** لازمی (0.5 box ⇒ 5 injections ✓؛ 0.5 strip ⇒ منسوخ)؛
+- Manage units میں نیا خانہ «Quantity step» — مالک ہماری ضرورت کے مطابق قدم بدلتا ہے (Finite، > 0، ≤ ۱ ارب؛ whole-only ⇒ پوری عدد ≥ 1)۔
+
+**نئے 17 public cases** (`QuantityStepTests.cs`)؛ **کل 4368** (4351 + 17؛ CI رن 46683906821 سبز)۔ مالی فارمولے/quote/posting/تاریخی بل غیر متاثر۔ **Windows قبولیت کھلی** — [فیصلہ۱۲۵](OWNER-DECISIONS.md#decision-d-125) · [رپورٹ](CART-QUANTITY-EDIT-URDU.md) · نسخہ ۵ کا تقاضا: [حصہ ۵ عہدہ](REMAINING-16-PORTIONS-URDU.md#L50)

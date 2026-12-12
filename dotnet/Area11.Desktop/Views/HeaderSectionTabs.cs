@@ -9,6 +9,14 @@ namespace Area11.Desktop.Views;
 /// </summary>
 public static class HeaderSectionTabs
 {
+    /// <summary>0 is the first shell row, 1 the next; ordinary pages default to row 0.</summary>
+    public static readonly DependencyProperty HeaderRowProperty = DependencyProperty.RegisterAttached(
+        "HeaderRow", typeof(int), typeof(HeaderSectionTabs), new PropertyMetadata(0));
+
+    public static int GetHeaderRow(DependencyObject target) => (int)target.GetValue(HeaderRowProperty);
+
+    public static void SetHeaderRow(DependencyObject target, int value) => target.SetValue(HeaderRowProperty, value);
+
     public static readonly DependencyProperty InHeaderProperty = DependencyProperty.RegisterAttached(
         "InHeader", typeof(bool), typeof(HeaderSectionTabs), new PropertyMetadata(false, OnChanged));
 

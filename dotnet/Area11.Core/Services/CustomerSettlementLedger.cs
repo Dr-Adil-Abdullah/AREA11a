@@ -104,7 +104,7 @@ internal static class CustomerSettlementLedger
 SELECT s.id AS id, s.customer_id AS customerId, s.code AS code, s.date AS date,
        s.due_paisa AS originalDuePaisa
 FROM sales s
-WHERE s.customer_id = @id AND s.status IN ('paid', 'partial', 'credit');", new { id = customerId });
+WHERE s.customer_id = @id AND s.status IN ('paid', 'partial', 'credit', 'void', 'reversed');", new { id = customerId });
 
         var events = db.Query<CustomerSettlementEvent>(connection, @"
 SELECT customerId, id, date, amountPaisa, kind, saleId FROM (
@@ -119,6 +119,14 @@ SELECT customerId, id, date, amountPaisa, kind, saleId FROM (
     FROM sale_returns r
     JOIN sales s ON s.id = r.sale_id
     WHERE s.customer_id = @id AND r.credit_reduced_paisa > 0
+    UNION ALL
+    SELECT a.customer_id AS customerId, a.id AS id, a.created_at AS date,
+           a.amount_paisa AS amountPaisa, 'void' AS kind, a.sale_id AS saleId
+    FROM sale_void_customer_adjustments a WHERE a.customer_id = @id
+    UNION ALL
+    SELECT a.customer_id AS customerId, a.id AS id, a.created_at AS date,
+           a.amount_paisa AS amountPaisa, 'writeoff' AS kind, a.sale_id AS saleId
+    FROM customer_dispute_adjustments a WHERE a.customer_id = @id
 );", new { id = customerId });
 
         return Replay(bills, events, opening, throughPaymentId);

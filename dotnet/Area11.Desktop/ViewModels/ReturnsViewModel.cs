@@ -7,9 +7,10 @@ using Area11.Core.Utils;
 namespace Area11.Desktop.ViewModels;
 
 /// <summary>
-/// Returns (F-21, F-23): find the bill, type how many came back, and take the return. Two tabs:
-///   • Take a return - the bill, its lines, the reason and where the goods go.
+/// Returns (F-21, F-23): find the bill, type how many came back, and take the return. Three tabs:
+///   • Take a return - the bill, its lines, refund method, reason and goods destination.
 ///   • Quarantine    - goods waiting for a decision, with the three outcomes of U-34.
+///   • Online refunds - wallet payouts owed, with an aging threshold and explicit sent-money confirmation.
 ///
 /// Every rule lives in Core (ReturnService / QuarantineService): this class only moves text between
 /// the screen and those services, and shows the refund the service calculated.
@@ -30,9 +31,17 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private string _reason = ReturnService.ReasonChangedMind;
     private string _note = string.Empty;
     private bool _restock = true;
+    private bool _confirmKhataOffset;
     private string _refundText = "Rs 0";
     private string _cashText = "Rs 0";
     private string _creditText = "Rs 0";
+    private string _onlineText = "Rs 0";
+    private ReturnRefundMethodOption? _selectedRefundMethod;
+    private string? _selectedRefundWallet;
+    private bool _cashAccess;
+    private bool _pendingRefundsLoaded;
+    private string _pendingRefundsCaption = "Pending online refunds have not been loaded.";
+    private int _pendingDays = 30;
     private string _statusText = "Type the bill number (for example INV-0001) and press Find.";
     private bool _isStatusError;
     private int _saleId;
@@ -48,9 +57,13 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private string _quarantineCaption = "No goods are waiting for a decision.";
     private bool _busy;
     private bool _returnInProgress;
+
+    /// <summary>Portion 4: durable identity of the return save attempt this form state represents.</summary>
+    private string _returnOperationId = Guid.NewGuid().ToString("N");
     private bool _postingAllowed = true;
     private bool _checkingPostingAccess;
     private bool _lastQuarantineLoadSucceeded;
+    private int _selectedTab;
 
     public ReturnsViewModel(AppServices services, User user)
     {
@@ -63,9 +76,12 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         PrintWindowsCommand = new RelayCommand(PrintWindows);
         TakeCommand = new RelayCommand(TakeReturn);
         RefreshQuarantineCommand = new RelayCommand(LoadQuarantine);
+        RefreshPendingRefundsCommand = new RelayCommand(LoadPendingOnlineRefunds);
         ClearCommand = new RelayCommand(Clear);
+        _selectedRefundMethod = RefundMethods.First(option => option.Method == "cash");
 
         LoadQuarantine();
+        LoadPendingOnlineRefunds();
     }
 
     public ObservableCollection<ReturnLineRow> Lines { get; } = new();
@@ -76,6 +92,17 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<QuarantineRow> Pending { get; } = new();
 
     public ObservableCollection<QuarantineItem> History { get; } = new();
+
+    public ObservableCollection<PendingOnlineRefundRow> PendingOnlineRefunds { get; } = new();
+
+    public ObservableCollection<string> RefundWallets { get; } = new();
+
+    public IReadOnlyList<ReturnRefundMethodOption> RefundMethods { get; } = new[]
+    {
+        new ReturnRefundMethodOption("cash", "Cash from the drawer"),
+        new ReturnRefundMethodOption("online", "Online wallet (owed until payout)"),
+        new ReturnRefundMethodOption("product", "Product exchange (no money moves)")
+    };
 
     public IReadOnlyList<string> Reasons { get; } = ReturnService.Reasons;
 
@@ -93,7 +120,16 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand RefreshQuarantineCommand { get; }
 
+    public RelayCommand RefreshPendingRefundsCommand { get; }
+
     public RelayCommand ClearCommand { get; }
+
+    /// <summary>Returns opens on "Take a return"; Quarantine and Online refunds remain selectable in the shell header.</summary>
+    public int SelectedTab
+    {
+        get => _selectedTab;
+        set => SetProperty(ref _selectedTab, value is 0 or 1 or 2 ? value : 0);
+    }
 
     public string BillCode
     {
@@ -126,12 +162,61 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         }
     }
 
+    /// <summary>Customer Khata stays untouched unless the operator confirms this offset for the current return.</summary>
+    public bool ConfirmKhataOffset
+    {
+        get => _confirmKhataOffset;
+        set
+        {
+            if (SetProperty(ref _confirmKhataOffset, value) && _saleId > 0) Recalculate();
+        }
+    }
+
     /// <summary>False = the goods go to quarantine with a Q-number (U-34).</summary>
     public bool ToQuarantine
     {
         get => !_restock;
         set => Restock = !value;
     }
+
+    public ReturnRefundMethodOption? SelectedRefundMethod
+    {
+        get => _selectedRefundMethod;
+        set
+        {
+            if (!SetProperty(ref _selectedRefundMethod, value)) return;
+            SelectedRefundWallet = null;
+            OnPropertyChanged(nameof(IsOnlineRefund));
+            OnPropertyChanged(nameof(CanChooseRefundWallet));
+            if (_saleId > 0) Recalculate();
+        }
+    }
+
+    public string? SelectedRefundWallet
+    {
+        get => _selectedRefundWallet;
+        set
+        {
+            var selected = value is not null && RefundWallets.Contains(value) ? value : null;
+            if (SetProperty(ref _selectedRefundWallet, selected) && _saleId > 0) Recalculate();
+        }
+    }
+
+    public bool IsOnlineRefund => SelectedRefundMethod?.Method == "online";
+    public bool CanChooseRefundWallet => HasBill && IsOnlineRefund;
+    public bool CanPayOnlineRefunds => _postingAllowed && _cashAccess && _pendingRefundsLoaded;
+    public bool HasPendingOnlineRefunds => PendingOnlineRefunds.Count > 0;
+    public bool ShowNoPendingOnlineRefunds => _pendingRefundsLoaded && !HasPendingOnlineRefunds;
+
+    public string PendingRefundsCaption
+    {
+        get => _pendingRefundsCaption;
+        private set => SetProperty(ref _pendingRefundsCaption, value);
+    }
+
+    public string PendingDaysText => _pendingDays > 0
+        ? "Aging alert after " + _pendingDays.ToString(CultureInfo.InvariantCulture) + " days"
+        : "Pending-refund aging alert is disabled in Settings";
 
     public string RefundText
     {
@@ -149,6 +234,12 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     {
         get => _creditText;
         private set => SetProperty(ref _creditText, value);
+    }
+
+    public string OnlineText
+    {
+        get => _onlineText;
+        private set => SetProperty(ref _onlineText, value);
     }
 
     public string StatusText
@@ -194,15 +285,23 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             var access = _services.Returns.CheckPostingAccess(_user);
             var wasAllowed = _postingAllowed;
             _postingAllowed = access.Ok;
+            _cashAccess = access.Ok && _services.Permissions.Can(_user, Modules.Cash);
             OnPropertyChanged(nameof(CanWork));
+            OnPropertyChanged(nameof(CanPayOnlineRefunds));
+            foreach (var pending in PendingOnlineRefunds) pending.RefreshCommandState();
             if (!access.Ok)
             {
                 _saleId = 0;
                 Clear();
                 Pending.Clear();
                 History.Clear();
+                PendingOnlineRefunds.Clear();
+                _pendingRefundsLoaded = false;
+                OnPropertyChanged(nameof(HasPendingOnlineRefunds));
+                OnPropertyChanged(nameof(ShowNoPendingOnlineRefunds));
                 _lastQuarantineLoadSucceeded = false;
                 QuarantineCaption = "Returns are not loaded. Current account and Returns access are required.";
+                PendingRefundsCaption = "Pending online refunds are hidden until current Returns access is confirmed.";
                 SetStatus(access.Error ?? "Current Returns access is required.", true);
             }
             else if (!wasAllowed)
@@ -219,9 +318,14 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         if (_returnInProgress) { SetStatus("Wait for the current return to finish. Do not refund again.", true); return; }
         var code = _lastWindowsReturnCode;
         if (code.Length == 0) { SetStatus("No completed return number is remembered on this page. Use return history to pick an exact return.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ReturnReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ReturnReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The return receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ReturnReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Find()
@@ -249,6 +353,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        ResetBill();
         _saleId = saleId;
         Lines.Clear();
 
@@ -374,12 +479,17 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private void ResetBill()
     {
         _saleId = 0;
+        SelectedRefundMethod = RefundMethods.First(option => option.Method == "cash");
+        SelectedRefundWallet = null;
         Lines.Clear();
         BillSummary = string.Empty;
+        _confirmKhataOffset = false;
+        OnPropertyChanged(nameof(ConfirmKhataOffset));
         OnPropertyChanged(nameof(HasBill));
         RefundText = "Rs 0";
         CashText = "Rs 0";
         CreditText = "Rs 0";
+        OnlineText = "Rs 0";
     }
 
     private void Clear()
@@ -409,6 +519,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             Reason = Reason,
             Note = Note,
             Restock = Restock,
+            RefundMethod = SelectedRefundMethod?.Method ?? "cash",
+            RefundTag = SelectedRefundWallet,
+            ConfirmCustomerKhataOffset = ConfirmKhataOffset,
             Lines = new List<ReturnLineInput>()
         };
 
@@ -438,6 +551,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             RefundText = "Rs 0";
             CashText = "Rs 0";
             CreditText = "Rs 0";
+            OnlineText = "Rs 0";
             return;
         }
 
@@ -448,6 +562,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             RefundText = "—";
             CashText = "—";
             CreditText = "—";
+            OnlineText = "—";
             SetStatus(quote.Error ?? "The refund could not be calculated.", true);
             return;
         }
@@ -455,7 +570,10 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         RefundText = Money.Format(quote.Value.RefundPaisa);
         CashText = Money.Format(quote.Value.CashPaisa);
         CreditText = Money.Format(quote.Value.CreditReducedPaisa);
-        SetStatus("Refund calculated from this bill. Press Take the return to save it. " + string.Join(" ", quote.Value.Warnings), false);
+        OnlineText = Money.Format(quote.Value.OnlinePaisa);
+        SetStatus("Refund calculated from this bill. "
+            + (quote.Value.OnlinePaisa > 0 ? "Online amount stays owed until it is actually sent and recorded in Pending online refunds. " : string.Empty)
+            + "Press Take the return to save it. " + string.Join(" ", quote.Value.Warnings), false);
     }
 
     private void TakeReturn()
@@ -476,7 +594,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 SetStatus("Type how many units are coming back.", true);
                 return;
             }
-            var result = _services.Returns.Create(input, _user);
+            var result = _services.Returns.Create(input, _user, _returnOperationId);
             if (!result.Ok)
             {
                 if (!RefreshPostingAccess()) return;
@@ -484,6 +602,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 return;
             }
             var saved = result.Value;
+            // The committed identity is consumed; the next return is a fresh request.
+            _returnOperationId = Guid.NewGuid().ToString("N");
             // Invalidate the consumed bill before binding callbacks can enter another return.
             _saleId = 0;
             try
@@ -496,9 +616,19 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 if (saved is null) throw new InvalidOperationException("Acknowledged return has no result document.");
                 var where = saved.QuarantineCodes.Count > 0
                     ? " In quarantine: " + string.Join(", ", saved.QuarantineCodes) + "." : " Back in stock.";
-                var message = $"SAVED. {saved.Code} · refund {Money.Format(saved.RefundPaisa)}" +
-                              (saved.CreditReducedPaisa > 0 ? $", of which {Money.Format(saved.CreditReducedPaisa)} off the khata" : string.Empty) + "." + where;
+                var methodLabel = saved.RefundMethod switch
+                {
+                    "online" => "online payout pending",
+                    "product" => "product exchange",
+                    _ => "cash refund"
+                };
+                var message = $"SAVED. {saved.Code} · return value {Money.Format(saved.RefundPaisa)} · {methodLabel}"
+                    + (saved.CashPaisa > 0 ? $" · cash {Money.Format(saved.CashPaisa)}" : string.Empty)
+                    + (saved.OnlinePaisa > 0 ? $" · online owed {Money.Format(saved.OnlinePaisa)}" : string.Empty)
+                    + (saved.CreditReducedPaisa > 0 ? $" · khata reduced {Money.Format(saved.CreditReducedPaisa)}" : string.Empty)
+                    + "." + where;
                 LoadQuarantine();
+                LoadPendingOnlineRefunds();
                 if (!_lastQuarantineLoadSucceeded)
                 {
                     SetStatus("SAVED. Return was stored, but quarantine history could not refresh. Do not return or refund these goods again; refresh and check return history.", true);
@@ -535,6 +665,113 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         var printed = _services.Printer.Print(document.Value);
         if (!printed.Ok)
             SetStatus($"SAVED. {returnCode}. Do not refund again. The printer did not answer: {printed.Error}", true);
+    }
+
+    // ---------------------------------------------------- online refund queue
+
+    public void LoadPendingOnlineRefunds()
+    {
+        _pendingRefundsLoaded = false;
+        PendingOnlineRefunds.Clear();
+        OnPropertyChanged(nameof(HasPendingOnlineRefunds));
+        OnPropertyChanged(nameof(ShowNoPendingOnlineRefunds));
+        OnPropertyChanged(nameof(CanPayOnlineRefunds));
+        if (!RefreshPostingAccess()) return;
+
+        LoadRefundWalletChoices();
+        _pendingDays = Math.Max(0, _services.Settings.GetInt("refund.pendingDays", 30));
+        OnPropertyChanged(nameof(PendingDaysText));
+
+        var result = _services.Returns.PendingOnlineRefunds(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            PendingRefundsCaption = "Pending refund history could not be confirmed. Refresh before recording a wallet payout.";
+            return;
+        }
+
+        _pendingRefundsLoaded = true;
+        foreach (var item in result.Value)
+            PendingOnlineRefunds.Add(new PendingOnlineRefundRow(item, _pendingDays, PayOnlineRefund, () => CanPayOnlineRefunds));
+
+        var overdue = result.Value.Count(item => item.IsPastPendingDays(_pendingDays));
+        PendingRefundsCaption = result.Value.Count == 0
+            ? "No online refunds are waiting for a wallet payout."
+            : $"{result.Value.Count} pending return(s) · {overdue} at or beyond the {_pendingDays}-day aging threshold. "
+                + (_cashAccess ? "Confirm only after the money has actually left the selected wallet." : "Cash permission is required to record a payout.");
+        OnPropertyChanged(nameof(HasPendingOnlineRefunds));
+        OnPropertyChanged(nameof(ShowNoPendingOnlineRefunds));
+        OnPropertyChanged(nameof(CanPayOnlineRefunds));
+    }
+
+    private void LoadRefundWalletChoices()
+    {
+        var selected = _selectedRefundWallet;
+        var shopTags = _cashAccess ? _services.Sales.KnownOnlineTags() : Array.Empty<string>();
+        var tags = new[] { OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank }
+            .Concat(shopTags).Where(tag => !string.IsNullOrWhiteSpace(tag))
+            .Select(tag => tag.Trim().ToLowerInvariant()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        RefundWallets.Clear();
+        foreach (var tag in tags) RefundWallets.Add(tag);
+        _selectedRefundWallet = selected is not null && tags.Contains(selected, StringComparer.OrdinalIgnoreCase) ? selected : null;
+        OnPropertyChanged(nameof(SelectedRefundWallet));
+        if (_saleId > 0 && IsOnlineRefund) Recalculate();
+    }
+
+    private void PayOnlineRefund(PendingOnlineRefundRow row)
+    {
+        if (!PendingOnlineRefunds.Contains(row))
+        {
+            SetStatus("Refresh the pending-refund list and select a current row.", true);
+            return;
+        }
+        if (!RefreshPostingAccess()) return;
+        if (!_cashAccess)
+        {
+            SetStatus("Current Cash permission is required to record an online-wallet payout.", true);
+            return;
+        }
+        if (!row.Refund.IsReadyToPay)
+        {
+            SetStatus(row.Refund.DataWarning.Length == 0
+                ? "This refund is not ready to pay. Refresh and check the books."
+                : row.Refund.DataWarning, true);
+            return;
+        }
+        if (!row.ConfirmSent)
+        {
+            SetStatus("Confirm that the money has already left the selected wallet before recording the payout.", true);
+            return;
+        }
+
+        row.IsBusy = true;
+        try
+        {
+            var result = _services.Returns.WriteOnlineRefund(row.ReturnId, _user, row.TransactionReferenceText);
+            if (!result.Ok || result.Value is null)
+            {
+                row.ConfirmSent = false;
+                LoadPendingOnlineRefunds();
+                SetStatus(result.Error ?? "The wallet payout outcome could not be confirmed. Check the wallet and return history before retrying.", true);
+                return;
+            }
+
+            row.ConfirmSent = false;
+            var saved = result.Value;
+            LoadPendingOnlineRefunds();
+            SetStatus(_pendingRefundsLoaded
+                ? "PAYOUT RECORDED. " + saved.Code + " · " + Money.Format(saved.OnlinePaisa)
+                    + " left " + row.WalletTag + " and was written once to the wallet ledger."
+                : "PAYOUT RECORDED. " + saved.Code + ". Do not record it again; pending history could not refresh.",
+                !_pendingRefundsLoaded);
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("Online refund payout or its refresh failed.", exception);
+            row.ConfirmSent = false;
+            LoadPendingOnlineRefunds();
+            SetStatus("The payout outcome could not be confirmed. Check the wallet and return history before trying again.", true);
+        }
+        finally { row.IsBusy = false; }
     }
 
     // --------------------------------------------------------- quarantine
@@ -630,6 +867,19 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         StatusText = message;
         IsStatusError = isError;
     }
+}
+
+public sealed class ReturnRefundMethodOption
+{
+    public ReturnRefundMethodOption(string method, string label)
+    {
+        Method = method;
+        Label = label;
+    }
+
+    public string Method { get; }
+    public string Label { get; }
+    public override string ToString() => Label;
 }
 
 /// <summary>One returnable line of the bill. The quantity box is the only input.</summary>

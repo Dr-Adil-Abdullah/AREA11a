@@ -25,6 +25,10 @@ public sealed class PurchaseLineInput
 
 public sealed class PurchaseInput
 {
+    // A direct caller retains this request (including its id) until the outcome is known.
+    // Desktop uses the already-persisted draft id instead, across both posting doors.
+    public Guid RequestId { get; init; } = Guid.NewGuid();
+
     public int SupplierId { get; set; }
 
     public string? SupplierInvoiceNo { get; set; }
@@ -39,6 +43,9 @@ public sealed class PurchaseInput
     /// cash moves the drawer's expected count.
     /// </summary>
     public string? PaidMethod { get; set; }
+
+    /// <summary>Explicit source of an online payment. Older drafts have no wallet; never guess one.</summary>
+    public string? WalletTag { get; set; }
 
     public string? Notes { get; set; }
 

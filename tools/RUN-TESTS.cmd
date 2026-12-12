@@ -1,36 +1,45 @@
 @echo off
 rem ============================================================================
-rem  Area11 - run the tests (double-click this file)
+rem  Jasmine POS - run the tests (double-click this file)
 rem  Expected: "Passed! - Failed: 0" - every test green.
 rem  The banner below prints the version it is about to test and the number of
 rem  cases that version has, both read from the code. A tree that was not pulled
 rem  says so at once, instead of looking like a fault in the shop.
 rem ============================================================================
-title Area11 - tests
+title Jasmine POS - tests
 cd /d "%~dp0.."
 
 rem How many cases this build should run. tools\check_repo.py fails if this number
 rem and the suite disagree, so it cannot quietly go stale.
-set "EXPECTED=4293"
+set "EXPECTED=4766"
 
 rem  Which build is about to run? The line below is the ONLY place this script names a version,
 rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it cannot go stale, and
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v0.166.0 (Begonia)"
-
+set "BUILD=v0.8 (Jasmine)"
+set "COMMIT=unavailable"
+where git >nul 2>nul
+if not errorlevel 1 (
+    for /f "delims=" %%C in ('git rev-parse HEAD 2^>nul') do set "COMMIT=%%C"
+)
 
 echo.
 echo  ==========================================================
-echo    AREA11 - running the tests
+echo    JASMINE POS - running the tests
 echo  ==========================================================
 echo.
 echo    Build under test : %BUILD%
+echo    Commit under test: %COMMIT%
 echo    Expect at the end: total: %EXPECTED%, failed: 0
 echo.
 echo    If the total below is SMALLER than %EXPECTED%, this folder was not
 echo    pulled (an older build), and a green run proves nothing about this one.
+echo.
+echo    The verdict at the bottom is the one that counts: it compares the real total
+echo    with %EXPECTED% and says "GREEN, BUT THIS IS AN OLD FOLDER" when the total is
+echo    short. A summary copied from the middle of a log is not that verdict.
 echo.
 
 if not exist "Area11.sln" (
@@ -65,7 +74,13 @@ del /q "%ERRLOG%" 2>nul
 del /q "%FAILEDLOG%" 2>nul
 del /q "%TOTALFILE%" 2>nul
 
-dotnet test "dotnet\Area11.Tests\Area11.Tests.csproj" -v minimal > "%TESTLOG%" 2>&1
+(
+    echo Commit under test: %COMMIT%
+    echo Build under test: %BUILD%
+    echo Expected test cases: %EXPECTED%
+    echo.
+) > "%TESTLOG%"
+dotnet test "dotnet\Area11.Tests\Area11.Tests.csproj" -v minimal >> "%TESTLOG%" 2>&1
 set "TESTEXIT=%errorlevel%"
 
 findstr /i /c:": error " /c:" error CS" /c:" error MC" /c:" error MSB" "%TESTLOG%" > "%ERRLOG%" 2>nul

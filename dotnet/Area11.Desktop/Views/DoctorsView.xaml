@@ -13,7 +13,7 @@
         </Grid.RowDefinitions>
 
         <!-- ================================ the heading ================================ -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+        <DockPanel x:Name="PageHeader" Grid.Row="0" Margin="0,0,0,10">
             <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                 <TextBlock Text="{DynamicResource AppLabel.doctors}" Style="{StaticResource PageTitle}" />
                 <TextBlock Text="Which company's rep visits on which day, on whose prescription a bill was sold, and what each customer has earned the shop."
@@ -31,7 +31,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="330" />
+                    <ColumnDefinition Width="400" />
                 </Grid.ColumnDefinitions>
 
                 <Grid Grid.Column="0">
@@ -76,7 +76,9 @@
                     </ListBox>
                 </Grid>
 
-                <StackPanel Grid.Column="2">
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
                     <TextBlock Text="The rep of this company" Style="{StaticResource SectionTitle}" />
                     <TextBlock Text="{Binding SelectedCompanyName}" FontSize="13" FontWeight="SemiBold"
                                TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -100,12 +102,112 @@
 
                     <TextBlock Text="Only the owner or a manager may change a rep."
                                Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                    <!-- ===================== B3: EVERY rep of this company ===================== -->
+                    <!-- The owner: "a company may have two reps - one on the same day, another on a
+                         different week; there must be a way." This list holds them all; each row
+                         keeps its own day AND its own frequency. -->
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0"
+                            Margin="0,12,0,0" Padding="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="All reps of this company" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="{Binding RepListHint}" Style="{StaticResource FieldHint}"
+                                       TextWrapping="Wrap" Margin="0,2,0,6" />
+
+                            <ListBox ItemsSource="{Binding RepsOfCompany}"
+                                     SelectedItem="{Binding SelectedCompanyRep, Mode=TwoWay}"
+                                     MinHeight="70" MaxHeight="150"
+                                     BorderBrush="{StaticResource LineBrush}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="4,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5" />
+                                                <TextBlock Text="{Binding NoteLabel}" Style="{StaticResource FieldHint}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                                <TextBlock Text="{Binding ScheduleLabel}" FontSize="11.5"
+                                                           HorizontalAlignment="Right" />
+                                                <TextBlock Text="{Binding PhoneLabel}" Style="{StaticResource FieldHint}"
+                                                           HorizontalAlignment="Right" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Button Content="Remove the picked rep from the list"
+                                    Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                    Command="{Binding RemoveCompanyRepCommand}"
+                                    IsEnabled="{Binding CanEditReps}"
+                                    ToolTip="Deactivates him - the black box keeps the old line. History is never deleted." />
+
+                            <!-- the small door: a second rep, with his own day and week -->
+                            <TextBlock Text="Add a rep (or update one by the same name)"
+                                       Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                            <TextBox Text="{Binding NewRepName, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding CanEditReps}"
+                                     ToolTip="The rep's name. The same name again updates that person instead of adding a twin." />
+
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Phone" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Text="{Binding NewRepPhone, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding CanEditReps}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Text="{Binding NewRepNote, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding CanEditReps}"
+                                             ToolTip="For example: comes with the samples." />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Visits on" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox ItemsSource="{Binding DayOptions}" DisplayMemberPath="Label"
+                                              SelectedItem="{Binding NewRepDay, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanEditReps}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="How often" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox ItemsSource="{Binding WeekOptions}" DisplayMemberPath="Label"
+                                              SelectedItem="{Binding NewRepWeeks, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanEditReps}"
+                                              ToolTip="every week · every 2nd week · every 3rd week. 'not set' means nobody has said yet." />
+                                </StackPanel>
+                            </Grid>
+
+                            <Button Content="+  Add this rep" Style="{StaticResource PrimaryButton}" Height="34"
+                                    Margin="0,8,0,0" Command="{Binding SaveCompanyRepCommand}"
+                                    IsEnabled="{Binding CanEditReps}" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
+                </ScrollViewer>
             </Grid>
         </Border>
 
         <!-- ================================ the doctors and the profit ================================ -->
-        <TabControl views:HeaderSectionTabs.InHeader="True" Grid.Row="2" Background="Transparent" BorderThickness="0">
+        <TabControl x:Name="DoctorTabs" Grid.Row="2" Background="Transparent" BorderThickness="0"
+                    Visibility="{Binding CanSeeDoctors, Converter={StaticResource BoolToVis}}">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
                     <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
@@ -118,6 +220,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -128,10 +231,23 @@
                                        Text="{Binding DoctorCountText}" Style="{StaticResource FieldHint}" />
                         </DockPanel>
 
-                        <Grid Grid.Row="1">
+                        <!-- the same shared person card customers and suppliers show (D-127);
+                             appears only when a doctor is picked -->
+                        <ContentControl Grid.Row="1" Margin="0,0,0,8"
+                                        Visibility="{Binding HasSelectedDoctor, Converter={StaticResource BoolToVis}}">
+                            <views:PersonCardView DisplayName="{Binding SelectedDoctor.Name}"
+                                                  Caption="{Binding SelectedDoctor.PhoneLabel}"
+                                                  DetailLine="{Binding SelectedDoctor.BillsText}"
+                                                  DetailLine2="{Binding SelectedDoctor.LastBillLabel, StringFormat=Last bill: {0}}"
+                                                  Metric="{Binding SelectedDoctor.SalesText}" MetricLabel="Sales"
+                                                  PhotoSource="{Binding DoctorPhoto}" />
+                        </ContentControl>
+
+                        <Grid Grid.Row="2">
                         <DataGrid ItemsSource="{Binding Doctors}" IsReadOnly="True"
                                   AutoGenerateColumns="False" HeadersVisibility="Column"
-                                  GridLinesVisibility="Horizontal">
+                                  GridLinesVisibility="Horizontal"
+                                  SelectedItem="{Binding SelectedDoctor, Mode=TwoWay}">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="Photos" Width="85">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -160,8 +276,17 @@
                 </Border>
             </TabItem>
 
-            <TabItem guide:GuideContext.Topic="customers.doctors" Header="Customer lifetime profit"
-                     Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}">
+            <TabItem x:Name="CustomerProfitTab" guide:GuideContext.Topic="customers.doctors" Header="Customer lifetime profit">
+                <TabItem.Style>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                        <Setter Property="Visibility" Value="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Embedded, RelativeSource={RelativeSource AncestorType={x:Type views:DoctorsView}}}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TabItem.Style>
                 <Border Style="{StaticResource Card}" Padding="12" Margin="0,8,0,0">
                     <Grid>
                         <Grid.RowDefinitions>

@@ -19,7 +19,7 @@ def contract(s):
     clear = state.split('public void Clear()', 1)[1].split('public void RefreshAccess()', 1)[0]
     for token in ('_loaded = false;', 'ProfitVisible = CostVisible = false;', 'ProfitText = "hidden";',
                   'TotalsText = string.Empty;', 'row.CostKnown = false;', 'row.RatePaisa = row.LineTotalPaisa = 0;',
-                  'row.ProfitPaisa = 0;', 'Purchases.Clear();', 'Sales.Clear();', 'Changed?.Invoke();'):
+                  'row.ProfitPaisa = 0;', 'row.ProfitKnown = false;', 'Purchases.Clear();', 'Sales.Clear();', 'Changed?.Invoke();'):
         assert token in clear, 'complete cache clear: ' + token
     assert clear.index('ProfitVisible = CostVisible = false;') < clear.index('Purchases.Clear();'), 'flags before collection observers'
     refresh = state.split('public void RefreshAccess()', 1)[1]
@@ -27,7 +27,7 @@ def contract(s):
     assert 'if (!access.Ok || access.Value is null)' in refresh and 'if (!result.Ok || result.Value is null)' in refresh, 'failed readers refuse'
     assert 'catch (Exception)\n        {\n            Clear();' in refresh, 'exception fail closed'
     assert 'if (!row.CostKnown) row.RatePaisa = row.LineTotalPaisa = 0;' in refresh, 'denied cache cost scrub'
-    assert 'if (!history.CanSeeProfit) row.ProfitPaisa = 0;' in refresh, 'denied cache profit scrub'
+    assert 'row.ProfitKnown = history.CanSeeProfit;' in refresh and 'if (!row.ProfitKnown) row.ProfitPaisa = 0;' in refresh, 'denied cache profit scrub'
     assert 'ProfitVisible == access.Value.CanSeeProfit && CostVisible == access.Value.CanSeeCost' in refresh, 'independent change detection'
     assert 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products)' in access, 'fresh module/session/current reader'
     assert 'CostPolicy.CanSee(_permissions, _settings, reader)' in access and 'ProfitPolicy.CanSee(_permissions, _settings, reader)' in access, 'central independent gates'
@@ -64,7 +64,8 @@ def main():
         ('state', 'Clear();\n            var result = _load();', 'var result = _load();'),
         ('state', 'catch (Exception)\n        {\n            Clear();', 'catch (Exception)\n        {'),
         ('state', 'if (!row.CostKnown) row.RatePaisa = row.LineTotalPaisa = 0;', ''),
-        ('state', 'if (!history.CanSeeProfit) row.ProfitPaisa = 0;', ''),
+        ('state', 'if (!row.ProfitKnown) row.ProfitPaisa = 0;', ''),
+        ('state', 'row.ProfitKnown = false;', ''),
         ('access', 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products)', 'user'),
         ('access', 'CostPolicy.CanSee(_permissions, _settings, reader)', 'true'),
         ('access', 'ProfitPolicy.CanSee(_permissions, _settings, reader)', 'true'),

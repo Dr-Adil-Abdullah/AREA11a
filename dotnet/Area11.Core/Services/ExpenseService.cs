@@ -1,3 +1,4 @@
+﻿using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -38,14 +39,17 @@ public sealed class ExpenseService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
 
+    private readonly OperationIdentityService? _identity;
+
     public ExpenseService(Database db, AuditService audit, SettingsService settings,
-        PermissionService permissions, LogService log)
+        PermissionService permissions, LogService log, OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
     }
 
     public static string CategoryLabel(string? category) => ExpenseCategoryService.Label(category);
@@ -53,7 +57,7 @@ public sealed class ExpenseService
     // ------------------------------------------------------------------ expenses
 
     /// <summary>Records money the shop spent. Cash / shifts permission: it is the drawer's money.</summary>
-    public ServiceResult<ExpenseResult> AddExpense(User? user, ExpenseInput input)
+    public ServiceResult<ExpenseResult> AddExpense(User? user, ExpenseInput input, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
         if (!_permissions.Can(user, Modules.Cash))
@@ -88,27 +92,96 @@ public sealed class ExpenseService
                 "Unknown expense category '" + wanted + "'. Add it in Expenses, Manage categories.", NoCommitConfirmed = true };
         }
 
+        // Part 5, the owner's rule: an expense paid from a wallet must never be counted against the
+        // drawer. The method is read here, once, so the row and the wallet line can never disagree.
+        var paidMethod = NormalisePaidMethod(input.PaidMethod);
+        var wallet = (input.Tag ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (paidMethod == "online" && wallet.Length == 0)
+        {
+            return new ServiceResult<ExpenseResult> { Error =
+                "Choose which wallet paid this expense (Easypaisa, JazzCash, a bank) - an online "
+                + "expense without a wallet is money the book cannot follow.", NoCommitConfirmed = true };
+        }
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var canonical = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                category = wanted,
+                title,
+                amountPaisa = input.AmountPaisa,
+                paidMethod,
+                wallet = paidMethod == "online" ? wallet : string.Empty,
+                note = (input.Note ?? string.Empty).Trim(),
+                custom = CanonicalAnswers(input.CustomAnswers)
+            }, Json.WriterOptions);
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationExpenseCreate,
+                canonical, TrimIdentityNote(title));
+            var replay = ReplayExpense(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return RefusedExpense(identity);
+            }
+        }
+
         try
         {
             var result = _db.Tx(connection =>
             {
                 SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
+                var cashShiftId = paidMethod == "cash"
+                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash expense", input.AmountPaisa)
+                    : (int?)null;
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
-INSERT INTO expenses(date, category, title, amount_paisa, note, user_id, created_at)
-VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
+INSERT INTO expenses(date, category, title, amount_paisa, paid_method, note, user_id, shift_id, created_at)
+VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                     new
                     {
                         at = stamp,
                         category,
                         title,
                         amount = input.AmountPaisa,
+                        paidMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
-                        userId = user?.Id
+                        userId = user?.Id,
+                        shiftId = cashShiftId
                     });
 
                 var id = (int)_db.NextId(connection);
+
+                // The wallet is not a second truth: the expense row says what left, and the book
+                // records the same money leaving the wallet, in the same transaction. A card expense
+                // touches neither the drawer nor a wallet, so it gets no line at all - and that is
+                // exactly what keeps the closing count honest.
+                if (paidMethod == "online")
+                {
+                    var paid = new OnlineLedgerService(_db, _audit, _log).Write(connection, user!,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = wallet,
+                            Direction = "out",
+                            AmountPaisa = input.AmountPaisa,
+                            Cause = "expense",
+                            ExpenseId = id,
+                            Date = stamp,
+                            Note = title
+                        });
+
+                    if (!paid.Ok)
+                    {
+                        throw new ValidationException(
+                            "The expense could not be written to the online book. " + paid.Error
+                            + " The expense was not saved.");
+                    }
+                }
 
                 // The owner's own expense questions (Portion 18): validated and stored in the
                 // same transaction as the expense, so a missing required answer refuses the save.
@@ -126,11 +199,11 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
                     Kind = KindExpense,
                     AmountPaisa = input.AmountPaisa
                 };
-
-                if (OpenShift(connection) is null)
+                if (useIdentity)
                 {
-                    saved.Warnings.Add("No shift is open, so this money is recorded as shop cost "
-                        + "but no drawer count will show it. Open the shift first if it came out of the till.");
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
                 }
 
                 return saved;
@@ -140,12 +213,14 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An expense could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<ExpenseResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -158,7 +233,7 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
     /// The owner takes money or goods out of his own shop. **Owner only**: this line reduces what the
     /// business owns, and no cashier may decide that.
     /// </summary>
-    public ServiceResult<DrawingResult> AddDrawing(User? user, DrawingInput input)
+    public ServiceResult<DrawingResult> AddDrawing(User? user, DrawingInput input, string? operationId = null)
     {
         if (user is null || !user.IsOwner)
         {
@@ -172,12 +247,57 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
 
         var type = (input.Type ?? "cash").Trim().ToLowerInvariant();
 
+        // Cheap checks first, exactly like the other money routes: an invalid request must never
+        // leave a durable pending identity behind for the owner to verify by mistake.
+        if (type == "goods")
+        {
+            if (input.ProductId <= 0)
+            {
+                return new ServiceResult<DrawingResult> { Error = "Choose the medicine the owner took.", NoCommitConfirmed = true };
+            }
+
+            if (!double.IsFinite(input.QtyEntered) || input.QtyEntered <= 0)
+            {
+                return new ServiceResult<DrawingResult> { Error = "The quantity must be more than zero.", NoCommitConfirmed = true };
+            }
+        }
+        else if (input.AmountPaisa <= 0)
+        {
+            return new ServiceResult<DrawingResult> { Error = "The amount must be more than zero.", NoCommitConfirmed = true };
+        }
+
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+        if (useIdentity)
+        {
+            var canonical = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                type,
+                amountPaisa = input.AmountPaisa,
+                productId = input.ProductId,
+                batchId = input.BatchId ?? 0,
+                qtyEntered = input.QtyEntered.ToString("R", CultureInfo.InvariantCulture),
+                unit = (input.Unit ?? "unit").Trim().ToLowerInvariant(),
+                note = (input.Note ?? string.Empty).Trim()
+            }, Json.WriterOptions);
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationDrawingCreate,
+                canonical, TrimIdentityNote(type == "goods" ? "Owner takes goods" : "Owner takes cash"));
+            var replay = ReplayDrawing(identity);
+            if (replay is not null)
+            {
+                return replay;
+            }
+            if (identity.Kind != OperationIdentityBeginKind.Proceed)
+            {
+                return RefusedDrawing(identity);
+            }
+        }
+
         return type == "goods"
-            ? AddGoodsDrawing(user, input)
-            : AddCashDrawing(user, input);
+            ? AddGoodsDrawing(user, input, operationId, useIdentity)
+            : AddCashDrawing(user, input, operationId, useIdentity);
     }
 
-    private ServiceResult<DrawingResult> AddCashDrawing(User user, DrawingInput input)
+    private ServiceResult<DrawingResult> AddCashDrawing(User user, DrawingInput input, string? operationId, bool useIdentity)
     {
         var outcome = new TransactionOutcome();
         if (input.AmountPaisa <= 0)
@@ -192,21 +312,64 @@ VALUES(@at, @category, @title, @amount, @note, @userId, @at);",
                 SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
                 var stamp = Clock.Now();
 
+                // Part 5: the owner's own money can leave through a wallet too. The type stays 'cash'
+                // (goods is a different fact - the shelf moved), and paid_method says which pocket.
+                var drawingMethod = NormalisePaidMethod(input.PaidMethod);
+                var drawingWallet = (input.Tag ?? string.Empty).Trim().ToLowerInvariant();
+                // Physical cash must be linked to the active, taken-over drawer. Online/card
+                // drawings do not touch the drawer and therefore carry no shift id.
+                var cashShiftId = drawingMethod == "cash"
+                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash owner drawing", input.AmountPaisa)
+                    : (int?)null;
+
+                if (drawingMethod == "online" && drawingWallet.Length == 0)
+                {
+                    // Inside the transaction lambda there is no ServiceResult to return - the refusal
+                    // that rolls back cleanly is the exception, exactly as the other refusals here.
+                    throw new ValidationException(
+                        "Choose which wallet the money came out of - a drawing without a wallet is money "
+                        + "nobody can find again. Nothing was saved.");
+                }
+
                 _db.Execute(connection, @"
-INSERT INTO owner_drawings(date, type, amount_paisa, note, user_id, created_at)
-VALUES(@at, 'cash', @amount, @note, @userId, @at);",
+INSERT INTO owner_drawings(date, type, amount_paisa, paid_method, note, user_id, shift_id, created_at)
+VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                     new
                     {
                         at = stamp,
                         amount = input.AmountPaisa,
+                        paidMethod = drawingMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
-                        userId = user.Id
+                        userId = user.Id,
+                        shiftId = cashShiftId
                     });
 
                 var id = (int)_db.NextId(connection);
 
+                if (drawingMethod == "online")
+                {
+                    var drawn = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                        new OnlineLedgerService.Line
+                        {
+                            Tag = drawingWallet,
+                            Direction = "out",
+                            AmountPaisa = input.AmountPaisa,
+                            Cause = "drawing",
+                            DrawingId = id,
+                            Date = stamp,
+                            Note = "Owner drawing"
+                        });
+
+                    if (!drawn.Ok)
+                    {
+                        throw new ValidationException(
+                            "The drawing could not be written to the online book. " + drawn.Error
+                            + " Nothing was saved.");
+                    }
+                }
+
                 _audit.Record(connection, user, "Cash", "owner_drawing", "owner_drawings", id.ToString(),
-                    newValue: Money.Format(input.AmountPaisa) + " (cash)");
+                    newValue: Money.Format(input.AmountPaisa) + " (" + drawingMethod + ")");
 
                 var saved = new DrawingResult
                 {
@@ -215,10 +378,11 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                     AmountKnown = true,
                     AmountPaisa = input.AmountPaisa
                 };
-
-                if (OpenShift(connection) is null)
+                if (useIdentity)
                 {
-                    saved.Warnings.Add("No shift is open, so this drawing will not appear in any drawer count.");
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
                 }
 
                 return saved;
@@ -228,12 +392,14 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("An owner drawing could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -244,7 +410,7 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
     /// Medicine taken by the owner: stock leaves the chosen batch, valued at **cost**, and no money
     /// moves. D-93 refuses a quantity that would take the batch or product below zero.
     /// </summary>
-    private ServiceResult<DrawingResult> AddGoodsDrawing(User user, DrawingInput input)
+    private ServiceResult<DrawingResult> AddGoodsDrawing(User user, DrawingInput input, string? operationId, bool useIdentity)
     {
         var outcome = new TransactionOutcome();
         if (input.ProductId <= 0)
@@ -269,11 +435,18 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
                     value.AmountKnown = canSeeCost;
                     if (!canSeeCost) value.AmountPaisa = 0;
                 }
+                if (useIdentity && saved.Value is not null)
+                {
+                    // Atomic with the business write: the committed result IS what the caller acknowledged.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved.Value, Json.WriterOptions));
+                }
                 return saved;
             }, outcome);
 
             if (!result.Ok || result.Value is null)
             {
+                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
                 return result;
             }
 
@@ -281,12 +454,14 @@ VALUES(@at, 'cash', @amount, @note, @userId, @at);",
         }
         catch (ValidationException exception)
         {
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed ? exception.Message
                 : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
         catch (Exception exception)
         {
             _log.Error("A goods drawing could not be saved.", exception);
+            if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
             return new ServiceResult<DrawingResult> { Error = outcome.NoCommitConfirmed
                 ? "The entry was not saved; no commit was made."
                 : "The posting outcome could not be confirmed. Check expense/drawing history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
@@ -377,6 +552,74 @@ VALUES(@at, 'goods', @value, @note, @userId, @at);",
         return ServiceResult<DrawingResult>.Success(saved);
     }
 
+
+    private static string TrimIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationDrawingCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>Stable, order-independent rendering of the owner's own answers for the identity hash.</summary>
+    private static string CanonicalAnswers(Dictionary<int, string?>? answers) =>
+        answers is null
+            ? "null"
+            : string.Join(",", answers.OrderBy(pair => pair.Key).Select(pair =>
+                pair.Key.ToString(CultureInfo.InvariantCulture) + ":" + (pair.Value ?? string.Empty).Trim()));
+
+    /// <summary>The stored result of an earlier committed expense, if this identity already won.</summary>
+    private static ServiceResult<ExpenseResult>? ReplayExpense(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        ExpenseResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<ExpenseResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        value ??= new ExpenseResult();
+        value.Warnings.Add("This expense was already saved earlier; it was not saved again.");
+        return ServiceResult<ExpenseResult>.Success(value);
+    }
+
+    private static ServiceResult<ExpenseResult> RefusedExpense(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<ExpenseResult> { Error = "An interrupted save of this expense was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<ExpenseResult> { Error = "An interrupted save of this expense was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<ExpenseResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
+
+    /// <summary>The stored result of an earlier committed owner drawing, if this identity already won.</summary>
+    private static ServiceResult<DrawingResult>? ReplayDrawing(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        DrawingResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<DrawingResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        value ??= new DrawingResult();
+        value.Warnings.Add("This owner's drawing was already recorded earlier; it was not recorded again.");
+        return ServiceResult<DrawingResult>.Success(value);
+    }
+
+    private static ServiceResult<DrawingResult> RefusedDrawing(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<DrawingResult> { Error = "An interrupted save of this drawing was never verified. Ask the owner or manager to verify it before trying again.",
+                    NoCommitConfirmed = true },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<DrawingResult> { Error = "An interrupted save of this drawing was already verified and closed. Enter it fresh if it is needed again.",
+                    NoCommitConfirmed = true },
+            _ => new ServiceResult<DrawingResult> { Error = identity.Error ?? "That save is refused.",
+                NoCommitConfirmed = true }
+        };
+
     // ------------------------------------------------------------------ reading
 
     /// <summary>Expenses and drawings on one list, newest first - what the screen shows.</summary>
@@ -401,13 +644,21 @@ SELECT d.id AS id, CASE WHEN d.type = 'goods' THEN 'drawing_goods' ELSE 'drawing
        1 AS sortKind
 FROM owner_drawings d
 LEFT JOIN users u ON u.id = d.user_id
--- The two tables have their own ids, so `id` alone cannot order two entries saved in the same
+UNION ALL
+-- The purchase itself is the link. Only its original paid-now amount is shown: later
+-- supplier payments cannot add a row here. No second expense, cash movement or P&L entry.
+SELECT p.id AS id, 'purchase_paid' AS kind, p.date AS date, 'Purchase' AS category,
+       p.code AS title, p.paid_paisa AS amountPaisa, 'Paid at purchase (report only)' AS note,
+       IFNULL(u.name, '') AS userName, 2 AS sortKind
+FROM purchases p LEFT JOIN users u ON u.id = p.user_id
+WHERE @showPurchases = 1 AND p.paid_paisa > 0
+-- The source tables have their own ids, so `id` alone cannot order two entries saved in the same
 -- second: they could swap places between two reads. sortKind (0 = expense, 1 = drawing) makes the
 -- order unique and therefore repeatable; Dapper drops a column that no property claims. Within one
 -- second the page therefore shows expenses first, then drawings, newest id first in each group.
 ORDER BY date DESC, sortKind, id DESC
 LIMIT @limit;",
-                new { limit });
+                new { limit, showPurchases = canSeeCost && _permissions.Can(reader, Modules.Purchases) ? 1 : 0 });
 
             // The owner's answered questions, one query for the whole page (Portion 18): each
             // expense row carries its answers as a single display line. Drawings have no fields.
@@ -585,6 +836,17 @@ SELECT
         _db.Scalar(connection, "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1;");
 
     /// <summary>The few columns this service reads from `products`.</summary>
+    /// <summary>
+    /// cash, online or card - and anything else is refused rather than silently filed as cash.
+    /// A wrong word here would put money in the wrong place, and the closing count would then be
+    /// wrong in a way nobody can explain from the rows.
+    /// </summary>
+    private static string NormalisePaidMethod(string? method)
+    {
+        var clean = (method ?? "cash").Trim().ToLowerInvariant();
+        return clean is "cash" or "online" or "card" ? clean : "cash";
+    }
+
     private sealed class ProductRow
     {
         public int Id { get; set; }

@@ -1,20 +1,316 @@
-<UserControl x:Class="Area11.Desktop.Views.DashboardView"
+﻿<UserControl x:Class="Area11.Desktop.Views.DashboardView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="basics.dashboard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel>
-            <DockPanel Margin="0,0,0,16">
-                <StackPanel DockPanel.Dock="Left">
+    <UserControl.Resources>
+        <Style TargetType="ContentControl">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="RailIcon" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="Margin" Value="2,3" />
+        </Style>
+        <Style x:Key="MetricButton" TargetType="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8" />
+        </Style>
+        <DataTemplate x:Key="Today">
+            <UniformGrid Columns="4">
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenProfitCommand}" Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Profit" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ProfitText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenBillsCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Bills" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding BillsText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenSalesCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Sales" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SalesText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenSalesCommand}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Expenses" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ExpensesText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </DataTemplate>
+        <DataTemplate x:Key="Balances">
+            <StackPanel>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenPayableCommand}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="Supplier Payable" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding PayableAmountText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding MostOwedText}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenCreditCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Customer Credit" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding CreditText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="Drawer">
+            <StackPanel>
+            <Button Style="{StaticResource MetricButton}" Command="{Binding OpenShiftCommand}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="Cash drawer" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ShiftText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                </DockPanel>
+            </Button>
+                <TextBlock Text="{Binding TodayBilledCreditText, StringFormat='Due on today’s bills: {0}'}" Style="{StaticResource FieldHint}" Margin="8,0" TextWrapping="Wrap"
+                           Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Text="{Binding WalletText}" TextWrapping="Wrap" Style="{StaticResource FieldHint}" Margin="8,0" />
+                <Button Style="{StaticResource MetricButton}" Content="{Binding ParkedText}" ContentStringFormat="Parked bills: {0}" Command="{Binding OpenCounterCommand}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="StockGrid">
+            <UniformGrid Columns="5">
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenProductsCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Products" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ProductsText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenLowStockCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Low stock" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding LowStockText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenStockMinusCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Stock minus" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding NegativeText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenExpiryCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Near expiry" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ExpiringText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenExpiryCommand}">
+                    <StackPanel>
+                        <TextBlock Text="Expired" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ExpiryText}" Style="{StaticResource MetricValue}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </DataTemplate>
+        <DataTemplate x:Key="StockLines">
+            <StackPanel>
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenProductsCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Products" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ProductsText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <Separator Margin="8,4" />
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenLowStockCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Low stock" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding LowStockText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <Separator Margin="8,4" />
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenStockMinusCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Stock minus" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding NegativeText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <Separator Margin="8,4" />
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenExpiryCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Near expiry" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ExpiringText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <Separator Margin="8,4" />
+                <Button Style="{StaticResource MetricButton}" Command="{Binding OpenExpiryCommand}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Expired" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock HorizontalAlignment="Right" Margin="8,0,0,0" Text="{Binding ExpiryText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <Separator Margin="8,4" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="Week">
+            <StackPanel>
+                <TextBlock Text="LAST 7 DAYS" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                <Grid Margin="0,4,0,12" Visibility="{Binding HasWeekTotals, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding WeekTotals.ProfitText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="Last 7 days profit" />
+                    <TextBlock Grid.Column="1" Text="{Binding WeekTotals.BillsText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days bills" />
+                    <TextBlock Grid.Column="2" Text="{Binding WeekTotals.SalesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days sales" />
+                    <TextBlock Grid.Column="3" Text="{Binding WeekTotals.ExpensesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="Last 7 days expenses" />
+                </Grid>
+                <TextBlock Text="{Binding WeekError}" Style="{StaticResource FieldHint}" Margin="8,4,8,12" TextWrapping="Wrap"
+                           Visibility="{Binding HasWeekError, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="Month">
+            <StackPanel>
+                <TextBlock Text="THIS MONTH" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                <Grid Margin="0,4,0,12" Visibility="{Binding HasMonthTotals, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding MonthTotals.ProfitText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="This month profit" />
+                    <TextBlock Grid.Column="1" Text="{Binding MonthTotals.BillsText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month bills" />
+                    <TextBlock Grid.Column="2" Text="{Binding MonthTotals.SalesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month sales" />
+                    <TextBlock Grid.Column="3" Text="{Binding MonthTotals.ExpensesText}" Style="{StaticResource MetricValue}"
+                               Margin="8,4,8,0" TextWrapping="Wrap" AutomationProperties.Name="This month expenses" />
+                </Grid>
+                <TextBlock Text="{Binding MonthError}" Style="{StaticResource FieldHint}" Margin="8,4,8,12" TextWrapping="Wrap"
+                           Visibility="{Binding HasMonthError, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="ExtendedPeriods">
+            <StackPanel Visibility="{Binding Extended, Converter={StaticResource BoolToVis}}">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Week}" />
+                <Separator Margin="8,4" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Month}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="CleanGrid">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Margin="4">
+                    <StackPanel>
+                        <TextBlock Text="TODAY" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Today}" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ExtendedPeriods}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="4">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Balances}" />
+                </Border>
+                <Border Grid.Row="1" Style="{StaticResource Card}" Margin="4">
+                    <StackPanel>
+                        <TextBlock Text="STOCK" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StockGrid}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Card}" Margin="4">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Drawer}" />
+                </Border>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="Segmented">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Margin="4">
+                    <StackPanel>
+                        <TextBlock Text="PERIOD OVERVIEW" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                        <TabControl SelectedIndex="{Binding PeriodIndex, Mode=TwoWay}">
+                            <TabItem Header="Today">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Today}" />
+                            </TabItem>
+                            <TabItem Header="Last 7 days" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Week}" />
+                            </TabItem>
+                            <TabItem Header="This month" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Month}" />
+                            </TabItem>
+                        </TabControl>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ExtendedPeriods}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}"/>
+                        <Separator Margin="8,4" />
+                        <TextBlock Text="STOCK" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StockGrid}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="4" Grid.Column="1">
+                    <StackPanel>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Balances}" />
+                        <Separator Margin="8,4" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Drawer}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="Minimum">
+            <StackPanel>
+                <StackPanel>
+                    <TextBlock Text="TODAY" Style="{StaticResource MetricLabel}" Margin="8,6" />
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Today}" />
+                </StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ExtendedPeriods}" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}"/>
+                <Separator Margin="8,4" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Balances}" />
+                <Separator Margin="8,4" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Drawer}" />
+                <Separator Margin="8,4" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StockLines}" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Grid.RowSpan="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Margin="0,0,8,0">
+            <StackPanel>
+                <Button Style="{StaticResource RailIcon}" Content="&#xE80F;" ToolTip="Refresh dashboard" AutomationProperties.Name="Refresh dashboard"
+                        Command="{Binding RefreshCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE8BC;" ToolTip="Bills" AutomationProperties.Name="Bills"
+                        Command="{Binding OpenBillsCommand}" Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE8C7;" ToolTip="Drawer" AutomationProperties.Name="Drawer"
+                        Command="{Binding OpenShiftCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE787;" ToolTip="Expiry alerts" AutomationProperties.Name="Expiry alerts"
+                        Command="{Binding OpenExpiryCommand}" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE82D;" ToolTip="Urdu guide" AutomationProperties.Name="Urdu guide"
+                        Click="OnGuidelines" />
+                <Button Style="{StaticResource RailIcon}" Content="&#xE713;" ToolTip="Layout settings" AutomationProperties.Name="Layout settings"
+                        Command="{Binding OpenLayoutSettingsCommand}" Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </Border>
+        <DockPanel Grid.Column="1" Margin="0,0,0,14">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+
+                    <ToggleButton Content="Extend" Margin="6,0" Padding="12,4" IsChecked="{Binding Extended}" IsEnabled="{Binding CanReadPeriods}"
+                                  ToolTip="Keep week and month in view; press again for today" />
+                    <Button Content="→" Command="{Binding OpenCounterCommand}" Style="{StaticResource GhostButton}" AutomationProperties.Name="New bill" ToolTip="Open the counter" />
+                </StackPanel>
+                <StackPanel>
                     <TextBlock Text="{DynamicResource AppLabel.dashboard}" Style="{StaticResource PageTitle}" />
                     <TextBlock Text="{Binding TodayText}" Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
-                <Button Content="Refresh" Style="{StaticResource GhostButton}"
-                        HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Command="{Binding RefreshCommand}" />
             </DockPanel>
-
+        <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
             <Border Background="{StaticResource DangerSoftBrush}" BorderBrush="{StaticResource DangerBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,14">
                 <Border.Style>
@@ -31,112 +327,61 @@
                            FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <UniformGrid Columns="4" Margin="0,0,0,14">
-                <Border Style="{StaticResource Card}" Margin="0,0,6,0">
-                    <Button Command="{Binding OpenBillsCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open today's bills">
-                        <StackPanel>
-                            <TextBlock Text="TODAY'S BILLS" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding BillsText}" Style="{StaticResource MetricValue}" />
-                        </StackPanel>
-                    </Button>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,0">
-                    <Button Command="{Binding OpenSalesCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open today's sales report">
-                        <StackPanel>
-                            <TextBlock Text="TODAY'S SALES" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding SalesText}" Style="{StaticResource MetricValue}"
-                                   Foreground="{StaticResource BrandBrush}" />
+            <ContentControl x:Name="LayoutHost" Content="{Binding}" HorizontalContentAlignment="Stretch" Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
+                <ContentControl.Style>
+                    <Style TargetType="ContentControl">
+                        <Setter Property="ContentTemplate" Value="{StaticResource CleanGrid}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Layout}" Value="03">
+                                <Setter Property="ContentTemplate" Value="{StaticResource Segmented}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Layout}" Value="09">
+                                <Setter Property="ContentTemplate" Value="{StaticResource Minimum}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ContentControl.Style>
+            </ContentControl>
+            <StackPanel Visibility="{Binding SnapshotLoaded, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource Card}" Margin="4" Visibility="{Binding CanSeeBills, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding RecentHint}" Style="{StaticResource SectionTitle}" />
+                        <ItemsControl ItemsSource="{Binding RecentBills}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <UniformGrid Columns="4" Margin="0,5">
+                                        <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding WhenLabel}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding MethodLabel}" />
+                                        <TextBlock Text="{Binding TotalLabel}" HorizontalAlignment="Right" />
+                                    </UniformGrid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
-                    </Button>
                 </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,0"
-                        Visibility="{Binding CanSeeProfit, Converter={StaticResource BoolToVis}}">
-                    <Button Command="{Binding OpenProfitCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open the profit report">
-                        <StackPanel>
-                            <TextBlock Text="TODAY'S PROFIT" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding ProfitText}" Style="{StaticResource MetricValue}"
-                                   Foreground="{StaticResource SuccessBrush}" />
+                <Border Style="{StaticResource Card}" Margin="4" Visibility="{Binding CanReadPeriods, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding TopSellersHint}" Style="{StaticResource SectionTitle}" />
+                        <ItemsControl ItemsSource="{Binding TopSellers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,4">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SalesLabel}" FontWeight="SemiBold" />
+                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,18,0" Text="{Binding QtyLabel, StringFormat='{}{0} units'}" />
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
-                    </Button>
                 </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,0,0">
-                    <Button Command="{Binding OpenCreditCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open customer credit">
-                        <StackPanel>
-                            <TextBlock Text="CUSTOMER CREDIT" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding CreditText}" Style="{StaticResource MetricValue}" />
-                    </StackPanel>
-                    </Button>
-                </Border>
-            </UniformGrid>
-
-            <UniformGrid Columns="4">
-                <Border Style="{StaticResource Card}" Margin="0,0,6,0">
-                    <Button Command="{Binding OpenProductsCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open all active products">
-                        <StackPanel>
-                            <TextBlock Text="PRODUCTS" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding ProductsText}" Style="{StaticResource MetricValue}" />
-                    </StackPanel>
-                    </Button>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,0">
-                    <Button Command="{Binding OpenLowStockCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open the low-stock product list">
-                        <StackPanel>
-                            <TextBlock Text="LOW STOCK" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding LowStockText}" Style="{StaticResource MetricValue}"
-                                   Foreground="{StaticResource WarningBrush}" />
-                    </StackPanel>
-                    </Button>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,0">
-                    <Button Command="{Binding OpenStockMinusCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open the stock-minus review">
-                        <StackPanel>
-                            <TextBlock Text="STOCK MINUS" Style="{StaticResource MetricLabel}" />
-                            <TextBlock Text="{Binding NegativeText}" Style="{StaticResource MetricValue}"
-                                   Foreground="{StaticResource DangerBrush}" />
-                    </StackPanel>
-                    </Button>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,0,0">
-                    <Button Command="{Binding OpenExpiryCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Stretch" ToolTip="Open expiry alerts">
-                        <StackPanel>
-                        <TextBlock Text="NEAR EXPIRY / EXPIRED" Style="{StaticResource MetricLabel}" />
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding ExpiringText}" Style="{StaticResource MetricValue}"
-                                       Foreground="{StaticResource WarningBrush}" />
-                            <TextBlock Text=" / " Style="{StaticResource MetricValue}"
-                                       Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="{Binding ExpiryText}" Style="{StaticResource MetricValue}"
-                                       Foreground="{StaticResource DangerBrush}" />
-                        </StackPanel>
-                        <TextBlock Text="inside the nearest band / already past the date"
-                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
-                    </StackPanel>
-                    </Button>
-                </Border>
-            </UniformGrid>
-
-            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-                <StackPanel>
-                    <TextBlock Text="Cash drawer" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="{Binding ShiftText}" Style="{StaticResource PageSubtitle}" />
-                    <Button Command="{Binding OpenPayableCommand}" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalContentAlignment="Left" Margin="0,6,0,0" ToolTip="Open supplier payables">
-                        <TextBlock Text="{Binding PayableText, StringFormat=Supplier payable: {0}}"
-                                   Style="{StaticResource PageSubtitle}" />
-                    </Button>
-                </StackPanel>
-            </Border>
+                <Button Content="Owner history →" HorizontalAlignment="Left" Command="{Binding OpenAuditCommand}"
+                        Visibility="{Binding CanSeeAudit, Converter={StaticResource BoolToVis}}" Style="{StaticResource GhostButton}" Margin="4" />
+            </StackPanel>
             <Border x:Name="GuidelinesCard" Margin="0,14,0,0" Cursor="Hand"
                     MouseLeftButtonDown="OnGuidelinesCardMouseDown"
-                    ToolTip="Double-click anywhere on this card to open the Urdu guide">
+                    ToolTip="Click anywhere on this card to open the Urdu guide">
                 <Border.Style>
                     <Style TargetType="Border" BasedOn="{StaticResource Card}">
                         <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
@@ -148,17 +393,21 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <StackPanel>
-                    <TextBlock Text="Guidelines" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock Text="اردو رہنمائی — چھ حصے، ہر موضوع تک ایک واضح راستہ۔"
-                               FlowDirection="RightToLeft" TextWrapping="Wrap" Margin="0,8,0,6"/>
-                    <TextBlock Text="کارڈ پر کہیں بھی ڈبل کلک کریں، یا نیچے کا بٹن دبائیں۔"
-                               FlowDirection="RightToLeft" Foreground="{DynamicResource MutedBrush}"
-                               FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                    <Button Content="Open Urdu guide  →" Click="OnGuidelines" HorizontalAlignment="Left"
-                            Style="{StaticResource PrimaryButton}"/>
-                </StackPanel>
+                <Button Click="OnGuidelines" Background="Transparent" BorderThickness="0" Padding="0"
+                        HorizontalContentAlignment="Stretch" ToolTip="Open the Urdu guide">
+                    <StackPanel>
+                        <TextBlock Text="Guidelines" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="اردو رہنمائی — چھ حصے، ہر موضوع تک ایک واضح راستہ۔"
+                                   FlowDirection="RightToLeft" TextWrapping="Wrap" Margin="0,8,0,6"/>
+                        <TextBlock Text="کارڈ پر کہیں بھی کلک کریں، یا نیچے کا بٹن دبائیں۔"
+                                   FlowDirection="RightToLeft" Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                        <Button Content="Open Urdu guide  →" IsHitTestVisible="False"
+                                HorizontalAlignment="Left" Style="{StaticResource PrimaryButton}"/>
+                    </StackPanel>
+                </Button>
             </Border>
-        </StackPanel>
-    </ScrollViewer>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

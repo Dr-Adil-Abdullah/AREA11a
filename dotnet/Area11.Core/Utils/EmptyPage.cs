@@ -27,6 +27,26 @@ public sealed class EmptyHint
 }
 
 /// <summary>
+/// The owner's point C (2026-12-03), said once for everybody: on a page whose header carries a
+/// **New** door, that door appears **once** - at the far end of the action row - and its
+/// neighbour is Refresh on the left of it. A second big New button is only allowed while the list
+/// is genuinely empty: then there is nothing else to press, and a newcomer must not have to hunt
+/// for the way in. The moment one row loads, the big bottom door goes away.
+/// </summary>
+public static class OneNewButton
+{
+    /// <summary>True when the list has no rows at all - not "no match", not "still loading".</summary>
+    public static bool ShowsBottomDoor(int rowCount) => rowCount == 0;
+
+    /// <summary>
+    /// True when a search or a tick is narrowing the list, so an empty page is "nothing matches"
+    /// and NOT "the shop is new". The bottom door stays hidden in that case.
+    /// </summary>
+    public static bool OnlyWhenNothingMatches(int rowCount, bool narrowed) =>
+        ShowsBottomDoor(rowCount) && !narrowed;
+}
+
+/// <summary>
 /// A page that can be shown with no rows implements this, so the window can say why it is empty
 /// (v0.33.0, D-89). The answer is computed, never stored: a page that fills itself does not have to
 /// remember to clear anything.
@@ -90,6 +110,8 @@ public static class EmptyPage
             "No doctor or rep yet. Mark a customer as Doctor, or write a company's rep on its card.",
         ["Shift (galla)"] =
             "No drawer has been counted yet. Open the drawer at the start of the day and it appears here.",
+        ["Safe & cash control"] =
+            "The Safe has no opening balance yet. The Owner counts it, names a separate verifier, and locks the opening before the first Cash Drop.",
         ["Expenses"] =
             "Nothing has been paid out yet. Rent, salary and owner drawings appear here when you "
             + "save one.",

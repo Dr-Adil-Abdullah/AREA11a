@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Area11.Core.Models;
+using Area11.Core.Services;
 using Area11.Core.Utils;
 using Area11.Desktop.ViewModels;
 using Area11.Desktop.Views;
@@ -56,9 +57,9 @@ public partial class App : Application
             // BEFORE the database exists, and opening the shop's file from a refused copy just to
             // read its app name would risk a lock on the copy that is already selling.
             MessageBox.Show(
-                "Area11 is already running on this Windows account. Use the open window - " +
+                BuildInfo.WindowTitle + " is already running on this Windows account. Use the open window - " +
                 "a second copy is not allowed, because two copies would sell from the same shelf.",
-                "Area11", MessageBoxButton.OK, MessageBoxImage.Information);
+                BuildInfo.WindowTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -81,6 +82,9 @@ public partial class App : Application
             CrashReporter.AppName = ShopAppName();
             LabelResources.Apply(_services.AppLabels);
             IconAssets.Apply(_services);
+            // D-126 / حصہ ۶: the owner's saved appearance re-tints the shared brushes before the
+            // first window exists, so nobody sees fallback colours before the saved Jasmine palette.
+            AppThemePainter.ApplySaved(_services.Settings, _services.Log);
 
             // The Shift-at-startup recovery (Portion 16, owner's word): protection off, back to
             // manual. Said out loud in a box, because a silent reset would read as a bug the next
@@ -107,6 +111,13 @@ public partial class App : Application
             // (v0.34.0, D-90). Set once, here, because this is the first moment the log exists.
             CommandGuard.Sink = (message, exception) => _services!.Log.Error(message, exception);
             RunTrail.Step("database ready");
+
+            // Portion 3: every write attempt that never reached a verified outcome (crash, killed
+            // app, lost power) is recognized here, before anyone signs in. Pending rows are marked
+            // unknown and never retried on their own; the owner or manager verifies them at the
+            // shell door. Nothing is deleted.
+            var interrupted = _services.OperationIdentity.MarkInterrupted();
+            if (interrupted > 0) RunTrail.Step("operation identity: " + interrupted + " interrupted write(s) pending owner verification");
 
             // Best-effort shared markers: audit + startup stamps are atomic, but neither a
             // particular PC nor a forced close can be proved. Failure must not look like success.
@@ -227,9 +238,130 @@ public partial class App : Application
         _loginWindow.Show();
     }
 
+    /// <summary>
+    /// Portion 2: the one-time gate. Returns true only when the database agrees the factory password
+    /// no longer opens the owner seat; every other outcome returns the person to sign-in with no
+    /// business screen, a revoked session and the shop still closed.
+    /// </summary>
+    private bool ChangeDefaultPasswordOrReturnToSignIn(User user)
+    {
+        if (!user.IsOwner)
+        {
+            MessageBox.Show(
+                "The shop still signs in with the factory admin password.\n\n" +
+                "The owner must change that password before any business screen can open. " +
+                "Ask the owner to sign in and set it first.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            ReturnToSignIn();
+            return false;
+        }
+
+        var dialog = new DefaultPasswordChangeWindow(_services!, user) { Owner = _loginWindow };
+        var closed = dialog.ShowDialog();
+
+        // A successful write revokes nothing by itself - but the seat's credential stamp changed,
+        // so this sign-in's proof cannot be reused. Re-read the state from the database either
+        // way; the dialog's word is not the database's word.
+        _services!.RefreshDefaultOwnerPasswordState();
+
+        if (closed == true && dialog.Changed && !_services.UsesDefaultOwnerPassword)
+        {
+            MessageBox.Show(
+                "The admin password was changed.\n\nSign in with the new password.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Information);
+            ReturnToSignIn();
+            return false;
+        }
+
+        if (closed != true)
+        {
+            MessageBox.Show(
+                "Business screens stay closed until the admin password is changed.",
+                ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            ReturnToSignIn();
+            return false;
+        }
+
+        // The write reported success but the database still verifies the factory word.
+        MessageBox.Show(
+            "The password is still the factory password. Business stays closed - try again with a different word.",
+            ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+        ReturnToSignIn();
+        return false;
+    }
+
+    /// <summary>Ends this session and shows a fresh sign-in window; the old one is closed for good.</summary>
+    /// <summary>Portion 3: one question per interrupted durable operation. Unverified rows stay
+    /// closed; the owner's "yes" closes the row forever without repeating anything, the owner's
+    /// "no" re-arms it for a safe retry. A cashier cannot answer this; the owner answers at the
+    /// next sign-in of an owner or manager.</summary>
+    private void VerifyInterruptedOperations(User user)
+    {
+        var pending = _services!.OperationIdentity.Unresolved();
+        if (pending.Count == 0) return;
+
+        if (!user.CanManage)
+        {
+            _services.Log.Info("Operation identity: " + pending.Count
+                + " interrupted write(s) are waiting for the owner or a manager to verify.");
+            RunTrail.Step("operation identity: waiting for owner verification (" + pending.Count + ")");
+            return;
+        }
+
+        foreach (var row in pending)
+        {
+            var detail = row.CreatedAt
+                + " — " + row.Operation
+                + (string.IsNullOrWhiteSpace(row.Note) ? string.Empty : " — «" + row.Note + "»");
+            var answer = MessageBox.Show(
+                "دکان میں ایک ادھورا محفوظ عمل ملا (ایپ بند/کرش کی وجہ سے):\n\n" + detail
+                + "\n\n" + OperationIdentityService.VerificationQuestion(row.Operation)
+                + "\nہاں = موجود ہے۔ دوبارہ نہیں ہوگا۔\n"
+                + "نہیں = نہیں ملا۔ دوبارہ کوشش کی منظوری دیں۔",
+                ShopAppName(), MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var verified = _services.OperationIdentity.ResolveVerified(user, row.OperationId, answer == MessageBoxResult.Yes);
+            if (!verified.Ok)
+            {
+                MessageBox.Show(
+                    verified.Error ?? "The verification could not be saved. The interrupted operation stays closed.",
+                    ShopAppName(), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                RunTrail.Step("operation identity: owner verified " + (answer == MessageBoxResult.Yes ? "present" : "absent") + " — " + row.OperationId);
+            }
+        }
+    }
+
+    private void ReturnToSignIn()
+    {
+        _services!.SignOut();
+        var previous = _loginWindow;
+        ShowLogin();
+        if (previous is not null)
+        {
+            previous.AllowClose = true;
+            previous.Close();
+        }
+    }
+
     private void OpenShell(User user)
     {
-        RunTrail.Step("signed in: " + user.Name);
+        RunTrail.Step("signed in: " + user.RoleLabel);
+
+        // Portion 2 (owner's word, Nov 2026): until the factory admin password is changed, no
+        // business screen may open - for anyone. The owner is offered the one-time change; staff
+        // and everyone else are sent back to sign-in with the shop still closed. This sits on the
+        // only road into the shell, so the recovery door cannot slip past it either.
+        if (_services!.UsesDefaultOwnerPassword && !ChangeDefaultPasswordOrReturnToSignIn(user))
+        {
+            return;
+        }
+
+        // Portion 3: an interrupted write is never retried by the app. The owner or manager
+        // answers one question per interrupted item before the shop opens; staff pass with a log
+        // line only. No answer ever silently clears or repeats the saved work.
+        VerifyInterruptedOperations(user);
 
         var viewModel = new ShellViewModel(_services!, user);
         var shell = new ShellWindow { DataContext = viewModel };

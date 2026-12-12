@@ -38,10 +38,6 @@ public sealed class ShellViewModel : ObservableObject
     private string _currentPageTitle = string.Empty;
     private bool _showingDrawingFault;
     private bool _userMenuOpen;
-    private bool _hasBellAlerts;
-    private AlertSeverity _bellSeverity = AlertSeverity.None;
-    private string _bellBadgeText = string.Empty;
-    private string _bellSummaryText = "Nothing needs attention.";
     private string _faultBanner = string.Empty;
     private bool _hasFaultBanner;
     private readonly DispatcherTimer _sessionTimer;
@@ -58,7 +54,8 @@ public sealed class ShellViewModel : ObservableObject
         // "My settings" opens the Staff & permissions tab (owner's word, Nov 2026): the number is
         // a true SettingsView tab index - kept in step with the section list below, tab for tab.
         OpenOwnerSettingsCommand = new RelayCommand(() => ShowSettings(5));
-        OpenAlertsCommand = new RelayCommand(ShowAlerts);
+        OpenAlertsCommand = new RelayCommand(() => OpenAlertBoard(AlertsViewModel.UrgentFilter, false));
+        OpenInformationAlertsCommand = new RelayCommand(() => OpenAlertBoard(AlertsViewModel.InformationFilter, false));
         GoHomeCommand = new RelayCommand(GoHome);
         OpenModuleCommand = new RelayCommand<NavItem>(OpenModule);
         OpenPageCommand = new RelayCommand<NavItem>(OpenContextPage);
@@ -100,6 +97,13 @@ public sealed class ShellViewModel : ObservableObject
             CheckSession();
             // CheckSession may have signed out/closed this frame during the same tick.
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
+            // Bell counts are live shell state, not only a snooze timer. Refresh every session tick
+            // even when nothing is snoozed, so a sale/stock/shift change while this page stays open
+            // appears without waiting for the next navigation.
+            var snoozeExpired = _nextSnoozeUntil is not null
+                                && string.CompareOrdinal(Clock.Now(), _nextSnoozeUntil) >= 0;
+            RefreshAlerts();
+            if (snoozeExpired && CurrentViewModel is AlertsViewModel board) board.Load();
             TryAutomaticSync();
             if (!SessionWatch.Running || !ReferenceEquals(_services.CurrentUser, _user)) return;
 
@@ -244,7 +248,7 @@ public sealed class ShellViewModel : ObservableObject
         SessionNotice = string.Empty;
 
         var reason = check.End == SessionEnd.HardCap ? "the 12-hour limit" : "the idle limit";
-        RunTrail.Step("session ended by " + reason + " for " + _user.Name);
+        RunTrail.Step("session ended by " + reason + " for " + _user.RoleLabel);
         _services.Log.Info("Signed out automatically by " + reason + " for " + _user.Name + ".");
 
         // A drawer that is still open must be counted by a person, so it stays open and a note is
@@ -335,6 +339,7 @@ public sealed class ShellViewModel : ObservableObject
 
     /// <summary>The bell: it opens the alerts PAGE, not a side panel (D-51).</summary>
     public RelayCommand OpenAlertsCommand { get; }
+    public RelayCommand OpenInformationAlertsCommand { get; }
 
     /// <summary>The small logo: back to the dashboard from anywhere.</summary>
     public RelayCommand GoHomeCommand { get; }
@@ -372,7 +377,12 @@ public sealed class ShellViewModel : ObservableObject
         !IsShowingAlerts && CurrentViewModel is ProductsViewModel
         && string.Equals(_selectedNav?.LabelKey, "products", StringComparison.Ordinal);
 
+    public bool IsShowingPeopleHub =>
+        !IsShowingAlerts && string.Equals(_selectedNav?.LabelKey, "partners", StringComparison.Ordinal);
+
     public bool HasSubNavigation => SubNavItems.Count > 0 && !IsShowingAlerts;
+
+    public bool ShowSubNavigation => HasSubNavigation && !IsShowingPeopleHub;
 
     public bool HasContextNavigation => HasSubNavigation || IsShowingSettings;
 
@@ -383,33 +393,8 @@ public sealed class ShellViewModel : ObservableObject
         set => SetProperty(ref _userMenuOpen, value);
     }
 
-    /// <summary>True = draw the count badge on the bell.</summary>
-    public bool HasBellAlerts
-    {
-        get => _hasBellAlerts;
-        private set => SetProperty(ref _hasBellAlerts, value);
-    }
-
-    /// <summary>Most severe active alert: red financial, yellow warning, green reminder.</summary>
-    public AlertSeverity BellSeverity
-    {
-        get => _bellSeverity;
-        private set => SetProperty(ref _bellSeverity, value);
-    }
-
-    /// <summary>The number in the badge, capped at "9+" so it never widens the bell.</summary>
-    public string BellBadgeText
-    {
-        get => _bellBadgeText;
-        private set => SetProperty(ref _bellBadgeText, value);
-    }
-
-    /// <summary>The bell's tooltip: "3 need the owner · 1 reminder".</summary>
-    public string BellSummaryText
-    {
-        get => _bellSummaryText;
-        private set => SetProperty(ref _bellSummaryText, value);
-    }
+    public int UrgentCount { get; private set; }
+    public int InformationCount { get; private set; }
 
     private BitmapImage? _userPhoto;
 
@@ -622,6 +607,9 @@ public sealed class ShellViewModel : ObservableObject
         var canCustomers = permissions.Can(_user, Modules.Customers);
         var canSuppliers = permissions.Can(_user, Modules.Suppliers);
         var canCash = permissions.Can(_user, Modules.Cash);
+        // Safe counts are explicitly available to Cashier/Supervisor roles; moving drawer cash still
+        // requires the separate Cash permission inside SafeCashService.
+        var canSafeCount = _user.Kind is UserRole.Owner or UserRole.Manager or UserRole.Cashier;
         var canReports = permissions.Can(_user, Modules.Reports);
         // D-115: show Black box only with current Audit + Cost + Profit + main ON.
         var canAudit = _services.AuditHistory.CheckAccess(_user) is { Ok: true, Value: true };
@@ -710,30 +698,29 @@ public sealed class ShellViewModel : ObservableObject
             }
         }
 
-        // ---- PEOPLE: one entry, three tabs - the owner's grouping (D-50) ----
+        // ---- PEOPLE: one page, five permission-filtered sections (D-50, expanded v0.175.2) ----
         if (canCustomers || canSuppliers || canProducts)
         {
             AddGroup("people");
 
             if (canCustomers || canSuppliers)
             {
-                // The tabs each person may open are decided by PartnersViewModel from the same two
-                // permissions, so the menu and the page can never disagree.
-                AddPage("people", "partners", "Khata, udhaar recovery, payables",
+                // Customers, recovery, suppliers, doctors/prescriptions and lifetime profit share
+                // one destination. Each child view still checks its own live permission in Core.
+                AddPage("people", "partners", "Customers, recovery, suppliers, doctors and lifetime profit",
                     () => new PartnersViewModel(_services, _user, RefreshAlerts));
             }
-
-            // Reps need the products permission, the doctors need customers; each block of the page
-            // hides itself when its own permission is missing (F-44).
-            if (canProducts || canCustomers)
+            else if (canProducts)
             {
-                AddPage("people", "doctors", "Prescriptions, reps and lifetime profit",
+                // A products-only login still needs the existing medical-rep page; it has no
+                // Customers/Suppliers tabs to combine, so keep its standalone route.
+                AddPage("people", "doctors", "Medical reps",
                     () => new DoctorsViewModel(_services, _user));
             }
         }
 
         // ---- MONEY: the drawer and what it must explain ----
-        if (canCash || canReports)
+        if (canCash || canReports || canSafeCount)
         {
             AddGroup("money");
 
@@ -741,6 +728,12 @@ public sealed class ShellViewModel : ObservableObject
             {
                 AddPage("money", "shift", "Open and close the drawer", () => new ShiftViewModel(_services, _user));
                 AddPage("money", "expenses", "Money out, owner drawings", () => new ExpensesViewModel(_services, _user));
+            }
+
+            if (canSafeCount)
+            {
+                AddPage("money", "safeCash", "Verified Safe opening, cash movements and variance counts",
+                    () => new SafeCashViewModel(_services, _user, () => OpenNavPage("shift")));
             }
 
             if (canReports)
@@ -1052,7 +1045,9 @@ public sealed class ShellViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsShowingSettings));
         OnPropertyChanged(nameof(IsShowingProducts));
+        OnPropertyChanged(nameof(IsShowingPeopleHub));
         OnPropertyChanged(nameof(HasSubNavigation));
+        OnPropertyChanged(nameof(ShowSubNavigation));
         OnPropertyChanged(nameof(HasContextNavigation));
     }
 
@@ -1163,11 +1158,27 @@ public sealed class ShellViewModel : ObservableObject
     {
         switch (link)
         {
+            case DashboardLink.LayoutSettings:
+                ShowSettings(0);
+                break;
+            case DashboardLink.Audit:
+                OpenNavPage("audit");
+                break;
+            case DashboardLink.Counter:
+                OpenNavPage("counter");
+                break;
             case DashboardLink.Bills:
                 OpenNavPage("bills");
                 if (CurrentViewModel is SaleHistoryViewModel bills)
                 {
                     bills.ShowToday();
+                }
+                break;
+            case DashboardLink.OpenDisputes:
+                OpenNavPage("bills");
+                if (CurrentViewModel is SaleHistoryViewModel disputes)
+                {
+                    disputes.ShowOpenDisputes();
                 }
                 break;
             case DashboardLink.Sales:
@@ -1188,6 +1199,11 @@ public sealed class ShellViewModel : ObservableObject
                         customers.Customers.OnlyCredit = true;
                     }
                 }
+                break;
+            case DashboardLink.Shift:
+                // The "Cash drawer" button opens the drawer page itself - one click from the home
+                // screen to the count, which is what the owner asked for on 2026-11-30.
+                OpenNavPage("shift");
                 break;
             case DashboardLink.Payable:
                 OpenNavPage("partners");
@@ -1210,7 +1226,7 @@ public sealed class ShellViewModel : ObservableObject
                 OpenNavPage("stockMinus");
                 break;
             case DashboardLink.Expiry:
-                ShowAlerts();
+                OpenAlertBoard(0, true);
                 break;
         }
     }
@@ -1292,7 +1308,9 @@ public sealed class ShellViewModel : ObservableObject
     /// The bell. Alerts are an ordinary page now (D-51): nothing slides in over the work, and the
     /// owner can read the reason, the history and the two kinds side by side.
     /// </summary>
-    private void ShowAlerts()
+    private void ShowAlerts() => OpenAlertBoard(0, false);
+
+    private void OpenAlertBoard(int filter, bool expiryDiary)
     {
         UserMenuOpen = false;
         RefreshAlerts();
@@ -1305,11 +1323,19 @@ public sealed class ShellViewModel : ObservableObject
         {
             if (_alertsPage is null)
             {
-                _alertsPage = new AlertsViewModel(_services, _user, RefreshAlerts, row => GoToShift());
+                _alertsPage = new AlertsViewModel(
+                    _services, _user, RefreshAlerts,
+                    row => GoToShift(),
+                    row => GoToAudit(row),
+                    row => GoToAlertedProduct(row),
+                    row => GoToAlertedStockTake(row));
             }
 
             var page = _alertsPage;
+            page.SelectedTab = 0;
+            page.SelectedFilterIndex = filter;
             page.Load();
+            if (expiryDiary) page.SelectedTab = 1;
             return page;
         }, _services.Log, RecordPageFault);
 
@@ -1321,18 +1347,67 @@ public sealed class ShellViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Point 2: a cash/shift alert opens the black box, already narrowed to the cash module. The
+    /// page's own service reads the permission again, so a hidden menu is never the security.
+    /// </summary>
+    private void GoToAudit(AlertRow row)
+    {
+        var target = ShiftAuditTarget.FromAlert(row.Type, row.EntityId);
+        if (target is null) return;
+        OpenNavPage("audit");
+
+        if (CurrentViewModel is AuditViewModel audit)
+        {
+            audit.ShowCashShiftEvent(target);
+        }
+    }
+
+    /// <summary>
+    /// A product-based Stock/expiry item opens the Products page on its one identified medicine and
+    /// hangs a "Back to alert" button at the top only while that page was reached this way. A cash
+    /// line carries no medicine and never comes here.
+    /// </summary>
+    private void GoToAlertedProduct(AlertRow row)
+    {
+        OpenNavPage("products");
+
+        if (CurrentViewModel is ProductsViewModel products)
+        {
+            products.FocusProductGroup(row.ProductIds, ShowAlerts);
+        }
+    }
+
+    /// <summary>
+    /// A mismatch is evidence in a particular open Stock Take, not a general Products problem. The
+    /// alert carries the newest open session and exact counted line for this product; the page verifies
+    /// that session, line ID, product and threshold without substituting another line or session.
+    /// </summary>
+    private void GoToAlertedStockTake(AlertRow row)
+    {
+        OpenNavPage("stockTake");
+
+        if (CurrentViewModel is StockTakeViewModel stockTake)
+        {
+            stockTake.OpenAlertedMismatch(row.StockTakeSessionId, row.StockTakeLineId, row.ProductId);
+        }
+    }
+
+    /// <summary>
     /// Reads the alert board for the bell. Called when the page changes, when the bell opens and
     /// after anything that could change a number, so the badge never shows a problem that was just
     /// dealt with.
     /// </summary>
+    private string? _nextSnoozeUntil;
+
     private void RefreshAlerts()
     {
-        var report = _services.Alert.Report();
+        var report = _services.Alert.Report(_user);
 
-        HasBellAlerts = report.HasLive;
-        BellSeverity = report.BellSeverity;
-        BellBadgeText = report.LiveCount > 9 ? "9+" : report.LiveCount.ToString();
-        BellSummaryText = report.BellText;
+        _nextSnoozeUntil = report.NextSnoozeUntil;
+        UrgentCount = report.UrgentCount;
+        InformationCount = report.InformationCount;
+        OnPropertyChanged(nameof(UrgentCount));
+        OnPropertyChanged(nameof(InformationCount));
     }
 
     /// <summary>Owner's word (Nov 2026, reverses D-77): the window title carries his app name.</summary>
@@ -1340,8 +1415,7 @@ public sealed class ShellViewModel : ObservableObject
     {
         get
         {
-            var name = _services.Settings.GetString("brand.appName").Trim();
-            return name.Length == 0 ? "Area11" : name;
+            return BuildInfo.ResolveAppDisplayName(_services.Settings.GetString("brand.appName"));
         }
     }
 
@@ -1369,6 +1443,16 @@ public sealed class ShellViewModel : ObservableObject
 
     private void Logout()
     {
+        // Roman point 1, second half (answers 1A/2A/3A/7A): signing out with your own drawer open is
+        // the first door, and it asks before anything is stopped. The box counts and closes the
+        // drawer, or writes the leave down; a failed write keeps the person signed in (answer 7A),
+        // so it runs BEFORE the timer stops and before the menu closes - nothing may have happened
+        // yet if he is told to stay.
+        if (!WarnAboutOpenDrawer())
+        {
+            return;
+        }
+
         UserMenuOpen = false;
         _sessionTimer.Stop();
         SessionWatch.Stop();
@@ -1376,6 +1460,32 @@ public sealed class ShellViewModel : ObservableObject
         _services.Auth.Logout(_user);
         _services.SignOut();
         LoggedOut?.Invoke();
+    }
+
+    /// <summary>
+    /// The leave box for this person's own drawer. Returns true when the sign-out may continue -
+    /// including when there was nothing to warn about.
+    ///
+    /// The window is the shell's own, so the box centres on the thing the person is looking at. A
+    /// drawer that cannot be read never traps anybody here (answer 1A: the shop never stops).
+    /// </summary>
+    private bool WarnAboutOpenDrawer()
+    {
+        var pending = _services.Shifts.PendingLeave(_user);
+
+        if (!pending.Ok || pending.Value is not { HasWarning: true } view)
+        {
+            return true;
+        }
+
+        var dialog = new Area11.Desktop.Views.DrawerLeaveWindow(_services, _user, view,
+            Area11.Core.Models.ShiftLeaveRecord.DoorLogout)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow,
+            WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner
+        };
+
+        return dialog.ShowDialog() == true;
     }
 
     /// <summary>One module's stable key and its permitted lazy page destinations.</summary>

@@ -56,6 +56,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _billDiscountBasis = "profit";
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
+    private string _onlineTag = "easypaisa";
+
+    private string _onlineTxnRef = string.Empty;
     private string _secondMethod = "online";
     private string _secondAmountText = string.Empty;
     private bool _isAddingCustomer;
@@ -63,6 +66,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _newCustomerPhone = string.Empty;
 
     private string _subtotalText = "Rs 0";
+    private string _shelfReductionText = string.Empty;
     private string _discountText = "Rs 0";
     private string _totalText = "Rs 0";
     private string _changeText = "Rs 0";
@@ -93,6 +97,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private bool _checkingCounterAccess;
     private bool _counterNeedsRequote;
     private int _restoreCustomerId;
+    private bool _restoreCustomerWasOwner;
     private int _restoreDoctorId;
     private bool _shiftClosed;
     private string _handoverNote = string.Empty;
@@ -102,6 +107,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services = services;
         _user = user;
+        // Any saved setting may carry the POS layout - re-read on every notification, so the
+        // counter re-layouts itself without a restart (the cart is never rebuilt).
+        services.SettingsSaved += OnSettingsSaved;
         NewCustomerEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer, saveWithParent: true);
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Sale, saveWithParent: true);
         DocEditor.LoadNew();
@@ -111,6 +119,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         AddCommand = new RelayCommand(AddToCart);
         ScanCommand = new RelayCommand(ScanBarcode);
         CloseSearchResultsCommand = new RelayCommand(() => IsSearchResultsOpen = false);
+        ClearSearchCommand = new RelayCommand(ClearSearch);
         ToggleCheckoutDetailsCommand = new RelayCommand(() => ShowCheckoutDetails = !ShowCheckoutDetails);
         ToggleParkedCartsCommand = new RelayCommand(() =>
         {
@@ -128,6 +137,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         SaveDraftCommand = new RelayCommand(SaveSaleDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
         RefreshHeldCommand = new RelayCommand(LoadHeldCarts);
+        OwnerKhataCommand = new RelayCommand(UseOwnerKhata);
         BeginAddCustomerCommand = new RelayCommand(BeginAddCustomer);
         CancelAddCustomerCommand = new RelayCommand(CancelAddCustomer);
         SaveCustomerCommand = new RelayCommand(SaveNewCustomer);
@@ -145,6 +155,20 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>The owner's own bill questions (Portion 18). Saved with the bill, cleared after it.</summary>
     public CustomFieldsEditorViewModel DocEditor { get; }
 
+    private static readonly IReadOnlyDictionary<int, double> NoMargins = new Dictionary<int, double>();
+    public IReadOnlyDictionary<int, double> GridMargins { get; private set; } = NoMargins;
+
+    private void SetGridMargins(IReadOnlyDictionary<int, double> next)
+    {
+        if (next.Count == GridMargins.Count && next.All(pair => GridMargins.TryGetValue(pair.Key, out var value) && value == pair.Value)) return;
+        GridMargins = next;
+        OnPropertyChanged(nameof(GridMargins));
+    }
+
+    private void RefreshGridMargins() => SetGridMargins(CounterAccessAllowed && IsSearchResultsOpen
+        && Products.Count > 0 && SearchLayout == "fullscreen"
+        ? _services.Products.CounterGridMargins(_user, Products.Select(p => p.Id)) : NoMargins);
+
     public ObservableCollection<Product> Products { get; } = new();
 
     public ObservableCollection<PosCartLine> Cart { get; } = new();
@@ -161,6 +185,13 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>The second half of a split payment. Cash is the rest of the bill, so it is not here.</summary>
     public ObservableCollection<string> SplitMethods { get; } = new() { "online", "card", "credit" };
 
+    /// <summary>
+    /// The wallets the counter may name when part of a bill is paid online (owner, point 5). The
+    /// shop's own tags are added to this list when the online book is read, so a new wallet the
+    /// owner starts using appears without a code change; these three are the names his examples use.
+    /// </summary>
+    public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
+
     public ObservableCollection<HeldCartRow> HeldCarts { get; } = new();
 
     public RelayCommand AddCommand { get; }
@@ -169,13 +200,55 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public RelayCommand ScanCommand { get; }
 
     public RelayCommand CloseSearchResultsCommand { get; }
+
+    /// <summary>The clear (×) symbol on the search box - portable for a scan gun or a mouse.</summary>
+    public RelayCommand ClearSearchCommand { get; }
     public RelayCommand ToggleCheckoutDetailsCommand { get; }
     public RelayCommand ToggleParkedCartsCommand { get; }
 
     public bool IsSearchResultsOpen
     {
         get => _isSearchResultsOpen;
-        private set => SetProperty(ref _isSearchResultsOpen, value);
+        private set { if (SetProperty(ref _isSearchResultsOpen, value) && !value) SetGridMargins(NoMargins); }
+    }
+
+    /// <summary>
+    /// How the counter search is placed: "side" (reserved side pane - the shipping default),
+    /// "dropdown" (full-width cart with a half-screen detail overlay) or "fullscreen"
+    /// (full-screen results grid over the cart). Owner-selected in Settings -> App name & icon ->
+    /// POS layout; corrupt/missing values fall back to "side".
+    /// </summary>
+    public string SearchLayout
+    {
+        get
+        {
+            var preview = _services.PosSearchLayoutOverride;
+            if (preview is "side" or "dropdown" or "fullscreen")
+            {
+                // The Settings picker is being tried right now; restart returns to the saved choice.
+                return preview;
+            }
+
+            var value = _services.Settings.GetString("pos.searchLayout");
+            return value is "dropdown" or "fullscreen" ? value : "side";
+        }
+    }
+
+    /// <summary>Internal hook for the view: the owner saved settings; re-read the layout.</summary>
+    internal event Action? SearchLayoutChanged;
+
+    private void OnSettingsSaved()
+    {
+        RefreshGridMargins();
+        SearchLayoutChanged?.Invoke();
+    }
+
+    /// <summary>Called when the view unloads; the view is recreated on every navigation.</summary>
+    internal void DetachSearchLayout()
+    {
+        SetGridMargins(NoMargins);
+        _services.SettingsSaved -= OnSettingsSaved;
+        SearchLayoutChanged = null;
     }
 
     public bool ShowCheckoutDetails
@@ -261,6 +334,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public bool CounterAccessAllowed => _counterAccessAllowed;
     public bool CounterAccessDenied => !_counterAccessAllowed;
 
+    /// <summary>Owner-only explicit selection of the separate owner-marked customer account.</summary>
+    public RelayCommand OwnerKhataCommand { get; }
+
     /// <summary>Open the small "new customer" card under the customer box (F-11).</summary>
     public RelayCommand BeginAddCustomerCommand { get; }
 
@@ -342,6 +418,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (IsBlocked || _isCompletingSale) return;
         var index = Cart.IndexOf(line);
         if (index < 0) return;
+        var product = _catalog.FirstOrDefault(item => item.Id == line.ProductId);
+        // The shelf price belongs to the owner/manager; a cashier may change THIS bill's rate but
+        // must not rewrite the medicine. The reason is shown, never guessed at the counter.
+        var canSaveShelf = _user.CanManage && CurrentAllowance.EditRate;
         var editor = new LinePricingViewModel(_services.Settings.GetString("brand.appName"), line.Name + " · " + line.UnitLabel + " · Qty " + line.QuantityText,
             "Reference rate per selected unit: " + Money.Format(line.GuideRatePaisa),
             line.PricingMode, line.LineDiscountBasis, line.RateText, line.LineDiscountPercent,
@@ -357,7 +437,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return quote.Ok && quote.Value is not null
                     ? ServiceResult<SaleLinePricing>.Success(quote.Value.Lines[index])
                     : ServiceResult<SaleLinePricing>.Fail(quote.Error ?? "Cannot quote this change.");
-            });
+            }, line.SavedRatePaisa, line.Quantity,
+            line.MasterRetailPaisa,
+            canSaveShelf,
+            canSaveShelf ? null : "Only the owner or a manager can change a medicine's saved shelf price. This bill can still use the new rate.")
+        {
+            // The dialog's conversion needs the pack size to turn a per-strip rate back into a
+            // per-tablet shelf price; without it, the permanent tick is refused rather than guessed.
+            PerUnit = Packs.PerUnit(product?.BoxStrips ?? 0, product?.StripTablets ?? 0, line.Unit)
+        };
         var window = new Area11.Desktop.Views.LinePricingWindow(editor)
         {
             Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
@@ -367,6 +455,24 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         };
         window.ShowDialog();
         if (!editor.Accepted) return;
+
+        // The counter's change always lands on THIS bill. The shelf price is a separate, deliberate
+        // decision (checkbox OFF by default) and it is taken BEFORE the cart is touched, so a refused
+        // shelf save never leaves the bill half-edited.
+        if (editor.SavePermanentlyAccepted)
+        {
+            var saved = _services.Products.SetRetailPrice(_user, line.ProductId, editor.MasterPriceAfterPaisa);
+            if (!saved.Ok)
+            {
+                SetStatus("The shelf price was not saved; this bill was not changed either. " + (saved.Error ?? string.Empty), true);
+                return;
+            }
+
+            // Same value the Products page would show now: the next bill reads the new shelf price.
+            line.MasterRetailPaisa = editor.MasterPriceAfterPaisa;
+            SetStatus("Shelf price saved permanently: " + Money.Format(editor.MasterPriceAfterPaisa) + " per unit.", false);
+        }
+
         line.PricingMode = editor.Mode;
         line.LineDiscountBasis = editor.Basis;
         line.LineDiscountPercent = editor.DiscountPercent;
@@ -386,6 +492,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>True while the list below is a typo suggestion - the hint turns amber to say so.</summary>
+    /// <summary>True while the search box has text - the × symbol is shown exactly then.</summary>
+    public bool HasSearchText => SearchText.Trim().Length > 0;
+
     public bool IsSearchGuessing
     {
         get => _isSearchGuessing;
@@ -399,6 +508,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _searchText, value))
             {
+                OnPropertyChanged(nameof(HasSearchText));
                 FilterProducts();
             }
         }
@@ -497,6 +607,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             OnPropertyChanged(nameof(IsCash));
             OnPropertyChanged(nameof(IsSplit));
             OnPropertyChanged(nameof(IsCashOrSplit));
+            OnPropertyChanged(nameof(IsOnlinePart));
             if (IsSplit) ShowCheckoutDetails = true;
             Recalculate();
         }
@@ -517,10 +628,58 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _secondMethod, value))
             {
+                OnPropertyChanged(nameof(IsOnlinePart));
                 Recalculate();
             }
         }
     }
+
+    /// <summary>Which wallet the online part went through; only read when the part is online.</summary>
+    public string OnlineTag
+    {
+        get => _onlineTag;
+        set
+        {
+            if (SetProperty(ref _onlineTag, value))
+            {
+                SetStatus("Online part will be recorded in " + (value ?? "easypaisa") + ".", false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The wallet's transaction id, as the cashier reads it from the wallet's message (Part 3).
+    /// Two ids go in joined ("600+400"). Typing is never refused, exactly as the owner asked - the
+    /// warning appears below the field the moment the same id is typed twice.
+    /// </summary>
+    public string OnlineTxnRef
+    {
+        get => _onlineTxnRef;
+        set
+        {
+            if (SetProperty(ref _onlineTxnRef, value))
+            {
+                OnPropertyChanged(nameof(OnlineTxnRefWarning));
+                OnPropertyChanged(nameof(HasOnlineTxnRefWarning));
+            }
+        }
+    }
+
+    /// <summary>The one warning the owner named (Part 3): the same transaction id twice.</summary>
+    public string OnlineTxnRefWarning
+    {
+        get
+        {
+            var reading = OnlineReference.Read(OnlineTxnRef);
+            return reading.HasRepeat ? OnlineReference.RepeatedMessage(reading) : string.Empty;
+        }
+    }
+
+    public bool HasOnlineTxnRefWarning => OnlineTxnRefWarning.Length > 0;
+
+    public bool IsOnlinePart =>
+        (IsSplit && string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase))
+        || string.Equals(PaymentMethod, "online", StringComparison.OrdinalIgnoreCase);
 
     public string SecondAmountText
     {
@@ -674,6 +833,29 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _subtotalText, value);
     }
 
+    /// <summary>
+    /// What the cart gave away by typing rates BELOW the shelf price, e.g. "−Rs 50".
+    ///
+    /// This is deliberately kept apart from the bill's Discount cell: a typed-down rate lowers the
+    /// line's own price (it is not a bill discount, and the books must not call it one), but if the
+    /// two cells disagreed on screen the counter would look wrong - Discount 0 beside a line reading
+    /// −50. So the bill states the shelf reduction separately and honestly. Empty when nothing was
+    /// typed down, so ordinary bills look exactly as they did.
+    /// </summary>
+    public string ShelfReductionText
+    {
+        get => _shelfReductionText;
+        private set
+        {
+            if (SetProperty(ref _shelfReductionText, value))
+            {
+                OnPropertyChanged(nameof(HasShelfReduction));
+            }
+        }
+    }
+
+    public bool HasShelfReduction => !string.IsNullOrEmpty(_shelfReductionText);
+
     public string DiscountText
     {
         get => _discountText;
@@ -758,6 +940,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>Only a person who may see the khata book may add a name to it.</summary>
     public bool CanAddCustomer => _services.Permissions.Can(_user, Modules.Customers);
 
+    /// <summary>Only the signed-in owner sees the explicit owner-khata action.</summary>
+    public bool IsOwner => _user.IsOwner;
+
     public string CustomerHint => SelectedCustomer is null || SelectedCustomer.Id == 0
         ? "Cash customer"
         : $"{SelectedCustomer.Category} · balance {Money.Format(SelectedCustomer.BalancePaisa)}";
@@ -823,6 +1008,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void LoadLookups()
     {
+        var previousOwner = SelectedCustomer is { IsOwner: true } selectedOwner ? selectedOwner : null;
+        var restoreOwnerId = previousOwner?.Id ?? (_restoreCustomerWasOwner ? _restoreCustomerId : 0);
         _lastLookupsSucceeded = false;
         var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Counter);
         _catalog.Clear();
@@ -835,7 +1022,18 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _catalog.AddRange(products.Value);
         }
 
+        RefreshUnitRules();
         LoadBarcodeMap();
+
+        // The wallets the shop has actually used, added to the three names the owner's examples
+        // use. A read-only hint list, so a new wallet appears on a till that was already open.
+        foreach (var tag in _services.Sales.KnownOnlineTags())
+        {
+            if (OnlineTags.All(name => !string.Equals(name, tag, StringComparison.OrdinalIgnoreCase)))
+            {
+                OnlineTags.Add(tag);
+            }
+        }
 
         var customers = _services.Partners.GetCustomers(actor: _user);
         Customers.Clear();
@@ -848,7 +1046,31 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             }
         }
 
-        SelectedCustomer = Customers[0];
+        var ownerLookupSucceeded = true;
+        Customer? ownerToRestore = null;
+        if (restoreOwnerId > 0)
+        {
+            var owner = _services.Partners.GetOwnerCustomer(_user);
+            if (owner.Ok && owner.Value is { } currentOwner && currentOwner.Id == restoreOwnerId)
+            {
+                ownerToRestore = currentOwner;
+            }
+            else if (previousOwner is not null && previousOwner.Id == restoreOwnerId)
+            {
+                // Keep the explicit target instead of silently switching to walk-in on a failed refresh.
+                ownerToRestore = previousOwner;
+                ownerLookupSucceeded = false;
+            }
+            else
+            {
+                ownerLookupSucceeded = false;
+            }
+
+            if (ownerToRestore is not null && Customers.All(row => row.Id != ownerToRestore.Id))
+                Customers.Add(ownerToRestore);
+        }
+
+        SelectedCustomer = ownerToRestore ?? Customers[0];
 
         // The doctors come from the same customer list - one phone book, one rate tier (Spec 17.1).
         Doctors.Clear();
@@ -869,6 +1091,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         Recalculate();
         _lastLookupsSucceeded = products.Ok && products.Value is not null
             && customers.Ok && customers.Value is not null && _lastBarcodeLoadSucceeded;
+        _lastLookupsSucceeded = _lastLookupsSucceeded && ownerLookupSucceeded;
     }
 
     /// <summary>
@@ -882,13 +1105,31 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         ShiftClosed = !state.Ok || !state.Value;
         _handoverNote = SessionHandover.Read(_services.Settings);
 
+        // Roman point 1, second half (answer 4A): a drawer somebody walked away from is not this
+        // person's drawer. The sentence names the door - the Shift (galla) page - so the counter is
+        // never a dead end while the owner's rule keeps the shop honest.
+        var leftOpen = _services.Shifts.OpenDrawerForAnyone();
+
         BlockedText = !state.Ok ? (state.Error ?? "Drawer state is unknown. Refresh before making a bill.")
+            : leftOpen is not null && leftOpen.Open is { } drawer && drawer.UserId != _user.Id
+            ? "The drawer was left open by " + leftOpen.OwnerName + " (" + leftOpen.ExpectedLabel +
+              " expected). Count it and take it over on the Shift (galla) page - then the bill can be made."
             : _handoverNote.Length > 0
             ? _handoverNote
             : "The drawer (galla) is closed, so no bill can be made. Count the opening cash on the Shift " +
               "(galla) page and open the drawer - the counter works again the moment it is open.";
 
         OnPropertyChanged(nameof(IsBlocked));
+    }
+
+    private void ClearSearch()
+    {
+        // Empty text already clears the panel through FilterProducts; the guard only avoids a
+        // redundant pass when the box is already empty.
+        if (SearchText.Length > 0)
+        {
+            SearchText = string.Empty;
+        }
     }
 
     private void FilterProducts()
@@ -947,6 +1188,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Products.Add(product);
         }
 
+        RefreshGridMargins();
         if (SelectedProduct is null || !Products.Contains(SelectedProduct))
         {
             SelectedProduct = Products.FirstOrDefault();
@@ -1060,9 +1302,17 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Unit = unit,
             Quantity = quantity,
             GuideRatePaisa = guideRate,
+            // The shelf price at the moment of the add: the line's "original" for ever after.
+            // A restored parked line whose product has since left the catalogue keeps the rate the
+            // parking itself stored, so Original is never a misleading zero.
+            SavedRatePaisa = guideRate > 0 ? guideRate : savedRate,
+            // The medicine's own stored retail rate, unit multipliers excluded: the number the
+            // Products page would show, and the only one a permanent save may write.
+            MasterRetailPaisa = product?.RetailPaisa ?? 0,
             PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
             LineDiscountBasis = basis,
             LineDiscountPercent = percent,
+            QuantityEditor = Qty.Edit(quantity),
             RateText = Money.Edit(rate),
             RateChanged = Recalculate
         };
@@ -1118,6 +1368,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (existing is not null)
         {
             existing.Quantity += quantity;
+            existing.QuantityEditor = Qty.Edit(existing.Quantity);
             Recalculate();
         }
         else
@@ -1309,6 +1560,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                        (sale.DuePaisa > 0 ? $" · due {Money.Format(sale.DuePaisa)}" : string.Empty);
             PrintLastCommand.RaiseCanExecuteChanged();
             DocEditor.LoadNew();
+            // A committed bill must never leave the same customer selected for the next queue entry.
+            SelectedCustomer = Customers.FirstOrDefault(row => row.Id == 0);
             LoadLookups();
             if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)
             {
@@ -1321,7 +1574,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 : printOk ? "Receipt sent to the printer."
                 : "Receipt could not be printed. The bill is saved; use Print last bill again.";
             var warnings = sale.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", sale.Warnings) : string.Empty;
-            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk || sale.Warnings.Count > 0);
+
+            // Part 3: a warning is a WARNING, never a red "could not". The owner's words were "only a
+            // warning", and painting the saved bill as a failure teaches the cashier to ignore the
+            // red line - which is how a real fault gets missed. A failed print stays red because it
+            // really did fail.
+            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk);
             var showSuccess = _services.Settings.GetBool("sale.successPopup", true);
             if (showSuccess && !SaleSuccessDoor.Show(_services, sale, printStatus))
                 SetStatus("SAVED. Bill was stored, but the confirmation could not open. Do not bill or collect this sale again; check bill history. " + printStatus, true);
@@ -1436,10 +1694,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var payments = new List<SalePaymentInput>();
         if (IsSplit && Money.TryParse(SecondAmountText, out var secondRupees) && secondRupees > 0)
         {
+            var online = string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase);
+
             payments.Add(new SalePaymentInput
             {
                 Method = SecondMethod,
-                AmountPaisa = Money.ToPaisa(secondRupees)
+                AmountPaisa = Money.ToPaisa(secondRupees),
+                Tag = online ? OnlineTag : null,
+                // The reference belongs to the online part only; a cash half has no wallet id.
+                TransactionRef = online ? OnlineTxnRef : null
             });
         }
 
@@ -1486,7 +1749,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (Cart.Count == 0)
         {
             _availabilityWarningShown = false;
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "Rs 0";
+            ShelfReductionText = string.Empty;
             DiscountText = "Rs 0";
             PreExtraTotalText = "Rs 0";
             ExtraDiscountText = "Rs 0";
@@ -1513,7 +1778,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var quote = _services.Sales.Quote(input, _user);
         if (!quote.Ok || quote.Value is null)
         {
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "—";
+            ShelfReductionText = string.Empty;
             DiscountText = "—";
             PreExtraTotalText = "—";
             ExtraDiscountText = Money.Format(_appliedExtraDiscount);
@@ -1525,6 +1792,25 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             SetStatus(quote.Error ?? "The total could not be calculated.", true);
             return;
         }
+
+        var shelfReduction = 0L;
+        for (var i = 0; i < Cart.Count && i < quote.Value.Lines.Count; i++)
+        {
+            var priced = quote.Value.Lines[i];
+            var line = Cart[i];
+
+            // Original comes from the SHELF price the line was added at, never from the typed rate:
+            // Rs 300 saved, typed down to 250, must read Original 300 · Discount 50 · 16.7% · Final 250.
+            // Final is the quote's own line total, so a line that was split over two batches cannot
+            // make the four cells disagree with the bill.
+            var original = LineMoneyDisplay.OriginalPaisa(line.Quantity, line.SavedRatePaisa);
+            line.SetLineAmounts(original, priced.NetPaisa);
+
+            // The honest bridge between Original and Final, summed for the bill below.
+            shelfReduction += line.FinalPaisa < original ? original - line.FinalPaisa : 0;
+        }
+
+        ShelfReductionText = shelfReduction == 0 ? string.Empty : "−" + Money.Format(shelfReduction);
 
         SubtotalText = Money.Format(quote.Value.SubtotalPaisa);
         DiscountText = Money.Format(quote.Value.DiscountPaisa);
@@ -1654,15 +1940,22 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
 
         var input = opened.Value;
+        var draftCustomer = input.CustomerId is > 0
+            ? ResolveCounterCustomer(input.CustomerId.Value)
+            : null;
+        if (input.CustomerId is > 0 && draftCustomer is null)
+        {
+            SetStatus("The draft's customer is no longer available. Nothing was posted; refresh or review the saved draft before completing it.", true);
+            return;
+        }
+
         _openDraftId = draftId;
         _openDraftVersion = opened.EditVersion;
         _savedDraftNotes = input.Notes;
         _draftReconstructionFailed = true;
         try
         {
-            SelectedCustomer = input.CustomerId is > 0
-                ? Customers.FirstOrDefault(customer => customer.Id == input.CustomerId)
-                : null;
+            SelectedCustomer = draftCustomer;
             SelectedDoctor = input.DoctorId is > 0
                 ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
                 : null;
@@ -1790,6 +2083,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services.CheckInteractiveSession();
         if (!EnsureCounterAccess()) return;
+        RefreshGridMargins();
         OnPropertyChanged(nameof(CanEditRates));
         OnPropertyChanged(nameof(MaxDiscountPercent));
         OnPropertyChanged(nameof(CanAddCustomer));
@@ -1816,6 +2110,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 if (_counterAccessAllowed)
                 {
                     _restoreCustomerId = SelectedCustomer?.Id ?? 0;
+                    _restoreCustomerWasOwner = SelectedCustomer?.IsOwner == true;
                     _restoreDoctorId = SelectedDoctor?.Id ?? 0;
                 }
                 _counterAccessAllowed = false;
@@ -1842,6 +2137,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                     SetStatus("Counter access returned, but fresh data could not load. Outputs remain hidden; refresh and review before saving.", true);
                     return false;
                 }
+                _restoreCustomerId = 0;
+                _restoreCustomerWasOwner = false;
+                _restoreDoctorId = 0;
                 _counterNeedsRequote = true;
                 SetStatus("Counter access returned. Lists were read afresh;review retained lines,customer and extra answers before saving.", false);
             }
@@ -1876,6 +2174,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void MaskCounterTotals()
     {
+        foreach (var row in Cart) row.MaskLineAmounts();
         SubtotalText = DiscountText = TotalText = ChangeText = "—";
         PreExtraTotalText = ExtraDiscountText = CashPartText = CreditPartText = "—";
         PointsUsedText = string.Empty; HasPointsUsed = false;
@@ -1949,6 +2248,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (_openDraftId <= 0) throw new InvalidOperationException("Resumed cart has no recovery draft.");
             OnPropertyChanged(nameof(HasOpenDraft));
+            var parkedCustomer = cart.CustomerId is int customerId
+                ? ResolveCounterCustomer(customerId)
+                : null;
+            if (cart.CustomerId is > 0 && parkedCustomer is null)
+            {
+                LoadHeldCarts();
+                SetStatus("The parked customer's account could not be verified for this operator. Its recovery draft remains saved; nothing was posted. Clear only the counter, then reopen the draft with the authorized account.", true);
+                return;
+            }
             foreach (var line in cart.Lines)
             {
                 // The parked cart already stores integer-paisa custom rates; do not silently replace
@@ -1962,13 +2270,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             RestoreBillBasis(cart.DiscountBasis);
             DiscountPercent = cart.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
 
-            // A parked customer may have been switched off since. Fall back to the walk-in line rather
-            // than binding the bill to somebody the shop no longer serves.
             var walkIn = Customers.Count > 0 ? Customers[0] : null;
-            var parkedCustomer = cart.CustomerId is int customerId
-                ? Customers.FirstOrDefault(person => person.Id == customerId)
-                : null;
-
             SelectedCustomer = parkedCustomer ?? walkIn;
 
             Recalculate();
@@ -2001,6 +2303,47 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
         LoadHeldCarts();
         SetStatus($"{row.Code} thrown away - nothing was sold.", false);
+    }
+
+    private void UseOwnerKhata()
+    {
+        if (_isCompletingSale || !EnsureCounterAccess()) return;
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can select the owner's khata.", true);
+            return;
+        }
+        if (!_lastLookupsSucceeded)
+        {
+            SetStatus("The counter lists could not be verified. Refresh before selecting an account.", true);
+            return;
+        }
+
+        var result = _services.Partners.EnsureOwnerCustomer(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The owner's khata could not be selected. Verify before retrying.", true);
+            return;
+        }
+
+        var existing = Customers.FirstOrDefault(row => row.Id == result.Value.Id);
+        if (existing is not null) Customers.Remove(existing);
+        Customers.Add(result.Value);
+        SelectedCustomer = result.Value;
+        SetStatus("Owner's khata selected. This bill uses the normal customer ledger, not VIP pricing.", false);
+    }
+
+    /// <summary>Resolve an ordinary picker row, or explicitly load the hidden owner row for its owner.</summary>
+    private Customer? ResolveCounterCustomer(int customerId)
+    {
+        var customer = Customers.FirstOrDefault(row => row.Id == customerId);
+        if (customer is not null) return customer;
+        if (!_user.IsOwner) return null;
+
+        var owner = _services.Partners.GetOwnerCustomer(_user);
+        if (!owner.Ok || owner.Value is null || owner.Value.Id != customerId) return null;
+        Customers.Add(owner.Value);
+        return owner.Value;
     }
 
     private void BeginAddCustomer()
@@ -2091,13 +2434,254 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         StatusMessage = message;
         IsStatusError = isError;
     }
+
+    /// <summary>D-125: the managed unit row owns the counter step. Unknown/missing units keep the 0.25 default.</summary>
+    private readonly Dictionary<string, (bool WholeOnly, double Step)> _unitRules = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string NormalizeUnitKey(string? value) =>
+        string.Join(" ", (value ?? string.Empty).Trim()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .ToLowerInvariant();
+
+    private void RefreshUnitRules()
+    {
+        _unitRules.Clear();
+        // The counter reads its rules from the managed list; if the read fails, the counter keeps the
+        // documented defaults (0.25, fractions allowed) and every stock/sale guard still applies.
+        var result = _services.Products.GetUnits(activeOnly: false);
+        if (result.Ok && result.Value is not null)
+        {
+            foreach (var unit in result.Value)
+            {
+                _unitRules[NormalizeUnitKey(unit.Name)] = (unit.WholeOnly, unit.QtyStep);
+            }
+        }
+    }
+
+    private bool IsWholeBaseUnit(Product? product)
+        => product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule) && rule.WholeOnly;
+
+    private double StepFor(PosCartLine line, Product? product)
+    {
+        var selected = NormalizeUnitKey(line.Unit);
+        if (selected is "box" or "strip")
+        {
+            return 1d; // packs always move as whole packs
+        }
+
+        if (product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule))
+        {
+            return QuantityStep.Effective(rule.Step, rule.WholeOnly);
+        }
+
+        return QuantityStep.DefaultStep;
+    }
+
+    private double DemandBase(Product product, PosCartLine line, double quantity)
+        => quantity * product.QuantityPerSelectedUnit(line.Unit);
+
+    private double OthersDemandBase(Product product, PosCartLine line)
+        => Cart.Where(other => !ReferenceEquals(other, line) && other.ProductId == line.ProductId)
+            .Sum(other => DemandBase(product, other, other.Quantity));
+
+    private bool TryAcceptQuantity(PosCartLine line, Product product, double quantity, double othersBase, out string error)
+    {
+        error = string.Empty;
+        if (!double.IsFinite(quantity) || quantity <= 0d)
+        {
+            error = $"{product.Name}: the quantity must be a number above zero.";
+            return false;
+        }
+
+        if (quantity > QuantityStep.MaxQuantity)
+        {
+            error = $"{product.Name}: that quantity is far above any pharmacy stock.";
+            return false;
+        }
+
+        var demand = DemandBase(product, line, quantity);
+        if (IsWholeBaseUnit(product) && !QuantityStep.IsWholeNumber(demand))
+        {
+            error = $"{product.Name}: only whole {Packs.Display(product.BaseUnit)} quantities are allowed for this unit.";
+            return false;
+        }
+
+        if (!QuantityStep.WithinStock(othersBase + demand, product.StockBase))
+        {
+            var perUnit = product.QuantityPerSelectedUnit(line.Unit);
+            var room = Math.Max(0d, (product.StockBase - othersBase) / Math.Max(1d, perUnit));
+            error = $"{product.Name}: not enough stock. What is left for this line: {Qty.Edit(room)} {Packs.Display(line.Unit)}.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Commits the typed quantity (Enter / lost focus / before a step button). Never silently zeroes a line.</summary>
+    private bool CommitLineQuantity(PosCartLine line, bool interactive, out bool removedLine)
+    {
+        removedLine = false;
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        var evaluated = QuantityStep.Evaluate(line.QuantityEditor);
+        switch (evaluated.Status)
+        {
+            case QuantityEditStatus.Ok:
+                if (!TryAcceptQuantity(line, product, evaluated.Value, othersBase, out var error))
+                {
+                    SetStatus(error, true);
+                    if (!interactive)
+                    {
+                        line.QuantityEditor = Qty.Edit(line.Quantity);
+                    }
+
+                    return false;
+                }
+
+                line.Quantity = evaluated.Value;
+                line.QuantityEditor = Qty.Edit(evaluated.Value);
+                Recalculate();
+                return true;
+            case QuantityEditStatus.Zero:
+                if (!interactive)
+                {
+                    line.QuantityEditor = Qty.Edit(line.Quantity);
+                    SetStatus($"{line.Name}: a typed 0 never removes a row by itself — press Enter and confirm, or press − to step down.", true);
+                    return false;
+                }
+
+                if (MessageBox.Show($"This sets the quantity to zero. Remove {line.Name} from the cart?",
+                        "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                {
+                    RemoveSelected(line);
+                    removedLine = true;
+                    SetStatus($"{line.Name} removed from the cart.", false);
+                    return true;
+                }
+
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                return false;
+            case QuantityEditStatus.Empty:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: type a quantity first. An empty box never becomes zero.", true);
+                return false;
+            case QuantityEditStatus.TooLarge:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: that quantity is far above any pharmacy stock.", true);
+                return false;
+            default:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: enter a decimal like 0.75 or 2. A negative quantity is not allowed.", true);
+                return false;
+        }
+    }
+
+    /// <summary>One press of + or −: the line steps by the managed unit's step, never by an arbitrary amount.</summary>
+    private bool StepLine(PosCartLine? line, int direction)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked)
+        {
+            SetStatus("The counter is not ready right now.", true);
+            return false;
+        }
+
+        if (line is null || !Cart.Contains(line))
+        {
+            SetStatus("Select a cart row to change its quantity.", true);
+            return false;
+        }
+
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            return false;
+        }
+
+        // A dirty editor is committed (or refused) before the button moves anything.
+        var typed = (line.QuantityEditor ?? string.Empty).Trim();
+        if (!string.Equals(typed, Qty.Edit(line.Quantity), StringComparison.Ordinal))
+        {
+            if (!CommitLineQuantity(line, interactive: true, out _))
+            {
+                return false;
+            }
+
+            if (!Cart.Contains(line))
+            {
+                return true; // the typed zero was confirmed as a removal
+            }
+        }
+
+        var step = StepFor(line, product);
+        var next = QuantityStep.Advance(line.Quantity, step, direction);
+        if (next <= 0d)
+        {
+            if (MessageBox.Show($"This reaches zero. Remove {line.Name} from the cart?",
+                    "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            {
+                RemoveSelected(line);
+                SetStatus($"{line.Name} removed from the cart.", false);
+            }
+
+            return true;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        if (!TryAcceptQuantity(line, product, next, othersBase, out var error))
+        {
+            SetStatus(error, true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        line.Quantity = next;
+        line.QuantityEditor = Qty.Edit(next);
+        Recalculate();
+        return true;
+    }
+
+    /// <summary>Enter / lost focus: commit the typed quantity. An empty or invalid box never becomes a quantity.</summary>
+    public bool CommitLineQuantityFromEditor(PosCartLine? line, bool interactive)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked) return false;
+        if (line is null || !Cart.Contains(line)) return false;
+        return CommitLineQuantity(line, interactive, out _);
+    }
+
+    /// <summary>Escape: put the committed quantity back on screen.</summary>
+    public void RevertLineQuantityEditor(PosCartLine? line)
+    {
+        if (line is null) return;
+        line.QuantityEditor = Qty.Edit(line.Quantity);
+    }
+
+    /// <summary>+ press on a cart row.</summary>
+    public bool IncreaseLineQuantity(PosCartLine? line) => StepLine(line, +1);
+
+    /// <summary>− press on a cart row.</summary>
+    public bool DecreaseLineQuantity(PosCartLine? line) => StepLine(line, -1);
+
+
 }
 
 /// <summary>One cart line. Quantities are double because the schema stores REAL.</summary>
 public sealed class PosCartLine : ObservableObject
 {
     private double _quantity;
+    private string _quantityEditor = "1";
     private string _rateText = "0";
+    private string _grossText = "—";
+    private string _discountText = "—";
+    private string _discountPercentText = "—";
+    private string _netText = "—";
 
     public int ProductId { get; init; }
 
@@ -2107,6 +2691,24 @@ public sealed class PosCartLine : ObservableObject
 
     /// <summary>Ordinary retail in paisa, used only to distinguish untouched and custom rates.</summary>
     public long GuideRatePaisa { get; init; }
+
+    /// <summary>
+    /// The medicine's **own saved selling rate** for this line's unit at the moment the line was
+    /// added (before any counter edit). This is the reference the owner means by "original price":
+    /// a 5 g item saved at Rs 300 and typed down to Rs 250 must still show 300 as the original -
+    /// never 500, and never a number that moves with the edit. It is a copy, so changing the rate
+    /// later cannot rewrite it.
+    /// </summary>
+    public long SavedRatePaisa { get; init; }
+
+    /// <summary>
+    /// The product's own **master** retail rate in paisa, as stored on the products row (one base
+    /// unit). This is what "save this price permanently" would change, and what the counter reads
+    /// to warn when the item's saved rate is already lower than the typed one. Kept separately
+    /// from <see cref="SavedRatePaisa"/> because the guide rate is per the selected unit/loyalty
+    /// tier while the master price is one number per medicine.
+    /// </summary>
+    public long MasterRetailPaisa { get; set; }
 
     /// <summary>Editable rupees per selected unit; SaleService converts and verifies the final rate.</summary>
     public string RateText
@@ -2142,9 +2744,62 @@ public sealed class PosCartLine : ObservableObject
         }
     }
 
+    /// <summary>Inline editor text; committing is owned by the view-model, never by the binding.</summary>
+    public string QuantityEditor
+    {
+        get => _quantityEditor;
+        set => SetProperty(ref _quantityEditor, value);
+    }
+
     public string QuantityText => Qty.Format(Quantity);
 
+    /// <summary>
+    /// **Original Rs**: Qty × the medicine's saved rate - what the shelf price says the line is
+    /// worth before the counter touches anything. A typed-down rate lowers Final, never this.
+    /// </summary>
+    public string GrossText { get => _grossText; private set => SetProperty(ref _grossText, value); }
+
+    /// <summary>
+    /// **Discount Rs**: original − final. It therefore combines a typed-down rate and this line's
+    /// own discount, which is exactly the money taken off the shelf price on this line.
+    /// </summary>
+    public string DiscountText { get => _discountText; private set => SetProperty(ref _discountText, value); }
+
+    /// <summary>**Discount %**: that same amount as a percentage of Original Rs.</summary>
+    public string DiscountPercentText { get => _discountPercentText; private set => SetProperty(ref _discountPercentText, value); }
+
+    /// <summary>**Final Rs**: what this line actually costs the customer (after its own discount, before bill-level extras).</summary>
+    public string NetText { get => _netText; private set => SetProperty(ref _netText, value); }
+
+    /// <summary>The final amount of this line in paisa, exactly as the quote stated it.</summary>
+    public long FinalPaisa { get; private set; }
+
     public string UnitLabel => Packs.Display(Unit);
+
+    /// <summary>
+    /// Fills the four money cells from ONE pair of integers - the shelf value and the line's real
+    /// total - so the four numbers can never disagree with each other or with the subtotal.
+    /// </summary>
+    public void SetLineAmounts(long originalPaisa, long finalPaisa)
+    {
+        // All three derive from one pair of integers, in Core, where the tests can see them.
+        var (original, discount, percent) = LineMoneyDisplay.Texts(originalPaisa, finalPaisa);
+        GrossText = original;
+        DiscountText = discount;
+        DiscountPercentText = percent;
+        NetText = Money.Format(finalPaisa);
+        FinalPaisa = finalPaisa;
+    }
+
+    /// <summary>Access loss / quote failure: the money cells show dashes, never stale numbers.</summary>
+    public void MaskLineAmounts()
+    {
+        GrossText = "—";
+        DiscountText = "—";
+        DiscountPercentText = "—";
+        NetText = "—";
+        FinalPaisa = 0;
+    }
 }
 
 /// <summary>

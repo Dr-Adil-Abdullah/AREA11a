@@ -18,8 +18,20 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
-            <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
+            <!-- Point C (owner, 2026-12-03): ONE Add door, at the far end of the row, Refresh
+                 immediately on its left. Written last here because this horizontal row is laid out
+                 right-to-left, so the last child is the rightmost button. Still hidden (not
+                 disabled) for a cashier, because only the owner/manager may create one. -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Refresh" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                        Command="{Binding RefreshCommand}" />
+                <Button x:Name="AddSupplierButton" Content="+  Add supplier" FontSize="15" FontWeight="SemiBold"
+                        Padding="18,8" Margin="8,0,0,0"
+                        Style="{StaticResource PrimaryButton}"
+                        Command="{Binding BeginAddSupplierCommand}"
+                        Visibility="{Binding CanAddSupplier, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Create a new supplier - name, agency and phone. Nothing is owed until the first purchase." />
+            </StackPanel>
         </DockPanel>
 
         <Grid Grid.Row="1">
@@ -41,12 +53,20 @@
                     </Grid.RowDefinitions>
 
                     <TextBox Grid.Row="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="Name, agency or phone" />
+                             ToolTip="Name, agency, phone, address or city" />
 
-                    <DockPanel Grid.Row="1" Margin="0,8,0,8">
+                    <StackPanel Grid.Row="1" Margin="0,8,0,8">
+                        <!-- Point C: the second door is for an EMPTY list only, where a newcomer has
+                             nothing else to press; it goes away as soon as one row loads. -->
+                        <Button Content="+  Add supplier" FontSize="14" FontWeight="SemiBold" Padding="0,7"
+                                HorizontalContentAlignment="Center"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
+                                Command="{Binding BeginAddSupplierCommand}"
+                                Visibility="{Binding ShowEmptyListDoor, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Not in the list yet? Create the supplier here." />
                         <CheckBox Content="Only with money to pay" IsChecked="{Binding OnlyOwing, Mode=TwoWay}"
                                   VerticalAlignment="Center" />
-                    </DockPanel>
+                    </StackPanel>
 
                     <ListBox x:Name="SuppliersList" Grid.Row="2" ItemsSource="{Binding Suppliers}"
                              SelectedItem="{Binding Selected, Mode=TwoWay}" SelectionMode="Extended"
@@ -63,6 +83,11 @@
                                     <TextBlock Text="{Binding AgencyLabel}" FontSize="11"
                                                Foreground="{StaticResource MutedBrush}"
                                                TextTrimming="CharacterEllipsis" />
+                                    <!-- Point E: the city, or "Place not set" - never a blank line. -->
+                                    <TextBlock Text="{Binding PlaceText}" FontSize="10.5"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="The city this supplier delivers from, from the place list." />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -72,44 +97,253 @@
 
             <!-- ================================ one supplier ================================ -->
             <Grid Grid.Column="2">
-                <Grid Visibility="{Binding HasSupplier, Converter={StaticResource BoolToVis}}">
+                <!-- B1: the new-supplier card. Shown while the big button is open; the account panel
+                     below steps aside so the two forms can never be read as one. Every rule stays in
+                     PartnerService.CreateSupplier - this card only collects the three fields. -->
+                <!-- The owner, 2026-11-30: "supplier is not added" on a short window.
+                     The rule the gate already holds for the customer page applies here word for word:
+                     the arrangement is what matters, not a scrollbar. So the card is three rows -
+                     a title that never moves, the fields in a scrolling middle, and the Add supplier /
+                     Cancel row in a FIXED footer below the scroll. The buttons are on screen whatever
+                     height the window has (the owner: "the button must be there too"). -->
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        Visibility="{Binding IsAddingSupplier, Converter={StaticResource BoolToVis}}"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsAddingSupplier}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="New supplier" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Nothing is owed until the first purchase. The same form the Purchases page uses."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                                      Padding="0,0,2,0" Margin="0,4,0,0">
+                        <StackPanel>
+                        <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+                        <TextBox Text="{Binding NewSupplierName, UpdateSourceTrigger=PropertyChanged}" FontSize="14" />
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Phone" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding NewSupplierPhone, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Agency (optional)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding NewSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Point G: the address on the card that creates the supplier. -->
+                        <TextBlock Text="Address (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding NewSupplierAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Street address as the company gives it. Can be corrected later." />
+
+                        <!-- ===== owner's point E: the city, from the shared place list ===== -->
+                        <TextBlock Text="City (place)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox Width="200" ItemsSource="{Binding NewSupplierPlaces}"
+                                      SelectedItem="{Binding NewSupplierPlace, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      ToolTip="The city this supplier delivers from. Never a customer's area." />
+                            <TextBox Width="160" Margin="8,0,0,0"
+                                     Text="{Binding NewSupplierPlaceText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Not in the list? Type the name here and press Add." />
+                            <Button Content="Add" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                    Command="{Binding AddSupplierPlaceCommand}"
+                                    ToolTip="Add the typed name to the list and choose it." />
+                        </StackPanel>
+                        <TextBlock Text="Pick from the list, or type a new name and press Add. A name already in the list is reused, never doubled."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding NewSupplierPlaceStatus}" TextWrapping="Wrap" FontSize="11.5"
+                                   Foreground="{StaticResource BrandEmphasisBrush}" />
+
+                        <!-- ===== the limit the owner sets on this company's payable ===== -->
+                        <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Width="160" HorizontalAlignment="Left"
+                                 Text="{Binding NewSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="0 or empty = no limit. It warns at the purchase page; it never refuses a delivery." />
+                        <TextBlock Text="0 or empty = no limit. A limit below what is already owed is saved and warned about."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                        <!-- ===== the note, with «مزید» for the long part ===== -->
+                        <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding NewSupplierNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="A short line about this company." />
+                        <Button Content="{Binding NewSupplierNoteMoreLabel}" HorizontalAlignment="Left" Padding="10,3"
+                                Margin="0,4,0,0" Style="{StaticResource GhostButton}"
+                                Command="{Binding MoreSupplierNoteCommand}" ToolTip="مزید - a longer note, kept as the same note." />
+                        <TextBox Text="{Binding NewSupplierNoteMoreText, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                 Visibility="{Binding NewSupplierNoteExpanded, Converter={StaticResource BoolToVis}}"
+                                 ToolTip="The rest of the note." />
+
+                        <views:CustomFieldsEditorView DataContext="{Binding NewSupplierEditor}" />
+
+                        </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Content="Add supplier" FontSize="14" Padding="16,7"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding SaveNewSupplierCommand}"
+                                    ToolTip="Save this supplier - always on screen, whatever the window height." />
+                            <Button Content="Cancel" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Command="{Binding CancelAddSupplierCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ============ owner's point E: correcting an existing supplier ============ -->
+                <!-- The correction card gets the same three-row arrangement as the new one: title fixed,
+                     fields scrolling, Save/Cancel in a fixed footer, so the buttons are on screen on any
+                     window height. -->
+                <Border Style="{StaticResource Card}" Padding="18" VerticalAlignment="Top"
+                        Visibility="{Binding IsEditingSupplier, Converter={StaticResource BoolToVis}}"
+                        views:ArrowFieldNavigation.IsActive="{Binding IsEditingSupplier}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="Correct supplier" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Nothing owed moves: only the name, phone, agency, address, city, limit and note below are changed."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                                      Padding="0,0,2,0" Margin="0,4,0,0">
+                        <StackPanel>
+                        <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+                        <TextBox Text="{Binding EditSupplierName, UpdateSourceTrigger=PropertyChanged}" FontSize="14" />
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Phone" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding EditSupplierPhone, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Agency (optional)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding EditSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Point G: the street address, which only the CSV import could ever fill. -->
+                        <TextBlock Text="Address (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding EditSupplierAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Street address as the company gives it. Leave it empty to clear it." />
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="City (place)" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding EditSupplierPlaces}"
+                                          SelectedItem="{Binding EditSupplierPlace, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          ToolTip="Leave it empty for 'place not set'." />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding EditSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="0 = no limit. Below what is owed: saved and warned, never refused." />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <TextBox Text="{Binding EditSupplierNoteText, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button Content="{Binding EditSupplierNoteMoreLabel}" HorizontalAlignment="Left" Padding="10,3"
+                                Margin="0,4,0,0" Style="{StaticResource GhostButton}"
+                                Command="{Binding MoreSupplierEditNoteCommand}" ToolTip="مزید - a longer note, kept as the same note." />
+                        <TextBox Text="{Binding EditSupplierNoteMoreText, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                 Visibility="{Binding EditSupplierNoteExpanded, Converter={StaticResource BoolToVis}}" />
+
+                        <views:CustomFieldsEditorView DataContext="{Binding EditSupplierEditor}" />
+
+                        </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Content="Save" FontSize="14" Padding="16,7"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding SaveSupplierEditCommand}"
+                                    ToolTip="Save this correction - always on screen, whatever the window height." />
+                            <Button Content="Cancel" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Command="{Binding CancelSupplierEditCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- The account is shown only with a picked supplier AND no creation in progress:
+                     both panels share this cell, and a save form must never be painted under an
+                     account that still lists the previous supplier's money. -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasSupplier}" Value="True" />
+                                        <Condition Binding="{Binding IsAddingSupplier}" Value="False" />
+                                        <!-- Point E: the correction card is a save form too, so the
+                                             account of the previous supplier steps aside for it. -->
+                                        <Condition Binding="{Binding IsEditingSupplier}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
-                      <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{Binding NameText}" Style="{StaticResource SectionTitle}" FontSize="16" />
-                                <DockPanel Margin="0,2,0,0">
-                                    <TextBlock Text="{Binding AgencyText}" Style="{StaticResource FieldHint}"
-                                               Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding PhoneText}" Style="{StaticResource FieldHint}" />
-                                </DockPanel>
-                                <TextBlock Text="{Binding ActivityText}" Style="{StaticResource FieldHint}" />
-                                <TextBlock Text="{Binding LastPurchaseText}" Style="{StaticResource FieldHint}" />
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                <TextBlock Text="{Binding PayableText}" Style="{StaticResource MetricValue}"
-                                           HorizontalAlignment="Right" />
-                                <TextBlock Text="{Binding PayableLabel}" Style="{StaticResource MetricLabel}"
-                                           HorizontalAlignment="Right" />
-                            </StackPanel>
-                        </Grid>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <views:PersonCardView DisplayName="{Binding NameText}"
+                                              Metric="{Binding PayableText}" MetricLabel="{Binding PayableLabel}"
+                                              DetailLine="{Binding ActivityText}"
+                                              DetailLine2="{Binding LastPurchaseText}"
+                                              DetailLine3="{Binding AddressText}"
+                                              PhotoSource="{Binding HeaderPhoto}">
+                            <views:PersonCardView.Caption>
+                                <MultiBinding StringFormat="{}{0}    {1}    {2}">
+                                    <Binding Path="AgencyText" />
+                                    <Binding Path="PhoneText" />
+                                    <Binding Path="PlaceText" />
+                                </MultiBinding>
+                            </views:PersonCardView.Caption>
+                        </views:PersonCardView>
 
                         <!-- the owner's own questions (F-42): shown only when he has made any -->
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />
-                      </StackPanel>
-                    </Border>
+                    </StackPanel>
 
                     <Border Grid.Row="1" Style="{StaticResource Card}" Padding="14">
                         <Grid>
@@ -184,13 +418,10 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Money paid" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Rupees, for example 5000. More than the payable is refused." />
+                                             ToolTip="Rupees, for example 5000. An excess is kept as a supplier advance." />
                                 </StackPanel>
 
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="How" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding Method, Mode=TwoWay}" />
-                                </StackPanel>
+                                <views:AccountPaymentView Grid.Column="2" x:Name="LedgerChoice" DataContext="{Binding PaymentChoice}" />
 
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="Note (optional)" Style="{StaticResource FieldLabel}" />
@@ -202,6 +433,9 @@
                                             Command="{Binding PayCommand}" Margin="0,0,6,0" />
                                     <Button Content="Statement" Style="{StaticResource GhostButton}"
                                             Command="{Binding StatementCommand}" Margin="0,0,6,0" />
+                                    <Button Content="Edit" Style="{StaticResource GhostButton}"
+                                            Command="{Binding EditSupplierCommand}" Margin="0,0,6,0"
+                                            ToolTip="Correct the name, phone, agency, city, limit or note. Nothing owed moves." />
                                     <Button Content="Photos…" Style="{StaticResource GhostButton}"
                                             Command="{Binding PhotosCommand}"
                                             ToolTip="The supplier's papers - licence, visiting card. A copy is kept in the shop's folder." />
@@ -239,16 +473,36 @@
                                 <DataTrigger Binding="{Binding HasSupplier}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding IsAddingSupplier}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsEditingSupplier}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <TextBlock Text="Pick a supplier on the left to see the account."
-                               TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="Pick a supplier on the left to see the account." />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEditingSupplier}" Value="True">
+                                        <Setter Property="Text" Value="Correcting the supplier on the right? The account returns when the form closes." />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsAddingSupplier}" Value="True">
+                                        <Setter Property="Text" Value="Filling the new supplier on the left? The account appears once it is added." />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Border>
             </Grid>
 
             <!-- ============================== send goods back ============================== -->
-            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding CanWorkOnSupplier, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
                         <StackPanel>

@@ -15,6 +15,9 @@ public sealed class LedgerLine
 
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>True when this bill has an unresolved linked SaleDispute; the marker is read-only.</summary>
+    public bool IsDisputed { get; set; }
+
     /// <summary>Money added to the khata (a credit bill).</summary>
     public long DebitPaisa { get; set; }
 
@@ -40,7 +43,11 @@ public sealed class LedgerLine
         "opening" => "Opening balance",
         "collection" => "Money received",
         "return" => "Return (khata)",
+        "void_offset" => "Voided bill (khata cleared)",
+        "dispute_writeoff" => "Dispute write-off (non-cash)",
         "cash_bill" => "Bill (cash)",
+        "void_bill" => "Bill (voided)",
+        "reversed_bill" => "Bill (reversed)",
         _ => "Credit bill"
     };
 }
@@ -54,7 +61,15 @@ public sealed class CustomerSummary
 
     public string? Phone { get; set; }
 
+    public string? Phone2 { get; set; }
+
+    /// <summary>Separate multiline contact address; it is never derived from notes or PlaceText.</summary>
+    public string? Address { get; set; }
+
     public string? Category { get; set; }
+
+    /// <summary>True for the owner's customer account; the flag never means VIP pricing.</summary>
+    public bool IsOwner { get; set; }
 
     public long CreditLimitPaisa { get; set; }
 
@@ -70,6 +85,22 @@ public sealed class CustomerSummary
     public int LoyaltyPoints { get; set; }
 
     public int Stars { get; set; } = 1;
+
+    /// <summary>
+    /// The customer's area, already turned into words (owner's point D, 2026-12-03): the name, or
+    /// the name plus "put away", or "Place not set" for every record saved before the list existed.
+    /// It is a string here on purpose - the page must not run a query per row.
+    /// </summary>
+    public string? PlaceText { get; set; }
+
+    /// <summary>The place id, so the editor opens on the right line. 0 when nothing is set.</summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>Raw name from the join - turned into <see cref="PlaceText"/> before the page sees it.</summary>
+    public string? PlaceName { get; set; }
+
+    /// <summary>1 when the joined place is still offered in the dropdown.</summary>
+    public int PlaceActive { get; set; } = 1;
 
     public int BillsCount { get; set; }
 
@@ -134,6 +165,21 @@ public sealed class CustomerSummary
 
     public string PhoneLabel => string.IsNullOrWhiteSpace(Phone) ? "-" : Phone!;
 
+    /// <summary>Both optional contact numbers, shown on separate lines without changing the primary label.</summary>
+    public string ContactLabel
+    {
+        get
+        {
+            var phones = new[] { Phone, Phone2 }
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value!.Trim())
+                .ToList();
+            return phones.Count == 0 ? "-" : string.Join(Environment.NewLine, phones);
+        }
+    }
+
+    public string AddressLabel => string.IsNullOrWhiteSpace(Address) ? string.Empty : Address!.Trim();
+
     public string LastBillLabel => string.IsNullOrWhiteSpace(LastBillDate)
         ? "never bought"
         : LastBillDate!.Length >= 10 ? LastBillDate![..10] : LastBillDate!;
@@ -171,4 +217,10 @@ public sealed class CollectionResult
     public long NewBalancePaisa { get; set; }
 
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Set only when the customer handed over MORE than he owed (Part 5): the extra is his advance,
+    /// and the receipt says so in words rather than leaving him to work out a negative balance.
+    /// </summary>
+    public string? AdvanceNote { get; set; }
 }

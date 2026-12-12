@@ -1,0 +1,294 @@
+<UserControl x:Class="Area11.Desktop.Views.SafeCashView"
+             xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="money.shift"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="{DynamicResource AppLabel.safeCash}" Style="{StaticResource PageTitle}" />
+                <TextBlock Text="A locked verified opening · shift-linked drawer movements · count differences never rewrite the Safe"
+                           Style="{StaticResource PageSubtitle}" />
+            </StackPanel>
+            <Button DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource GhostButton}"
+                    Command="{Binding RefreshCommand}" />
+        </DockPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Left">
+                            <TextBlock Text="CURRENT SAFE BALANCE" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding SafeBalanceText}" FontSize="27" FontWeight="Bold"
+                                       Foreground="{StaticResource BrandBrush}" />
+                            <TextBlock Text="{Binding OpeningStateText}" Style="{StaticResource FieldHint}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="Safe ledger entries are append-only. Counts and open variances do not change this balance."
+                                   MaxWidth="360" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{StaticResource MutedBrush}" />
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12"
+                        Visibility="{Binding IsInitialized, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Locked opening record" Style="{StaticResource SectionTitle}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Recorded: " Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="{Binding Opening.CreatedAt}" Style="{StaticResource FieldHint}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Opening.VerifierSummary}" Style="{StaticResource FieldHint}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Reason: " Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="{Binding Opening.Reason}" Style="{StaticResource FieldHint}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Denominations: " Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="{Binding Opening.DenominationsLabel}" Style="{StaticResource FieldHint}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Count note: " Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="{Binding Opening.Note}" Style="{StaticResource FieldHint}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Opening.PhotoLabel}" Style="{StaticResource FieldHint}" />
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- One-time verified initialization -->
+                    <Border Grid.Column="0" Style="{StaticResource Card}" Padding="14"
+                            Visibility="{Binding CanInitialize, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Verified opening — Owner counts, second person verifies" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="This is a one-time lock. Count the physical notes; the app totals denominations. Manager/Supervisor or an Owner-nominated active person must be a different account."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                            <TextBlock Text="Denomination:note-count (comma-separated)" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding DenominationsText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Example: 500:4, 100:2, 50:1" />
+
+                            <TextBlock Text="Reason" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding OpeningReason, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Opening note (required)" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding OpeningNote, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <DockPanel Margin="0,8,0,0">
+                                <Button DockPanel.Dock="Right" Content="Choose optional photo…" Style="{StaticResource GhostButton}"
+                                        Command="{Binding BrowsePhotoCommand}" />
+                                <TextBlock Text="{Binding PhotoName}" Style="{StaticResource FieldHint}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+
+                            <TextBlock Text="Second verifier" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding Verifiers}" SelectedItem="{Binding SelectedVerifier, Mode=TwoWay}"
+                                      DisplayMemberPath="DisplayName" />
+                            <DockPanel Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="{Binding VerifierButtonText}"
+                                        Style="{StaticResource GhostButton}" Command="{Binding DesignateVerifierCommand}"
+                                        IsEnabled="{Binding CanDesignateSelectedVerifier}" />
+                                <TextBlock Text="Only the Owner may nominate non-supervisor staff. Nomination changes are audited."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <Button Content="Verify and lock Safe opening" Style="{StaticResource PrimaryButton}"
+                                    Margin="0,10,0,0" Command="{Binding InitializeCommand}"
+                                    IsEnabled="{Binding CanInitialize}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Cash movement and Safe count -->
+                    <StackPanel Grid.Column="2">
+                        <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12"
+                                Visibility="{Binding CanManageCash, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Record a cash movement" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Every drawer movement requires an open shift. Cash Drop and Safe withdrawals stay disabled until the opening above is verified."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <DockPanel Margin="0,6,0,4">
+                                    <Button DockPanel.Dock="Right" Content="Open / check shift" Style="{StaticResource GhostButton}"
+                                            Command="{Binding OpenShiftCommand}" IsEnabled="{Binding CanOpenShiftPage}" />
+                                    <TextBlock Text="{Binding ShiftStatus}" Style="{StaticResource FieldHint}"
+                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="Movement type" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding MovementKinds}" SelectedItem="{Binding SelectedMovement, Mode=TwoWay}"
+                                          DisplayMemberPath="Label" />
+                                <TextBlock Text="Amount (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding MovementAmountText, UpdateSourceTrigger=PropertyChanged}" />
+
+                                <StackPanel Visibility="{Binding MovementNeedsDrawing, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Original cash drawing to reverse" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox ItemsSource="{Binding CashDrawings}" SelectedItem="{Binding SelectedDrawing, Mode=TwoWay}"
+                                              DisplayMemberPath="DisplayLabel" />
+                                </StackPanel>
+                                <TextBlock Text="Reason (required)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding MovementReason, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Movement note (required)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding MovementNote, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Content="{Binding MovementButtonText}" Style="{StaticResource PrimaryButton}"
+                                        Margin="0,8,0,0" Command="{Binding MovementCommand}"
+                                        IsEnabled="{Binding CanRecordMovement}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,12"
+                                Visibility="{Binding CanManageCash, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Shift-linked cash movement history" Style="{StaticResource SectionTitle}" />
+                                <DataGrid ItemsSource="{Binding Movements}" IsReadOnly="True" CanUserAddRows="False"
+                                          AutoGenerateColumns="False" Height="210" Margin="0,6,0,0">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="When" Binding="{Binding Date}" Width="135" />
+                                        <DataGridTextColumn Header="Shift" Binding="{Binding ShiftId}" Width="55" />
+                                        <DataGridTextColumn Header="Movement" Binding="{Binding KindLabel, Mode=OneWay}" Width="140" />
+                                        <DataGridTextColumn Header="Amount" Binding="{Binding AmountLabel, Mode=OneWay}" Width="85" />
+                                        <DataGridTextColumn Header="Drawer effect" Binding="{Binding DrawerEffectText, Mode=OneWay}" Width="105" />
+                                        <DataGridTextColumn Header="By" Binding="{Binding UserName}" Width="95" />
+                                        <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="120" />
+                                        <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="The ledger row records the full note; select a movement row to read its shift and amount."
+                                           Style="{StaticResource FieldHint}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="14"
+                                Visibility="{Binding IsInitialized, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Count Safe — variance stays open" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Cashiers and Supervisors may enter a count. This records the expected balance, counted balance and difference; only the Owner can resolve it."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="Counted Safe amount (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding CountAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Reason" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding VarianceReasons}" SelectedItem="{Binding SelectedCountReason, Mode=TwoWay}"
+                                          DisplayMemberPath="Label" />
+                                <TextBlock Text="Count note (optional)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding CountNote, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Content="Record Safe count" Style="{StaticResource PrimaryButton}"
+                                        Margin="0,8,0,0" Command="{Binding CountCommand}"
+                                        IsEnabled="{Binding CanWork}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.2*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource Card}" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="Safe variance history" Style="{StaticResource SectionTitle}" />
+                            <DataGrid ItemsSource="{Binding Variances}" SelectedItem="{Binding SelectedVariance, Mode=TwoWay}"
+                                      IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" Height="220" Margin="0,6,0,0">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="#" Binding="{Binding Id}" Width="45" />
+                                    <DataGridTextColumn Header="When" Binding="{Binding CreatedAt}" Width="130" />
+                                    <DataGridTextColumn Header="Counted by" Binding="{Binding CountedByName}" Width="100" />
+                                    <DataGridTextColumn Header="Expected" Binding="{Binding ExpectedLabel, Mode=OneWay}" Width="90" />
+                                    <DataGridTextColumn Header="Counted" Binding="{Binding CountedLabel, Mode=OneWay}" Width="90" />
+                                    <DataGridTextColumn Header="Difference" Binding="{Binding DifferenceLabel, Mode=OneWay}" Width="90" />
+                                    <DataGridTextColumn Header="Reason" Binding="{Binding ReasonLabel, Mode=OneWay}" Width="*" />
+                                    <DataGridTextColumn Header="Adj #" Binding="{Binding AdjustmentEntryId}" Width="60" />
+                                    <DataGridTextColumn Header="State" Binding="{Binding StatusLabel, Mode=OneWay}" Width="95" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{Binding SelectedVariance.ResolutionReason}" Style="{StaticResource FieldHint}"
+                                       TextWrapping="Wrap" Margin="0,5,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14"
+                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Owner-only variance decision" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Select an open variance. ‘Unknown’ may stay open or be recounted, but cannot be adjusted. Adjustments are new linked ledger entries; the count is never edited."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                            <TextBlock Text="Decision" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding ResolutionActions}" SelectedItem="{Binding SelectedResolution, Mode=TwoWay}"
+                                      DisplayMemberPath="Label" />
+                            <TextBlock Text="Owner's reason (required)" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding ResolutionReason, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Decision note (optional)" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding ResolutionNote, UpdateSourceTrigger=PropertyChanged}" />
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedResolution.Action}" Value="recount">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="Recounted amount (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding RecountAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Recount reason" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding VarianceReasons}" SelectedItem="{Binding SelectedRecountReason, Mode=TwoWay}"
+                                          DisplayMemberPath="Label" />
+                                <TextBlock Text="Recount note (optional)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding RecountNote, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <Button Content="Save Owner decision" Style="{StaticResource PrimaryButton}"
+                                    Margin="0,8,0,0" Command="{Binding ResolveCommand}"
+                                    IsEnabled="{Binding CanApplyResolution}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Border Style="{StaticResource Card}" Padding="12" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Immutable Safe ledger" Style="{StaticResource SectionTitle}" />
+                        <DataGrid ItemsSource="{Binding Ledger}" IsReadOnly="True" CanUserAddRows="False"
+                                  AutoGenerateColumns="False" Height="220" Margin="0,6,0,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="When" Binding="{Binding CreatedAt}" Width="145" />
+                                <DataGridTextColumn Header="Entry" Binding="{Binding KindLabel, Mode=OneWay}" Width="170" />
+                                <DataGridTextColumn Header="Amount" Binding="{Binding AmountLabel, Mode=OneWay}" Width="100" />
+                                <DataGridTextColumn Header="Balance after" Binding="{Binding BalanceLabel, Mode=OneWay}" Width="115" />
+                                <DataGridTextColumn Header="Recorded by" Binding="{Binding UserName}" Width="110" />
+                                <DataGridTextColumn Header="Linked row" Binding="{Binding RelatedId}" Width="80" />
+                                <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,10,0,0">
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Border>
+    </Grid>
+</UserControl>

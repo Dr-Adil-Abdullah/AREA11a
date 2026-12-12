@@ -27,11 +27,15 @@
         </Border>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button Content="Print" Style="{StaticResource PrimaryButton}" Width="140"
+            <Button Content="Print" Style="{StaticResource PrimaryButton}" Width="115"
                     Command="{Binding PrintCommand}" />
-            <Button Content="Windows / A4…" Width="150" Margin="8,0,0,0"
+            <Button Content="Windows / A4…" Width="125" Margin="6,0,0,0" FontSize="12"
                     Style="{StaticResource GhostButton}" Command="{Binding PrintWindowsCommand}" />
-            <Button Content="Close" Style="{StaticResource GhostButton}" Width="120" Margin="8,0,0,0"
+            <Button Content="Pages / صفحہ وار" Width="130" Margin="6,0,0,0" FontSize="12"
+                    Style="{StaticResource GhostButton}" Command="{Binding PagesCommand}"
+                    AutomationProperties.Name="صفحہ وار پیش نظارہ"
+                    ToolTip="وہی FlowDocument جو پرنٹر کو جاتا ہے، A4 صفحات جیسا دکھتا ہے" />
+            <Button Content="Close" Style="{StaticResource GhostButton}" Width="95" Margin="6,0,0,0"
                     Click="CloseButton_Click" />
         </StackPanel>
 

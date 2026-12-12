@@ -64,7 +64,7 @@ public sealed class InstallTests
         var facts = ReadyPc();
         var plan = InstallService.Plan(facts);
 
-        // Two shortcuts are both called "Area11" - the one on the public desktop and the one in the
+        // Two shortcuts are both called "Jasmine POS" - the one on the public desktop and the one in the
         // Start menu - so the folder is what tells them apart. (v0.22.1: this test asked for Single on
         // the name alone and failed the moment the Start menu shortcut joined it in v0.19.0.)
         var desktop = plan.Shortcuts.Single(shortcut =>
@@ -75,7 +75,7 @@ public sealed class InstallTests
 
         Assert.Equal(@"C:\Users\Public\Desktop", desktop.Folder);
         Assert.Equal(plan.ExePath, desktop.Target);
-        Assert.EndsWith("Area11.lnk", desktop.ShortcutPath);
+        Assert.EndsWith("Jasmine POS.lnk", desktop.ShortcutPath);
         Assert.StartsWith(facts.DesktopFolder, desktop.ShortcutPath);
 
         Assert.Equal(@"C:\ProgramData\Microsoft\Windows\Start Menu\Programs", start.Folder);
@@ -93,7 +93,7 @@ public sealed class InstallTests
         Assert.Equal(BuildInfo.Version, plan.DisplayVersion);
         Assert.Contains("Uninstall", plan.UninstallKey);
         Assert.EndsWith("Area11", plan.UninstallKey);
-        Assert.Equal("Area11 - pharmacy POS", plan.DisplayName);
+        Assert.Equal("Jasmine POS - pharmacy POS", plan.DisplayName);
     }
 
     // ============================== what can stop it ==============================
