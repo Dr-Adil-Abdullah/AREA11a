@@ -513,6 +513,52 @@ ORDER BY l.id DESC LIMIT 1;");
         public long ExpectedPaisa { get; set; }
     }
 
+    /// <summary>
+    /// The refusal sentence when the open drawer carries a live leave record (answer 4A), or null when
+    /// it does not. This is the ONLY place the counter asks that question; both the preflight read and
+    /// the in-transaction read call it, so a rule change cannot land on one door and miss the other.
+    ///
+    /// A read failure answers null on purpose: <see cref="HasOpenDrawer"/> has already refused the
+    /// bill when the drawer cannot be read, and a second failure mode here would only hide the first
+    /// sentence behind a worse one.
+    /// </summary>
+    private string? LeftOpenDrawerWords()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            return LeftOpenDrawerWords(connection);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The leave record on the open drawer could not be read.", exception);
+            return null;
+        }
+    }
+
+    private string? LeftOpenDrawerWords(SqliteConnection connection)
+    {
+        var left = _db.QuerySingle<LeftOpenRow>(connection, @"
+SELECT l.user_name AS userName, l.expected_paisa AS expectedPaisa
+FROM shift_leave_records l
+JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
+WHERE l.taken_over_at IS NULL
+ORDER BY l.id DESC LIMIT 1;");
+
+        return left is null
+            ? null
+            : "This drawer was left open by " + left.UserName.Trim() + " (" +
+              Money.Format(left.ExpectedPaisa) + " expected). Count it and take it over on the Shift " +
+              "(galla) page first - then the bill can be made.";
+    }
+
+    private sealed class LeftOpenRow
+    {
+        public string UserName { get; set; } = string.Empty;
+
+        public long ExpectedPaisa { get; set; }
+    }
+
     private ServiceResult<SaleResult> Save(SqliteConnection connection, SaleInput input, User user)
     {
         var computed = Compute(connection, input, user);

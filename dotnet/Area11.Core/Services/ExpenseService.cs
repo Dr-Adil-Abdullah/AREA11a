@@ -206,6 +206,13 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                         System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
                 }
 
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+
                 return saved;
             }, outcome);
 
@@ -378,6 +385,13 @@ VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                     AmountKnown = true,
                     AmountPaisa = input.AmountPaisa
                 };
+                if (useIdentity)
+                {
+                    // Atomic with the business write: the stored result is exactly what the caller saw.
+                    _identity!.Complete(connection, operationId!,
+                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
+                }
+
                 if (useIdentity)
                 {
                     // Atomic with the business write: the stored result is exactly what the caller saw.
