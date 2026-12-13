@@ -276,6 +276,7 @@ public sealed class OperationIdentityCashRoutesTests
         var (test, owner, identity) = Setup();
         using (test)
         {
+            TestData.EnsureDrawerOpen(test);
             var supplierId = TestData.AddSupplier(test, openingPaisa: 123000);
 
             var ledger = SupplierLedger(test, identity);
@@ -302,6 +303,7 @@ public sealed class OperationIdentityCashRoutesTests
         var (test, owner, identity) = Setup();
         using (test)
         {
+            TestData.EnsureDrawerOpen(test);
             var supplierId = TestData.AddSupplier(test, openingPaisa: 50000);
 
             var ledger = SupplierLedger(test, identity);
