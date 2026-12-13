@@ -8,12 +8,17 @@ namespace Area11.Tests;
 
 public sealed class PurchaseAndCountIdentityTests
 {
-    private static PurchaseInput Delivery(TestDatabase t) => new()
+    private static PurchaseInput Delivery(TestDatabase t)
     {
-        SupplierId = TestData.AddSupplier(t), PaidPaisa = 250,
-        Lines = new() { new() { ProductId = TestData.AddProduct(t, batchQty: 0), Unit = "unit",
-            Quantity = 4, CostPaisa = 100, RetailPaisa = 200, BatchNo = "Delivery-A", Expiry = "2099-12" } }
-    };
+        TestData.EnsureDrawerOpen(t);
+        return new PurchaseInput
+        {
+            SupplierId = TestData.AddSupplier(t), PaidPaisa = 250,
+            Lines = new() { new() { ProductId = TestData.AddProduct(t, batchQty: 0), Unit = "unit",
+                Quantity = 4, CostPaisa = 100, RetailPaisa = 200, BatchNo = "Delivery-A", Expiry = "2099-12" } }
+        };
+    }
+
     private static PurchaseService Reopen(TestDatabase t)
     {
         var db = new Database(t.Database.FilePath, pooling: false);
