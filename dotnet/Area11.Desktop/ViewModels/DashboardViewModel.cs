@@ -10,6 +10,7 @@ public enum DashboardLink
     Audit,
     Counter,
     Bills,
+    OpenDisputes,
     Sales,
     Profit,
     Credit,

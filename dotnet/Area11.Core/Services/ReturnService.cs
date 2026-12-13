@@ -344,7 +344,10 @@ LIMIT 100;",
             lines,
             reason = (input.Reason ?? string.Empty).Trim().ToLowerInvariant(),
             restock = input.Restock,
-            note = (input.Note ?? string.Empty).Trim()
+            note = (input.Note ?? string.Empty).Trim(),
+            refundMethod = NormaliseRefundMethod(input.RefundMethod),
+            refundTag = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
+            confirmCustomerKhataOffset = input.ConfirmCustomerKhataOffset
         };
         return System.Text.Json.JsonSerializer.Serialize(payload, Json.WriterOptions);
     }
@@ -764,6 +767,7 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
         //     = original paid + recoveries allocated to this bill - earlier cash refunds.
         //
         // A later collection therefore moves value from khata to cash; it never increases the total.
+        long creditAvailable;
         long creditCap;
         long cashCap;
 
@@ -773,13 +777,18 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             var bill = settlement.Bill(sale.Id) ?? throw new ValidationException(
                 "This bill's khata history could not be found, so the refund was not calculated.");
 
-            creditCap = Math.Min(remainingValue, Math.Max(0, bill.CreditRemainingPaisa));
-            cashCap = remainingValue - creditCap;
+            creditAvailable = Math.Min(remainingValue, Math.Max(0, bill.CreditRemainingPaisa));
+            // The customer ledger is not changed by a return unless the operator checks the explicit
+            // confirmation on the return screen. The unconfirmed credit remains owed and is never
+            // silently converted into cash or a wallet payout.
+            creditCap = input.ConfirmCustomerKhataOffset ? creditAvailable : 0;
+            cashCap = remainingValue - creditAvailable;
         }
         else
         {
             // A walk-in has no khata to reduce. Any uncollected part of such a historical bill is
             // not cash and can never be handed back.
+            creditAvailable = 0;
             creditCap = 0;
             cashCap = Math.Min(remainingValue, Math.Max(0, sale.PaidPaisa - sale.CashRefundedPaisa));
         }
@@ -796,8 +805,9 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
         //   online  - the money leaves a wallet. It is written by WriteOnlineRefund after the refund
         //             row exists, because the wallet line has to point at something.
         //
-        // The khata reduction above is never a "method": an unpaid bill is reduced before money is
-        // handed back, and the owner kept that rule exactly as it was.
+        // Customer Khata is a separate, explicit confirmation - never inferred from the payout
+        // method. Without it, the unpaid amount remains owed and only previously collected value can
+        // be refunded as cash or from a wallet.
         var method = NormaliseRefundMethod(input.RefundMethod);
 
         if (method == "product")
@@ -808,12 +818,20 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
         var cash = method == "cash" ? moneyBack : 0;
         var online = method == "online" ? moneyBack : 0;
 
-        if (cash > cashCap)
+        if (method != "product" && moneyBack > cashCap)
         {
+            if (!input.ConfirmCustomerKhataOffset && creditAvailable > 0)
+            {
+                var neededOffset = Math.Min(creditAvailable, moneyBack - cashCap);
+                throw new ValidationException(
+                    $"This return would reduce the customer's outstanding Khata by {Money.Format(neededOffset)}. "
+                    + "Check the Khata confirmation box to authorize that offset, or reduce the returned quantity "
+                    + "to the value already collected on this bill.");
+            }
+
             throw new ValidationException(
-                $"Only {Money.Format(cashCap)} of this bill was collected in cash and not yet refunded, "
-                + $"so {Money.Format(refundTotal)} cannot be paid back. Choose online or product if the "
-                + $"money is going back another way.");
+                $"Only {Money.Format(cashCap)} of this bill was collected and not yet refunded, "
+                + $"so {Money.Format(moneyBack)} cannot be paid back. Choose product exchange if no money is moving.");
         }
 
         if (online > 0 && string.IsNullOrWhiteSpace(input.RefundTag))

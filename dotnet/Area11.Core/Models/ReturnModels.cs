@@ -41,6 +41,9 @@ public sealed class ReturnInput
     /// <summary>The wallet used when <see cref="RefundMethod"/> is online, and the wallet's id for it.</summary>
     public string? RefundTag { get; set; }
 
+    /// <summary>Customer Khata is reduced only when the operator explicitly confirms this return's offset.</summary>
+    public bool ConfirmCustomerKhataOffset { get; set; }
+
     public string? RefundTransactionRef { get; set; }
 }
 

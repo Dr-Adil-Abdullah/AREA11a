@@ -706,7 +706,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private void LoadRefundWalletChoices()
     {
         var selected = _selectedRefundWallet;
-        var shopTags = _cashAccess ? _services.Sales.KnownOnlineTags() : Array.Empty<string>();
+        IEnumerable<string> shopTags = _cashAccess
+            ? _services.Sales.KnownOnlineTags()
+            : Array.Empty<string>();
         var tags = new[] { OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank }
             .Concat(shopTags).Where(tag => !string.IsNullOrWhiteSpace(tag))
             .Select(tag => tag.Trim().ToLowerInvariant()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

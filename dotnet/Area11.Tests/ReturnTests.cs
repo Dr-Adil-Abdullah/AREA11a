@@ -115,7 +115,9 @@ public sealed class ReturnTests
         Assert.True(sale.Ok, sale.Error);
         Assert.Equal(60000L, sale.Value!.DuePaisa);
 
-        var result = returns.Create(TestData.Return(sale.Value, 2), TestData.Owner);
+        var input = TestData.Return(sale.Value, 2);
+        input.ConfirmCustomerKhataOffset = true;
+        var result = returns.Create(input, TestData.Owner);
 
         Assert.True(result.Ok, result.Error);
         Assert.Equal(0L, result.Value!.CashPaisa);            // nothing leaves the drawer
@@ -304,6 +306,11 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, customer, 50000, "cash", null).Ok);
 
         var input = TestData.Return(sale.Value!, 2);
+        var unconfirmed = returns.Quote(input, TestData.Owner);
+        Assert.False(unconfirmed.Ok);
+        Assert.Contains("Khata", unconfirmed.Error, StringComparison.OrdinalIgnoreCase);
+
+        input.ConfirmCustomerKhataOffset = true;
         var quote = returns.Quote(input, TestData.Owner);
         Assert.True(quote.Ok, quote.Error);
         Assert.Equal(60000L, quote.Value!.RefundPaisa);
@@ -333,7 +340,9 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
             TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
 
-        var first = returns.Create(TestData.Return(sale.Value!, 1), TestData.Owner);
+        var firstInput = TestData.Return(sale.Value!, 1);
+        firstInput.ConfirmCustomerKhataOffset = true;
+        var first = returns.Create(firstInput, TestData.Owner);
         Assert.True(first.Ok, first.Error);
         Assert.Equal(30000L, first.Value!.CreditReducedPaisa);
         Assert.Equal(0L, first.Value.CashPaisa);
@@ -371,7 +380,9 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.Equal(30000L, oldReturn.Value!.CashPaisa);
         Assert.Equal(0L, oldReturn.Value.CreditReducedPaisa);
 
-        var newReturn = returns.Create(TestData.Return(newer.Value!, 1), TestData.Owner);
+        var newReturnInput = TestData.Return(newer.Value!, 1);
+        newReturnInput.ConfirmCustomerKhataOffset = true;
+        var newReturn = returns.Create(newReturnInput, TestData.Owner);
         Assert.True(newReturn.Ok, newReturn.Error);
         Assert.Equal(0L, newReturn.Value!.CashPaisa);
         Assert.Equal(30000L, newReturn.Value.CreditReducedPaisa);
