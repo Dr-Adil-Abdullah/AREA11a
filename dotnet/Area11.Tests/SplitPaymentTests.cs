@@ -91,25 +91,37 @@ public sealed class SplitPaymentTests
     }
 
     [Fact]
-    public void PartsThatAddUpToLess_AreFoldedIntoCash()
+    public void OnlyAnExplicitSplitMayFoldTheRemainderIntoCash()
     {
-        using var test = new TestDatabase();
-        var product = TestData.AddProduct(test);
-        var sales = TestData.Sales(test);
+        using (var test = new TestDatabase())
+        {
+            var product = TestData.AddProduct(test);
+            var sales = TestData.Sales(test);
 
-        // The cashier typed only the online part; the rest is collected in cash (Spec 13.3.2).
-        var result = sales.Create(Split(product, ("online", 10000)), TestData.Owner);
+            // The cashier selected split and typed only the online part; its remainder is cash (Spec 13.3.2).
+            var result = sales.Create(Split(product, ("online", 10000)), TestData.Owner);
 
-        Assert.True(result.Ok, result.Error);
-        Assert.Equal(30000L, result.Value!.PaidPaisa);
+            Assert.True(result.Ok, result.Error);
+            Assert.Equal(30000L, result.Value!.PaidPaisa);
 
-        using var connection = test.Database.Open();
-        var rows = test.Database.Query<TestData.PaymentDbRow>(connection,
-            "SELECT method, amount_paisa AS amountPaisa FROM payments WHERE sale_id = @id ORDER BY id;",
-            new { id = result.Value.SaleId });
+            using var connection = test.Database.Open();
+            var rows = test.Database.Query<TestData.PaymentDbRow>(connection,
+                "SELECT method, amount_paisa AS amountPaisa FROM payments WHERE sale_id = @id ORDER BY id;",
+                new { id = result.Value.SaleId });
 
-        Assert.Equal(2, rows.Count);
-        Assert.Equal(20000L, rows.Single(row => row.Method == "cash").AmountPaisa);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(20000L, rows.Single(row => row.Method == "cash").AmountPaisa);
+        }
+
+        using var strict = new TestDatabase();
+        var strictProduct = TestData.AddProduct(strict);
+        var incomplete = Split(strictProduct, ("card", 10000));
+        incomplete.PaymentMethod = "card";
+        var refused = TestData.Sales(strict).Create(incomplete, TestData.Owner);
+        Assert.False(refused.Ok);
+        Assert.Contains("no cash was assumed", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        using var strictConnection = strict.Database.Open();
+        Assert.Equal(0L, Convert.ToInt64(strict.Database.Scalar(strictConnection, "SELECT COUNT(1) FROM sales;") ?? 0L));
     }
 
     [Fact]

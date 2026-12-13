@@ -1235,9 +1235,10 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
     ///   2. A negative amount is a mistake, never a refund (refunds are RET, not a bill).
     ///   3. Rows of the same method are added together.
     ///   4. If the parts add up to more than the bill, the bill is refused.
-    ///   5. If they add up to less, the difference is folded into CASH (Spec 13.3.2). It is never
-    ///      folded into the credit row: "half cash, half khata" must stay half and half, otherwise
-    ///      the customer's debt would grow by money the cashier just took.
+    ///   5. On an explicitly selected split bill, the unallocated remainder is the cash half (Spec
+    ///      13.3.2). Other explicit payment lists must account for every paisa; missing money is not
+    ///      silently assumed to be cash. The remainder is never folded into credit: "half cash, half
+    ///      khata" must stay half and half, otherwise the customer's debt grows by money just taken.
     ///   6. Credit is never a `payments` row — it is money the shop has NOT received, so it lives in
     ///      `due_paisa` and the customer's balance. Writing it as a payment would inflate the drawer.
     /// </summary>
@@ -1332,8 +1333,25 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
         var shortfall = totalPaisa - receivedTotal - credit;
         if (shortfall > 0)
         {
-            throw new ValidationException(
-                $"The payment parts are short by {Money.Format(shortfall)}. Add an explicit payment part or put that amount on the customer's credit; no cash was assumed.");
+            // The POS split control explicitly says the remainder is cash; this is not the generic
+            // fallback for arbitrary partial payment lists. Keep the service strict unless that
+            // explicit split intent is present.
+            if (!string.Equals(input.PaymentMethod?.Trim(), "split", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ValidationException(
+                    $"The payment parts are short by {Money.Format(shortfall)}. Add an explicit payment part or put that amount on the customer's credit; no cash was assumed.");
+            }
+
+            cash += shortfall;
+            var cashRow = received.FirstOrDefault(part => part.Method == "cash");
+            if (cashRow is null)
+            {
+                received.Add(new SalePaymentInput { Method = "cash", AmountPaisa = shortfall });
+            }
+            else
+            {
+                cashRow.AmountPaisa += shortfall;
+            }
         }
 
         string method;
