@@ -49,6 +49,13 @@ public sealed class Part5AdvanceAndExpenseTests
         new(test.Database, test.Audit, new NumberingService(test.Settings), test.Settings,
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
+    /// <summary>Cash operations must use a real synthetic shift, just like the shop requires.</summary>
+    private static void OpenCashShift(TestDatabase test, string note)
+    {
+        var opened = TestData.Shifts(test).Open(TestData.Owner, 100000, note);
+        Assert.True(opened.Ok, opened.Error);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 1. An expense paid from a wallet
     // ---------------------------------------------------------------------------------------------
@@ -98,6 +105,7 @@ public sealed class Part5AdvanceAndExpenseTests
     {
         using var test = new TestDatabase();
         var expenses = TestData.CashOut(test);
+        OpenCashShift(test, "Part 5 cash expense");
 
         var saved = expenses.AddExpense(TestData.Owner, new ExpenseInput
         {
@@ -246,6 +254,7 @@ public sealed class Part5AdvanceAndExpenseTests
         using var test = new TestDatabase();
         var customer = CustomerOwing(test, 100000);
         var ledger = TestData.Ledger(test);
+        OpenCashShift(test, "Part 5 customer advance");
 
         var saved = ledger.Collect(TestData.Owner, customer, 100100, "cash", "Paid a little extra");
 
@@ -269,6 +278,7 @@ public sealed class Part5AdvanceAndExpenseTests
         using var test = new TestDatabase();
         var customer = CustomerOwing(test, 100000);
         var ledger = TestData.Ledger(test);
+        OpenCashShift(test, "Part 5 customer advance refusal");
 
         Assert.True(ledger.Collect(TestData.Owner, customer, 100001, "cash", null).Ok);
 
@@ -329,6 +339,7 @@ WHERE direction = 'in' AND cause = 'collection' AND customer_id = @id;", new { i
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test, openingPaisa: 0);
         var ledger = Suppliers(test);
+        OpenCashShift(test, "Part 5 supplier advance");
 
         var saved = ledger.Pay(TestData.Owner, supplier, 25000, "cash", "Advance for next stock");
 
@@ -347,6 +358,7 @@ WHERE direction = 'in' AND cause = 'collection' AND customer_id = @id;", new { i
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test, openingPaisa: 0);
         var ledger = Suppliers(test);
+        OpenCashShift(test, "Part 5 supplier credit");
 
         Assert.True(ledger.Pay(TestData.Owner, supplier, 10000, "cash", null).Ok);
 

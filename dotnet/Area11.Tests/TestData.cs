@@ -232,7 +232,8 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
         if (!page.Ok || page.Value is null) throw new InvalidOperationException(page.Error);
         if (page.Value.Current is null)
         {
-            shifts.Open(Owner, 0, "test");
+            var opened = shifts.Open(Owner, 0, "synthetic cash fixture");
+            if (!opened.Ok) throw new InvalidOperationException(opened.Error);
         }
     }
 

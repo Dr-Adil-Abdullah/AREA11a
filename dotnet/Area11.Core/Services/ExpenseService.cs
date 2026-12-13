@@ -19,14 +19,17 @@ namespace Area11.Core.Services;
 ///   • **nothing is edited or deleted.** A wrong entry is corrected by a second entry that says so;
 ///     the audit log keeps both (the same rule as write-off and stock-take).
 ///
-/// The shift/galla report reads these two tables straight from the database, so a recorded expense
-/// lowers the expected cash with no second step to forget.
+/// The shift/galla report uses each cash row's shift provenance: a linked entry lowers that drawer,
+/// while an entry made without an active drawer stays recorded but is excluded from every count.
 /// </summary>
 public sealed class ExpenseService
 {
     public const string KindExpense = "expense";
     public const string KindDrawingCash = "drawing_cash";
     public const string KindDrawingGoods = "drawing_goods";
+
+    private const string NoActiveShiftWarning =
+        "No shift is open and ready. This cash transaction was saved outside the drawer and will not be included in a drawer count.";
 
     /// <summary>The shop's usual costs; "other" is always there so nothing is ever refused for a missing word.</summary>
     public static readonly string[] Categories = ExpenseCategories.All;
@@ -135,14 +138,23 @@ public sealed class ExpenseService
             var result = _db.Tx(connection =>
             {
                 SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Cash);
-                var cashShiftId = paidMethod == "cash"
-                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash expense", input.AmountPaisa)
-                    : (int?)null;
+                var warnings = new List<string>();
+                int? cashShiftId = null;
+                var shiftExcluded = 0;
+                if (paidMethod == "cash")
+                {
+                    cashShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection);
+                    if (cashShiftId is null)
+                    {
+                        shiftExcluded = 1;
+                        warnings.Add(NoActiveShiftWarning);
+                    }
+                }
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
-INSERT INTO expenses(date, category, title, amount_paisa, paid_method, note, user_id, shift_id, created_at)
-VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @at);",
+INSERT INTO expenses(date, category, title, amount_paisa, paid_method, note, user_id, shift_id, shift_excluded, created_at)
+VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @shiftExcluded, @at);",
                     new
                     {
                         at = stamp,
@@ -152,7 +164,8 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                         paidMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
                         userId = user?.Id,
-                        shiftId = cashShiftId
+                        shiftId = cashShiftId,
+                        shiftExcluded
                     });
 
                 var id = (int)_db.NextId(connection);
@@ -197,15 +210,9 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                 {
                     Id = id,
                     Kind = KindExpense,
-                    AmountPaisa = input.AmountPaisa
+                    AmountPaisa = input.AmountPaisa,
+                    Warnings = warnings
                 };
-                if (useIdentity)
-                {
-                    // Atomic with the business write: the stored result is exactly what the caller saw.
-                    _identity!.Complete(connection, operationId!,
-                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
-                }
-
                 if (useIdentity)
                 {
                     // Atomic with the business write: the stored result is exactly what the caller saw.
@@ -216,7 +223,7 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                 return saved;
             }, outcome);
 
-            return ServiceResult<ExpenseResult>.Success(result);
+            return ServiceResult<ExpenseResult>.Success(result, result.Warnings.ToArray());
         }
         catch (ValidationException exception)
         {
@@ -323,11 +330,21 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                 // (goods is a different fact - the shelf moved), and paid_method says which pocket.
                 var drawingMethod = NormalisePaidMethod(input.PaidMethod);
                 var drawingWallet = (input.Tag ?? string.Empty).Trim().ToLowerInvariant();
-                // Physical cash must be linked to the active, taken-over drawer. Online/card
-                // drawings do not touch the drawer and therefore carry no shift id.
-                var cashShiftId = drawingMethod == "cash"
-                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash owner drawing", input.AmountPaisa)
-                    : (int?)null;
+                // Physical cash belongs to the active, taken-over drawer when one is available.
+                // An unshifted cash drawing is still recorded, but gets an explicit exclusion marker
+                // so a same-second opening cannot pull it into a later drawer's count.
+                var warnings = new List<string>();
+                int? cashShiftId = null;
+                var shiftExcluded = 0;
+                if (drawingMethod == "cash")
+                {
+                    cashShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection);
+                    if (cashShiftId is null)
+                    {
+                        shiftExcluded = 1;
+                        warnings.Add(NoActiveShiftWarning);
+                    }
+                }
 
                 if (drawingMethod == "online" && drawingWallet.Length == 0)
                 {
@@ -339,8 +356,8 @@ VALUES(@at, @category, @title, @amount, @paidMethod, @note, @userId, @shiftId, @
                 }
 
                 _db.Execute(connection, @"
-INSERT INTO owner_drawings(date, type, amount_paisa, paid_method, note, user_id, shift_id, created_at)
-VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
+INSERT INTO owner_drawings(date, type, amount_paisa, paid_method, note, user_id, shift_id, shift_excluded, created_at)
+VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @shiftExcluded, @at);",
                     new
                     {
                         at = stamp,
@@ -348,7 +365,8 @@ VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                         paidMethod = drawingMethod,
                         note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
                         userId = user.Id,
-                        shiftId = cashShiftId
+                        shiftId = cashShiftId,
+                        shiftExcluded
                     });
 
                 var id = (int)_db.NextId(connection);
@@ -383,15 +401,9 @@ VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                     Id = id,
                     Type = "cash",
                     AmountKnown = true,
-                    AmountPaisa = input.AmountPaisa
+                    AmountPaisa = input.AmountPaisa,
+                    Warnings = warnings
                 };
-                if (useIdentity)
-                {
-                    // Atomic with the business write: the stored result is exactly what the caller saw.
-                    _identity!.Complete(connection, operationId!,
-                        System.Text.Json.JsonSerializer.Serialize(saved, Json.WriterOptions));
-                }
-
                 if (useIdentity)
                 {
                     // Atomic with the business write: the stored result is exactly what the caller saw.
@@ -402,7 +414,7 @@ VALUES(@at, 'cash', @amount, @paidMethod, @note, @userId, @shiftId, @at);",
                 return saved;
             }, outcome);
 
-            return ServiceResult<DrawingResult>.Success(result);
+            return ServiceResult<DrawingResult>.Success(result, result.Warnings.ToArray());
         }
         catch (ValidationException exception)
         {
@@ -590,7 +602,7 @@ VALUES(@at, 'goods', @value, @note, @userId, @at);",
         }
         value ??= new ExpenseResult();
         value.Warnings.Add("This expense was already saved earlier; it was not saved again.");
-        return ServiceResult<ExpenseResult>.Success(value);
+        return ServiceResult<ExpenseResult>.Success(value, value.Warnings.ToArray());
     }
 
     private static ServiceResult<ExpenseResult> RefusedExpense(OperationIdentityService.BeginOutcome identity) =>
@@ -618,7 +630,7 @@ VALUES(@at, 'goods', @value, @note, @userId, @at);",
         }
         value ??= new DrawingResult();
         value.Warnings.Add("This owner's drawing was already recorded earlier; it was not recorded again.");
-        return ServiceResult<DrawingResult>.Success(value);
+        return ServiceResult<DrawingResult>.Success(value, value.Warnings.ToArray());
     }
 
     private static ServiceResult<DrawingResult> RefusedDrawing(OperationIdentityService.BeginOutcome identity) =>

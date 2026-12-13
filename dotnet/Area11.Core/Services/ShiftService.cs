@@ -1837,14 +1837,15 @@ SELECT
   --
   -- Part 5, and this line was the lie: an expense paid from a wallet or a card never touched the
   -- drawer, so counting it here made the cashier look short by money that was never in the till.
-  -- Old rows have no method and are cash by definition - 050 gave the column the default 'cash',
-  -- so nothing is rewritten and the past reads exactly as it did.
+  -- Old unlinked rows retain their date-window fallback. New rows use shift_id, while cash posted
+  -- without an active drawer has shift_excluded=1 so it cannot leak into a later count at the same
+  -- second the next shift opens.
   IFNULL((SELECT SUM(e.amount_paisa) FROM expenses e
-          WHERE IFNULL(e.paid_method, 'cash') = 'cash'
-            AND e.date >= @from AND e.date <= @to), 0) AS expensesPaisa,
+          WHERE IFNULL(e.paid_method, 'cash') = 'cash' AND e.shift_excluded = 0
+            AND (e.shift_id = @shiftId OR (e.shift_id IS NULL AND e.date >= @from AND e.date <= @to))), 0) AS expensesPaisa,
   IFNULL((SELECT SUM(d.amount_paisa) FROM owner_drawings d
-          WHERE d.type = 'cash' AND IFNULL(d.paid_method, 'cash') = 'cash'
-            AND d.date >= @from AND d.date <= @to), 0) AS drawingsPaisa,
+          WHERE d.type = 'cash' AND IFNULL(d.paid_method, 'cash') = 'cash' AND d.shift_excluded = 0
+            AND (d.shift_id = @shiftId OR (d.shift_id IS NULL AND d.date >= @from AND d.date <= @to))), 0) AS drawingsPaisa,
   IFNULL((SELECT SUM(m.drawer_effect_paisa) FROM cash_movements m
           WHERE m.shift_id = @shiftId), 0) AS cashMovementsPaisa;";
 

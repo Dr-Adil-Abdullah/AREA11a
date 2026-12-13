@@ -342,7 +342,9 @@ public sealed class OperationIdentityCashRoutesTests
             Assert.True(first.Ok, first.Error);
             Assert.True(second.Ok, second.Error);
             Assert.Equal(first.Value!.Id, second.Value!.Id);
+            Assert.Contains("No shift", first.Value!.WarningText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(second.Value!.Warnings, warning => warning.Contains("not saved again", StringComparison.Ordinal));
+            Assert.Contains(second.Value!.Warnings, warning => warning.Contains("drawer count", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(1, CountRows(test, "SELECT COUNT(1) FROM expenses WHERE title = 'August rent';"));
             Assert.Equal(1, CountRows(test,
                 "SELECT COUNT(1) FROM audit_logs WHERE action = 'expense';"));
@@ -395,7 +397,9 @@ public sealed class OperationIdentityCashRoutesTests
             Assert.True(first.Ok, first.Error);
             Assert.True(second.Ok, second.Error);
             Assert.Equal(first.Value!.Id, second.Value!.Id);
+            Assert.Contains("No shift", first.Value!.WarningText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(second.Value!.Warnings, warning => warning.Contains("not recorded again", StringComparison.Ordinal));
+            Assert.Contains(second.Value!.Warnings, warning => warning.Contains("drawer count", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(1, CountRows(test, "SELECT COUNT(1) FROM owner_drawings WHERE type = 'cash';"));
             Assert.Equal(1, CountRows(test,
                 "SELECT COUNT(1) FROM audit_logs WHERE action = 'owner_drawing';"));
