@@ -204,6 +204,34 @@ public sealed class PurchaseTests
     }
 
     [Fact]
+    public void ACashPaidPurchaseWithoutAnOpenShiftIsRefusedWithoutPosting()
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test);
+        var supplierId = TestData.AddSupplier(test);
+
+        // Deliberately bypass Buy: ordinary positive-cash fixtures open a synthetic drawer there,
+        // while this test protects the cash-purchase shift guard itself.
+        var refused = Purchases(test).Create(
+            new PurchaseInput
+            {
+                SupplierId = supplierId,
+                PaidPaisa = 4000,
+                Lines = new List<PurchaseLineInput>
+                {
+                    new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000 }
+                }
+            }, TestData.Owner);
+
+        Assert.False(refused.Ok);
+        Assert.Contains("No cash shift is open", refused.Error!);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal(0, Count(test, "purchase_items"));
+        Assert.Equal(0, Count(test, "payments"));
+        Assert.Equal(0, StockOf(test, productId));
+    }
+
+    [Fact]
     public void ACashierCannotEnterAPurchase()
     {
         using var test = new TestDatabase();
@@ -288,6 +316,12 @@ public sealed class PurchaseTests
         long sampleCost = 0,
         double sampleQty = 0)
     {
+        // Routine positive-cash purchases use the drawer they would require in the real flow.
+        // A test for the no-shift guard must call Create directly instead of using this helper.
+        var normalizedMethod = (paidMethod ?? "cash").Trim().ToLowerInvariant();
+        if (paid > 0 && normalizedMethod is not ("online" or "card"))
+            TestData.EnsureDrawerOpen(test);
+
         var input = new PurchaseInput
         {
             SupplierId = supplierId,
