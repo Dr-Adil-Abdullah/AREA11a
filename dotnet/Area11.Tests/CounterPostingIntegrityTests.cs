@@ -37,6 +37,9 @@ public sealed class CounterPostingIntegrityTests
         public ReturnInput Back(SaleResult sale, bool restock = true) => new()
         {
             SaleId = sale.SaleId, Restock = restock,
+            // The integrity cases return the full credit-backed bill; model the operator's explicit
+            // confirmation so failures exercise the injected posting fault, not the Khata guard.
+            ConfirmCustomerKhataOffset = sale.DuePaisa > 0,
             Lines = sale.SaleItemIds.Select(id => new ReturnLineInput { SaleItemId = id, QtyBase = 10 }).ToList()
         };
         public SaleResult Post(string method = "split")
