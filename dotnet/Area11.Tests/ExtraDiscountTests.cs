@@ -252,6 +252,7 @@ VALUES(@id,'EXPENSIVE','2028-06-30','2028-06',5,55000,56000,1);",
         using var t = new TestDatabase(); Grant(t); var input = Cart(t);
         input.CustomerId = TestData.AddCustomer(t); input.PaymentMethod = "credit";
         var sale = Post(t, input); var back = Back(sale); back.Lines.Add(Back(sale, 1).Lines[0]);
+        back.ConfirmCustomerKhataOffset = true;
         var returned = TestData.Returns(t).Create(back, TestData.Owner);
         Assert.True(returned.Ok, returned.Error);
         Assert.Equal(110000L, returned.Value!.CreditReducedPaisa); Assert.Equal(0L, returned.Value.CashPaisa);

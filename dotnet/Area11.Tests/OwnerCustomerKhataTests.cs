@@ -109,6 +109,7 @@ public sealed class OwnerCustomerKhataTests
         Assert.True(owner.Ok, owner.Error);
         var ownerId = owner.Value!.Id;
         var ledger = TestData.Ledger(test);
+        TestData.EnsureDrawerOpen(test);
 
         var ownerCollection = ledger.Collect(TestData.Owner, ownerId, 10000, "cash", "owner khata test");
         Assert.True(ownerCollection.Ok, ownerCollection.Error);
