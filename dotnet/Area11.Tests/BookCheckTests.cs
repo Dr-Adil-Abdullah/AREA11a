@@ -1,4 +1,4 @@
-﻿using Area11.Core.Models;
+using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -327,6 +327,7 @@ VALUES(@at, 'cash', 7500, 'no owner');", new { at = Clock.Now() }));
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
         var saved = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
         Assert.True(saved.Ok, saved.Error);
 
