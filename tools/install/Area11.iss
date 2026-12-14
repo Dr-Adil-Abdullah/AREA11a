@@ -1,5 +1,5 @@
 ; ============================================================================
-;  Jasmine POS - the single-file installer  (Phase 5, owner's word, Nov 2026)
+;  White Rose POS - the single-file installer  (Phase 5, owner's word, Nov 2026)
 ;
 ;  One file, double-click, permission question, installed like a normal app.
 ;  Built by tools\MAKE-SETUP.cmd on the BUILD PC (needs the free Inno Setup 6
@@ -14,20 +14,20 @@
 ;       touches the database, the photos or a single bill in it - not on install,
 ;       not on upgrade, not on uninstall;
 ;    4. writes the desktop icon, the Start-menu entry and the uninstaller;
-;    5. lists Jasmine POS in "Add or remove programs" with its version and its icon;
+;    5. lists White Rose POS in "Add or remove programs" with its version and its icon;
 ;    6. starts the print spooler (result ignored - receipts need it, and a missing
 ;       printer never stops the shop);
 ;    7. runs the installed Area11.exe --enable-autostart, so Windows opens the
 ;       shop at every sign-in (the owner can switch it off in Settings, Shop).
 ;
-;  Jasmine POS is the visible product name; the Area11 executable and data folder
+;  White Rose POS is the visible product name; the Area11 executable and data folder
 ;  remain stable so existing shop data and installations are preserved. See
 ;  the internal Area11 paths in InstallService.cs and install.ps1.
 ;  The uninstall key is Inno's own (..._is1): the old script's key belongs to
 ;  the old path and is left alone, because no shop PC ever used that path.
 ; ============================================================================
 
-#define MyAppName "Jasmine POS"
+#define MyAppName "White Rose POS"
 #define MyAppPublisher "Area11"
 #define MyAppExeName "Area11.exe"
 #define MyAppDataName "Area11"
@@ -55,14 +55,31 @@ ArchitecturesAllowed=x64compatible
 MinVersion=10.0.17763
 ; An upgrade over a running shop asks to close it instead of failing on a lock.
 CloseApplications=yes
-; One file out: dist\JasminePOS-Setup-v0.8.exe - the file the owner sends.
+; One file out: dist\WhiteRosePOS-Setup-v10.exe - the file the owner sends.
 OutputDir=..\..\dist
-OutputBaseFilename=JasminePOS-Setup-v{#MyAppVersion}
+OutputBaseFilename=WhiteRosePOS-Setup-v{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ; Simple English (owner's word): short sentences, no jargon.
 ShowLanguageDialog=no
+
+; Remove branded shortcuts from earlier shipped names during upgrade and uninstall.
+[InstallDelete]
+Type: files; Name: "{autodesktop}\Jasmine POS.lnk"
+Type: files; Name: "{autoprograms}\Jasmine POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Jasmine POS.lnk"
+Type: files; Name: "{autodesktop}\Black Rose POS.lnk"
+Type: files; Name: "{autoprograms}\Black Rose POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Black Rose POS.lnk"
+
+[UninstallDelete]
+Type: files; Name: "{autodesktop}\Jasmine POS.lnk"
+Type: files; Name: "{autoprograms}\Jasmine POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Jasmine POS.lnk"
+Type: files; Name: "{autodesktop}\Black Rose POS.lnk"
+Type: files; Name: "{autoprograms}\Black Rose POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Black Rose POS.lnk"
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -89,7 +106,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 [Run]
 ; The first opening, offered with a tick (on by default): the shop sees at once
 ; that the install worked, and the sign-in screen is where the version is read.
-Filename: "{app}\{#MyAppExeName}"; Description: "Open Jasmine POS now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Open White Rose POS now"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Setup's last step, run from code (not [Run]) so a refusal warns instead of
@@ -119,7 +136,7 @@ begin
     end
     else
     begin
-      MsgBox('Jasmine POS is installed and works, but start-with-Windows could not be ' +
+      MsgBox('White Rose POS is installed and works, but start-with-Windows could not be ' +
              'switched on. Open Settings, Shop and switch it on there.',
              mbInformation, MB_OK);
     end;

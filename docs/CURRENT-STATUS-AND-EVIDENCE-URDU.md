@@ -1,12 +1,18 @@
-# موجودہ حالت اور اصل ثبوت — Jasmine POS v0.8
+# موجودہ حالت اور اصل ثبوت — White Rose POS Version 10
 
-## موجودہ release — v0.8 Jasmine (۳۰ نومبر ۲۰۲۶)
+## موجودہ مقامی release candidate — ۳۰ نومبر ۲۰۲۶
 
-موجودہ release identity **Jasmine POS v0.8** ہے؛ visible app name اور assembly product دونوں `Jasmine POS` ہیں، release brand `#6F2C75` ہے، اور نئی دکان کے لیے Jasmine Light (`jasmine-light`) default ہے۔ پہلے محفوظ Flora/Lagoon/Sodalite/Poppy/Dogwood appearance keys Light/Dark mode برقرار رکھتے ہوئے in-memory Jasmine پر آتی ہیں؛ database row نہیں لکھی جاتی۔ پہلے سے محفوظ owner-customized `brand.appName` values untouched رہتی ہیں۔ Installer کے desktop/Start-menu/uninstall shortcut names install/uninstall دونوں طرف یکساں ہیں، مگر Area11 executable، Program Files path اور ProgramData shop-data path برقرار ہیں۔
+موجودہ برانچ `arena/5ed934d6-area11a`، HEAD `a9145490af02631d1d296124ea6aad1f377f4dea` پر **Version 10 POS — White Rose** unpushed release candidate ہے۔ Wordmark `White Rose POS`، label `POS Version 10 — White Rose`، rich rose-plum brand `#7A3050` (white contrast **8.88:1**، مطلوبہ کم از کم 4.5:1)، dark `#5B1E3A` اور soft `#F7E9EE` ہیں۔ محفوظ `black-rose-*` اور اس سے پرانی palette keys وہی Light/Dark mode برقرار رکھتے ہوئے memory میں White Rose بنتی ہیں؛ DB row نہیں لکھی جاتی۔ Custom `brand.appName` نہیں بدلا جاتا، اور executable/install/shop-data paths Area11 کے موجودہ paths ہیں۔
 
-Windows-build کے نمایاں source blockers درست کیے: `SafeCashService` اب composition root سے دستیاب ہے؛ Returns میں تینوں tabs قابلِ انتخاب ہیں اور pending online refunds کی read-only queue موجود ہے؛ People hub کے Doctors/Profit tabs دوسری header row پر ہیں۔ Cash-shift guard صرف physical-cash bill کو روکتا ہے اور posting transaction کے اندر دوبارہ drawer چیک کرتی ہے؛ purchase supplier-credit limit review projected payable/minimum payment کو validate کرتا ہے۔ Pending-refund queue کے لیے regression test شامل ہے۔
+**Startup کا اصل source-level سبب:** downloaded ZIP میں `.git` نہیں، اور `START-AREA11.bat` کی no-`.git` branch `goto :build` کر کے step 5 (Area11.exe process scan/close prompt) چھوڑ دیتی تھی۔ Screenshot میں `[4/6]` کے بعد سیدھا build اور کوئی `[5/6]` نہیں—اسی وجہ سے دوسری جگہ/Windows startup سے پہلے چلنے والا Area11 process، جس کے پاس درست طور پر named mutex تھا، نئے process کو روک سکتا تھا۔ اب no-Git folder اور missing-Git دونوں `:closeexisting` پر جاتے ہیں؛ batch close کے بعد PID دوبارہ check کرتی ہے اور process باقی ہو تو نئی copy شروع کرنے کے بجائے رک جاتی ہے۔ Duplicate-instance mutex برقرار ہے۔ `tools/check_repo.py` دونوں skip routes اور post-kill check کو guard کرتا ہے؛ `SingleInstanceTests` unowned-but-existing mutex کو پہلی copy قبول کرنے کی regression بھی pin کرتا ہے۔
 
-مقامی `tools/check_repo.py` نے **176/176** checks پاس کیے؛ tree-sitter نے **611 C# files / 0 syntax errors**، `tools/build_rules_matrix.py --check` اور `git diff --check` بھی پاس ہوئے۔ Static test inventory **4766** ہے؛ Linux sandbox میں .NET/MSBuild/PowerShell دستیاب نہیں، اس لیے اس branch state کا Windows Release build، xUnit run، WPF/page smoke اور installer execution ابھی ثابت نہیں۔
+`PYTHONPATH=/tmp/area11-python-deps python3 tools/check_repo.py` **176/176** پاس؛ tree-sitter C# grammar **611 files، 0 error nodes**؛ `python3 tools/build_rules_matrix.py --check`, `python3 -m compileall -q tools`, اور `git diff --check` پاس۔ Static inventory **4,769 xUnit cases** ہے، لیکن انہیں یہاں execute نہیں کیا گیا۔
+
+**Windows build، xUnit rerun، WPF smoke/visual acceptance، Inno Setup compilation اور install/upgrade/uninstall testing ابھی نہیں ہوئے:** اس Linux environment میں `dotnet`, PowerShell اور `iscc.exe` موجود نہیں۔ کوئی Version 10 Windows-certified installer claim نہیں؛ source ZIP میں installer executable شامل نہیں۔
+
+Dropbox پر owner-test [Version 10 POS.zip](https://www.dropbox.com/scl/fi/38s4svoluxlq86nprt0ao/Version-10-POS.zip?rlkey=ya2roukx5unpsq67s5h9c504z&dl=0) موجود ہے: 1,322 source/docs files؛ local CRC/member/per-file SHA verification پاس۔ اسی ZIP کے لیے الگ [SHA-256 checksum](https://www.dropbox.com/scl/fi/oxbw681kh6lqoc4b644ff/Version-10-POS.sha256?rlkey=oiao3k1i3y658bnojny6cce2p&dl=0) بھی موجود ہے۔ `.git`, `dist`, generated logs/test totals, shop database/photos, local credentials یا credential containers شامل نہیں۔ Build/test steps اور Windows limitations: [Version 10 package handoff](VERSION-10-PACKAGE.md). Owner پہلے download test/approve کرے؛ تب تک Version 10 تبدیلیاں Git میں **push نہیں** ہوں گی.
+
+## تاریخی version-0.8 اور اس سے پہلے کے CI / identity نتائج
 
 ## تاریخی identity correction — v0.175.1 Sodalite (۳۰ نومبر ۲۰۲۶)
 

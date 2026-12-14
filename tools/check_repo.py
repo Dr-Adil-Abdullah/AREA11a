@@ -171,6 +171,28 @@ def check_running_app() -> None:
     if "taskkill" not in script.lower():
         fail("START-AREA11.bat can see a running Area11 but never closes it (taskkill)")
 
+    # A ZIP download has no .git directory. The old branch jumped straight to :build, bypassing
+    # the only running-process check; a copy opened by Windows autostart or the installed folder
+    # then held the named mutex and the newly built copy falsely looked like a duplicate launch.
+    close_existing = script.lower().find("\n:closeexisting")
+    app_process = script.lower().find('set "appprocess=')
+    build_label = script.lower().find("\n:build")
+    if close_existing < 0 or app_process < close_existing or build_label < close_existing:
+        fail("START-AREA11.bat has no common :closeexisting path before build - downloaded folders "
+             "could skip duplicate-process detection")
+
+    download_branch = re.search(r'if not exist "\.git"\s*\((.*?)\n\)', script, re.I | re.S)
+    if download_branch is None or "goto :closeexisting" not in download_branch.group(1).lower():
+        fail("START-AREA11.bat's no-.git download path skips the existing-process check")
+
+    git_at = script.lower().find("where git >nul 2>nul")
+    git_missing = re.search(r"if errorlevel 1\s*\((.*?)\n\)", script[git_at:], re.I | re.S) if git_at >= 0 else None
+    if git_missing is None or "goto :closeexisting" not in git_missing.group(1).lower():
+        fail("START-AREA11.bat's missing-Git path skips the existing-process check")
+
+    if "if defined stillpid goto :closefailed" not in script.lower():
+        fail("START-AREA11.bat does not verify that taskkill closed the old process before building")
+
     for code in ("MSB3027", "MSB3021"):
         if code not in script:
             fail(f"START-AREA11.bat does not recognise {code} - the lock error would be shown "
@@ -2707,7 +2729,7 @@ def check_version_colour() -> None:
             fail(f"BuildInfo.cs is missing {label}")
             return
 
-    wanted_wordmark = "Jasmine POS" if code_name.group(1).lower() == "jasmine" else "Area11 " + code_name.group(1)
+    wanted_wordmark = code_name.group(1) + " POS"
     if window_title.group(1) != wanted_wordmark:
         fail(f"BuildInfo.WindowTitle is '{window_title.group(1)}' but the visible release wordmark must be '{wanted_wordmark}'")
 
@@ -2737,7 +2759,7 @@ def check_version_colour() -> None:
     # last row of the released-versions table
     version_lines = versions.splitlines()
     row_at = [index for index, line in enumerate(version_lines)
-              if re.match(r"^\|\s*\d+\.\d+(?:\.\d+)?\s*\|", line)]
+              if re.match(r"^\|\s*\d+(?:\.\d+(?:\.\d+)?)?\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|", line)]
     rows = [version_lines[index] for index in row_at]
     if not rows:
         fail("docs/VERSIONS.md has no released-version row")

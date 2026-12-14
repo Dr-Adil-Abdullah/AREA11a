@@ -17,39 +17,41 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the sign-in label, window title, and build reports.</summary>
-    public const string Version = "0.8";
+    public const string Version = "10";
 
     /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
-    public const string CodeName = "Jasmine";
+    public const string CodeName = "White Rose";
 
-    /// <summary>The exact brand colour of this release (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#6F2C75";
+    /// <summary>The exact rich rose-plum brand shade (white-text contrast is 8.88:1).</summary>
+    public const string BrandHex = "#7A3050";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#4A1D4D";
+    public const string BrandDarkHex = "#5B1E3A";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F5EAF6";
+    public const string BrandSoftHex = "#F7E9EE";
 
     public const string ReleasedOn = "2026-11-30";
 
-    /// <summary>The compact release identifier the owner can read on the screen.</summary>
-    public static string Label => $"v{Version} · {CodeName}";
+    /// <summary>The compact release identifier the owner can read on the sign-in screen and shell.</summary>
+    public static string Label => $"POS Version {Version} — {CodeName}";
 
     /// <summary>The visible release-specific product wordmark; distinct from the shop's editable alias.</summary>
-    public const string WindowTitle = "Jasmine POS";
+    public const string WindowTitle = "White Rose POS";
 
     /// <summary>Accessible name for the wordmark button that routes to the dashboard.</summary>
     public static string DashboardAutomationName => WindowTitle + " - Dashboard";
 
     /// <summary>Resolves the display name without overwriting a shop-specific saved alias.
-    /// Former FloraPOS/Lagoon defaults are upgraded in memory; no database write happens on read.</summary>
+    /// Former shipped names are upgraded in memory; no database write happens on read.</summary>
     public static string ResolveAppDisplayName(string? savedName)
     {
         var name = savedName?.Trim() ?? string.Empty;
         return name.Length == 0
             || string.Equals(name, "FloraPOS", StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, "Area11 Lagoon", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Jasmine POS", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Black Rose POS", StringComparison.OrdinalIgnoreCase)
             ? WindowTitle : name;
     }
 

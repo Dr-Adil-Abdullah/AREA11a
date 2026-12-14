@@ -5,10 +5,10 @@ namespace Area11.Core.Utils;
 /// <summary>
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
-/// Four palettes × two modes (light / dark) = eight choices. Jasmine is this release's default;
-/// Marigold, Neem and Neel remain available. Previous Flora, Lagoon, Sodalite, Poppy and Dogwood keys resolve to Jasmine
-/// in the same mode without a database rewrite. Receipt / PDF output,
-/// the guide's own theme and the fixed dark sidebar are deliberately out of scope.
+/// Four palettes × two modes (light / dark) = eight choices. White Rose is this release's default;
+/// Marigold, Neem and Neel remain available. Previous Black Rose, Jasmine, Flora, Lagoon, Sodalite,
+/// Poppy and Dogwood keys resolve to White Rose in the same mode without a database rewrite. Receipt / PDF
+/// output, the guide's own theme and the fixed dark sidebar are deliberately out of scope.
 ///
 /// The registry carries the hex colours as plain text so this file stays framework-free (Core has
 /// no WPF). The desktop shell applies them by mutating the shared SolidColorBrush instances in
@@ -32,8 +32,8 @@ public static class AppThemes
     /// <summary>The settings key that stores the choice. Owner-only, audited (the Settings path).</summary>
     public const string ThemeKey = "appearance.theme";
 
-    /// <summary>The shipped default: this release's Jasmine palette in Light mode.</summary>
-    public const string DefaultKey = "jasmine-light";
+    /// <summary>The shipped default: this release's White Rose palette in Light mode.</summary>
+    public const string DefaultKey = "white-rose-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent) => new(
@@ -63,8 +63,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent Jasmine = new(
-        "jasmine", "Jasmine", "#6F2C75", "#4A1D4D", "#F5EAF6", "#D8B4FE", "#2B1A2F");
+    private static readonly AppThemeAccent WhiteRose = new(
+        "white-rose", "White Rose", "#7A3050", "#5B1E3A", "#F7E9EE", "#F0B5C7", "#351B28");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -72,8 +72,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("jasmine-light", "jasmine", "Jasmine — Light", "Light", Light(Jasmine)),
-        new("jasmine-dark", "jasmine", "Jasmine — Dark", "Dark", Dark(Jasmine)),
+        new("white-rose-light", "white-rose", "White Rose — Light", "Light", Light(WhiteRose)),
+        new("white-rose-dark", "white-rose", "White Rose — Dark", "Dark", Dark(WhiteRose)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -107,10 +107,10 @@ public static class AppThemes
         }
 
         var normalised = value.ToLowerInvariant();
-        // Previous release keys remain readable, preserving Light/Dark while showing the current
-        // release palette. Reads are intentionally in-memory only; no settings row is rewritten.
-        if (normalised is "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("jasmine-light")!;
-        if (normalised is "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("jasmine-dark")!;
+        // Previous shipped defaults remain readable, preserving Light/Dark while showing the
+        // current release palette. Reads are intentionally in-memory only; no settings row is rewritten.
+        if (normalised is "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("white-rose-light")!;
+        if (normalised is "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("white-rose-dark")!;
 
         var found = Find(normalised);
         if (found is not null)
@@ -118,7 +118,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Jasmine Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (White Rose Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 

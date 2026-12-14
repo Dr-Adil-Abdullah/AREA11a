@@ -132,6 +132,7 @@ public sealed class PartnerTests
     public void ASupplierPaymentLowersThePayableAndIsNumbered()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 100000);
 
         var paid = Pay(test, supplierId, 40000);
@@ -150,6 +151,7 @@ public sealed class PartnerTests
     public void PayingMoreThanIsOwedIsAllowedAndSaysItIsAnAdvance()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 100000);
 
         var paid = Pay(test, supplierId, 100001);
@@ -168,6 +170,7 @@ public sealed class PartnerTests
     public void ASettledSupplierCanStillBePaidAsAnAdvance()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 0);
 
         var paid = Pay(test, supplierId, 1000);
@@ -209,6 +212,7 @@ public sealed class PartnerTests
     public void ASupplierReturnWithCashBackLeavesThePayableAlone()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var productId = TestData.AddProduct(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 500000);
         var batchId = BatchOf(test, productId);
