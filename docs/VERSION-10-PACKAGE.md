@@ -48,4 +48,4 @@ On a Windows 10 (build 17763 / 1809) or newer x64 PC with the **.NET 10 SDK**:
 
 ## Review / publication rule
 
-This is an **uncommitted working-branch test package**. The owner must test the Dropbox download and approve it before any Version 10 changes are pushed. Do not include shop data or credentials in any package or report.
+This ZIP was prepared from the working tree before commit; the owner later requested the current-branch push (`14a4cc7`). Windows tests and owner acceptance are still required before treating it as a validated release. Do not include shop data or credentials in any package or report.
