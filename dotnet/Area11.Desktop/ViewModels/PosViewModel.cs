@@ -19,9 +19,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// has rows**, so nothing in this page has to keep a second flag in step with its list.
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(
-        _catalog.Count == 0 || (SearchText.Trim().Length > 0 && Products.Count == 0),
+        _catalog.Count == 0 || (SearchText.Length > 0 && Products.Count == 0),
         "Counter (POS)",
-        searched: SearchText.Trim().Length > 0);
+        searched: SearchText.Length > 0);
 
     private readonly PostingAttemptGuard _newCustomerSave = new();
     private readonly AppServices _services;
@@ -493,7 +493,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     /// <summary>True while the list below is a typo suggestion - the hint turns amber to say so.</summary>
     /// <summary>True while the search box has text - the × symbol is shown exactly then.</summary>
-    public bool HasSearchText => SearchText.Trim().Length > 0;
+    public bool HasSearchText => SearchText.Length > 0;
 
     public bool IsSearchGuessing
     {
@@ -1134,10 +1134,11 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void FilterProducts()
     {
-        var term = SearchText.Trim();
+        var query = PackagingPolicy.ParseCounterSearch(SearchText);
+        var term = query.Term;
         Products.Clear();
-        // Trial A: blank search must not repopulate a standing catalog or select a hidden item.
-        if (term.Length == 0)
+        // A truly empty box stays closed; a space or dot is an intentional all-products marker.
+        if (!query.IsActive)
         {
             SelectedProduct = null;
             SearchHint = string.Empty;
@@ -1208,7 +1209,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private void ScanBarcode()
     {
         if (!EnsureCounterAccess()) return;
-        var code = SearchText.Trim();
+        var code = PackagingPolicy.ParseCounterSearch(SearchText).Term;
 
         if (code.Length == 0)
         {

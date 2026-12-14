@@ -5,7 +5,7 @@ rem  Double-click this file. It checks the folder, updates the code, builds it
 rem  and runs it. It never touches the shop database in C:\ProgramData\Area11.
 rem ============================================================================
 setlocal
-title White Rose POS Version 10
+title Green Mango POS Version 11
 cd /d "%~dp0"
 
 rem Make optional, clearly named logo shortcuts in this folder; never block startup.
@@ -15,7 +15,7 @@ if exist "tools\MAKE-LAUNCHER-ICONS.ps1" (
 
 echo.
 echo  ==========================================================
-echo    WHITE ROSE POS - pharmacy POS
+echo    GREEN MANGO POS - pharmacy POS
 echo  ==========================================================
 echo.
 
@@ -29,7 +29,7 @@ echo  [1/6] Folder looks complete.
 goto :dotnetcheck
 
 :incomplete
-echo  [X]  This folder is an OLD or INCOMPLETE copy of White Rose POS.
+echo  [X]  This folder is an OLD or INCOMPLETE copy of Green Mango POS.
 echo.
 echo       Area11.sln was not found in: %CD%
 echo.
@@ -166,11 +166,11 @@ if not defined OPENPID (
 )
 
 echo.
-echo  [5/6] White Rose POS is still OPEN ^(process %OPENPID%^).
+echo  [5/6] Green Mango POS is still OPEN ^(process %OPENPID%^).
 echo        Windows cannot replace an open program's own files, so the build would
 echo        stop with "the file is locked by Area11". Nothing is wrong with the code.
 echo.
-choice /c YN /n /m "       Close the running White Rose POS now? [Y=yes, N=no] "
+choice /c YN /n /m "       Close the running Green Mango POS now? [Y=yes, N=no] "
 if errorlevel 2 goto :stillopen
 
 taskkill /pid %OPENPID% /f >nul 2>&1
@@ -201,7 +201,7 @@ exit /b 1
 echo.
 echo        The old copy is still running, so its files cannot be replaced.
 echo.
-echo        Close the White Rose POS window ^(the X in the corner^), then double-click
+echo        Close the Green Mango POS window ^(the X in the corner^), then double-click
 echo        START-AREA11.bat again.
 echo.
 echo        Your shop data is safe: C:\ProgramData\Area11 is never touched.
@@ -216,7 +216,7 @@ rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it can
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v10 (White Rose)"
+set "BUILD=v11 (Green Mango)"
 
 echo        Code on this PC: %BUILD%
 
@@ -298,9 +298,9 @@ echo   THE PROGRAM IS STILL OPEN - THIS IS NOT A CODE ERROR
 echo  ==========================================================
 echo.
 echo   Windows refused to replace Area11's own files because a copy of
-echo   White Rose POS is still running somewhere ^(often behind this window^).
+echo   Green Mango POS is still running somewhere ^(often behind this window^).
 echo.
-echo   1. Look for the White Rose POS window, in the taskbar or behind this one.
+echo   1. Look for the Green Mango POS window, in the taskbar or behind this one.
 echo   2. Close it with the X in the corner - or end "Area11" in Task Manager.
 echo   3. Double-click START-AREA11.bat again.
 echo.
@@ -323,7 +323,7 @@ set "RUNMARKER=%TEMP%\area11-run-start.txt"
 echo started %DATE% %TIME%> "%RUNMARKER%"
 
 echo.
-echo  Starting White Rose POS...
+echo  Starting Green Mango POS...
 echo.
 echo   Sign in with the user name left EMPTY and the password: area11
 echo.
@@ -341,7 +341,7 @@ if exist "%APPEXE%" (
 if errorlevel 1 goto :crashed
 
 echo.
-echo  White Rose POS has closed.
+echo  Green Mango POS has closed.
 pause
 exit /b 0
 

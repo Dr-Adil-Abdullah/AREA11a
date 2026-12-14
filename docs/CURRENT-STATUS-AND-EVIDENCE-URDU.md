@@ -1,8 +1,16 @@
-# موجودہ حالت اور اصل ثبوت — White Rose POS Version 10
+# موجودہ حالت اور اصل ثبوت — Green Mango POS Version 11
 
 ## موجودہ مقامی release candidate — ۳۰ نومبر ۲۰۲۶
 
-موجودہ برانچ `arena/5ed934d6-area11a` پر **Version 10 POS — White Rose** release candidate ہے؛ Version 10 source commit `14a4cc7` owner کی درخواست پر اسی branch پر push کیا گیا۔ Windows validation ابھی باقی ہے۔ Wordmark `White Rose POS`، label `POS Version 10 — White Rose`، rich rose-plum brand `#7A3050` (white contrast **8.88:1**، مطلوبہ کم از کم 4.5:1)، dark `#5B1E3A` اور soft `#F7E9EE` ہیں۔ محفوظ `black-rose-*` اور اس سے پرانی palette keys وہی Light/Dark mode برقرار رکھتے ہوئے memory میں White Rose بنتی ہیں؛ DB row نہیں لکھی جاتی۔ Custom `brand.appName` نہیں بدلا جاتا، اور executable/install/shop-data paths Area11 کے موجودہ paths ہیں۔
+موجودہ active branch `arena/5ed934d6-area11a` پر **Version 11 POS — Green Mango** ہے: visible wordmark `Green Mango POS`، label `POS Version 11 — Green Mango`، brand `#0B5D3B` (white contrast **7.95:1**)، dark `#073F29` اور soft `#E7F2EB`۔ نیا POS search رویہ: بالکل خالی box بند؛ ایک space یا `.` سے تمام active medicines موجودہ catalog order میں؛ dot ساتھ رکھ کر آگے حروف/ہندسے لکھیں تو dot کے بعد والا term عام فلٹر؛ barcode Enter بھی marker ہٹا کر lookup کرتا ہے۔
+
+Theme default Green Mango Light ہے؛ سابقہ White Rose سمیت پرانی appearance keys اسی Light/Dark mode کو موجودہ Green Mango پر memory میں map کرتی ہیں، settings row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر صارف کا custom alias نہیں بدلا جاتا۔ Area11 executable، installation اور shop-data paths اپنی جگہ ہیں۔
+
+Source/static validation اور exact local results: [Version 11 POS search handoff](VERSION-11-POS-SEARCH-URDU.md). Windows build، xUnit، WPF/manual visual acceptance، Inno Setup compilation اور install/upgrade/uninstall ابھی اس Linux workspace میں نہیں چلائے گئے؛ branch push انہیں ثابت نہیں کرے گا۔ Dropbox کا Version 10 ZIP تاریخی ہے، Version 11 search کو شامل نہیں کرتا؛ Version 11 archive/installer ابھی تیار یا اپلوڈ نہیں ہوا۔
+
+## Version 10 source-package handoff — تاریخی ریکارڈ، ۳۰ نومبر ۲۰۲۶
+
+Version 10 کے وقت source commit `14a4cc7` active branch `arena/5ed934d6-area11a` پر push ہوا تھا؛ **یہ موجودہ release candidate نہیں**۔ اُس وقت کی شناخت White Rose POS، label `POS Version 10 — White Rose`، brand `#7A3050` (white contrast **8.88:1**)، dark `#5B1E3A` اور soft `#F7E9EE` تھی۔ محفوظ `black-rose-*` اور اس سے پرانی palette keys وہی Light/Dark mode برقرار رکھتے ہوئے memory میں White Rose بنتی تھیں؛ DB row نہیں لکھی جاتی تھی۔ Custom `brand.appName` نہیں بدلا تھا، اور executable/install/shop-data paths Area11 کے موجودہ paths ہی رہے۔
 
 **Startup کا اصل source-level سبب:** downloaded ZIP میں `.git` نہیں، اور `START-AREA11.bat` کی no-`.git` branch `goto :build` کر کے step 5 (Area11.exe process scan/close prompt) چھوڑ دیتی تھی۔ Screenshot میں `[4/6]` کے بعد سیدھا build اور کوئی `[5/6]` نہیں—اسی وجہ سے دوسری جگہ/Windows startup سے پہلے چلنے والا Area11 process، جس کے پاس درست طور پر named mutex تھا، نئے process کو روک سکتا تھا۔ اب no-Git folder اور missing-Git دونوں `:closeexisting` پر جاتے ہیں؛ batch close کے بعد PID دوبارہ check کرتی ہے اور process باقی ہو تو نئی copy شروع کرنے کے بجائے رک جاتی ہے۔ Duplicate-instance mutex برقرار ہے۔ `tools/check_repo.py` دونوں skip routes اور post-kill check کو guard کرتا ہے؛ `SingleInstanceTests` unowned-but-existing mutex کو پہلی copy قبول کرنے کی regression بھی pin کرتا ہے۔
 

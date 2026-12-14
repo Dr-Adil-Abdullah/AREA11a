@@ -8,14 +8,14 @@
 
     <!-- ============ Palette (release colour fixed by BuildInfo; owner can re-tint at runtime) ============ -->
     <!-- Brand colour = THE COLOUR OF THIS VERSION (see Area11.Core/Utils/BuildInfo.cs and
-         docs/VERSIONS.md). This release ships White Rose Light in a rich rose-plum tone; the owner may
+         docs/VERSIONS.md). This release ships Green Mango Light in a deep leaf-green tone; the owner may
          re-tint the app in Settings → Appearance (four palettes × Light/Dark, owner-only, saved as
          appearance.theme; see AppTheme.cs). The brushes are mutated in place, so every open window
-         follows instantly. White text contrast on the brand shade is 8.88:1 (minimum 4.5:1). -->
-    <SolidColorBrush x:Key="BrandBrush" Color="#7A3050" />
-    <SolidColorBrush x:Key="BrandDarkBrush" Color="#5B1E3A" />
-    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#5B1E3A" />
-    <SolidColorBrush x:Key="BrandSoftBrush" Color="#F7E9EE" />
+         follows instantly. White text contrast on the brand shade is 7.95:1 (minimum 4.5:1). -->
+    <SolidColorBrush x:Key="BrandBrush" Color="#0B5D3B" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="#073F29" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#073F29" />
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E7F2EB" />
     <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SidebarBrush" Color="#0F172A" />
@@ -36,8 +36,8 @@
     <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="GhostHoverBrush" Color="#F8FAFC" />
     <SolidColorBrush x:Key="ScrimBrush" Color="#B3FFFFFF" />
-    <SolidColorBrush x:Key="SelectedRowBrush" Color="#F7E9EE" />
-    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#5B1E3A" />
+    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E7F2EB" />
+    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#073F29" />
 
     <!-- ============ Application section labels (E-12/S-05) ============ -->
     <!-- LabelResources replaces these strings from the validated settings catalog. DynamicResource

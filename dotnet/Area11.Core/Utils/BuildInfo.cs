@@ -17,19 +17,19 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the sign-in label, window title, and build reports.</summary>
-    public const string Version = "10";
+    public const string Version = "11";
 
     /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
-    public const string CodeName = "White Rose";
+    public const string CodeName = "Green Mango";
 
-    /// <summary>The exact rich rose-plum brand shade (white-text contrast is 8.88:1).</summary>
-    public const string BrandHex = "#7A3050";
+    /// <summary>The deep mango-leaf green brand shade (white-text contrast is 7.95:1).</summary>
+    public const string BrandHex = "#0B5D3B";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#5B1E3A";
+    public const string BrandDarkHex = "#073F29";
 
-    /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F7E9EE";
+    /// <summary>Very light green tint used for stripes and badges.</summary>
+    public const string BrandSoftHex = "#E7F2EB";
 
     public const string ReleasedOn = "2026-11-30";
 
@@ -37,7 +37,7 @@ public static class BuildInfo
     public static string Label => $"POS Version {Version} — {CodeName}";
 
     /// <summary>The visible release-specific product wordmark; distinct from the shop's editable alias.</summary>
-    public const string WindowTitle = "White Rose POS";
+    public const string WindowTitle = "Green Mango POS";
 
     /// <summary>Accessible name for the wordmark button that routes to the dashboard.</summary>
     public static string DashboardAutomationName => WindowTitle + " - Dashboard";
@@ -52,6 +52,7 @@ public static class BuildInfo
             || string.Equals(name, "Area11 Lagoon", StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, "Jasmine POS", StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, "Black Rose POS", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "White Rose POS", StringComparison.OrdinalIgnoreCase)
             ? WindowTitle : name;
     }
 

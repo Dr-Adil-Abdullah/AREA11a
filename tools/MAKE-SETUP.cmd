@@ -1,13 +1,13 @@
 @echo off
 rem ============================================================================
-rem  White Rose POS - make the single-file installer      (Phase 5, owner's word)
+rem  Green Mango POS - make the single-file installer      (Phase 5, owner's word)
 rem
 rem  Run this ON THE BUILD PC - the one with the .NET SDK and the free
 rem  Inno Setup 6 (once: https://jrsoftware.org/isdl.php - next, next, finish).
 rem
 rem  It builds a SELF-CONTAINED Area11 and packs it into ONE file:
 rem
-rem      dist\WhiteRosePOS-Setup-v10.exe
+rem      dist\GreenMangoPOS-Setup-v11.exe
 rem
 rem  Send that file to the shop PC (USB stick, Drive, WhatsApp document) and
 rem  double-click it there: permission question, next-next-finish, installed.
@@ -19,7 +19,7 @@ rem
 rem  The older path (MAKE-INSTALLER.cmd: a zip plus INSTALL-AREA11.cmd) stays as
 rem  the backup. Both install the same program to the same folders.
 rem ============================================================================
-title White Rose POS - make the single-file installer
+title Green Mango POS - make the single-file installer
 setlocal EnableDelayedExpansion
 cd /d "%~dp0.."
 
@@ -71,10 +71,10 @@ if not defined APPVER (
 
 echo.
 echo   ==========================================================
-echo     WHITE ROSE POS - BUILDING THE SINGLE-FILE INSTALLER  v%APPVER%
+echo     GREEN MANGO POS - BUILDING THE SINGLE-FILE INSTALLER  v%APPVER%
 echo   ==========================================================
 echo.
-echo   [1/4] Building a self-contained White Rose POS (about two minutes)...
+echo   [1/4] Building a self-contained Green Mango POS (about two minutes)...
 echo.
 dotnet publish "dotnet\Area11.Desktop\Area11.Desktop.csproj" -c Release -r win-x64 --self-contained true -o "dist\Area11"
 if errorlevel 1 (
@@ -106,7 +106,7 @@ if errorlevel 1 (
 
 echo.
 echo   [3/4] Checking the file...
-if not exist "dist\WhiteRosePOS-Setup-v%APPVER%.exe" (
+if not exist "dist\GreenMangoPOS-Setup-v%APPVER%.exe" (
     echo.
     echo   [X]  Inno Setup reported success but the file is missing - nothing to send.
     echo.
@@ -118,14 +118,14 @@ echo.
 echo   [4/4] Done.
 echo.
 echo   ==========================================================
-echo     THE WHITE ROSE POS INSTALLER IS READY - ONE FILE
+echo     THE GREEN MANGO POS INSTALLER IS READY - ONE FILE
 echo   ==========================================================
 echo.
 echo   Send this file to the shop PC (USB stick, Drive, WhatsApp):
-echo        %CD%\dist\WhiteRosePOS-Setup-v%APPVER%.exe
+echo        %CD%\dist\GreenMangoPOS-Setup-v%APPVER%.exe
 echo.
 echo   On the shop PC: double-click it, say Yes to the permission
-echo   question, next-next-finish - then White Rose POS opens from its icon.
+echo   question, next-next-finish - then Green Mango POS opens from its icon.
 echo.
 echo   Your shop data is NOT in this file. It stays in
 echo   C:\ProgramData\Area11 on each PC and is never overwritten,

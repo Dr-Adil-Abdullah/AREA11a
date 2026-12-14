@@ -5757,16 +5757,28 @@ def check_counter_search_trial() -> None:
             if node.tag == ns + "ScrollViewer": fail("Counter trial B: routine buttons must not scroll away")
     vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
     filter_code = vm.split("private void FilterProducts()", 1)[1].split("private void ScanBarcode()", 1)[0]
-    for needle in ["if (term.Length == 0)", "SelectedProduct = null;", "IsSearchResultsOpen = false;", "return;", "IsSearchResultsOpen = true;", "PackagingPolicy.Matches(product, term, codes)", "Fuzzy.Rank"]:
-        if needle not in filter_code: fail("Counter trial B: missing blank/exact/fuzzy search rule " + needle)
-    if filter_code.index("if (term.Length == 0)") > filter_code.index("foreach (var product in _catalog)"):
-        fail("Counter trial B: blank search must return before iterating the catalog")
+    for needle in ["var query = PackagingPolicy.ParseCounterSearch(SearchText);", "var term = query.Term;",
+                   "if (!query.IsActive)", "SelectedProduct = null;", "IsSearchResultsOpen = false;", "return;",
+                   "IsSearchResultsOpen = true;", "PackagingPolicy.Matches(product, term, codes)", "Fuzzy.Rank"]:
+        if needle not in filter_code: fail("Counter trial B: missing empty/marker/exact/fuzzy search rule " + needle)
+    if filter_code.index("if (!query.IsActive)") > filter_code.index("foreach (var product in _catalog)"):
+        fail("Counter trial B: an empty box must return before iterating the catalog")
+    scan_code = vm.split("private void ScanBarcode()", 1)[1].split("private void LoadBarcodeMap()", 1)[0]
+    if "var code = PackagingPolicy.ParseCounterSearch(SearchText).Term;" not in scan_code:
+        fail("Counter trial B: Enter barcode lookup must ignore the leading marker")
+    policy = (DOTNET / "Area11.Core/Services/PackagingPolicy.cs").read_text(encoding="utf-8-sig")
+    parse = policy.split("public static CounterSearchQuery ParseCounterSearch(", 1)[1].split(
+        "public const int MaxSearchTokens", 1)[0]
+    for needle in ["var raw = rawTerm ?? string.Empty;", "raw.Trim();",
+                   'term.StartsWith(".", StringComparison.Ordinal)', "term = term[1..].Trim();",
+                   "new CounterSearchQuery(raw.Length > 0, term)"]:
+        if needle not in parse: fail("Counter trial B: the space/dot marker parser is incomplete " + needle)
     add_code = vm.split("private void AddToCart()", 1)[1].split("private void RemoveLast()", 1)[0]
     for needle in ['SearchText = string.Empty;', 'SelectedProduct = null;', 'IsSearchResultsOpen = false;']:
         if needle not in add_code: fail("Counter trial B: successful add must reset search: " + needle)
     if "if (IsSplit) ShowCheckoutDetails = true;" not in vm:
         fail("Counter trial B: split inputs must open when split is selected")
-    REPORT.append("Counter trial B: blank search empty, reserved narrow results pane, compact fixed actions, optional side details")
+    REPORT.append("Counter trial B: empty search stays closed; space/dot opens ordered catalog; reserved results pane and fixed actions remain")
 
 
 def check_counter_keyboard_phase_one() -> None:

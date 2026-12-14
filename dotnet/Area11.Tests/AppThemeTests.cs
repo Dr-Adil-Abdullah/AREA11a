@@ -8,7 +8,7 @@ namespace Area11.Tests;
 
 /// <summary>
 /// D-126 / حصہ ۶ — the owner's four palettes × Light/Dark are the whole appearance surface.
-/// These tests pin: the registry is exactly eight known choices, White Rose is the current release
+/// These tests pin: the registry is exactly eight known choices, Green Mango is the current release
 /// colour/wordmark, legacy Lagoon/Sodalite/Poppy/Dogwood settings keep their mode without a read-side rewrite,
 /// junk in the DB falls back safely, and every painted text/background pair clears WCAG AA (4.5:1).
 /// </summary>
@@ -32,20 +32,20 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void DefaultIsWhiteRoseLightWithTheReleaseBrandHexAndWordmark()
+    public void DefaultIsGreenMangoLightWithTheReleaseBrandHexAndWordmark()
     {
-        Assert.Equal("white-rose-light", AppThemes.DefaultKey);
+        Assert.Equal("green-mango-light", AppThemes.DefaultKey);
         Assert.Equal(AppThemes.DefaultKey, AppThemes.Default.Key);
-        Assert.Equal("#7A3050", AppThemes.Default.Colors.Brand);
-        Assert.Equal("#7A3050", BuildInfo.BrandHex);
-        Assert.Equal(8.88d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
-        Assert.Equal("#5B1E3A", AppThemes.Default.Colors.BrandDark);
-        Assert.Equal("#F7E9EE", AppThemes.Default.Colors.BrandSoft);
-        Assert.Equal("White Rose POS", BuildInfo.WindowTitle);
-        Assert.Equal("White Rose POS - Dashboard", BuildInfo.DashboardAutomationName);
-        Assert.Equal("POS Version 10 — White Rose", BuildInfo.Label);
-        Assert.Equal("POS Version 10 — White Rose (2026-11-30)", BuildInfo.FullLabel);
-        Assert.Equal("10", BuildInfo.Version);
+        Assert.Equal("#0B5D3B", AppThemes.Default.Colors.Brand);
+        Assert.Equal("#0B5D3B", BuildInfo.BrandHex);
+        Assert.Equal(7.95d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
+        Assert.Equal("#073F29", AppThemes.Default.Colors.BrandDark);
+        Assert.Equal("#E7F2EB", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("Green Mango POS", BuildInfo.WindowTitle);
+        Assert.Equal("Green Mango POS - Dashboard", BuildInfo.DashboardAutomationName);
+        Assert.Equal("POS Version 11 — Green Mango", BuildInfo.Label);
+        Assert.Equal("POS Version 11 — Green Mango (2026-11-30)", BuildInfo.FullLabel);
+        Assert.Equal("11", BuildInfo.Version);
     }
 
     [Theory]
@@ -54,10 +54,11 @@ public sealed class AppThemeTests
     [InlineData("Area11 Lagoon")]
     [InlineData("FloraPOS")]
     [InlineData("Black Rose POS")]
-    public void OldShippedAppNameResolvesToWhiteRoseWithoutChangingCustomAliases(string? savedName)
+    [InlineData("White Rose POS")]
+    public void OldShippedAppNameResolvesToGreenMangoWithoutChangingCustomAliases(string? savedName)
     {
-        Assert.Equal("White Rose POS", BuildInfo.ResolveAppDisplayName(savedName));
-        Assert.Equal("White Rose POS", BuildInfo.ResolveAppDisplayName("Jasmine POS"));
+        Assert.Equal("Green Mango POS", BuildInfo.ResolveAppDisplayName(savedName));
+        Assert.Equal("Green Mango POS", BuildInfo.ResolveAppDisplayName("Jasmine POS"));
         Assert.Equal("My Pharmacy", BuildInfo.ResolveAppDisplayName(" My Pharmacy "));
     }
 
@@ -92,33 +93,37 @@ public sealed class AppThemeTests
         Assert.Null(b);
         Assert.Equal("neem-dark", AppThemes.Normalize("neem-dark", out var c).Key);
         Assert.Null(c);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("black-rose-light", out var legacyBlackRoseLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("black-rose-light", out var legacyBlackRoseLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("white-rose-light", out var legacyWhiteRoseLight).Key);
+        Assert.Null(legacyWhiteRoseLight);
         Assert.Null(legacyBlackRoseLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("black-rose-dark", out var legacyBlackRoseDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("black-rose-dark", out var legacyBlackRoseDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("white-rose-dark", out var legacyWhiteRoseDark).Key);
+        Assert.Null(legacyWhiteRoseDark);
         Assert.Null(legacyBlackRoseDark);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("jasmine-light", out var legacyJasmineLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("jasmine-light", out var legacyJasmineLight).Key);
         Assert.Null(legacyJasmineLight);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("lagoon-light", out var legacyLagoonLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("lagoon-light", out var legacyLagoonLight).Key);
         Assert.Null(legacyLagoonLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("jasmine-dark", out var legacyJasmineDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("jasmine-dark", out var legacyJasmineDark).Key);
         Assert.Null(legacyJasmineDark);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("lagoon-dark", out var legacyLagoonDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("lagoon-dark", out var legacyLagoonDark).Key);
         Assert.Null(legacyLagoonDark);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("poppy-light", out var legacyPoppyLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("poppy-light", out var legacyPoppyLight).Key);
         Assert.Null(legacyPoppyLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("poppy-dark", out var legacyPoppyDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("poppy-dark", out var legacyPoppyDark).Key);
         Assert.Null(legacyPoppyDark);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("dogwood-light", out var legacyDogwoodLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("dogwood-light", out var legacyDogwoodLight).Key);
         Assert.Null(legacyDogwoodLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("dogwood-dark", out var legacyDogwoodDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("dogwood-dark", out var legacyDogwoodDark).Key);
         Assert.Null(legacyDogwoodDark);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("sodalite-light", out var legacySodaliteLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("sodalite-light", out var legacySodaliteLight).Key);
         Assert.Null(legacySodaliteLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("sodalite-dark", out var legacySodaliteDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("sodalite-dark", out var legacySodaliteDark).Key);
         Assert.Null(legacySodaliteDark);
-        Assert.Equal("white-rose-light", AppThemes.Normalize("flora-light", out var legacyFloraLight).Key);
+        Assert.Equal("green-mango-light", AppThemes.Normalize("flora-light", out var legacyFloraLight).Key);
         Assert.Null(legacyFloraLight);
-        Assert.Equal("white-rose-dark", AppThemes.Normalize("flora-dark", out var legacyFloraDark).Key);
+        Assert.Equal("green-mango-dark", AppThemes.Normalize("flora-dark", out var legacyFloraDark).Key);
         Assert.Null(legacyFloraDark);
     }
 
@@ -155,11 +160,11 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void SettingsDefaultsKnowAppearanceThemeAsBlackRoseLight()
+    public void SettingsDefaultsKnowAppearanceThemeAsGreenMangoLight()
     {
         using var test = new TestDatabase();
         Assert.Contains("appearance.theme", SettingsService.KnownKeys);
-        Assert.Equal("white-rose-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -169,9 +174,18 @@ public sealed class AppThemeTests
         Assert.True(test.Settings.Set("appearance.theme", "neel-dark", Owner).Ok);
         test.Settings.Reload();
         Assert.Equal("neel-dark", test.Settings.GetString("appearance.theme"));
-        Assert.True(test.Settings.Set("appearance.theme", "white-rose-light", Owner).Ok);
+        Assert.True(test.Settings.Set("appearance.theme", "green-mango-light", Owner).Ok);
         test.Settings.Reload();
-        Assert.Equal("white-rose-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
+
+        // A shipped White Rose dark choice is presented as Green Mango Dark, but reading it never rewrites the DB.
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE settings SET value='\"white-rose-dark\"' WHERE key='appearance.theme';"));
+        test.Settings.Reload();
+        var legacy = AppThemes.Normalize(test.Settings.GetString("appearance.theme"), out var warning);
+        Assert.Equal("green-mango-dark", legacy.Key);
+        Assert.Null(warning);
+        Assert.Equal("white-rose-dark", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -181,7 +195,7 @@ public sealed class AppThemeTests
         var manager = TestData.AddUser(test, "manager");
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", manager).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", TestData.Cashier(test)).Ok);
-        Assert.Equal("white-rose-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -191,7 +205,7 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "banana", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "MARIGOLD-DARK ", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "popy-light", Owner).Ok);
-        Assert.Equal("white-rose-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]
@@ -199,7 +213,7 @@ public sealed class AppThemeTests
     {
         using var test = new TestDatabase();
         Assert.False(test.Settings.SetUiOnly("appearance.theme", "neem-dark").Ok);
-        Assert.Equal("white-rose-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
     }
 
     [Fact]

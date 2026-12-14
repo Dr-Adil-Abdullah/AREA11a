@@ -200,7 +200,7 @@
                 <Grid Grid.Column="0">
                     <TextBox x:Name="MedicineSearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              Padding="4,2,28,2"
-                             ToolTip="Search or scan here. Enter: exact barcode only. Down: matches. Shift+arrows: change section. Tab: next field.">
+                             ToolTip="Search or scan here. A space or . shows all; keep . and type to filter. Enter: barcode only. Down: matches. Shift+arrows: change section. Tab: next field.">
                         <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding ScanCommand}" /></TextBox.InputBindings>
                     </TextBox>
                     <Button Content="&#215;" HorizontalAlignment="Right" VerticalAlignment="Center"

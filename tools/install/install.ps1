@@ -1,15 +1,15 @@
 <#
-    White Rose POS - installer  (F-47, D-19)
+    Green Mango POS - installer  (F-47, D-19)
 
     What this does, in order:
       1. checks that Windows is new enough and that there is a program to copy;
-      2. asks White Rose POS itself (Area11.exe --install-check) whether this PC is ready;
+      2. asks Green Mango POS itself (Area11.exe --install-check) whether this PC is ready;
       3. copies the program to  C:\Program Files\Area11  (replacing an older copy);
       4. gives every signed-in person write access to  C:\ProgramData\Area11  and never
          touches the database, the photos or a single bill in it;
       5. starts the print spooler and adds "Microsoft Print to PDF" when the PC has no printer;
       6. writes the desktop icon, the Start-menu entry and the uninstaller;
-      7. lists White Rose POS in "Add or remove programs" with its version and its icon.
+      7. lists Green Mango POS in "Add or remove programs" with its version and its icon.
 
     The rules (which folder, which shortcut, what "ready" means) live in
     dotnet\Area11.Core\Services\InstallService.cs and are pinned by InstallTests.cs.
@@ -36,11 +36,11 @@ $uninstallKey         = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninsta
 $everyoneSid          = '*S-1-5-32-545'
 $pdfPrinterName       = 'Microsoft Print to PDF'
 $pdfPrinterFeature    = 'Printing-PrintToPDFServices-Features'
-$displayName          = 'White Rose POS - pharmacy POS'
+$displayName          = 'Green Mango POS - pharmacy POS'
 $publisher            = 'Area11'
-$desktopShortcutName  = 'White Rose POS'
-$startMenuShortcutName = 'White Rose POS'
-$uninstallShortcutName = 'Uninstall White Rose POS'
+$desktopShortcutName  = 'Green Mango POS'
+$startMenuShortcutName = 'Green Mango POS'
+$uninstallShortcutName = 'Uninstall Green Mango POS'
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -107,7 +107,7 @@ function Get-SpoolerState {
     }
 }
 
-# Ask the White Rose POS executable (Area11.exe) itself. It writes the report and answers with an exit code:
+# Ask the Green Mango POS executable (Area11.exe) itself. It writes the report and answers with an exit code:
 #   0 = ready, 2 = a line says STOP, 3 = the report could not be written.
 function Invoke-InstallCheck([string]$checkExe, [string]$reportPath, [string]$sourceFolder, [bool]$hasSdk, [string]$spooler, [hashtable]$printers) {
     $argumentLine = '--install-check "{0}" --source "{1}" --spooler {2} --sdk {3}' -f `
@@ -187,7 +187,7 @@ function Install-Area11 {
     $reportPath = Join-Path $logsFolder 'install-report.txt'
     try { Start-Transcript -Path $logPath | Out-Null } catch { }
 
-    Show-Headline 'WHITE ROSE POS INSTALLER'
+    Show-Headline 'GREEN MANGO POS INSTALLER'
     Write-Host ('  This PC  : ' + $env:COMPUTERNAME)
     Write-Host ('  Program  : ' + $installFolder)
     Write-Host ('  Shop data: ' + $dataFolder + '   (kept - never deleted)')
@@ -212,10 +212,10 @@ function Install-Area11 {
 
     if ([string]::IsNullOrWhiteSpace($sourceFolder)) {
         if (-not $hasSdk) {
-            throw 'There is no White Rose POS program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
+            throw 'There is no Green Mango POS program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
         }
 
-        Write-Host '  No finished copy found - building a self-contained White Rose POS.'
+        Write-Host '  No finished copy found - building a self-contained Green Mango POS.'
         Write-Host '  This happens once and takes about two minutes.'
         Write-Host ''
         & dotnet publish (Join-Path $root 'dotnet\Area11.Desktop\Area11.Desktop.csproj') -c Release -r win-x64 --self-contained true -o $publishedFolder
@@ -230,7 +230,7 @@ function Install-Area11 {
         throw ('There is no ' + $exeName + ' in ' + $sourceFolder + '. That folder is incomplete.')
     }
 
-    # ---- 2. ask White Rose POS whether this PC is ready -----------------------------
+    # ---- 2. ask Green Mango POS whether this PC is ready -----------------------------
     $printers = Get-PrinterFacts
     $spooler = Get-SpoolerState
 
@@ -244,19 +244,19 @@ function Install-Area11 {
     }
 
     if ($code -eq 3) {
-        throw ('White Rose POS could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
+        throw ('Green Mango POS could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
     }
 
     # ---- 3. the program itself ---------------------------------------------
     if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-        if ($Quiet) { throw 'White Rose POS is open. Close it and run the installer again.' }
+        if ($Quiet) { throw 'Green Mango POS is open. Close it and run the installer again.' }
 
         Write-Host ''
-        Write-Host '  White Rose POS is open in another window.'
+        Write-Host '  Green Mango POS is open in another window.'
         Read-Host '  Close it, then press Enter here to continue' | Out-Null
 
         if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-            throw 'White Rose POS is still open. Close it and run the installer again.'
+            throw 'Green Mango POS is still open. Close it and run the installer again.'
         }
     }
 
@@ -301,7 +301,7 @@ function Install-Area11 {
 
         Write-Host '  Print spooler: running.'
     } catch {
-        Write-Host '  Note: the print spooler could not be started. White Rose POS still works; printing may' -ForegroundColor Yellow
+        Write-Host '  Note: the print spooler could not be started. Green Mango POS still works; printing may' -ForegroundColor Yellow
         Write-Host '        not work until Windows is restarted.' -ForegroundColor Yellow
     }
 
@@ -316,7 +316,7 @@ function Install-Area11 {
             }
         } catch {
             Write-Host ('  Note: ' + $pdfPrinterName + ' could not be added. Add the receipt printer in') -ForegroundColor Yellow
-            Write-Host '        Windows; White Rose POS prints to whatever printer Windows has.' -ForegroundColor Yellow
+            Write-Host '        Windows; Green Mango POS prints to whatever printer Windows has.' -ForegroundColor Yellow
         }
     }
 
@@ -334,7 +334,10 @@ function Install-Area11 {
         (Join-Path $startFolder 'Uninstall Jasmine POS.lnk'),
         (Join-Path $desktopFolder 'Black Rose POS.lnk'),
         (Join-Path $startFolder 'Black Rose POS.lnk'),
-        (Join-Path $startFolder 'Uninstall Black Rose POS.lnk')
+        (Join-Path $startFolder 'Uninstall Black Rose POS.lnk'),
+        (Join-Path $desktopFolder 'White Rose POS.lnk'),
+        (Join-Path $startFolder 'White Rose POS.lnk'),
+        (Join-Path $startFolder 'Uninstall White Rose POS.lnk')
     )) {
         if (Test-Path -LiteralPath $legacyPath) {
             try { Remove-Item -LiteralPath $legacyPath -Force -ErrorAction Stop }
@@ -346,16 +349,16 @@ function Install-Area11 {
         $shell = New-Object -ComObject WScript.Shell
 
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')) `
-            -target $installedExe -description 'White Rose POS - pharmacy POS'
+            -target $installedExe -description 'Green Mango POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($startMenuShortcutName + '.lnk')) `
-            -target $installedExe -description 'White Rose POS - pharmacy POS'
+            -target $installedExe -description 'Green Mango POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($uninstallShortcutName + '.lnk')) `
-            -target (Join-Path $installFolder $uninstallerName) -description 'Remove White Rose POS from this PC. The shop data stays.'
+            -target (Join-Path $installFolder $uninstallerName) -description 'Remove Green Mango POS from this PC. The shop data stays.'
 
         Write-Host '  Desktop and Start menu icons: written.'
     } catch {
         Write-Host ('  Note: the icons could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
-        Write-Host ('        White Rose POS is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
+        Write-Host ('        Green Mango POS is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
     }
 
     # ---- 7. Add or remove programs ----------------------------------------
@@ -386,17 +389,17 @@ function Install-Area11 {
         $key.SetValue('NoRepair', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         $key.Close()
 
-        Write-Host '  Add or remove programs: White Rose POS listed.'
+        Write-Host '  Add or remove programs: Green Mango POS listed.'
     } catch {
         Write-Host ('  Note: the "Add or remove programs" entry could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
         Write-Host ('        The program is installed in ' + $installFolder + '; the shop data is untouched.') -ForegroundColor Yellow
     }
 
     # ---- done -------------------------------------------------------------
-    Show-Headline ('WHITE ROSE POS ' + $version + ' IS INSTALLED')
+    Show-Headline ('GREEN MANGO POS ' + $version + ' IS INSTALLED')
     Write-Host ('  Desktop icon : ' + (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')))
     Write-Host ('  Start menu   : ' + (Join-Path $startFolder ($startMenuShortcutName + '.lnk')))
-    Write-Host ('  Uninstall    : "Add or remove programs" -> White Rose POS, or ' + $uninstallerPath)
+    Write-Host ('  Uninstall    : "Add or remove programs" -> Green Mango POS, or ' + $uninstallerPath)
     Write-Host ('  Shop data    : ' + $dataFolder + '   (never deleted)')
     Write-Host ('  Log          : ' + $logPath)
     Write-Host ''
@@ -409,7 +412,7 @@ function Install-Area11 {
     if ($Start) {
         Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
     } elseif (-not $Quiet) {
-        $answer = Read-Host '  Start White Rose POS now? (Y/n)'
+        $answer = Read-Host '  Start Green Mango POS now? (Y/n)'
         if ($answer -notmatch '^(n|no)$') {
             Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
         }

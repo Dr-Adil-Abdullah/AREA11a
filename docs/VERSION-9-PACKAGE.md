@@ -1,6 +1,6 @@
 # Version 9 POS — source and Windows build handoff
 
-> Historical handoff retained for reference. The Version 9 / Black Rose archive is superseded by the current [Version 10 — White Rose package](VERSION-10-PACKAGE.md); do not distribute Version 9 as the fix for the downloaded-folder startup issue.
+> Historical handoff retained for reference. The Version 9 / Black Rose archive was superseded by Version 10, and the later Version 11 source handoff is documented in [Version 11 — Green Mango POS](VERSION-11-POS-SEARCH-URDU.md). This file is not a current package or release handoff; do not distribute Version 9 as the fix for the downloaded-folder startup issue.
 
 ## What this package is
 
