@@ -6,7 +6,7 @@
 
 Theme default Green Mango Light ہے؛ سابقہ White Rose سمیت پرانی appearance keys اسی Light/Dark mode کو موجودہ Green Mango پر memory میں map کرتی ہیں، settings row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر صارف کا custom alias نہیں بدلا جاتا۔ Area11 executable، installation اور shop-data paths اپنی جگہ ہیں۔
 
-Source/static validation اور exact local results: [Version 11 POS search handoff](VERSION-11-POS-SEARCH-URDU.md). Windows build، xUnit، WPF/manual visual acceptance، Inno Setup compilation اور install/upgrade/uninstall ابھی اس Linux workspace میں نہیں چلائے گئے؛ branch push انہیں ثابت نہیں کرے گا۔ Dropbox کا Version 10 ZIP تاریخی ہے، Version 11 search کو شامل نہیں کرتا؛ Version 11 archive/installer ابھی تیار یا اپلوڈ نہیں ہوا۔
+Source/static نتائج، اور Windows CI کی حد [Version 11 POS search handoff](VERSION-11-POS-SEARCH-URDU.md) میں ہیں۔ Commit `a2d4ba3` پر Windows Actions میں repository checks/restore/Release build کامیاب ہوئے (**0 errors / 49 warnings**)، مگر دونوں xUnit runs cash-shift precondition والے غیر متعلق test fixtures پر ناکام ہوئے؛ WPF page-renderer smoke skip ہوا۔ یہ green suite یا مکمل Windows acceptance نہیں۔ اس Linux workspace میں local `dotnet`, PowerShell اور Inno Setup نہیں؛ installer compilation، WPF/manual visual acceptance اور install/upgrade/uninstall/shop-PC testing ابھی نہیں ہوئی۔ Dropbox کا Version 10 ZIP تاریخی ہے اور Version 11 search کو شامل نہیں کرتا؛ Version 11 archive/installer ابھی تیار یا اپلوڈ نہیں ہوا۔
 
 ## Version 10 source-package handoff — تاریخی ریکارڈ، ۳۰ نومبر ۲۰۲۶
 

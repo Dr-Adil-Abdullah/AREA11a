@@ -6,7 +6,7 @@
 
 تھیم کا default Green Mango Light ہے؛ Version 10 White Rose/theme-name values پڑھتے وقت memory میں نئے default پر map ہوتی ہیں، DB دوبارہ نہیں لکھی جاتی، اور owner کے custom shop aliases برقرار ہیں۔ Installer/launcher/runner/banner/icon/assembly شناخت Version 11 سے align ہے؛ Area11 executable اور shop-data paths نہیں بدلے۔ Version 10 کا Dropbox ZIP اپنے وقت کی تاریخی فائل ہے اور اس نئی search تبدیلی پر مشتمل نہیں؛ Version 11 package یا installer نہیں بنایا/اپلوڈ کیا گیا۔
 
-تازہ source checks اور حدود [Version 11 POS search handoff](docs/VERSION-11-POS-SEARCH-URDU.md) میں ہیں۔ اس Linux workspace میں `dotnet`, PowerShell اور Inno Setup نہیں، اس لیے Windows build, xUnit, WPF/installer validation ابھی نہیں ہوئی؛ branch push ان کی کامیابی یا owner acceptance کا دعویٰ نہیں۔ نیچے کا باقی feature chronology تاریخی ریکارڈ ہے، تازہ Version 11 حالت نہیں۔
+تازہ source checks اور حدود [Version 11 POS search handoff](docs/VERSION-11-POS-SEARCH-URDU.md) میں ہیں۔ Commit `a2d4ba3` پر دو Windows Actions runs میں checks/restore/Release build پاس (**0 errors / 49 warnings**) ہوئے، مگر xUnit cash-shift precondition والے غیر متعلق fixture tests پر ناکام اور WPF smoke skip ہوا؛ یہ green suite یا مکمل Windows/manual/installer قبولیت نہیں۔ اس Linux workspace میں local `dotnet`, PowerShell اور Inno Setup دستیاب نہیں۔ نیچے کا باقی feature chronology تاریخی ریکارڈ ہے، تازہ Version 11 حالت نہیں۔
 
 **مالک کا تازہ انتخاب — ڈیش بورڈ 01 / 03 / 09۔** Settings → App name & icon میں POS layout کے نیچے الگ Dashboard layout ہے۔ ڈیفالٹ 01 Clean grid؛ Save settings کرنے پر تبدیلی اگلی بار بھی برقرار۔ [طریقہ، پچھلے کام اور PC پڑتال](docs/DASHBOARD-LAYOUTS-AND-WALLETS-URDU.md)۔ والٹ کا صفحہ Shift → Wallets میں ہے؛ پرانے الرٹ کی وجہ اب اگلی وجہ سے مٹتی نہیں۔
 

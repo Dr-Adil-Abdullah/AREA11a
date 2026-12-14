@@ -50,7 +50,7 @@
 ## کیا چیزیں ثابت ہیں (یہاں سے ہرگز نہیں)
 
 - **v0.175.2 Lagoon CI [48372335582](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48372335582) — کامیاب** (`3cda4fc`; Release build **0 errors/46 warnings**, **4729/4729 tests، SKIP 0**, WPF page-renderer smoke). v0.175.1 historical CI [48365203825](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/48365203825) اسی suite میں Sodalite palette کے WCAG AA اور legacy-key mapping tests کے لیے تھا۔ D-126 کا پرانا release-change evidence: Windows CI 46694795608 — 4381/4381، 0 errors/32 warnings۔
-- **Version 11 source check:** current checks and static test inventory are listed in `VERSION-11-POS-SEARCH-URDU.md`; xUnit, Windows build, WPF smoke and installer runs remain explicitly unclaimed here.
+- **Version 11 validation:** local static checks and current inventory are in `VERSION-11-POS-SEARCH-URDU.md`. Windows Actions runs 49202686463/49202714001 built the Release solution (0 errors/49 warnings), but xUnit failed on cash-shift fixture preconditions and WPF smoke was skipped; installer and manual appearance checks remain unrun.
 - `tools/check_repo.py` — **156/156 PASS** (tree-sitter grammar pass سمیت: ۵۳۵ C# فائلیں ۰ error nodes؛ ۵۵۷۰ calls + ۱۲۰۹۸ member references resolved؛ 156 contracts green)۔
 - XAML XML parse + ۸ top-level tabs + `DisplayMemberPath`/`ItemTemplate` تضاد پکڑا گیا اور درست کیا گیا۔
 - مقامی **Linux sandbox** میں `dotnet` CLI نہیں؛ سابق v0.175.1 شناخت کا compile/build/test اور WPF smoke Windows CI 48365203825 میں پاس ہوا۔ یہ تاریخی CI Version 11 کی compile/build/test validation نہیں؛ Green Mango کی حقیقی PC appearance/physical acceptance الگ باقی ہے۔
