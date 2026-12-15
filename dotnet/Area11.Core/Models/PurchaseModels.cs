@@ -25,6 +25,10 @@ public sealed class PurchaseLineInput
 
 public sealed class PurchaseInput
 {
+    // A direct caller retains this request (including its id) until the outcome is known.
+    // Desktop uses the already-persisted draft id instead, across both posting doors.
+    public Guid RequestId { get; init; } = Guid.NewGuid();
+
     public int SupplierId { get; set; }
 
     public string? SupplierInvoiceNo { get; set; }
@@ -34,11 +38,14 @@ public sealed class PurchaseInput
     public long PaidPaisa { get; set; }
 
     /// <summary>
-    /// How the "paid now" money left the shop: cash, online or card. Null or anything unknown
-    /// means cash, so drafts written before this choice existed keep their old meaning - and only
-    /// cash moves the drawer's expected count.
+    /// How the "paid now" money left the shop: cash or online. Null or anything unknown means
+    /// cash, so drafts written before this choice existed keep their old meaning - and only cash
+    /// moves the drawer's expected count. New Card postings are refused; historical rows remain readable.
     /// </summary>
     public string? PaidMethod { get; set; }
+
+    /// <summary>Explicit source of an online payment. Older drafts have no wallet; never guess one.</summary>
+    public string? WalletTag { get; set; }
 
     public string? Notes { get; set; }
 

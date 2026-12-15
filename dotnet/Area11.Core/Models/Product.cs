@@ -106,6 +106,9 @@ public sealed class Product
 
     public long DoctorPaisa { get; set; }
 
+    /// <summary>Only marked products qualify for the separate Doctor points ledger.</summary>
+    public bool IsPrescription { get; set; }
+
     public double ReorderLevel { get; set; }
 
     public bool TrackExpiry { get; set; } = true;
@@ -235,6 +238,8 @@ public sealed class ProductPatch
     public long? VipPaisa { get; set; }
 
     public long? DoctorPaisa { get; set; }
+
+    public bool? IsPrescription { get; set; }
 
     public double? ReorderLevel { get; set; }
 

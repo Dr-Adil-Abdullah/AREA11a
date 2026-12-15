@@ -9,8 +9,8 @@ namespace Area11.Desktop.Views;
 /// <summary>
 /// Code-behind carries the list's ticked rows to the view-model; the supplier list, the account and
 /// the SR tray are bound to SuppliersViewModel, and SupplierLedgerService owns every rule
-/// (over-payment refused, the payable rebuilt from history, new stock decrements refused below zero
-/// under D-93). A list cannot bind its own multi-selection, so the ticked set travels through
+/// (capped supplier advances, the payable rebuilt from history, new stock decrements refused below
+/// zero under D-93). A list cannot bind its own multi-selection, so the ticked set travels through
 /// <c>SelectionChanged</c> (Portion 11 bulk printing).
 /// </summary>
 public partial class SuppliersView : UserControl

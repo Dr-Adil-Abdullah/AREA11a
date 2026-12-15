@@ -157,6 +157,468 @@ WHERE id = @companyId;",
         }
     }
 
+    // ============================== several reps of one company (B3) ==============================
+
+    /// <summary>
+    /// Every active rep of every company, Monday first, then by company and name.
+    ///
+    /// This is the list the owner asked for (B3): one company may show here twice - the first rep
+    /// on Monday every week, the second on Thursday every 2nd week - and each row carries its own
+    /// schedule. Read access is the same as the single-rep page: current Products.
+    /// </summary>
+    public ServiceResult<List<CompanyRepRow>> ListCompanyReps(User? user)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+            var rows = _db.Query<CompanyRepRow>(connection, @"
+SELECT r.id AS id, r.company_id AS companyId, c.name AS companyName, r.name AS repName,
+       r.phone AS phone, r.visit_day AS visitDay, r.visit_weeks AS visitWeeks, r.note AS note
+FROM company_reps r
+JOIN companies c ON c.id = r.company_id
+WHERE r.active = 1 AND c.active = 1
+ORDER BY CASE WHEN r.visit_day IS NULL THEN 1 ELSE 0 END, r.visit_day,
+         c.name COLLATE NOCASE, r.name COLLATE NOCASE, r.id;");
+
+            return ServiceResult<List<CompanyRepRow>>.Success(rows);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The company reps could not be loaded.", exception);
+            return ServiceResult<List<CompanyRepRow>>.Fail("The reps could not be loaded.");
+        }
+    }
+
+    /// <summary>
+    /// Writes one rep of one company: name, phone, day, how often, optional note. An empty name
+    /// deactivates the rep instead of deleting him (the black box keeps him explainable, D-00b).
+    /// Every rule - lengths, digits, known day, known frequency, a person before a schedule - is
+    /// checked here, so the screen cannot invent its own.
+    /// </summary>
+    public ServiceResult<int> SaveCompanyRep(User? user, int companyId, string? name, string? phone,
+        int? visitDay, int? visitWeeks, string? note)
+    {
+        var cleanName = (name ?? string.Empty).Trim();
+        var cleanPhone = (phone ?? string.Empty).Trim();
+        var cleanNote = (note ?? string.Empty).Trim();
+        var day = visitDay is null or VisitDays.None ? (int?)null : visitDay;
+        var weeks = visitWeeks is null or 0 ? (int?)null : visitWeeks;
+
+        if (cleanName.Length > MaxNameLength)
+        {
+            return ServiceResult<int>.Fail("The rep's name is too long - keep it under " + MaxNameLength + " letters.");
+        }
+
+        if (cleanPhone.Length > MaxPhoneLength)
+        {
+            return ServiceResult<int>.Fail("The phone number is too long - keep it under " + MaxPhoneLength + " characters.");
+        }
+
+        if (cleanPhone.Any(char.IsLetter))
+        {
+            return ServiceResult<int>.Fail("A phone number holds digits, spaces, + and - only.");
+        }
+
+        if (!VisitDays.IsKnown(day))
+        {
+            return ServiceResult<int>.Fail("Pick a visit day from the list, or leave it empty.");
+        }
+
+        if (!RepWeeks.IsKnown(weeks))
+        {
+            return ServiceResult<int>.Fail("Pick how often he visits (every week / 2nd / 3rd), or leave it empty.");
+        }
+
+        if (cleanNote.Length > MaxNameLength * 3)
+        {
+            return ServiceResult<int>.Fail("The note is too long - keep it under " + MaxNameLength * 3 + " letters.");
+        }
+
+        if (cleanName.Length == 0 && (cleanPhone.Length > 0 || day is not null || weeks is not null))
+        {
+            return ServiceResult<int>.Fail("Write the rep's name first - a phone or a schedule needs a person.");
+        }
+
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+                var company = _db.Scalar(connection,
+                    "SELECT name FROM companies WHERE id = @companyId AND active = 1;", new { companyId })?.ToString();
+
+                if (company is null)
+                {
+                    return ServiceResult<int>.Fail("That company is not on the list any more.");
+                }
+
+                // Two people of the same company are two rows; the same person saved twice is one
+                // row (matched by name, case-blind) - so a double click cannot invent a twin.
+                var existing = _db.QuerySingle<CompanyRepRow>(connection, @"
+SELECT id AS id, company_id AS companyId, '' AS companyName, name AS name, phone AS phone,
+       visit_day AS visitDay, visit_weeks AS visitWeeks, note AS note
+FROM company_reps
+WHERE company_id = @companyId AND active = 1 AND name = @name COLLATE NOCASE
+ORDER BY id LIMIT 1;", new { companyId, name = cleanName });
+
+                if (cleanName.Length == 0)
+                {
+                    // Clearing: deactivate every active rep of this company, one audit line each.
+                    var leaving = _db.Query<CompanyRepRow>(connection, @"
+SELECT id AS id, company_id AS companyId, '' AS companyName, name AS name, phone AS phone,
+       visit_day AS visitDay, visit_weeks AS visitWeeks, note AS note
+FROM company_reps WHERE company_id = @companyId AND active = 1;", new { companyId });
+
+                    foreach (var rep in leaving)
+                    {
+                        _db.Execute(connection,
+                            "UPDATE company_reps SET active = 0 WHERE id = @id;", new { id = rep.Id });
+                        _audit.Record(connection, reader, Modules.Products, "company_rep_remove",
+                            "company_reps", rep.Id.ToString(),
+                            oldValue: rep.FullLabel, newValue: company,
+                            details: "deactivated, not deleted");
+                    }
+
+                    return leaving.Count == 0
+                        ? ServiceResult<int>.Fail("This company has no second rep on the list yet.")
+                        : ServiceResult<int>.Success(leaving[0].Id);
+                }
+
+                long id;
+                if (existing is null)
+                {
+                    _db.Execute(connection, @"
+INSERT INTO company_reps(company_id, name, phone, visit_day, visit_weeks, note, active)
+VALUES(@companyId, @name, @phone, @day, @weeks, @note, 1);",
+                        new
+                        {
+                            companyId,
+                            name = cleanName,
+                            phone = cleanPhone.Length == 0 ? (string?)null : cleanPhone,
+                            day,
+                            weeks,
+                            note = cleanNote.Length == 0 ? (string?)null : cleanNote
+                        });
+
+                    id = Convert.ToInt32(_db.Scalar(connection,
+                        "SELECT id FROM company_reps WHERE rowid = last_insert_rowid();") ?? 0);
+
+                    // The old single-rep form wrote one line whether the rep was new or replaced,
+                    // so the black box could always answer "who was written and when". A created rep
+                    // keeps that promise: one line, old value "no rep yet".
+                    _audit.Record(connection, reader, Modules.Products, "company_rep_update",
+                        "company_reps", id.ToString(),
+                        oldValue: "no rep yet",
+                        newValue: company + " · " + cleanName + " (" + VisitDays.Label(day) + " · " + RepWeeks.Label(weeks) + ")",
+                        details: company);
+                }
+                else
+                {
+                    id = existing.Id;
+                    _db.Execute(connection, @"
+UPDATE company_reps
+SET name = @name, phone = @phone, visit_day = @day, visit_weeks = @weeks, note = @note
+WHERE id = @id;",
+                        new
+                        {
+                            name = cleanName,
+                            phone = cleanPhone.Length == 0 ? (string?)null : cleanPhone,
+                            day,
+                            weeks,
+                            note = cleanNote.Length == 0 ? (string?)null : cleanNote,
+                            id
+                        });
+
+                    _audit.Record(connection, reader, Modules.Products, "company_rep_update",
+                        "company_reps", id.ToString(),
+                        oldValue: existing.FullLabel,
+                        newValue: company + " · " + cleanName + " (" + VisitDays.Label(day) + " · " + RepWeeks.Label(weeks) + ")",
+                        details: company);
+                }
+
+                return ServiceResult<int>.Success((int)id);
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"The reps of company {companyId} could not be saved.", exception);
+            return ServiceResult<int>.Fail("The rep could not be saved. Check current Products access and try again.");
+        }
+    }
+
+    /// <summary>
+    /// Removes one rep from the list by deactivating him (never deleting): the old line stays in the
+    /// black box, and re-adding the same person later simply writes a fresh row.
+    /// </summary>
+    public ServiceResult RemoveCompanyRep(User? user, int repId)
+    {
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+                var rep = _db.QuerySingle<CompanyRepRow>(connection, @"
+SELECT r.id AS id, r.company_id AS companyId, c.name AS companyName, r.name AS repName, r.phone AS phone,
+       r.visit_day AS visitDay, r.visit_weeks AS visitWeeks, r.note AS note
+FROM company_reps r JOIN companies c ON c.id = r.company_id
+WHERE r.id = @repId AND r.active = 1;", new { repId });
+
+                if (rep is null)
+                {
+                    return ServiceResult.Fail("That rep is no longer on the list.");
+                }
+
+                _db.Execute(connection, "UPDATE company_reps SET active = 0 WHERE id = @repId;", new { repId });
+
+                _audit.Record(connection, reader, Modules.Products, "company_rep_remove",
+                    "company_reps", repId.ToString(),
+                    oldValue: rep.FullLabel, newValue: rep.CompanyName,
+                    details: "deactivated, not deleted");
+
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"Rep {repId} could not be removed.", exception);
+            return ServiceResult.Fail("The rep could not be removed. Check current Products access and try again.");
+        }
+    }
+
+    // ============================== same-day warning (point B) ==============================
+
+    /// <summary>
+    /// The owner's point B warning in one place: "both have the same day". Two reps of one company
+    /// really may share a day - it is allowed - but the sheet says so beside the second line, named,
+    /// so nobody has to read the week twice to notice.
+    ///
+    /// A rep's own line is not counted (the same person re-saved stays one row, see SaveCompanyRep);
+    /// only OTHER live reps of the same company on the same day are named.
+    /// </summary>
+    public static string SameDayWarningForRep(IEnumerable<CompanyRepRow> companyReps, CompanyRepRow line)
+    {
+        if (line.VisitDay is null or VisitDays.None) return string.Empty;
+
+        var others = companyReps
+            .Where(row => row.CompanyId == line.CompanyId)
+            .Where(row => row.Id != line.Id)
+            .Where(row => row.VisitDay == line.VisitDay)
+            .Select(row => row.Name);
+
+        return SameDayWords.ForRep(line.VisitDay, others);
+    }
+
+    /// <summary>The same sentence for the doctors' sheet of one company (they share one day too).</summary>
+    public static string SameDayWarningForDoctor(IEnumerable<CompanyDoctorRow> sheets, CompanyDoctorRow line)
+    {
+        if (line.VisitDay is null or VisitDays.None) return string.Empty;
+
+        var others = sheets
+            .Where(row => row.CompanyId == line.CompanyId)
+            .Where(row => row.DoctorId != line.DoctorId)
+            .Where(row => row.VisitDay == line.VisitDay)
+            .Select(row => row.Name);
+
+        return SameDayWords.ForDoctor(line.VisitDay, others);
+    }
+
+    // ============================== doctors on a company's sheet (point B) ==============================
+
+    /// <summary>
+    /// Every doctor written on a company's sheet, Monday first, then by name.
+    ///
+    /// The owner asked (point B) that the companies tab carry its own doctors section beside its
+    /// reps section. A doctor is a customer with category 'doctor' (migration 023) - this only adds
+    /// WHICH company's medicines he writes; the Doctors page itself is untouched.
+    /// </summary>
+    public ServiceResult<List<CompanyDoctorRow>> ListCompanyDoctors(User? user, int companyId)
+    {
+        try
+        {
+            using var connection = _db.Open();
+            SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+            if (Convert.ToInt32(_db.Scalar(connection,
+                    "SELECT COUNT(1) FROM companies WHERE id = @companyId AND active = 1;",
+                    new { companyId }) ?? 0) == 0)
+            {
+                return ServiceResult<List<CompanyDoctorRow>>.Fail("That company is not on the list any more.");
+            }
+
+            var rows = _db.Query<CompanyDoctorRow>(connection, @"
+SELECT l.id AS id, l.company_id AS companyId, c.name AS companyName, l.doctor_id AS doctorId,
+       cu.name AS name, cu.phone AS phone, l.visit_day AS visitDay, l.note AS note
+FROM company_doctors l
+JOIN companies c ON c.id = l.company_id
+JOIN customers cu ON cu.id = l.doctor_id AND cu.active = 1
+WHERE l.active = 1 AND cu.category = 'doctor' AND l.company_id = @companyId
+ORDER BY CASE WHEN l.visit_day IS NULL THEN 1 ELSE 0 END, l.visit_day,
+         cu.name COLLATE NOCASE, l.id;", new { companyId });
+
+            return ServiceResult<List<CompanyDoctorRow>>.Success(rows);
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"The doctors of company {companyId} could not be loaded.", exception);
+            return ServiceResult<List<CompanyDoctorRow>>.Fail("The company's doctors could not be loaded.");
+        }
+    }
+
+    /// <summary>
+    /// Puts one doctor on one company's sheet (owner's point B): which of that company's medicines
+    /// he writes, on which day he is visited, and an optional note.
+    ///
+    /// The rules, all checked here so no screen invents its own:
+    ///   • the patient must already exist as a customer whose category is 'doctor' - a bill needs a
+    ///     real customer, and inventing a second kind of doctor here is how two lists disagree;
+    ///   • a doctor written twice on one sheet is ONE line (matched case-blind on his name), so a
+    ///     double click cannot make a twin;
+    ///   • the same day as another rep or doctor of the company is ALLOWED and said out loud.
+    /// </summary>
+    public ServiceResult<int> SaveCompanyDoctor(User? user, int companyId, int doctorId, int? visitDay, string? note)
+    {
+        var day = visitDay is null or VisitDays.None ? (int?)null : visitDay;
+        var cleanNote = (note ?? string.Empty).Trim();
+
+        if (doctorId <= 0)
+        {
+            return ServiceResult<int>.Fail("Pick a doctor from the list first.");
+        }
+
+        if (!VisitDays.IsKnown(day))
+        {
+            return ServiceResult<int>.Fail("Pick a visit day from the list, or leave it empty.");
+        }
+
+        if (cleanNote.Length > MaxNameLength * 3)
+        {
+            return ServiceResult<int>.Fail("The note is too long - keep it under " + MaxNameLength * 3 + " letters.");
+        }
+
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+                var company = _db.Scalar(connection,
+                    "SELECT name FROM companies WHERE id = @companyId AND active = 1;", new { companyId })?.ToString();
+
+                if (company is null)
+                {
+                    return ServiceResult<int>.Fail("That company is not on the list any more.");
+                }
+
+                var doctorName = _db.Scalar(connection, @"
+SELECT name FROM customers WHERE id = @doctorId AND active = 1 AND category = 'doctor';",
+                    new { doctorId })?.ToString();
+
+                if (doctorName is null)
+                {
+                    return ServiceResult<int>.Fail(
+                        "That person is not a doctor on the customer list any more. Make him a Doctor on the Customers page first.");
+                }
+
+                var existing = _db.QuerySingle<int?>(connection, @"
+SELECT id FROM company_doctors
+WHERE company_id = @companyId AND active = 1 AND doctor_id = @doctorId
+ORDER BY id LIMIT 1;", new { companyId, doctorId });
+
+                long id;
+                if (existing is int rowId and > 0)
+                {
+                    id = rowId;
+                    _db.Execute(connection, @"
+UPDATE company_doctors SET visit_day = @day, note = @note WHERE id = @id;",
+                        new { day, note = cleanNote.Length == 0 ? (string?)null : cleanNote, id });
+
+                    _audit.Record(connection, reader, Modules.Products, "company_doctor_update",
+                        "company_doctors", id.ToString(),
+                        oldValue: company + " · " + doctorName,
+                        newValue: company + " · " + doctorName + " (" + VisitDays.Label(day) + ")",
+                        details: company);
+                }
+                else
+                {
+                    _db.Execute(connection, @"
+INSERT INTO company_doctors(company_id, doctor_id, visit_day, note, active)
+VALUES(@companyId, @doctorId, @day, @note, 1);",
+                        new
+                        {
+                            companyId,
+                            doctorId,
+                            day,
+                            note = cleanNote.Length == 0 ? (string?)null : cleanNote
+                        });
+
+                    id = Convert.ToInt32(_db.Scalar(connection,
+                        "SELECT id FROM company_doctors WHERE rowid = last_insert_rowid();") ?? 0);
+
+                    _audit.Record(connection, reader, Modules.Products, "company_doctor_update",
+                        "company_doctors", id.ToString(),
+                        oldValue: "not on this sheet",
+                        newValue: company + " · " + doctorName + " (" + VisitDays.Label(day) + ")",
+                        details: company);
+                }
+
+                return ServiceResult<int>.Success((int)id);
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"Doctor {doctorId} could not be written on company {companyId}'s sheet.", exception);
+            return ServiceResult<int>.Fail("The doctor could not be saved on this sheet. Check current Products access and try again.");
+        }
+    }
+
+    /// <summary>
+    /// Takes one doctor off one company's sheet by deactivating the line - never deleting it, and
+    /// never touching the doctor himself (he stays a customer, keeps his phone and his bills).
+    /// </summary>
+    public ServiceResult RemoveCompanyDoctor(User? user, int lineId)
+    {
+        try
+        {
+            return _db.Tx(connection =>
+            {
+                var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Products);
+
+                // The line id is selected by the service from this file's own list of tables, so the
+                // string is safe; the value stays a parameter.
+                var line = _db.QuerySingle<CompanyDoctorRow>(connection, @"
+SELECT l.id AS id, l.company_id AS companyId, c.name AS companyName, l.doctor_id AS doctorId,
+       cu.name AS name, cu.phone AS phone, l.visit_day AS visitDay, l.note AS note
+FROM company_doctors l
+JOIN companies c ON c.id = l.company_id
+JOIN customers cu ON cu.id = l.doctor_id
+WHERE l.id = @lineId AND l.active = 1;", new { lineId });
+
+                if (line is null)
+                {
+                    return ServiceResult.Fail("That doctor is no longer on this sheet.");
+                }
+
+                _db.Execute(connection, "UPDATE company_doctors SET active = 0 WHERE id = @lineId;", new { lineId });
+
+                _audit.Record(connection, reader, Modules.Products, "company_doctor_remove",
+                    "company_doctors", lineId.ToString(),
+                    oldValue: line.CompanyName + " · " + line.Name, newValue: line.CompanyName,
+                    details: "taken off the sheet, the doctor himself is untouched");
+
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.Error($"Sheet line {lineId} could not be removed.", exception);
+            return ServiceResult.Fail("The doctor could not be taken off this sheet. Check current Products access and try again.");
+        }
+    }
+
     // ============================== the doctors ==============================
 
     /// <summary>

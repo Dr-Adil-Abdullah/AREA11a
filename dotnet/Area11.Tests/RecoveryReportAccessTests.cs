@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
@@ -160,7 +160,8 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
         var first = ledger.Collect(TestData.Owner, c, 25000, "cash", null); Assert.True(first.Ok, first.Error);
-        Assert.True(ledger.Collect(TestData.Owner, c, 10000, "online", null).Ok);
+        // Part 5: the online half must name its wallet, because it is written in the online book too.
+        Assert.True(ledger.Collect(TestData.Owner, c, 10000, "online", null, tag: OnlineLedgerService.Easypaisa).Ok);
         var slip = TestData.Recovery(t).Slip(first.Value!.PaymentId, TestData.Owner).Value!;
         Assert.Equal(100000L, slip.BalanceBeforePaisa); Assert.Equal(75000L, slip.BalanceAfterPaisa); Assert.Equal(25000L, slip.ReceivedPaisa);
     }
@@ -185,7 +186,7 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     [Fact]
     public void CurrentReaderDoesNotChangeSixtyDayAgeBoundary()
     {
-        using var t = new TestDatabase(); var p = TestData.AddProduct(t); var c = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var p = TestData.AddProduct(t); var c = TestData.AddCreditCustomer(t);
         var sale = TestData.Sales(t).Create(TestData.Cart(p, method: "credit", customerId: c), TestData.Owner); Assert.True(sale.Ok, sale.Error);
         using (var connection = t.Database.Open())
             t.Database.Execute(connection, "UPDATE sales SET date=@at WHERE id=@id;", new { at = Today.AddDays(-60).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), id = sale.Value!.SaleId });

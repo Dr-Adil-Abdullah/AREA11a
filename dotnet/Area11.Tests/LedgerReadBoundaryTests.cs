@@ -34,7 +34,7 @@ public sealed class LedgerReadBoundaryTests
     }
     private static int CreditSale(TestDatabase t)
     {
-        var customer = TestData.AddCustomer(t);
+        var customer = TestData.AddCreditCustomer(t);
         var product = TestData.AddProduct(t, costPaisa: 20000, retailPaisa: 30000);
         var sale = TestData.Sales(t).Create(TestData.Cart(product, method: "credit", customerId: customer), TestData.Owner);
         Assert.True(sale.Ok, sale.Error);

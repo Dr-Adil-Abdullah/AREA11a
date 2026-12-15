@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -34,6 +34,33 @@ public partial class LoginWindow : Window
             if (_startupKioskHidden) { _startupKioskHidden = false; TaskbarHider.Show(); }
         };
         ApplyKioskIfAutoMode();
+    }
+
+    /// <summary>
+    /// The leave warning for a drawer left open by somebody who is not signed in here (risk 2,
+    /// answer 7A). Nobody is signed in on this window, so the box names the drawer's owner, and the
+    /// leave row stores an empty "who pressed" - exactly what is true here.
+    ///
+    /// Returns true when the close may continue. It writes nothing itself: the box writes the row on
+    /// "leave anyway", and a failed write keeps the window open.
+    /// </summary>
+    private bool WarnAboutOpenDrawer()
+    {
+        var services = _viewModel.Services;
+
+        var box = services.Shifts.OpenDrawerForAnyone();
+
+        if (box is null)
+        {
+            return true;
+        }
+
+        var dialog = new DrawerLeaveWindow(services, null, box, Area11.Core.Models.ShiftLeaveRecord.DoorLoginWindow)
+        {
+            Owner = this
+        };
+
+        return dialog.ShowDialog() == true;
     }
 
     private readonly DispatcherTimer _focusGuardTimer = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -104,14 +131,27 @@ public partial class LoginWindow : Window
             return;
         }
 
-        // The screen lock implies a protected close (owner's word, Nov 2026): with the lock on,
-        // × asks for the password even when the startup mode itself is not protected.
-        if (!ReadStartupStatus().IsProtected && !ReadFocusGuard())
+        // Roman point 1, second half (risk 2, answer 7A): if a drawer is open and belongs to somebody
+        // who is NOT signed in here, closing this window is the door out of the app - so it asks the
+        // same question the other two doors ask. Nobody is signed in on this window, so the row names
+        // the drawer's owner and the "who pressed" column stays empty.
+        //
+        // A drawer belonging to the CURRENT person cannot exist here: signing in switches windows.
+        e.Cancel = true;
+
+        if (!WarnAboutOpenDrawer())
         {
             return;
         }
 
-        e.Cancel = true;
+        // The screen lock implies a protected close (owner's word, Nov 2026): with the lock on,
+        // × asks for the password even when the startup mode itself is not protected.
+        if (!ReadStartupStatus().IsProtected && !ReadFocusGuard())
+        {
+            AllowClose = true;
+            Dispatcher.BeginInvoke(new Action(Close));
+            return;
+        }
 
         var dialog = new CloseUnlockWindow(_viewModel.Services) { Owner = this };
 

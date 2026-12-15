@@ -13,7 +13,7 @@ namespace Area11.Desktop.ViewModels;
 /// **"Books match"**. Right: the two things a person actually does here - pay money, and send goods
 /// back under `SR-nnnn`.
 ///
-/// No rule lives here. SupplierLedgerService refuses a payment bigger than the debt, lowers the
+/// No rule lives here. SupplierLedgerService records a payment bigger than the debt as an advance, lowers the
 /// payable by a credit note, and refuses stock below zero under D-93.
 /// D-114 keeps accounting amounts readable under the Supplier module, not direct cost previews.
 /// </summary>
@@ -24,6 +24,14 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(Suppliers.Count == 0, "Suppliers");
 
+    /// <summary>
+    /// Point C (owner, 2026-12-03): the second Add door - the one above the list - appears only
+    /// while the list is genuinely empty. A search that finds nothing is not an empty shop, so it
+    /// does not bring the door back. Recomputed from the list, never a stored flag.
+    /// </summary>
+    public bool ShowEmptyListDoor =>
+        OneNewButton.OnlyWhenNothingMatches(Suppliers.Count, SearchText.Trim().Length > 0 || OnlyOwing);
+
 
     private readonly AppServices _services;
     private readonly User _user;
@@ -31,10 +39,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private string _searchText = string.Empty;
     private string _amountText = string.Empty;
-    private string _method = "cash";
     private string _payNote = string.Empty;
     private bool _payInProgress;
     private readonly PostingAttemptGuard _paymentPosting = new();
+
+    /// <summary>Portion 4: durable identity of the supplier payment attempt this form state represents.</summary>
+    private string _paymentOperationId = Guid.NewGuid().ToString("N");
     private bool _returnInProgress;
     private bool _lastSupplierLoadSucceeded;
     private string _productSearch = string.Empty;
@@ -44,15 +54,45 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _lineNote = string.Empty;
     private string _srNote = string.Empty;
     private bool _onlyOwing;
+    private bool _isAddingSupplier;
+    private string _newSupplierName = string.Empty;
+    private string _newSupplierPhone = string.Empty;
+    private string _newSupplierAgency = string.Empty;
+    private Place? _newSupplierPlace;
+    private string _newSupplierPlaceText = string.Empty;
+    private string _newSupplierLimitText = string.Empty;
+    private string _newSupplierNoteText = string.Empty;
+    private string _newSupplierNoteMoreText = string.Empty;
+    private bool _newSupplierNoteExpanded;
+    private readonly PostingAttemptGuard _newSupplierSave = new();
+    private readonly PostingAttemptGuard _editSupplierSave = new();
+    private bool _isEditingSupplier;
+    private int _editSupplierId;
+    private EditVersion? _editSupplierVersion;
+    private string _editSupplierName = string.Empty;
+    private string _editSupplierPhone = string.Empty;
+    private string _editSupplierAgency = string.Empty;
+    // Point G: the address column existed from the first migration and no screen ever showed it.
+    private string _editSupplierAddress = string.Empty;
+    private string _newSupplierAddress = string.Empty;
+    private Place? _editSupplierPlace;
+    private bool _editSupplierPlaceTouched;
+    private int _editSupplierStoredPlaceId;
+    private string _editSupplierLimitText = string.Empty;
+    private string _editSupplierNoteText = string.Empty;
+    private string _editSupplierNoteMoreText = string.Empty;
+    private bool _editSupplierNoteExpanded;
     private bool _cashReceived;
     private bool _hasSupplier;
     private bool _booksMatch = true;
     private string _booksLabel = "Pick a supplier to see the account.";
-    private string _statusText = "Pick a supplier, or search by name, agency or phone.";
+    private string _statusText = "Pick a supplier, or search by name, agency, phone, address or city.";
     private bool _isStatusError;
     private string _nameText = string.Empty;
+    private string? _headerPhoto;
     private string _agencyText = "-";
     private string _phoneText = "-";
+    private string _addressText = string.Empty;
     private string _payableText = "Rs 0";
     private string _payableLabel = "settled";
     private string _purchasesText = "Rs 0";
@@ -80,6 +120,11 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         RefreshCommand = new RelayCommand(Load);
         PhotosCommand = new RelayCommand(OpenPhotos);
+        AddSupplierPlaceCommand = new RelayCommand(AddNewSupplierPlace);
+        MoreSupplierNoteCommand = new RelayCommand(ToggleSupplierNoteMore);
+        EditSupplierCommand = new RelayCommand(BeginEditSupplier);
+        SaveSupplierEditCommand = new RelayCommand(SaveSupplierEdit);
+        CancelSupplierEditCommand = new RelayCommand(CancelSupplierEdit);
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
         PayCommand = new RelayCommand(Pay);
@@ -94,6 +139,16 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         ClearTrayCommand = new RelayCommand(ClearTray);
         PostReturnCommand = new RelayCommand(PostReturn);
         AddExpiredCommand = new RelayCommand(AddExpired);
+
+        // B1 (owner, 2026-12-02): creating a supplier lived only inside the dense Purchase row, so a
+        // person entering the Suppliers page found no "add" at all. The same form now lives here, and
+        // the rule stays where it already was: PartnerService.CreateSupplier decides who may create.
+        BeginAddSupplierCommand = new RelayCommand(BeginAddSupplier);
+        SaveNewSupplierCommand = new RelayCommand(SaveNewSupplier);
+        CancelAddSupplierCommand = new RelayCommand(CancelAddSupplier);
+        NewSupplierEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
+        EditSupplierEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
+        MoreSupplierEditNoteCommand = new RelayCommand(ToggleSupplierEditNoteMore);
 
         Load();
     }
@@ -113,8 +168,6 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     public IReadOnlyList<string> Units { get; } = new[] { "unit", "strip", "box" };
 
     public IReadOnlyList<string> Reasons { get; } = SupplierLedgerService.ReturnReasons;
-
-    public IReadOnlyList<string> Methods { get; } = SupplierLedgerService.PaymentMethods;
 
     public RelayCommand RefreshCommand { get; }
 
@@ -152,6 +205,16 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand AddExpiredCommand { get; }
 
+    /// <summary>The big "+ Add supplier" door on the suppliers page (B1).</summary>
+    public RelayCommand BeginAddSupplierCommand { get; }
+
+    public RelayCommand SaveNewSupplierCommand { get; }
+
+    public RelayCommand CancelAddSupplierCommand { get; }
+
+    /// <summary>Owner-made extra questions for the new supplier; the same editor Purchases uses.</summary>
+    public CustomFieldsEditorViewModel NewSupplierEditor { get; }
+
     public bool CanWork => _accessAllowed;
 
     public bool IsNotAllowed => !CanWork;
@@ -159,7 +222,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     public string SearchText
     {
         get => _searchText;
-        set => SetProperty(ref _searchText, value);
+        set
+        {
+            // Point C: typing narrows the list; an empty answer is "nothing matches" and must not
+            // make the second Add door reappear as if the shop had no suppliers.
+            if (SetProperty(ref _searchText, value)) OnPropertyChanged(nameof(ShowEmptyListDoor));
+        }
     }
 
     public bool OnlyOwing
@@ -180,11 +248,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _amountText, value);
     }
 
-    public string Method
-    {
-        get => _method;
-        set => SetProperty(ref _method, value);
-    }
+    public AccountPaymentChoice PaymentChoice { get; } = new(SupplierLedgerService.PaymentMethods, "Paying wallet");
 
     public string PayNote
     {
@@ -247,6 +311,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             {
                 if (differentSupplier)
                 {
+                    PaymentChoice.Wallet = null;
                     ClearTray();
                 }
 
@@ -294,6 +359,396 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _selectedTrayRow, value);
     }
 
+    /// <summary>
+    /// A supplier can only be created by the owner or a manager (PartnerService.CreateSupplier says
+    /// so in one place). The button is therefore hidden - not merely disabled - for everyone else,
+    /// so no cashier is told "no" by a form that was never theirs to use.
+    /// </summary>
+    public bool CanAddSupplier => _user.CanManage && CanWork;
+
+    /// <summary>True while the new-supplier card is on the page; the account panel steps aside.</summary>
+    public bool IsAddingSupplier
+    {
+        get => _isAddingSupplier;
+        private set
+        {
+            if (SetProperty(ref _isAddingSupplier, value))
+            {
+                OnPropertyChanged(nameof(CanOpenAddForm));
+                OnPropertyChanged(nameof(CanWorkOnSupplier));
+                OnPropertyChanged(nameof(IsEditingOrAdding));
+            }
+        }
+    }
+
+    /// <summary>The list can open the form only when it is not already open.</summary>
+    public bool CanOpenAddForm => CanAddSupplier && !IsAddingSupplier && !IsEditingSupplier;
+
+    /// <summary>Pay/return/statement all sit on a supplier - never on the empty add-form page.</summary>
+    public bool CanWorkOnSupplier => CanWork && !IsAddingSupplier && !IsEditingSupplier;
+
+    public string NewSupplierName
+    {
+        get => _newSupplierName;
+        set => SetProperty(ref _newSupplierName, value);
+    }
+
+    public string NewSupplierPhone
+    {
+        get => _newSupplierPhone;
+        set => SetProperty(ref _newSupplierPhone, value);
+    }
+
+    public string NewSupplierAgency
+    {
+        get => _newSupplierAgency;
+        set => SetProperty(ref _newSupplierAgency, value);
+    }
+
+    /// <summary>Point G: the street address on the new-supplier card too (optional).</summary>
+    public string NewSupplierAddress
+    {
+        get => _newSupplierAddress;
+        set => SetProperty(ref _newSupplierAddress, value);
+    }
+
+    // ------------- owner's point E: city, limit and note on the new-supplier card --------------
+
+    /// <summary>The cities offered for a supplier - never a customer's area.</summary>
+    public ObservableCollection<Place> NewSupplierPlaces { get; } = new();
+
+    public Place? NewSupplierPlace
+    {
+        get => _newSupplierPlace;
+        set => SetProperty(ref _newSupplierPlace, value);
+    }
+
+    public string NewSupplierPlaceText
+    {
+        get => _newSupplierPlaceText;
+        set => SetProperty(ref _newSupplierPlaceText, value);
+    }
+
+    private string _newSupplierPlaceStatus = string.Empty;
+
+    public string NewSupplierPlaceStatus
+    {
+        get => _newSupplierPlaceStatus;
+        private set => SetProperty(ref _newSupplierPlaceStatus, value);
+    }
+
+    /// <summary>The owner's ceiling on this company's payable, in rupees as typed. Warns, never refuses.</summary>
+    public string NewSupplierLimitText
+    {
+        get => _newSupplierLimitText;
+        set => SetProperty(ref _newSupplierLimitText, value);
+    }
+
+    public string NewSupplierNoteText
+    {
+        get => _newSupplierNoteText;
+        set => SetProperty(ref _newSupplierNoteText, value);
+    }
+
+    public string NewSupplierNoteMoreText
+    {
+        get => _newSupplierNoteMoreText;
+        set => SetProperty(ref _newSupplierNoteMoreText, value);
+    }
+
+    public bool NewSupplierNoteExpanded
+    {
+        get => _newSupplierNoteExpanded;
+        private set
+        {
+            if (SetProperty(ref _newSupplierNoteExpanded, value)) OnPropertyChanged(nameof(NewSupplierNoteMoreLabel));
+        }
+    }
+
+    public string NewSupplierNoteMoreLabel => NewSupplierNoteExpanded ? "کم کریں" : "مزید";
+
+    public RelayCommand AddSupplierPlaceCommand { get; }
+
+    public RelayCommand MoreSupplierNoteCommand { get; }
+
+    /// <summary>
+    /// Owner's point E: the typed city is added to the same shared list (type 'supplier') and chosen
+    /// at once. A name that already exists - as a city or as a customer area - is REUSED, so "Lahore"
+    /// never becomes two rows with two ids.
+    /// </summary>
+    private void AddNewSupplierPlace()
+    {
+        if (!UpdateAccess()) return;
+        var result = _services.Places.Ensure(_user, PlaceKind.Supplier, NewSupplierPlaceText);
+        if (!result.Ok || result.Value is null)
+        {
+            NewSupplierPlaceStatus = result.Error ?? "That place could not be saved.";
+            return;
+        }
+
+        var place = result.Value;
+        ReloadNewSupplierPlaces();
+        NewSupplierPlace = NewSupplierPlaces.FirstOrDefault(row => row.Id == place.Id);
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = "Saved: " + place.Name + ". It is chosen below.";
+    }
+
+    private void ReloadNewSupplierPlaces()
+    {
+        var keep = NewSupplierPlace?.Id;
+        NewSupplierPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Supplier);
+        if (!list.Ok || list.Value is null) return;
+        foreach (var place in list.Value) NewSupplierPlaces.Add(place);
+        if (keep is > 0) NewSupplierPlace = NewSupplierPlaces.FirstOrDefault(row => row.Id == keep);
+    }
+
+    private void ToggleSupplierNoteMore() => NewSupplierNoteExpanded = !NewSupplierNoteExpanded;
+
+    // =============================== owner's point E: correcting a supplier ===============================
+
+    /// <summary>True while the correction card is open; the new-supplier card and the account step aside.</summary>
+    public bool IsEditingSupplier
+    {
+        get => _isEditingSupplier;
+        private set
+        {
+            if (SetProperty(ref _isEditingSupplier, value))
+            {
+                OnPropertyChanged(nameof(CanOpenAddForm));
+                OnPropertyChanged(nameof(CanWorkOnSupplier));
+                OnPropertyChanged(nameof(IsEditingOrAdding));
+            }
+        }
+    }
+
+    /// <summary>True while either form is open - the two cards must never be read as one.</summary>
+    public bool IsEditingOrAdding => IsEditingSupplier || IsAddingSupplier;
+
+    /// <summary>The extra-fields editor of the correction card (the new card has its own).</summary>
+    public CustomFieldsEditorViewModel EditSupplierEditor { get; }
+
+    public bool CanEditSupplier => _user.CanManage && CanWork;
+
+    public string EditSupplierName
+    {
+        get => _editSupplierName;
+        set => SetProperty(ref _editSupplierName, value);
+    }
+
+    public string EditSupplierPhone
+    {
+        get => _editSupplierPhone;
+        set => SetProperty(ref _editSupplierPhone, value);
+    }
+
+    public string EditSupplierAgency
+    {
+        get => _editSupplierAgency;
+        set => SetProperty(ref _editSupplierAgency, value);
+    }
+
+    /// <summary>Point G: the street address, correctable like every other line on this card.</summary>
+    public string EditSupplierAddress
+    {
+        get => _editSupplierAddress;
+        set => SetProperty(ref _editSupplierAddress, value);
+    }
+
+    public ObservableCollection<Place> EditSupplierPlaces { get; } = new();
+
+    public Place? EditSupplierPlace
+    {
+        get => _editSupplierPlace;
+        set
+        {
+            if (SetProperty(ref _editSupplierPlace, value)) _editSupplierPlaceTouched = true;
+        }
+    }
+
+    public string EditSupplierLimitText
+    {
+        get => _editSupplierLimitText;
+        set => SetProperty(ref _editSupplierLimitText, value);
+    }
+
+    public string EditSupplierNoteText
+    {
+        get => _editSupplierNoteText;
+        set => SetProperty(ref _editSupplierNoteText, value);
+    }
+
+    public string EditSupplierNoteMoreText
+    {
+        get => _editSupplierNoteMoreText;
+        set => SetProperty(ref _editSupplierNoteMoreText, value);
+    }
+
+    public bool EditSupplierNoteExpanded
+    {
+        get => _editSupplierNoteExpanded;
+        private set
+        {
+            if (SetProperty(ref _editSupplierNoteExpanded, value)) OnPropertyChanged(nameof(EditSupplierNoteMoreLabel));
+        }
+    }
+
+    public string EditSupplierNoteMoreLabel => EditSupplierNoteExpanded ? "کم کریں" : "مزید";
+
+    public RelayCommand EditSupplierCommand { get; }
+
+    public RelayCommand SaveSupplierEditCommand { get; }
+
+    public RelayCommand CancelSupplierEditCommand { get; }
+
+    public RelayCommand MoreSupplierEditNoteCommand { get; }
+
+    private void BeginEditSupplier()
+    {
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can correct a supplier.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+        if (Selected is null || Selected.Id <= 0)
+        {
+            SetStatus("Pick the supplier to correct first.", true);
+            return;
+        }
+        if (!_editSupplierSave.Ready)
+        {
+            SetStatus("Verify the previous supplier change before reopening this form. Do not repeat the save.", true);
+            return;
+        }
+
+        var loaded = _services.Partners.LoadSupplierEditForm(_user, Selected.Id);
+        if (!loaded.Ok || loaded.Value is null)
+        {
+            SetStatus(loaded.Error ?? "The supplier editor could not be loaded. Refresh before editing.", true);
+            return;
+        }
+
+        var record = loaded.Value.Record;
+        _editSupplierId = record.Id;
+        _editSupplierVersion = loaded.Value.Version;
+        EditSupplierName = record.Name;
+        EditSupplierPhone = record.Phone ?? string.Empty;
+        EditSupplierAgency = record.Agency ?? string.Empty;
+        EditSupplierAddress = record.Address ?? string.Empty;
+        EditSupplierLimitText = Money.Edit(record.CreditLimitPaisa);
+        // The note is split back into "one line" and "the rest" the same way it was joined.
+        var parts = (record.Notes ?? string.Empty).Split("\n\n", StringSplitOptions.None);
+        EditSupplierNoteText = parts.Length > 0 ? parts[0].Trim() : string.Empty;
+        EditSupplierNoteMoreText = parts.Length > 1 ? string.Join("\n\n", parts.Skip(1)).Trim() : string.Empty;
+        EditSupplierNoteExpanded = EditSupplierNoteMoreText.Length > 0;
+
+        var places = _services.Places.List(PlaceKind.Supplier);
+        EditSupplierPlaces.Clear();
+        if (places.Ok && places.Value is not null)
+            foreach (var place in places.Value) EditSupplierPlaces.Add(place);
+        EditSupplierPlace = EditSupplierPlaces.FirstOrDefault(row => row.Id == record.PlaceId);
+        _editSupplierPlaceTouched = false;
+        _editSupplierStoredPlaceId = record.PlaceId;
+
+        // LoadPrepared returns nothing; success is read from the editor itself, the same way the
+        // customer editor does it - a form with no loaded fields is not opened at all.
+        EditSupplierEditor.LoadPrepared(record.Id, loaded.Value.Extra);
+        if (!EditSupplierEditor.LoadedSuccessfully)
+        {
+            SetStatus("Extra fields could not be loaded. Reopen the supplier correction.", true);
+            return;
+        }
+        IsEditingSupplier = true;
+        SetStatus("Correct the name, phone, agency, city, limit or note, then press Save.", false);
+    }
+
+    private void CancelSupplierEdit()
+    {
+        IsEditingSupplier = false;
+        _editSupplierId = 0;
+        _editSupplierVersion = null;
+        SetStatus("Nothing was changed.", false);
+    }
+
+    private void ToggleSupplierEditNoteMore() => EditSupplierNoteExpanded = !EditSupplierNoteExpanded;
+
+    private void SaveSupplierEdit()
+    {
+        if (!UpdateAccess()) return;
+        if (!IsEditingSupplier || _editSupplierId <= 0 || Selected?.Id != _editSupplierId)
+        {
+            IsEditingSupplier = false;
+            SetStatus("Reopen the intended supplier before saving.", true);
+            return;
+        }
+
+        if (!Money.TryParse(EditSupplierLimitText, out var limitRupees) || limitRupees < 0)
+        {
+            SetStatus("The credit limit must be a number, for example 50000. Use 0 for no limit.", true);
+            return;
+        }
+
+        var note = string.Join("\n\n", new[] { EditSupplierNoteText, EditSupplierNoteExpanded ? EditSupplierNoteMoreText : string.Empty }
+            .Where(part => !string.IsNullOrWhiteSpace(part))
+            .Select(part => part.Trim()));
+
+        var edit = new SupplierEditInput
+        {
+            Id = _editSupplierId,
+            Name = EditSupplierName,
+            Phone = EditSupplierPhone,
+            Agency = EditSupplierAgency,
+            Notes = note,
+            // Point G: the address goes with the same null-leaves / ""-clears rule.
+            Address = EditSupplierAddress,
+            // null keeps the stored city; only a real choice sends a value (0 = clear it).
+            PlaceId = _editSupplierPlaceTouched ? (EditSupplierPlace?.Id ?? 0) : _editSupplierStoredPlaceId,
+            CreditLimitPaisa = Money.ToPaisa(limitRupees),
+            Expected = _editSupplierVersion
+        };
+
+        if (!_editSupplierSave.TryBegin())
+        {
+            SetStatus("Verify the previous supplier change before reopening this form. Do not repeat the save.", true);
+            return;
+        }
+
+        try
+        {
+            var result = _services.Partners.UpdateSupplier(_user, edit, EditSupplierEditor.AnswerValues());
+            if (!result.Ok || result.Value is null)
+            {
+                _editSupplierSave.ObserveFailure(result);
+                SetStatus(result.Error ?? "The supplier could not be saved.", true);
+                return;
+            }
+
+            _editSupplierSave.AcknowledgeCommit();
+            IsEditingSupplier = false;
+            _editSupplierId = 0;
+            _editSupplierVersion = null;
+            Load();
+            if (Selected?.Id != result.Value.Id)
+                Selected = Suppliers.FirstOrDefault(row => row.Id == result.Value.Id);
+            _onChanged?.Invoke();
+
+            var warnings = result.Value.Warnings.Count > 0
+                ? " " + string.Join(" ", result.Value.Warnings)
+                : string.Empty;
+            SetStatus("Saved: " + result.Value.Name + "." + warnings, warnings.Length > 0);
+            _editSupplierSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _editSupplierSave.ObserveException();
+            _services.Log.Error("Supplier edit did not finish its UI flow.", exception);
+            SetStatus(_editSupplierSave.WasAcknowledged
+                ? "SAVED. The supplier was corrected, but the page did not finish. Verify the list."
+                : "Supplier save outcome is unconfirmed. Verify the list before retrying.", true);
+        }
+    }
+
     public bool HasSupplier
     {
         get => _hasSupplier;
@@ -320,6 +775,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _booksLabel, value);
     }
 
+    /// <summary>The cover photo of the shown supplier, or null for initials (D-127 person card).</summary>
+    public string? HeaderPhoto
+    {
+        get => _headerPhoto;
+        private set => SetProperty(ref _headerPhoto, value);
+    }
+
     public string NameText
     {
         get => _nameText;
@@ -337,6 +799,24 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         get => _phoneText;
         private set => SetProperty(ref _phoneText, value);
     }
+
+    public string AddressText
+    {
+        get => _addressText;
+        private set => SetProperty(ref _addressText, value);
+    }
+
+    /// <summary>
+    /// The supplier's city, on the person card (owner's point E). It reads "Place not set" rather
+    /// than an empty space, so an old record looks unknown and not broken.
+    /// </summary>
+    public string PlaceText
+    {
+        get => _placeText;
+        private set => SetProperty(ref _placeText, value);
+    }
+
+    private string _placeText = PlaceWords.NotSet;
 
     public string PayableText
     {
@@ -428,8 +908,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Suppliers.Add(row);
         }
 
+        PaymentChoice.Load(_services.Sales.KnownOnlineTags());
         _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == keep) ?? Suppliers.FirstOrDefault();
+        OnPropertyChanged(nameof(ShowEmptyListDoor));
 
         if (Suppliers.Count == 0)
         {
@@ -471,6 +953,8 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         NameText = data.Summary.Name;
         AgencyText = data.Summary.AgencyLabel;
         PhoneText = data.Summary.PhoneLabel;
+        AddressText = data.Summary.AddressLabel;
+        PlaceText = string.IsNullOrWhiteSpace(data.Summary.PlaceText) ? PlaceWords.NotSet : data.Summary.PlaceText!;
         PayableText = data.Summary.PayableText;
         PayableLabel = data.Summary.PayableLabel;
         PurchasesText = data.Summary.PurchasesText;
@@ -478,6 +962,9 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         CreditedText = data.Summary.CreditedText;
         ActivityText = data.Summary.ActivityText;
         LastPurchaseText = "Last purchase: " + data.Summary.LastPurchaseLabel;
+
+        var covers = _services.Photos.CoversFor(_user, PhotoEntity.Supplier, new[] { Selected.Id });
+        HeaderPhoto = covers.TryGetValue(Selected.Id, out var cover) ? cover : null;
 
         foreach (var line in data.Lines)
         {
@@ -518,8 +1005,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             var supplierId = Selected.Id;
             var name = Selected.Name;
 
+            if (PaymentChoice.IsOnline && PaymentChoice.Wallet is null)
+            {
+                SetStatus("Select the paying wallet before recording this payment.", true);
+                return;
+            }
             if (!_paymentPosting.TryBegin()) return;
-            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), Method, PayNote);
+            var result = _services.SupplierLedger.Pay(_user, supplierId, Money.ToPaisa(rupees), PaymentChoice.Method, PayNote, _paymentOperationId, tag: PaymentChoice.Wallet);
 
             if (!result.Ok)
             {
@@ -530,6 +1022,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             }
 
             _paymentPosting.AcknowledgeCommit(); // Before any UI callback or cleanup.
+            // The committed identity is consumed; the next payment is a fresh request.
+            _paymentOperationId = Guid.NewGuid().ToString("N");
+            PaymentChoice.Wallet = null;
+            var savedWarnings = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
             var payment = result.Value!;
             try
             {
@@ -550,8 +1046,11 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                     SetStatus("SAVED. Supplier payment was stored, but current access changed. Do not pay again; sign in or refresh to check the payment history.", true);
                     return;
                 }
+                // Part 5: paying ahead of the goods is allowed (spec 9.1.3); the sentence says the
+                // difference is an advance so a negative payable is never read as a mistake.
+                var aheadSaid = payment.AdvanceNote is null ? string.Empty : " " + payment.AdvanceNote;
                 SetStatus("SAVED. " + name + ": " + Money.Format(payment.AmountPaisa) + " paid (" + payment.Code + "). Payable now "
-                          + Money.Format(payment.NewBalancePaisa) + ".", false);
+                          + Money.Format(payment.NewBalancePaisa) + "." + aheadSaid + savedWarnings, false);
                 AmountText = string.Empty;
                 PayNote = string.Empty;
                 _paymentPosting.CompleteReset();
@@ -971,6 +1470,147 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         if (!wasAllowed) Load();
     }
 
+    // ---------------------------- adding a supplier (B1) ----------------------------
+
+    private void BeginAddSupplier()
+    {
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("Verify the previous supplier creation before reopening this form. Do not add it again.", true);
+            return;
+        }
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+
+        NewSupplierEditor.LoadNew();
+        NewSupplierName = string.Empty;
+        NewSupplierPhone = string.Empty;
+        NewSupplierAgency = string.Empty;
+        NewSupplierAddress = string.Empty;
+        // Point E: a clean card each time - no previous company's city, limit or note.
+        ReloadNewSupplierPlaces();
+        NewSupplierPlace = null;
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = string.Empty;
+        NewSupplierLimitText = string.Empty;
+        NewSupplierNoteText = string.Empty;
+        NewSupplierNoteMoreText = string.Empty;
+        NewSupplierNoteExpanded = false;
+        // Point E: a correction card and a creation card never sit on the page together.
+        IsEditingSupplier = false;
+        IsAddingSupplier = true;
+        SetStatus("Type the name (agency and phone if they give them) and press Add supplier.", false);
+    }
+
+    private void CancelAddSupplier()
+    {
+        IsAddingSupplier = false;
+        SetStatus(_newSupplierSave.Ready
+            ? "No supplier was added."
+            : "The previous supplier save needs verification. Cancel did not undo it; do not add it again.",
+            !_newSupplierSave.Ready);
+    }
+
+    private void SaveNewSupplier()
+    {
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!UpdateAccess()) return;
+        if (!IsAddingSupplier)
+        {
+            SetStatus("Open the new supplier form first.", true);
+            return;
+        }
+        if (!NewSupplierEditor.LoadedSuccessfully)
+        {
+            SetStatus("Supplier extra fields could not be loaded. Reopen the form.", true);
+            return;
+        }
+        if (!_newSupplierSave.TryBegin())
+        {
+            SetStatus("Verify the previous supplier creation before reopening this page. Do not add it again.", true);
+            return;
+        }
+
+        try
+        {
+            // The limit is money: only the owner/manager may set it (the same rule as the customer
+            // form). A bad number is a refusal - a limit that cannot be read is not "no limit".
+            long? limit = null;
+            if (!string.IsNullOrWhiteSpace(NewSupplierLimitText))
+            {
+                if (!Money.TryParse(NewSupplierLimitText, out var rupees) || rupees < 0)
+                {
+                    _newSupplierSave.ObserveFailure(new ServiceResult { Error = "limit" });
+                    SetStatus("The credit limit must be a number, for example 50000. Use 0 for no limit.", true);
+                    return;
+                }
+                limit = Money.ToPaisa(rupees);
+            }
+
+            // One note: the short line, then the long box when it was opened.
+            var note = string.Join("\n\n", new[] { NewSupplierNoteText, NewSupplierNoteExpanded ? NewSupplierNoteMoreText : string.Empty }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()));
+
+            var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
+                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
+                placeId: NewSupplierPlace?.Id, creditLimitPaisa: limit,
+                notes: string.IsNullOrWhiteSpace(note) ? null : note,
+                address: NewSupplierAddress);
+            if (!result.Ok)
+            {
+                _newSupplierSave.ObserveFailure(result);
+                SetStatus(result.Error ?? "The supplier save outcome is unconfirmed. Verify before retrying.", true);
+                return;
+            }
+
+            _newSupplierSave.AcknowledgeCommit();
+            var newId = result.Value;
+            IsAddingSupplier = false;
+            NewSupplierName = NewSupplierPhone = NewSupplierAgency = NewSupplierAddress = string.Empty;
+            NewSupplierPlace = null;
+            NewSupplierPlaceText = string.Empty;
+            NewSupplierPlaceStatus = string.Empty;
+            NewSupplierLimitText = string.Empty;
+            NewSupplierNoteText = string.Empty;
+            NewSupplierNoteMoreText = string.Empty;
+            NewSupplierNoteExpanded = false;
+            NewSupplierEditor.LoadNew();
+
+            // The new supplier must be visible even if a filter was on, or the owner reads success and
+            // cannot find them. The search is cleared on purpose; "only owing" is left as he set it.
+            SearchText = string.Empty;
+            Load();
+            Selected = Suppliers.FirstOrDefault(row => row.Id == newId);
+
+            if (Selected?.Id != newId)
+            {
+                SetStatus("SAVED. Supplier #" + newId + " was created, but could not be selected. Verify the list before reopening this page; do not add it again.", true);
+                return;
+            }
+
+            _onChanged?.Invoke();
+            SetStatus("Added: " + NameText + ". Nothing is owed yet.", false);
+            _newSupplierSave.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _newSupplierSave.ObserveException();
+            _services.Log.Error("Supplier creation from the Suppliers page did not finish its UI flow.", exception);
+            SetStatus(_newSupplierSave.WasAcknowledged
+                ? "SAVED. The supplier was created, but the page did not finish. Verify the list before reopening this page; do not add it again."
+                : "Supplier save outcome is unconfirmed. Verify records and gallery before reopening this page; do not add it again.", true);
+        }
+    }
+
     private bool UpdateAccess()
     {
         var access = _services.SupplierLedger.CheckReadAccess(_user);
@@ -995,7 +1635,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private void SetAccessAllowed(bool allowed)
     {
         if (SetProperty(ref _accessAllowed, allowed, nameof(CanWork)))
+        {
             OnPropertyChanged(nameof(IsNotAllowed));
+            OnPropertyChanged(nameof(CanAddSupplier));
+            OnPropertyChanged(nameof(CanOpenAddForm));
+            OnPropertyChanged(nameof(CanWorkOnSupplier));
+        }
     }
 
     private void MaskDirectCosts()
@@ -1023,7 +1668,10 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         HasSupplier = false;
         Movements.Clear();
         NameText = string.Empty;
+        HeaderPhoto = null;
         AgencyText = PhoneText = ActivityText = LastPurchaseText = "—";
+        AddressText = string.Empty;
+        PlaceText = PlaceWords.NotSet;
         PayableText = PayableLabel = PurchasesText = PaidText = CreditedText = "hidden";
         BooksLabel = "Select a supplier with current Supplier access.";
         BooksMatch = false;
@@ -1031,6 +1679,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     private void ClearSensitiveData()
     {
+        PaymentChoice.Clear();
         AmountText = PayNote = string.Empty;
         _lastSupplierLoadSucceeded = false;
         StatusText = string.Empty;

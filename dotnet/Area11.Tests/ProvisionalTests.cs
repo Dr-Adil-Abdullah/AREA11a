@@ -93,6 +93,37 @@ public sealed class ProvisionalTests
     }
 
     [Fact]
+    public void ConfiguredNoBillCapsAreEnforcedPerReturnAndPerCashierDay()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        Assert.True(test.Settings.Set("returns.prMaxPerReturnRupees", 2, TestData.Owner).Ok);
+        Assert.True(test.Settings.Set("returns.prDailyPerCashierRupees", 3, TestData.Owner).Ok);
+        var service = TestData.Provisionals(test);
+
+        var overOneReturn = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 201), TestData.Owner);
+        Assert.False(overOneReturn.Ok);
+        Assert.Contains("limited to", overOneReturn.Error ?? string.Empty);
+
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "no-bill cap test").Ok);
+        var atPerReturnLimit = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 200), TestData.Owner);
+        Assert.True(atPerReturnLimit.Ok, atPerReturnLimit.Error);
+
+        var overDaily = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 101), TestData.Owner);
+        Assert.False(overDaily.Ok);
+        Assert.Contains("daily no-bill refund limit", overDaily.Error ?? string.Empty);
+
+        using var connection = test.Database.Open();
+        Assert.Equal(1, test.Database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM provisional_returns;"));
+        Assert.Equal(-200L, test.Database.QuerySingle<long>(connection,
+            "SELECT SUM(amount_paisa) FROM payments WHERE provisional_return_id IS NOT NULL;"));
+    }
+
+    [Fact]
     public void AttachingTheBill_DoesNotAddTheStockTwice()
     {
         using var test = new TestDatabase();
@@ -239,7 +270,7 @@ public sealed class ProvisionalTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product, qty: 3, method: "credit", customerId: customer), TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
 

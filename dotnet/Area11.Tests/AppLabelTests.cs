@@ -17,7 +17,7 @@ public sealed class AppLabelTests
         using var test = new TestDatabase();
         var rows = Service(test).List();
 
-        Assert.Equal(32, rows.Count);
+        Assert.Equal(34, rows.Count);
         Assert.Equal(rows.Count, rows.Select(row => row.Key).Distinct(StringComparer.Ordinal).Count());
         Assert.All(rows, row =>
         {

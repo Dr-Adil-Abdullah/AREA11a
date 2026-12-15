@@ -90,8 +90,14 @@ ORDER BY s.date, s.id, i.id;", new { id = productId }));
 
             // Do not merely hide a WPF column: direct Core consumers must not receive
             // the profit snapshot when the same policy denies its display/export.
-            if (!history.CanSeeProfit)
-                foreach (var row in history.Sales) row.ProfitPaisa = 0;
+            foreach (var row in history.Sales)
+            {
+                row.ProfitKnown = history.CanSeeProfit;
+                if (!row.ProfitKnown)
+                {
+                    row.ProfitPaisa = 0;
+                }
+            }
 
             return ServiceResult<ProductHistory>.Success(history);
         }

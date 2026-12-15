@@ -239,7 +239,7 @@ VALUES(@id,'EXPENSIVE','2028-06-30','2028-06',5,55000,56000,1);",
     public void SplitCashAndCreditUseFinalPayable()
     {
         using var t = new TestDatabase(); Grant(t); var input = Cart(t);
-        input.CustomerId = TestData.AddCustomer(t); input.PaymentMethod = "split";
+        input.CustomerId = TestData.AddCreditCustomer(t); input.PaymentMethod = "split";
         input.Payments.Add(new SalePaymentInput { Method = "credit", AmountPaisa = 10000 });
         input.TenderedPaisa = 100000;
         var sale = Post(t, input); Assert.Equal(10000L, sale.DuePaisa); Assert.Equal(100000L, sale.PaidPaisa);
@@ -250,8 +250,9 @@ VALUES(@id,'EXPENSIVE','2028-06-30','2028-06',5,55000,56000,1);",
     public void CreditReturnReducesOnlyFinalDebtNotPreExtraTotal()
     {
         using var t = new TestDatabase(); Grant(t); var input = Cart(t);
-        input.CustomerId = TestData.AddCustomer(t); input.PaymentMethod = "credit";
+        input.CustomerId = TestData.AddCreditCustomer(t); input.PaymentMethod = "credit";
         var sale = Post(t, input); var back = Back(sale); back.Lines.Add(Back(sale, 1).Lines[0]);
+        back.ConfirmCustomerKhataOffset = true;
         var returned = TestData.Returns(t).Create(back, TestData.Owner);
         Assert.True(returned.Ok, returned.Error);
         Assert.Equal(110000L, returned.Value!.CreditReducedPaisa); Assert.Equal(0L, returned.Value.CashPaisa);

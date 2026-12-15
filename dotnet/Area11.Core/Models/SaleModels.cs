@@ -24,10 +24,23 @@ public sealed class SaleLineInput
 /// <summary>One part of a split payment: how much was paid, and by which method.</summary>
 public sealed class SalePaymentInput
 {
-    /// <summary>cash | online | card | credit</summary>
+    /// <summary>cash | online | credit. Card remains readable only on legacy saved rows.</summary>
     public string Method { get; set; } = "cash";
 
     public long AmountPaisa { get; set; }
+
+    /// <summary>
+    /// Which wallet an online part went through (Easypaisa, JazzCash, a bank...). Empty uses the
+    /// shop's first configured wallet. Ignored for cash and credit, which have no wallet behind them.
+    /// </summary>
+    public string? Tag { get; set; }
+
+    /// <summary>
+    /// The wallet's own transaction id for this part (Part 3). One id, or two joined the way the
+    /// cashier types them ("600+400") when one bill was paid by two real transfers. It is kept on
+    /// the online line and printed nowhere; a repeated id is a warning, never a block.
+    /// </summary>
+    public string? TransactionRef { get; set; }
 }
 
 public sealed class SaleInput
@@ -57,8 +70,12 @@ public sealed class SaleInput
     /// </summary>
     public bool UseSpecialRate { get; set; }
 
-    /// <summary>cash | credit | online | card | split</summary>
+    /// <summary>cash | online | credit | split. New Card tender is refused; legacy bills remain readable.</summary>
     public string PaymentMethod { get; set; } = "cash";
+
+    /// <summary>Wallet and optional wallet transaction id for a direct Online bill.</summary>
+    public string? OnlineWalletTag { get; set; }
+    public string? OnlineTransactionRef { get; set; }
 
     /// <summary>
     /// Split payment (Spec 13.3). Empty = one method from <see cref="PaymentMethod"/>. When it has
@@ -106,7 +123,7 @@ public sealed class SaleQuote
 
     public long ChangePaisa { get; init; }
 
-    /// <summary>Money handed over in cash (split) - the rest is online/card or on credit.</summary>
+    /// <summary>Money handed over in cash (split) - the rest is online or on credit.</summary>
     public long CashPartPaisa { get; init; }
 
     /// <summary>The part that goes on the customer's khata.</summary>
@@ -189,6 +206,12 @@ public sealed class SaleDraftLine
 
     public long LineTotalPaisa { get; set; }
 
+    /// <summary>Product-master Rx eligibility and its immutable sale-time value/points snapshots.</summary>
+    public bool IsPrescription { get; init; }
+    public long TaxPaisaAtSale { get; set; }
+    public long NetRxValuePaisa { get; set; }
+    public long DoctorPointsCenti { get; set; }
+
     public int InputIndex { get; init; }
     public string PricingMode { get; init; } = "normal";
     public string DiscountBasis { get; init; } = "profit";
@@ -256,6 +279,8 @@ public sealed class HeldCart
     public string Code { get; set; } = string.Empty;
 
     public int? CustomerId { get; set; }
+
+    public int? DoctorId { get; set; }
 
     public decimal DiscountPercent { get; set; }
     /// <summary>Absolute allowance in integer paisa for the WHOLE bill, after all ordinary computations.</summary>

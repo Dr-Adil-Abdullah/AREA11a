@@ -17,9 +17,12 @@ namespace Area11.Tests;
 public sealed class SingleInstanceTests
 {
     [Fact]
-    public void TheFirstCopy_HoldsTheLock()
+    public void TheFirstCopy_HoldsAnExistingButUnownedMutex()
     {
-        using var first = SingleInstanceGuard.TryAcquire(NewName());
+        var name = NewName();
+        // A named mutex can exist without being owned. Its existence alone is not another app.
+        using var existingButUnowned = new Mutex(false, name);
+        using var first = SingleInstanceGuard.TryAcquire(name);
 
         Assert.True(first.IsFirst);
     }

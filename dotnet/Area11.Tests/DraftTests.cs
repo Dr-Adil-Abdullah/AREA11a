@@ -109,6 +109,64 @@ public sealed class DraftTests
     }
 
     [Fact]
+    public void DirectOnlineWalletAndReference_SurviveDraftSaveAndOpen()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var drafts = TestData.Drafts(test);
+        var input = TestData.Cart(product, method: "online");
+        input.OnlineWalletTag = OnlineLedgerService.JazzCash;
+        input.OnlineTransactionRef = "DRAFT-DIRECT-123";
+
+        var saved = drafts.SaveSaleDraft(TestData.Owner, input);
+        Assert.True(saved.Ok, saved.Error);
+        var opened = drafts.OpenSale(TestData.Owner, saved.Value!.Id);
+        Assert.True(opened.Ok, opened.Error);
+
+        Assert.Equal("online", opened.Value!.PaymentMethod);
+        Assert.Equal(OnlineLedgerService.JazzCash, opened.Value.OnlineWalletTag);
+        Assert.Equal("DRAFT-DIRECT-123", opened.Value.OnlineTransactionRef);
+        Assert.Empty(opened.Value.Payments);
+        Assert.Equal(0, Count(test, "sales"));
+        Assert.Equal(0, Count(test, "payments"));
+    }
+
+    [Fact]
+    public void SplitOnlineWalletAndReference_SurviveDraftSaveAndOpen()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var drafts = TestData.Drafts(test);
+        var input = TestData.Cart(product, method: "split");
+        input.Payments = new List<SalePaymentInput>
+        {
+            new()
+            {
+                Method = "online",
+                AmountPaisa = 12000,
+                Tag = OnlineLedgerService.Bank,
+                TransactionRef = "DRAFT-SPLIT-456"
+            }
+        };
+
+        var saved = drafts.SaveSaleDraft(TestData.Owner, input);
+        Assert.True(saved.Ok, saved.Error);
+        var opened = drafts.OpenSale(TestData.Owner, saved.Value!.Id);
+        Assert.True(opened.Ok, opened.Error);
+
+        Assert.Equal("split", opened.Value!.PaymentMethod);
+        var online = Assert.Single(opened.Value.Payments);
+        Assert.Equal("online", online.Method);
+        Assert.Equal(12000, online.AmountPaisa);
+        Assert.Equal(OnlineLedgerService.Bank, online.Tag);
+        Assert.Equal("DRAFT-SPLIT-456", online.TransactionRef);
+        Assert.Null(opened.Value.OnlineWalletTag);
+        Assert.Null(opened.Value.OnlineTransactionRef);
+        Assert.Equal(0, Count(test, "sales"));
+        Assert.Equal(0, Count(test, "payments"));
+    }
+
+    [Fact]
     public void ASaleDraft_CanBeUpdatedBeforePosting()
     {
         using var test = new TestDatabase();

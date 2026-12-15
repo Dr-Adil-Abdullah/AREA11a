@@ -26,6 +26,24 @@ public sealed class SaleService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly OperationIdentityService? _identity;
+
+    /// <summary>
+    /// Point 5 of the owner's online-money decisions: the online book is the home and `payments` is
+    /// its mirror, both written inside the bill's own transaction by that one service. A sale never
+    /// writes an online row on its own, so the two can never disagree.
+    /// </summary>
+    private readonly OnlineLedgerService _online;
+
+    /// <summary>
+    /// The identity of the bill THIS call is writing. It is a field rather than a parameter so the
+    /// pinned transaction shape of <see cref="Create"/> stays exactly as the older gates demand.
+    /// One bill at a time is enforced below, never assumed.
+    /// </summary>
+    private string? _pendingSaleOperationId;
+
+    /// <summary>1 = a bill is being written; 0 = free. Guards the hand-off above from a second bill.</summary>
+    private int _billInFlight;
 
     public SaleService(
         Database db,
@@ -33,7 +51,8 @@ public sealed class SaleService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log,
+        OperationIdentityService? identity = null)
     {
         _db = db;
         _audit = audit;
@@ -41,6 +60,31 @@ public sealed class SaleService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _identity = identity;
+        _online = new OnlineLedgerService(db, audit, log);
+    }
+
+    /// <summary>
+    /// The wallets this shop has actually used online, newest name last (Part 2, owner point 5).
+    /// The counter offers these beside the three names the owner's examples use, so a wallet he
+    /// starts using appears on the till without a code change. Read-only: the till asking a
+    /// question must never write a row.
+    /// </summary>
+    public List<string> KnownOnlineTags()
+    {
+        try
+        {
+            using var connection = _db.Open();
+            return _db.Query<string>(connection,
+                "SELECT tag FROM online_entries WHERE tag <> '' GROUP BY tag ORDER BY MIN(id);").ToList();
+        }
+        catch (Exception exception)
+        {
+            // A till that cannot read the wallet names still takes cash; refusing the whole counter
+            // window over a hint list would stop the shop for a word.
+            _log.Warn("The online wallet names could not be read: " + exception.Message);
+            return new List<string>();
+        }
     }
 
     /// <summary>
@@ -192,64 +236,292 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
     internal User RequirePostingReader(SqliteConnection connection, User? user) =>
         SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Pos);
 
-    public ServiceResult<SaleResult> Create(SaleInput input, User user)
+    /// <summary>
+    /// The counter bill (portion 3). An optional <paramref name="operationId"/> gives this one bill a
+    /// durable identity, so a lost answer, a closed app or a second press can never charge the
+    /// customer twice: the same id replays the saved bill instead of writing a second one.
+    ///
+    /// What is bound to the identity is the CONTENT of the bill (customer, lines, quantities, rates,
+    /// discounts, payments) - never the tender handed over, because the change owed is a
+    /// consequence of the bill, not part of who it is.
+    /// </summary>
+    public ServiceResult<SaleResult> Create(SaleInput input, User user, string? operationId = null)
     {
         var outcome = new TransactionOutcome();
-        // No bill before the drawer is counted (v0.35.0, D-92). The owner's rule, in his words:
-        // "no work happens while the galla is closed". A bill made outside a drawer is money that
-        // nobody counted at the end of the day, and the difference looks like theft. There is no
-        // switch for it: a rule with a switch is a rule the next person turns off.
-        if (!HasOpenDrawer())
+        if (ContainsCardTender(input))
+        {
+            return new ServiceResult<SaleResult>
+            {
+                Error = TenderPolicy.CardRemovedMessage,
+                NoCommitConfirmed = true
+            };
+        }
+        var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
+
+        // Two bills at once would share the hand-off field below. The counter has one page and one
+        // button, but "nobody will do that" is not a safety rule: the second bill is refused here,
+        // before anything is read or written, and nothing is lost.
+        if (useIdentity && Interlocked.CompareExchange(ref _billInFlight, 1, 0) != 0)
         {
             return new ServiceResult<SaleResult> { Error =
-                "The drawer (galla) is closed or could not be checked. Open or refresh the shift, then make the bill.", NoCommitConfirmed = true };
+                "Another bill is being saved right now. Wait for its answer, then make this one.",
+                NoCommitConfirmed = true };
         }
 
         try
         {
-            var result = _db.Tx(connection =>
+            if (useIdentity)
             {
-                var reader = RequirePostingReader(connection, user);
-                // A preflight read is not authority to post after the drawer changes.
-                if (!HasOpenDrawer(connection))
-                    throw new ValidationException("The drawer is closed. Open the shift, then make the bill.");
-                return Save(connection, input, reader);
-            }, outcome);
-            return result;
+                OperationIdentityService.BeginOutcome identity;
+                try
+                {
+                    identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSaleCreate,
+                        BillIdentity(input), TrimSaleIdentityNote("Bill for customer " + input.CustomerId));
+                }
+                catch (Exception exception)
+                {
+                    // Tx A failed: nothing was written, and the identity stays untouched for a retry.
+                    _log.Error("The bill's identity could not be opened.", exception);
+                    return new ServiceResult<SaleResult> { Error =
+                        "The bill could not be started; nothing was saved. Try again.", NoCommitConfirmed = true };
+                }
+
+                var replay = ReplayCommittedSale(identity);
+                if (replay is not null)
+                {
+                    return replay;
+                }
+                if (identity.Kind != OperationIdentityBeginKind.Proceed)
+                {
+                    return RefusedSale(identity);
+                }
+            }
+            // A drawer is required only when this bill actually takes physical cash. Card, online
+            // and credit postings do not touch the till. Save repeats the cash guard in its write
+            // transaction so a stale preflight can never authorize a closed or left-open drawer.
+            if (MayMoveCash(input))
+            {
+                if (LeftOpenDrawerWords() is { } leftOpen)
+                {
+                    if (useIdentity) _identity!.ObserveRolledBack(operationId!);
+                    return new ServiceResult<SaleResult> { Error = leftOpen, NoCommitConfirmed = true };
+                }
+                try
+                {
+                    using var check = _db.Open();
+                    CashShiftGuard.RequireOpenShift(_db, check, "cash bill");
+                }
+                catch (ValidationException exception)
+                {
+                    if (useIdentity) _identity!.ObserveRolledBack(operationId!);
+                    return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = true };
+                }
+                catch (Exception exception)
+                {
+                    _log.Error("The drawer could not be checked before a cash bill.", exception);
+                    if (useIdentity) _identity!.ObserveRolledBack(operationId!);
+                    return new ServiceResult<SaleResult>
+                    {
+                        Error = "The drawer could not be checked. Open or refresh the shift, then make the bill.",
+                        NoCommitConfirmed = true
+                    };
+                }
+            }
+
+            try
+            {
+                _pendingSaleOperationId = useIdentity ? operationId : null;
+                ServiceResult<SaleResult> result;
+                try
+                {
+                    result = _db.Tx(connection =>
+                    {
+                        var reader = RequirePostingReader(connection, user);
+                        // A live leave record needs the explicit handover sentence. Save then repeats
+                        // the physical-cash guard in this transaction before numbering or business writes.
+                        if (MayMoveCash(input))
+                        {
+                            if (LeftOpenDrawerWords(connection) is { } leftOpenInside)
+                                throw new ValidationException(leftOpenInside);
+                        }
+                        return Save(connection, input, reader);
+                    }, outcome);
+                }
+                finally
+                {
+                    _pendingSaleOperationId = null;
+                }
+                return result;
+            }
+            catch (ValidationException exception)
+            {
+                if (useIdentity && outcome.NoCommitConfirmed) _identity!.ObserveRolledBack(operationId!);
+                return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
+            }
+            catch (Exception exception)
+            {
+                _log.Error("The bill could not be saved.", exception);
+                if (useIdentity) _identity!.ObserveRolledBack(operationId!);
+                return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
+                    ? "The bill was not saved; its transaction did not commit."
+                    : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
+            }
         }
-        catch (ValidationException exception)
+        finally
         {
-            return new ServiceResult<SaleResult> { Error = exception.Message, NoCommitConfirmed = outcome.NoCommitConfirmed };
-        }
-        catch (Exception exception)
-        {
-            _log.Error("The bill could not be saved.", exception);
-            return new ServiceResult<SaleResult> { Error = outcome.NoCommitConfirmed
-                ? "The bill was not saved; its transaction did not commit."
-                : "The posting outcome could not be confirmed. Check history before retrying.", NoCommitConfirmed = outcome.NoCommitConfirmed };
+            // Released on every path: a thrown or refused bill must never lock the next one.
+            if (useIdentity) Interlocked.Exchange(ref _billInFlight, 0);
         }
     }
 
     /// <summary>
-    /// Unknown drawer state must not authorize a bill. Preflight denies read errors; the owning
-    /// transaction checks again before numbering, stock or money writes.
+    /// The exact content the identity stands for: customer, doctor, lines, rates, discounts, points
+    /// and payments. The tender is deliberately absent - the change owed is a consequence of the
+    /// bill, not part of who it is.
     /// </summary>
-    private bool HasOpenDrawer()
+    private static string BillIdentity(SaleInput input) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            customerId = input.CustomerId,
+            doctorId = input.DoctorId,
+            paymentMethod = input.PaymentMethod,
+            onlineWalletTag = input.OnlineWalletTag,
+            onlineTransactionRef = input.OnlineTransactionRef,
+            discountBasis = input.DiscountBasis,
+            discountPercent = input.DiscountPercent,
+            extraDiscountPaisa = input.ExtraDiscountPaisa,
+            redeemPoints = input.RedeemPoints,
+            useSpecialRate = input.UseSpecialRate,
+            lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
+            {
+                line.ProductId,
+                line.Unit,
+                line.Quantity,
+                line.UnitPricePaisa,
+                line.PricingMode,
+                line.DiscountBasis,
+                line.LineDiscountPercent
+            }),
+            payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
+            {
+                part.Method,
+                part.AmountPaisa,
+                // Part 3: the wallet and its transaction id are part of who this bill is. Without
+                // them, fixing a duplicated id (or picking another wallet) would replay the earlier
+                // attempt as "the same bill" instead of posting the corrected one - the cashier
+                // would correct the number and be told the bill was already saved.
+                part.Tag,
+                part.TransactionRef
+            })
+        }, Json.WriterOptions);
+
+    // ---------------------------- portion 3: the durable identity of one bill ----------------------------
+
+    private static string TrimSaleIdentityNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? OperationIdentityService.OperationSaleCreate
+            : note.Trim().Length <= 120 ? note.Trim() : note.Trim()[..120];
+
+    /// <summary>
+    /// The saved bill of an earlier committed request, if this identity already won. The cashier
+    /// reads "already saved earlier" - never a second bill, and never a silent nothing.
+    /// </summary>
+    private static ServiceResult<SaleResult>? ReplayCommittedSale(OperationIdentityService.BeginOutcome identity)
+    {
+        if (identity.Kind != OperationIdentityBeginKind.AlreadyCommitted) return null;
+        SaleResult? value = null;
+        if (!string.IsNullOrWhiteSpace(identity.ResultJson))
+        {
+            try { value = System.Text.Json.JsonSerializer.Deserialize<SaleResult>(identity.ResultJson); }
+            catch (System.Text.Json.JsonException) { value = null; }
+        }
+        var message = "This bill was already saved earlier; it was not charged again.";
+        return ServiceResult<SaleResult>.Success(value ?? new SaleResult(), new[] { message });
+    }
+
+    /// <summary>
+    /// The three states where nothing may be written: another save of the same identity is still
+    /// running, the identity was interrupted and its answer is unconfirmed, or it was already
+    /// resolved by the owner. Each names the next step instead of pretending success.
+    /// </summary>
+    private static ServiceResult<SaleResult> RefusedSale(OperationIdentityService.BeginOutcome identity) =>
+        identity.Kind switch
+        {
+            OperationIdentityBeginKind.VerificationRequired =>
+                new ServiceResult<SaleResult>
+                {
+                    Error = "An earlier attempt of this bill was interrupted, so it cannot be retried blindly. "
+                          + "Verify the bill list first; the owner answers the startup question.",
+                    NoCommitConfirmed = false
+                },
+            OperationIdentityBeginKind.ResolvedAlready =>
+                new ServiceResult<SaleResult>
+                {
+                    Error = "The owner already verified this bill attempt. Make a new bill instead of repeating it.",
+                    NoCommitConfirmed = false
+                },
+            OperationIdentityBeginKind.Conflict =>
+                new ServiceResult<SaleResult>
+                {
+                    // Never "being saved right now": a conflict means the identity belongs to
+                    // different details (or another shop/action) and will never be retried as this bill.
+                    Error = identity.Error ??
+                            "That identity was used for a different bill. Nothing was written; make the bill again.",
+                    NoCommitConfirmed = false
+                },
+            _ => new ServiceResult<SaleResult>
+            {
+                Error = "This bill is being saved right now. Wait for the first answer before trying again.",
+                NoCommitConfirmed = false
+            }
+        };
+
+    /// <summary>Whether the proposed tender includes physical cash; new Card is refused before posting.</summary>
+    private static bool MayMoveCash(SaleInput input)
+    {
+        var rows = (input.Payments ?? new List<SalePaymentInput>())
+            .Where(part => part is not null && part.AmountPaisa != 0)
+            .ToList();
+        return rows.Count == 0
+            ? NormalizeMethod(input.PaymentMethod) == "cash"
+            : rows.Any(part => part.AmountPaisa > 0 && NormalizeMethod(part.Method) == "cash");
+    }
+
+    /// <summary>The owner-facing refusal when the open drawer has a live leave record.</summary>
+    private string? LeftOpenDrawerWords()
     {
         try
         {
             using var connection = _db.Open();
-            return HasOpenDrawer(connection);
+            return LeftOpenDrawerWords(connection);
         }
         catch (Exception exception)
         {
-            _log.Error("The open drawer could not be read; the bill was refused.", exception);
-            return false;
+            _log.Error("The leave record on the open drawer could not be read.", exception);
+            return null; // CashShiftGuard still fails closed if the drawer cannot be confirmed.
         }
     }
 
-    private bool HasOpenDrawer(SqliteConnection connection) =>
-        Convert.ToInt64(_db.Scalar(connection, "SELECT COUNT(1) FROM shifts WHERE status = 'open';") ?? 0L) > 0;
+    private string? LeftOpenDrawerWords(SqliteConnection connection)
+    {
+        var left = _db.QuerySingle<LeftOpenRow>(connection, @"
+SELECT l.user_name AS userName, l.expected_paisa AS expectedPaisa
+FROM shift_leave_records l
+JOIN shifts s ON s.id = l.shift_id AND s.status = 'open'
+WHERE l.taken_over_at IS NULL
+ORDER BY l.id DESC LIMIT 1;");
+
+        return left is null
+            ? null
+            : "This drawer was left open by " + left.UserName.Trim() + " (" +
+              Money.Format(left.ExpectedPaisa) + " expected). Count it and take it over on the Shift " +
+              "(galla) page first - then the bill can be made.";
+    }
+
+    private sealed class LeftOpenRow
+    {
+        public string UserName { get; set; } = string.Empty;
+        public long ExpectedPaisa { get; set; }
+    }
 
     private ServiceResult<SaleResult> Save(SqliteConnection connection, SaleInput input, User user)
     {
@@ -265,8 +537,14 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
         // clock was wrong, TimeCorrectionService moves exactly the bills stamped under that drift.
         var timeOffsetSeconds = Calc.Round(TimeSource.Offset.TotalSeconds);
 
-        var customer = ResolveCustomer(connection, input.CustomerId);
+        var customer = ResolveCustomer(connection, input.CustomerId, user);
         var doctor = ResolveDoctor(connection, input.DoctorId);
+        foreach (var line in computed.Lines)
+        {
+            line.DoctorPointsCenti = doctor is not null && line.IsPrescription
+                ? DoctorPointsService.PointsCentiForNetValue(line.NetRxValuePaisa)
+                : 0;
+        }
         var plan = Plan(input, computed.TotalPaisa);
 
         if (plan.IsCredit && customer is null)
@@ -277,6 +555,20 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
         var method = plan.Method;
         var paid = plan.PaidPaisa;
         var due = plan.CreditPartPaisa;
+        var loyaltyEnabled = _settings.GetBool("loyalty.enabled", false);
+        var loyaltyRupeesPerPoint = Math.Max(1, _settings.GetInt("loyalty.rupeesPerPoint", 100));
+        // D-57: points belong to the selected buyer and are earned only on money actually received.
+        // Prescription Doctor is a separate attribution and never becomes the points account.
+        var loyaltyPointsEarned = customer is not null && loyaltyEnabled
+            ? CustomerLedgerService.PointsFor(paid, loyaltyRupeesPerPoint)
+            : 0;
+        var cashShiftId = plan.CashPartPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash bill", plan.CashPartPaisa)
+            : (int?)null;
+        // A non-cash bill remains usable with the drawer closed, but when a shift is open its
+        // provenance belongs to that shift too. This is what lets the approved void matrix distinguish
+        // same-shift from old-shift without pretending an online payment was physical cash; legacy Card rows are likewise non-cash.
+        var saleShiftId = cashShiftId ?? CashShiftGuard.CurrentOpenShiftId(_db, connection);
         if (plan.CashPartPaisa > 0 && input.TenderedPaisa > 0 && input.TenderedPaisa < plan.CashPartPaisa)
         {
             throw new ValidationException(
@@ -289,7 +581,7 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
 
         if (due > 0 && customer is not null)
         {
-            EnforceCreditLimit(customer, due, user);
+            EnforceCreditLimit(customer, due);
         }
 
         var code = _numbering.Take(connection, "sale");
@@ -297,10 +589,13 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
         _db.Execute(connection, @"
 INSERT INTO sales(code, date, customer_id, doctor_id, user_id, subtotal_paisa, discount_paisa,
                   tax_paisa, round_off_paisa, total_paisa, paid_paisa, due_paisa, status,
-                  payment_method, notes, created_at, change_paisa, time_offset_seconds, discount_basis, pre_extra_total_paisa, extra_discount_paisa)
+                  payment_method, notes, created_at, change_paisa, time_offset_seconds, discount_basis,
+                  pre_extra_total_paisa, extra_discount_paisa, shift_id,
+                  loyalty_tracking_version, loyalty_points_earned, loyalty_points_reversed, loyalty_rupees_per_point)
 VALUES(@code, @date, @customerId, @doctorId, @userId, @subtotal, @discount,
        @tax, @roundOff, @total, @paid, @due, @status,
-       @method, @notes, @createdAt, @change, @timeOffset, @basis, @preExtra, @extra);",
+       @method, @notes, @createdAt, @change, @timeOffset, @basis, @preExtra, @extra, @cashShiftId,
+       1, @loyaltyPointsEarned, 0, @loyaltyRupeesPerPoint);",
             new
             {
                 code,
@@ -323,7 +618,10 @@ VALUES(@code, @date, @customerId, @doctorId, @userId, @subtotal, @discount,
                 createdAt = stamp,
                 change,
                 timeOffset = timeOffsetSeconds,
-                basis
+                basis,
+                cashShiftId = saleShiftId,
+                loyaltyPointsEarned,
+                loyaltyRupeesPerPoint
             });
 
         var saleId = (int)_db.NextId(connection);
@@ -371,9 +669,11 @@ VALUES(@at, 'loyalty', @amount, @saleId, @customerId, @userId, @note);",
             _db.Execute(connection, @"
 INSERT INTO sale_items(sale_id, product_id, batch_id, name_snapshot, qty_base, unit_sold, qty_entered,
                        unit_price_paisa, discount_paisa, line_total_paisa, cost_paisa_at_sale,
-                       pricing_mode, discount_basis, discount_percent)
+                       pricing_mode, discount_basis, discount_percent, is_prescription_at_sale,
+                       tax_paisa_at_sale, net_rx_value_paisa, doctor_points_centi)
 VALUES(@saleId, @productId, @batchId, @name, @qtyBase, @unitSold, @qtyEntered,
-       @unitPrice, @discount, @lineTotal, @costUnit, @pricingMode, @discountBasis, @discountPercent);",
+       @unitPrice, @discount, @lineTotal, @costUnit, @pricingMode, @discountBasis, @discountPercent,
+       @isPrescription, @taxAtSale, @netRxValue, @doctorPointsCenti);",
                 new
                 {
                     saleId,
@@ -389,7 +689,11 @@ VALUES(@saleId, @productId, @batchId, @name, @qtyBase, @unitSold, @qtyEntered,
                     costUnit = line.CostUnitPaisa,
                     pricingMode = line.PricingMode,
                     discountBasis = line.DiscountBasis,
-                    discountPercent = (double)line.AppliedDiscountPercent
+                    discountPercent = (double)line.AppliedDiscountPercent,
+                    isPrescription = line.IsPrescription ? 1 : 0,
+                    taxAtSale = line.TaxPaisaAtSale,
+                    netRxValue = line.IsPrescription ? line.NetRxValuePaisa : 0,
+                    doctorPointsCenti = line.DoctorPointsCenti
                 });
 
             saleItemIds.Add((int)_db.NextId(connection));
@@ -419,11 +723,45 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                 });
         }
 
+        // A prescription Doctor receives points only from Product Master-marked lines. This separate
+        // ledger never changes the buyer's customer-loyalty account (which was handled above).
+        if (doctor is not null)
+            DoctorPointsService.AccrueSale(_db, _audit, connection, saleId, doctor.Id, user, stamp);
+
         foreach (var part in plan.Received)
         {
+            // An online part is written through the ONE door (owner, point 5): the book gets the
+            // line and `payments` gets its mirror inside this same transaction, so a bill can never
+            // exist with an online payment that the online balance does not know about.
+            if (part.Method == "online")
+            {
+                var written = _online.Write(connection, user, new OnlineLedgerService.Line
+                {
+                    Tag = part.Tag ?? _online.FirstTag(connection) ?? OnlineLedgerService.Easypaisa,
+                    Direction = "in",
+                    AmountPaisa = part.AmountPaisa,
+                    Cause = "sale",
+                    SaleId = saleId,
+                    CustomerId = input.CustomerId is > 0 ? input.CustomerId.Value : (int?)null,
+                    ShiftId = saleShiftId,
+                    Date = stamp,
+                    Note = $"Sale {code}",
+                    TransactionRef = part.TransactionRef
+                });
+
+                if (!written.Ok)
+                {
+                    // Refusing here rolls the whole bill back inside the caller's transaction - the
+                    // alternative is a saved bill whose online half was never recorded.
+                    throw new ValidationException("The online part of the bill could not be recorded. " + written.Error);
+                }
+
+                continue;
+            }
+
             _db.Execute(connection, @"
-INSERT INTO payments(date, method, amount_paisa, sale_id, customer_id, user_id, note)
-VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
+INSERT INTO payments(date, method, amount_paisa, sale_id, customer_id, user_id, note, shift_id)
+VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note, @shiftId);",
                 new
                 {
                     at = stamp,
@@ -432,7 +770,8 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
                     saleId,
                     customerId = input.CustomerId is > 0 ? input.CustomerId.Value : (int?)null,
                     userId = user.Id,
-                    note = $"Sale {code}"
+                    note = $"Sale {code}",
+                    shiftId = part.Method == "cash" ? cashShiftId : null
                 });
         }
 
@@ -443,14 +782,12 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
                 new { amount = due, id = customer.Id });
         }
 
-        // Loyalty is OFF by default (Q-06). When the owner switches it on, the bill earns points and
-        // the points can promote a Normal customer to VIP - inside this same transaction, so a
-        // rolled-back bill grants nothing.
-        if (customer is not null && _settings.GetBool("loyalty.enabled", false))
+        // Loyalty is OFF by default (Q-06). The buyer earns from the received payment, never the
+        // unpaid credit portion. The prescription Doctor is not the buyer's loyalty account.
+        if (customer is not null && loyaltyEnabled)
         {
             CustomerLedgerService.AwardPoints(_db, connection, _settings, user, customer.Id,
-                CustomerLedgerService.PointsFor(computed.TotalPaisa, _settings.GetInt("loyalty.rupeesPerPoint", 100)),
-                _audit);
+                loyaltyPointsEarned, _audit);
         }
 
         _audit.Record(connection, user, "POS", "sale_create", "sales", saleId.ToString(),
@@ -466,7 +803,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
                     returnPolicy = "original-item-value-then-remaining-bill-cap"
                 }));
 
-        return ServiceResult<SaleResult>.Success(new SaleResult
+        var savedBill = new SaleResult
         {
             SaleId = saleId,
             Code = code,
@@ -486,7 +823,19 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
             ChangePaisa = change,
             SaleItemIds = saleItemIds,
             Warnings = computed.Warnings
-        }, computed.Warnings.ToArray());
+        };
+
+        var saved = ServiceResult<SaleResult>.Success(savedBill, computed.Warnings.ToArray());
+
+        if (_pendingSaleOperationId is not null && _identity is not null)
+        {
+            // Same transaction as the bill rows: either the bill and its identity both commit, or
+            // neither does. A replay can then hand THIS bill number back to the cashier.
+            _identity.Complete(connection, _pendingSaleOperationId,
+                System.Text.Json.JsonSerializer.Serialize(savedBill, Json.WriterOptions));
+        }
+
+        return saved;
     }
 
     /// <summary>The single calculation used by quote and save (Spec 11.4, 12.2).</summary>
@@ -512,7 +861,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
         if (input.ExtraDiscountPaisa > 0 && (!pricing.ExtraDiscount || input.ExtraDiscountPaisa > pricing.ExtraLimitPaisa))
             throw new ValidationException($"Your Extra Discount limit is {Money.Format(pricing.ExtraDiscount ? pricing.ExtraLimitPaisa : 0)} per bill. Ask the owner to configure your allowance.");
 
-        var customer = ResolveCustomer(connection, input.CustomerId);
+        var customer = ResolveCustomer(connection, input.CustomerId, user);
         var warnings = new List<string>();
         var lines = new List<SaleDraftLine>();
 
@@ -545,7 +894,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note);",
             }
 
             var product = _db.QuerySingle<ProductRow>(connection, @"
-SELECT id, name, base_unit, box_strips, strip_tablets, retail_paisa, vip_paisa, doctor_paisa
+SELECT id, name, base_unit, box_strips, strip_tablets, retail_paisa, vip_paisa, doctor_paisa, is_prescription
 FROM products WHERE id = @id AND active = 1;",
                 new { id = lineInput.ProductId })
                 ?? throw new ValidationException("A product in the cart no longer exists.");
@@ -680,6 +1029,7 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
                     PricingMode = mode,
                     DiscountBasis = lineBasis,
                     AppliedDiscountPercent = linePercent,
+                    IsPrescription = product.IsPrescription,
                     Name = product.Name,
                     BatchId = batch.Id,
                     BatchNo = batch.BatchNo,
@@ -745,6 +1095,10 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
         var taxPaisa = _settings.GetBool("tax.enabled")
             ? Calc.RoundMoney(netBeforeExtras * _settings.GetInt("tax.percent", 0) / 100m)
             : 0L;
+        var taxShares = AllocateLineAdjustment(lines, taxPaisa,
+            line => Math.Max(0, line.GrossPaisa - line.DiscountPaisa));
+        for (var index = 0; index < lines.Count; index++)
+            lines[index].TaxPaisaAtSale = taxShares[index];
 
         var roundTo = Math.Max(0, _settings.GetInt("bill.roundTo", 10));
         var roundMode = _settings.GetString("bill.roundMode");
@@ -796,6 +1150,27 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
             throw new ValidationException("Extra Discount would take this bill below actual purchase cost. Reduce it; no role can bypass this safeguard.");
         totalPaisa = preExtraTotal - input.ExtraDiscountPaisa;
 
+        // The line total is stored AFTER its ordinary discount. Add that discount back to recover
+        // the line price, then apply the owner's NetRxValue formula literally: price - discount -
+        // allocated tax. The separate bill Extra Discount is allocated proportionally for points
+        // only; it never rewrites the historical sale-item amount (D-108).
+        var extraShares = AllocateLineAdjustment(lines, input.ExtraDiscountPaisa,
+            line => Math.Max(0, line.LineTotalPaisa));
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index];
+            if (!line.IsPrescription)
+            {
+                line.NetRxValuePaisa = 0;
+                continue;
+            }
+
+            var lineTotalPrice = checked(line.LineTotalPaisa + line.DiscountPaisa);
+            var netRxValue = lineTotalPrice - line.DiscountPaisa
+                - line.TaxPaisaAtSale - extraShares[index];
+            line.NetRxValuePaisa = Math.Max(0, netRxValue);
+        }
+
         return new ComputedSale
         {
             Lines = lines,
@@ -844,18 +1219,65 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
         }
     }
 
-    private Customer? ResolveCustomer(SqliteConnection connection, int? customerId)
+    /// <summary>Deterministic non-negative paisa shares whose sum is exactly the bill adjustment.</summary>
+    private static long[] AllocateLineAdjustment(List<SaleDraftLine> lines, long amount,
+        Func<SaleDraftLine, long> weightSelector)
+    {
+        var shares = new long[lines.Count];
+        if (amount == 0 || lines.Count == 0) return shares;
+        if (amount < 0) throw new ValidationException("A line adjustment cannot be negative.");
+
+        var weights = lines.Select(line => Math.Max(0, weightSelector(line))).ToArray();
+        var weightTotal = weights.Sum(weight => (decimal)weight);
+        if (weightTotal <= 0)
+        {
+            var equal = amount / lines.Count;
+            var remainder = amount % lines.Count;
+            for (var index = 0; index < lines.Count; index++)
+                shares[index] = equal + (index < remainder ? 1 : 0);
+            return shares;
+        }
+
+        var fractions = new decimal[lines.Count];
+        long assigned = 0;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var exact = (decimal)amount * ((decimal)weights[index] / weightTotal);
+            shares[index] = decimal.ToInt64(decimal.Floor(exact));
+            fractions[index] = exact - shares[index];
+            assigned += shares[index];
+        }
+
+        var left = amount - assigned;
+        foreach (var index in Enumerable.Range(0, lines.Count)
+                     .OrderByDescending(index => fractions[index]).ThenBy(index => index).Take((int)left))
+            shares[index]++;
+        return shares;
+    }
+
+    private Customer? ResolveCustomer(SqliteConnection connection, int? customerId, User user)
     {
         if (customerId is not > 0)
         {
             return null;
         }
 
-        return _db.QuerySingle<Customer>(connection, @"
-SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active
+        var customer = _db.QuerySingle<Customer>(connection, @"
+SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active,
+       IFNULL(is_owner, 0) AS isOwner
 FROM customers WHERE id = @id AND active = 1;",
             new { id = customerId.Value })
             ?? throw new ValidationException("The selected customer no longer exists.");
+
+        // The marked account is only selectable through the owner's explicit route. The actor here
+        // is the current reader resolved inside the quote/post transaction, not a UI-supplied role.
+        if (customer.IsOwner && !user.IsOwner)
+            throw new ValidationException("Only the owner can place a sale on the owner's khata.");
+
+        // The owner is a customer for the ordinary khata arithmetic, but the separate owner mark
+        // must never become a VIP/Doctor selling tier. Treat even a stale category value as normal.
+        if (customer.IsOwner) customer.Category = "normal";
+        return customer;
     }
 
     /// <summary>
@@ -872,35 +1294,31 @@ FROM customers WHERE id = @id AND active = 1;",
         return _db.QuerySingle<Customer>(connection, @"
 SELECT id, name, phone, category, credit_limit_paisa, balance_paisa, loyalty_points, active
 FROM customers
-WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
+WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
+  AND LOWER(IFNULL(category, '')) = 'doctor';",
             new { id = doctorId.Value })
             ?? throw new ValidationException(
                 "The selected doctor is not on the doctor list any more. Pick him again, or clear the doctor.");
     }
 
-    private void EnforceCreditLimit(Customer customer, long newCredit, User user)
+    /// <summary>
+    /// Customer limits are a hard ceiling on unpaid credit for every role. Cash and online
+    /// amounts are already excluded from <paramref name="newCredit"/> by Plan; zero is a hard zero,
+    /// and no setting or role can turn an over-limit credit part into a saved bill.
+    /// </summary>
+    private static void EnforceCreditLimit(Customer customer, long newCredit)
     {
-        if (!_settings.GetBool("credit.blockOverLimit") || user.IsOwner)
+        var limit = Math.Max(0, customer.CreditLimitPaisa);
+        var after = (decimal)customer.BalancePaisa + newCredit;
+        if (after > limit)
         {
-            return;
-        }
-
-        if (user.Kind == UserRole.Manager && _settings.GetBool("credit.managerCanOverride"))
-        {
-            return;
-        }
-
-        if (customer.CreditLimitPaisa <= 0)
-        {
-            return;
-        }
-
-        var after = customer.BalancePaisa + newCredit;
-        if (after > customer.CreditLimitPaisa)
-        {
+            var afterLabel = after is >= long.MinValue and <= long.MaxValue
+                ? Money.Format(decimal.ToInt64(after))
+                : "above the supported amount";
             throw new ValidationException(
-                $"{customer.Name}: credit limit {Money.Format(customer.CreditLimitPaisa)} would be crossed " +
-                $"(old {Money.Format(customer.BalancePaisa)} + this bill {Money.Format(newCredit)} = {Money.Format(after)}).");
+                $"{customer.Name}: credit limit {Money.Format(limit)} would be crossed " +
+                $"(old {Money.Format(customer.BalancePaisa)} + this credit {Money.Format(newCredit)} = {afterLabel}). " +
+                "Reduce the credit part or collect more now; no role can bypass this limit.");
         }
     }
 
@@ -914,14 +1332,23 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
     ///   2. A negative amount is a mistake, never a refund (refunds are RET, not a bill).
     ///   3. Rows of the same method are added together.
     ///   4. If the parts add up to more than the bill, the bill is refused.
-    ///   5. If they add up to less, the difference is folded into CASH (Spec 13.3.2). It is never
-    ///      folded into the credit row: "half cash, half khata" must stay half and half, otherwise
-    ///      the customer's debt would grow by money the cashier just took.
+    ///   5. On an explicitly selected split bill, the unallocated remainder is the cash half (Spec
+    ///      13.3.2). Other explicit payment lists must account for every paisa; missing money is not
+    ///      silently assumed to be cash. The remainder is never folded into credit: "half cash, half
+    ///      khata" must stay half and half, otherwise the customer's debt grows by money just taken.
     ///   6. Credit is never a `payments` row — it is money the shop has NOT received, so it lives in
     ///      `due_paisa` and the customer's balance. Writing it as a payment would inflate the drawer.
     /// </summary>
+    private static bool ContainsCardTender(SaleInput input) =>
+        TenderPolicy.IsCard(input.PaymentMethod)
+        || (input.Payments?.Any(part => part is not null && TenderPolicy.IsCard(part.Method)) ?? false);
+
     private static PaymentPlan Plan(SaleInput input, long totalPaisa)
     {
+        TenderPolicy.RequireNoCard(input.PaymentMethod);
+        if (input.Payments?.Any(part => part is not null && TenderPolicy.IsCard(part.Method)) == true)
+            throw new ValidationException(TenderPolicy.CardRemovedMessage);
+
         var rows = (input.Payments ?? new List<SalePaymentInput>())
             .Where(part => part is not null && part.AmountPaisa != 0)
             .ToList();
@@ -946,7 +1373,13 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
                 CashPartPaisa = single == "cash" ? totalPaisa : 0,
                 Received = new List<SalePaymentInput>
                 {
-                    new() { Method = single, AmountPaisa = totalPaisa }
+                    new()
+                    {
+                        Method = single,
+                        AmountPaisa = totalPaisa,
+                        Tag = single == "online" ? input.OnlineWalletTag : null,
+                        TransactionRef = single == "online" ? input.OnlineTransactionRef : null
+                    }
                 },
                 Status = "paid"
             };
@@ -969,9 +1402,34 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
 
         var credit = merged.TryGetValue("credit", out var creditAmount) ? creditAmount : 0L;
         var cash = merged.TryGetValue("cash", out var cashAmount) ? cashAmount : 0L;
+        // The wallet named on any online row travels with the merged part: two Easypaisa rows and
+        // one JazzCash row are three facts, but only one of each tag is written per bill.
+        var onlineTags = rows
+            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.Tag))
+            .Select(row => row.Tag!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // The transaction ids typed on the online rows, in the order they were written. They only
+        // ride along when the bill has exactly one online part; with two tags the ids would belong
+        // to different wallets and joining them under one row would be a small lie.
+        var onlineRefs = rows
+            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.TransactionRef))
+            .Select(row => row.TransactionRef!.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
         var received = merged
             .Where(pair => pair.Key != "credit" && pair.Value > 0)
-            .Select(pair => new SalePaymentInput { Method = pair.Key, AmountPaisa = pair.Value })
+            .Select(pair => new SalePaymentInput
+            {
+                Method = pair.Key,
+                AmountPaisa = pair.Value,
+                Tag = pair.Key == "online" && onlineTags.Count == 1 ? onlineTags[0] : null,
+                TransactionRef = pair.Key == "online" && onlineRefs.Count > 0
+                    ? string.Join("+", onlineRefs)
+                    : null
+            })
             .ToList();
 
         var receivedTotal = received.Sum(part => part.AmountPaisa);
@@ -984,12 +1442,19 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
         }
 
         var shortfall = totalPaisa - receivedTotal - credit;
-
         if (shortfall > 0)
         {
+            // The POS split control explicitly says the remainder is cash; this is not the generic
+            // fallback for arbitrary partial payment lists. Keep the service strict unless that
+            // explicit split intent is present.
+            if (!string.Equals(input.PaymentMethod?.Trim(), "split", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ValidationException(
+                    $"The payment parts are short by {Money.Format(shortfall)}. Add an explicit payment part or put that amount on the customer's credit; no cash was assumed.");
+            }
+
             cash += shortfall;
             var cashRow = received.FirstOrDefault(part => part.Method == "cash");
-
             if (cashRow is null)
             {
                 received.Add(new SalePaymentInput { Method = "cash", AmountPaisa = shortfall });
@@ -998,11 +1463,6 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
             {
                 cashRow.AmountPaisa += shortfall;
             }
-        }
-
-        if (cash > 0 && received.All(part => part.Method != "cash"))
-        {
-            received.Add(new SalePaymentInput { Method = "cash", AmountPaisa = cash });
         }
 
         string method;
@@ -1034,7 +1494,7 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
     {
         public string Method { get; init; } = "cash";
 
-        /// <summary>Rows that really put money in the till (cash / online / card).</summary>
+        /// <summary>Rows that record money received (cash / online); legacy Card payments stay in history.</summary>
         public List<SalePaymentInput> Received { get; init; } = new();
 
         public long CashPartPaisa { get; set; }
@@ -1055,7 +1515,7 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
     private static string NormalizeMethod(string? method)
     {
         var clean = (method ?? "cash").Trim().ToLowerInvariant();
-        return clean is "credit" or "cash" or "online" or "card" ? clean : "cash";
+        return clean is "credit" or "cash" or "online" ? clean : "cash";
     }
 
     private sealed class ProductRow
@@ -1075,6 +1535,8 @@ WHERE id = @id AND active = 1 AND LOWER(IFNULL(category, '')) = 'doctor';",
         public long VipPaisa { get; set; }
 
         public long DoctorPaisa { get; set; }
+
+        public bool IsPrescription { get; set; }
     }
 
     private sealed class BatchRow
