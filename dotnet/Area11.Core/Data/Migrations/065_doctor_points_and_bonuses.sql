@@ -17,7 +17,6 @@ ALTER TABLE sale_items ADD COLUMN doctor_points_centi INTEGER NOT NULL DEFAULT 0
 
 -- Held carts are not sales, but must keep the Doctor attribution when resumed. Drafts already
 -- serialize SaleInput and need no parallel schema.
-ALTER TABLE held_carts ADD COLUMN doctor_id INTEGER REFERENCES customers(id);
 
 -- A milestone is created at each 500-point threshold. Approval is review only: pending and
 -- approved rows neither reserve nor debit points. Only actual payout writes the negative ledger

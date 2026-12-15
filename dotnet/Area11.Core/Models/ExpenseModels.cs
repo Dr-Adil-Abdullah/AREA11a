@@ -1,4 +1,4 @@
-using Area11.Core.Utils;
+﻿using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 

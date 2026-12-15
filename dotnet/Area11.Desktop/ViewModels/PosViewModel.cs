@@ -205,6 +205,13 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// </summary>
     public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
 
+    /// <summary>
+    /// The wallets the counter may name when part of a bill is paid online (owner, point 5). The
+    /// shop's own tags are added to this list when the online book is read, so a new wallet the
+    /// owner starts using appears without a code change; these three are the names his examples use.
+    /// </summary>
+    public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
+
     public ObservableCollection<HeldCartRow> HeldCarts { get; } = new();
 
     public RelayCommand AddCommand { get; }

@@ -1,4 +1,4 @@
-namespace Area11.Core.Models;
+﻿namespace Area11.Core.Models;
 
 /// <summary>One line the cashier wants back: which bill line, and how much of it.</summary>
 public sealed class ReturnLineInput
