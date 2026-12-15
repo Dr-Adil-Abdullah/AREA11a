@@ -233,7 +233,11 @@ set "PROJLOG=%CD%\build-projects.txt"
 del /q "%BUILDLOG%" 2>nul
 del /q "%ERRLOG%" 2>nul
 
-dotnet build Area11.sln -v minimal > "%BUILDLOG%" 2>&1
+rem  Starting Green Mango only needs the Desktop executable and its Core dependency.
+rem  Area11.Tests has its own RUN-TESTS.cmd; building the whole solution also copies
+rem  Core files into Tests\bin, where an active testhost can hold them even though
+rem  the POS itself is closed. The Desktop project reference still builds Core.
+dotnet build "dotnet\Area11.Desktop\Area11.Desktop.csproj" -v minimal > "%BUILDLOG%" 2>&1
 if errorlevel 1 goto :buildfailed
 
 echo        BUILD OK - the program was compiled.
@@ -242,11 +246,14 @@ goto :run
 :buildfailed
 rem  Four patterns, because MSBuild writes its own errors differently from the C# and XAML
 rem  compilers ("MSBUILD : error MSB1009" has a space before the colon).
-rem  Two of MSBuild's errors are not about the code at all, and printing them as a
-rem  wall of text teaches the owner to look for a compiler fault that is not there.
-rem  MSB3027 / MSB3021 mean "a running Area11 still holds the file" (23 Oct 2026).
+rem  MSB3027 / MSB3021 are output-file locks, not C# or XAML errors. A testhost can
+rem  hold the Tests copy while Green Mango is closed, so identify it separately below.
 findstr /i /c:"MSB3027" /c:"MSB3021" "%BUILDLOG%" >nul 2>&1
-if not errorlevel 1 goto :buildlocked
+if not errorlevel 1 (
+    findstr /i /c:"testhost" "%BUILDLOG%" >nul 2>&1
+    if not errorlevel 1 goto :testhostlocked
+    goto :buildlocked
+)
 
 findstr /i /c:": error " /c:" error CS" /c:" error MC" /c:" error MSB" "%BUILDLOG%" > "%ERRLOG%" 2>nul
 
@@ -291,17 +298,36 @@ pause
 exit /b 1
 
 rem  The one failure that is not a code error, said in one plain sentence.
+:testhostlocked
+echo.
+echo  ==========================================================
+echo   A TEST PROCESS IS STILL OPEN - THIS IS NOT A CODE ERROR
+echo  ==========================================================
+echo.
+echo   Windows could not replace a test output file because testhost is still using it.
+echo.
+echo   1. Stop any active dotnet test run or Visual Studio Test Explorer session.
+echo   2. If it remains, end the matching testhost process in Task Manager.
+echo   3. Double-click START-AREA11.bat again.
+echo.
+echo   This launcher builds only the Desktop app; tests run separately with tools\RUN-TESTS.cmd.
+echo   Your shop data is safe: C:\ProgramData\Area11 is never touched.
+echo.
+echo   Full output : %BUILDLOG%
+echo.
+pause
+exit /b 1
+
 :buildlocked
 echo.
 echo  ==========================================================
-echo   THE PROGRAM IS STILL OPEN - THIS IS NOT A CODE ERROR
+echo   A BUILD FILE IS STILL IN USE - THIS IS NOT A CODE ERROR
 echo  ==========================================================
 echo.
-echo   Windows refused to replace Area11's own files because a copy of
-echo   Green Mango POS is still running somewhere ^(often behind this window^).
+echo   Windows could not replace a build output because another process has it open.
 echo.
-echo   1. Look for the Green Mango POS window, in the taskbar or behind this one.
-echo   2. Close it with the X in the corner - or end "Area11" in Task Manager.
+echo   1. Close Green Mango POS if it is running.
+echo   2. Close any other process using this repository's build output.
 echo   3. Double-click START-AREA11.bat again.
 echo.
 echo   Nothing is wrong with the code and nothing has to be repaired.

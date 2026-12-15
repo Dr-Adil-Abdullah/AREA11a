@@ -128,9 +128,11 @@ def check_running_app() -> None:
     use. He sent four error lines that all said the same thing, and no compiler message can be
     fixed because there was no compiler fault.
 
-    So START-AREA11.bat closes the old copy first (after asking), and the build failure path
-    recognises MSB3027/MSB3021 and says one plain sentence instead of a wall. This gate keeps
-    that guard honest, in the two ways it can silently stop working:
+    A later launch also found `testhost` holding the Tests output copy while Green Mango was
+    closed. START-AREA11.bat now builds only the Desktop project (Core remains a project reference;
+    tests have their separate RUN-TESTS.cmd) and identifies a testhost lock separately. The normal
+    Area11 guard still asks before closing the app, and the failure path recognizes MSB3027/MSB3021.
+    This gate keeps those protections honest, in the ways they can silently stop working:
 
       * the process name in the script must equal `<AssemblyName>` in the desktop project - a
         rename would leave a guard looking for a program that no longer exists, which is the same
@@ -201,8 +203,18 @@ def check_running_app() -> None:
             fail(f"START-AREA11.bat does not recognise {code} - the lock error would be shown "
                  f"as a compiler fault, which it is not")
 
-    REPORT.append(f"Launcher: closes '{process}' (matches the project's AssemblyName) "
-                  f"and explains MSB3027 / MSB3021 itself")
+    build_command = re.search(r'(?im)^\s*dotnet\s+build\s+"?([^"\s>]+)', script)
+    if build_command is None:
+        fail("START-AREA11.bat has no explicit dotnet build target")
+    elif build_command.group(1).replace("/", "\\").lower() != r"dotnet\area11.desktop\area11.desktop.csproj":
+        fail("START-AREA11.bat should build only the Desktop project; a whole-solution build can "
+             "collide with a testhost holding Area11.Tests/bin files")
+
+    if 'findstr /i /c:"testhost"' not in script.lower() or ":testhostlocked" not in script.lower():
+        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Green Mango process")
+
+    REPORT.append(f"Launcher: builds the Desktop app without touching test outputs, closes '{process}' "
+                  f"(matches the project's AssemblyName), and explains MSB3027 / MSB3021 locks")
 
 
 # ---------------------------------------------------------------------------
