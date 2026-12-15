@@ -61,6 +61,7 @@ public partial class PosView : UserControl
         _layoutViewModel = model;
         model.PropertyChanged += OnLayoutPropertyChanged;
         model.SearchLayoutChanged += ApplySearchLayout;
+        model.PaymentReviewRequested += OnPaymentReviewRequested;
         ApplySearchLayout();
     }
 
@@ -73,8 +74,20 @@ public partial class PosView : UserControl
 
         _layoutViewModel.PropertyChanged -= OnLayoutPropertyChanged;
         _layoutViewModel.SearchLayoutChanged -= ApplySearchLayout;
+        _layoutViewModel.PaymentReviewRequested -= OnPaymentReviewRequested;
         _layoutViewModel.DetachSearchLayout();
         _layoutViewModel = null;
+    }
+
+    private void OnPaymentReviewRequested()
+    {
+        if (!IsLoaded || !IsVisible) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!IsLoaded || !IsVisible || DataContext is not PosViewModel model || model.IsBlocked) return;
+            CompleteSaleButton.BringIntoView();
+            CompleteSaleButton.Focus();
+        }));
     }
 
     private void OnLayoutPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

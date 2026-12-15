@@ -135,6 +135,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         RemoveCommand = new RelayCommand<PosCartLine>(RemoveSelected);
         ClearCommand = new RelayCommand(ClearCart);
         CompleteCommand = new RelayCommand(CompleteSale);
+        ContinuePaymentCommand = new RelayCommand(ContinuePayment, () => IsSplit || IsDirectOnline);
         PrintLastCommand = new RelayCommand(PrintLast, () => _lastSaleId > 0);
         RefreshCommand = new RelayCommand(RefreshCounter);
         RefreshAutoPrintCommand = new RelayCommand(() => LoadAutoPrintChoice(showStatus: true), () => CanReadAutoPrint);
@@ -296,6 +297,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand CompleteCommand { get; }
 
+    /// <summary>Moves from online/split payment details to the final sale-review action; never posts.</summary>
+    public RelayCommand ContinuePaymentCommand { get; }
+
     public RelayCommand PrintLastCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
@@ -319,6 +323,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     /// <summary>The frame listens, so this page does not need to know how the menu works.</summary>
     public event Action? OpenShiftRequested;
+
+    /// <summary>Requests keyboard focus on the explicit Complete sale button after payment review.</summary>
+    public event Action? PaymentReviewRequested;
 
     /// <summary>
     /// True while no shift is open (v0.35.0, D-92). The owner's rule: **no work happens before the
@@ -724,7 +731,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             OnPropertyChanged(nameof(IsDirectOnline));
             OnPropertyChanged(nameof(IsCashOrSplit));
             OnPropertyChanged(nameof(IsOnlinePart));
-            if (IsSplit) ShowCheckoutDetails = true;
+            ContinuePaymentCommand.RaiseCanExecuteChanged();
+            if (IsSplit || IsDirectOnline) ShowCheckoutDetails = true;
             Recalculate();
         }
     }
@@ -845,10 +853,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _autoPrint = _autoPrintEdit?.GetBool("printer.autoPrint", true) ?? false;
             _autoPrintHint = _autoPrintEdit is null
                 ? "Print choice could not be read. Automatic printing is off here; check access and read the print choice again. " + loaded.Error
-                : string.Empty;
+                : showStatus
+                    ? "Current print choice: " + (_autoPrint ? "Automatic printing is ON." : "Printing is manual (automatic printing is OFF).")
+                    : string.Empty;
             NotifyAutoPrintChoice();
             if (_autoPrintEdit is null) SetStatus(_autoPrintHint, true);
-            else if (showStatus) SetStatus("Current print choice loaded. Review it before changing it.", false);
+            else if (showStatus) SetStatus(_autoPrintHint, false);
         }
         catch (Exception exception)
         {
@@ -1582,6 +1592,30 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         _draftSaveNeedsVerification = false;
         _parkedCartNeedsReset = false;
         _holdOutcomeUnknown = false;
+    }
+
+    private void ContinuePayment()
+    {
+        if (IsBlocked)
+        {
+            SetStatus("The counter is blocked. Open the drawer or refresh access before reviewing this payment.", true);
+            return;
+        }
+        if (Cart.Count == 0)
+        {
+            SetStatus("The cart is empty. Add a medicine before continuing to sale review.", true);
+            return;
+        }
+
+        var paymentSummary = IsDirectOnline
+            ? "full online via " + OnlineTag
+            : "split: " + SecondMethod +
+              (string.Equals(SecondMethod, "online", StringComparison.OrdinalIgnoreCase) ? " via " + OnlineTag : string.Empty) +
+              " " + (Money.TryParse(SecondAmountText, out var amount) && amount > 0
+                  ? Money.Format(Money.ToPaisa(amount)) : "amount not entered") +
+              "; cash " + CashPartText + "; khata " + CreditPartText;
+        SetStatus($"Review payment: {paymentSummary}. Total {TotalText}. Choose Complete sale (F4) to post; Next does not save the bill.", false);
+        PaymentReviewRequested?.Invoke();
     }
 
     private void CompleteSale()

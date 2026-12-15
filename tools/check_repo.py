@@ -5791,8 +5791,8 @@ def check_counter_search_trial() -> None:
     add_code = vm.split("private void AddToCart()", 1)[1].split("private void RemoveLast()", 1)[0]
     for needle in ['SearchText = string.Empty;', 'SelectedProduct = null;', 'IsSearchResultsOpen = false;']:
         if needle not in add_code: fail("Counter trial B: successful add must reset search: " + needle)
-    if "if (IsSplit) ShowCheckoutDetails = true;" not in vm:
-        fail("Counter trial B: split inputs must open when split is selected")
+    if "if (IsSplit || IsDirectOnline) ShowCheckoutDetails = true;" not in vm:
+        fail("Counter trial B: online and split payment details must open when selected")
     REPORT.append("Counter trial B: empty search stays closed; space/dot opens ordered catalog; reserved results pane and fixed actions remain")
 
 
@@ -5966,6 +5966,20 @@ def check_counter_checkout() -> None:
                 fail("Counter checkout: missing fixed-footer money/status field: " + binding)
     vm = (DOTNET / "Area11.Desktop/ViewModels/PosViewModel.cs").read_text(encoding="utf-8-sig")
     view = (DOTNET / "Area11.Desktop/Views/PosView.xaml.cs").read_text(encoding="utf-8-sig")
+    xaml = (DOTNET / "Area11.Desktop/Views/PosView.xaml").read_text(encoding="utf-8-sig")
+    payment_continue = vm.split("private void ContinuePayment()", 1)[-1].split("private void CompleteSale()", 1)[0]
+    for needle in ["ContinuePaymentCommand = new RelayCommand(ContinuePayment, () => IsSplit || IsDirectOnline)",
+                   "if (IsSplit || IsDirectOnline) ShowCheckoutDetails = true;",
+                   "PaymentReviewRequested?.Invoke();", "Next does not save the bill."]:
+        if needle not in vm: fail("Counter checkout: missing safe online/split continue contract: " + needle)
+    if "_services.Drafts.PostSale" in payment_continue or "CompleteSale();" in payment_continue:
+        fail("Counter checkout: Next must never post/complete a sale")
+    if xaml.count('Command="{Binding ContinuePaymentCommand}"') != 2 or xaml.count('Content="Next: review total"') != 2:
+        fail("Counter checkout: online and split payment details each need an obvious Next action")
+    if "model.PaymentReviewRequested += OnPaymentReviewRequested;" not in view or "CompleteSaleButton.Focus();" not in view:
+        fail("Counter checkout: Next must move to the explicit sale-review button")
+    if 'Text="✓"' not in xaml or 'Visibility="{Binding HasSelectedDoctor, Converter={StaticResource BoolToVis}}"' not in xaml:
+        fail("Counter checkout: selected doctor must show a checkmark")
     if root.get("PreviewKeyDown") != "OnCounterPreviewKeyDown":
         fail("Counter checkout: connect the F4 preview handler")
     for needle in ["Key.F4", "e.IsRepeat", "e.Handled = true", "CartGrid.CommitEdit", "viewModel.CompleteCommand.Execute(null)"]:
@@ -10443,6 +10457,8 @@ def check_counter_autoprint_edit():
         '_services.Settings.LoadEditForm(_user, new[] { "printer.autoPrint" })',
         '_autoPrintEdit = loaded.Ok ? loaded.Value : null;',
         '_autoPrint = _autoPrintEdit?.GetBool("printer.autoPrint", true) ?? false;',
+        '? "Current print choice: " + (_autoPrint ? "Automatic printing is ON." : "Printing is manual (automatic printing is OFF).")',
+        'else if (showStatus) SetStatus(_autoPrintHint, false);',
         'if (!CanEditAutoPrint || _autoPrintEdit is not { } form)',
         'if (wanted == _autoPrint) return;', 'if (!_autoPrintAttempt.TryBegin()) return;',
         'var saved = access.Ok ? _services.Settings.SaveEditForm(',

@@ -402,6 +402,11 @@
                             </Border>
                             <TextBlock Text="{Binding DoctorHint}" Style="{StaticResource FieldHint}"
                                        TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock Text="✓" FontSize="14" FontWeight="Bold"
+                                       Foreground="{StaticResource BrandBrush}" Margin="4,0,0,0"
+                                       VerticalAlignment="Center" ToolTip="Doctor selected for this bill"
+                                       AutomationProperties.Name="Doctor selected"
+                                       Visibility="{Binding HasSelectedDoctor, Converter={StaticResource BoolToVis}}" />
                         </WrapPanel>
                         <WrapPanel Margin="0,2,0,0">
                             <Button Content="Clear Doctor" Command="{Binding ClearDoctorCommand}"
@@ -484,6 +489,9 @@
                                         <TextBlock Text="{Binding CreditPartText}" FontSize="13" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Grid>
+                                <Button Content="Next: review total" Command="{Binding ContinuePaymentCommand}"
+                                        Style="{StaticResource PrimaryButton}" Height="38" Margin="0,8,0,0"
+                                        ToolTip="Moves to the sale review button. It does not save or post the bill." />
                             </StackPanel>
                         </Border>
 
@@ -507,6 +515,9 @@
                                            Foreground="#B00020" TextWrapping="Wrap" FontSize="11"
                                            Margin="0,4,0,0"
                                            Visibility="{Binding HasOnlineTxnRefWarning, Converter={StaticResource BoolToVis}}" />
+                                <Button Content="Next: review total" Command="{Binding ContinuePaymentCommand}"
+                                        Style="{StaticResource PrimaryButton}" Height="38" Margin="0,8,0,0"
+                                        ToolTip="Moves to the sale review button. It does not save or post the bill." />
                             </StackPanel>
                         </Border>
                         <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" />
