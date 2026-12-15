@@ -602,14 +602,6 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         public long CreditLimitPaisa { get; set; }
     }
 
-    private sealed class SupplierCreditRow
-    {
-        public int Id { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public long BalancePaisa { get; set; }
-        public long CreditLimitPaisa { get; set; }
-    }
-
     private sealed class PurchaseInvoiceHeader
     {
         public string Code { get; set; } = string.Empty;
