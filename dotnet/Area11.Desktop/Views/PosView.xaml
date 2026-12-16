@@ -473,17 +473,22 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <!-- Owner, point 5: which wallet received this staged online part.
+                                     Shown only when the next payment method is online. -->
                                 <StackPanel Margin="0,8,0,0"
                                             Visibility="{Binding IsOnlinePart, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Wallet (online payment)" Style="{StaticResource FieldLabel}" />
                                     <ComboBox ItemsSource="{Binding OnlineTags}"
                                               SelectedItem="{Binding OnlineTag, Mode=TwoWay}" />
                                     <TextBlock Style="{StaticResource FieldHint}"
-                                               Text="Printed on the receipt as Online, with the wallet name only." />
+                                               Text="Printed as Online with the selected wallet name only, never the customer's name or number." />
+
+                                    <!-- Part 3: the wallet's own id. Never blocks; two ids go in
+                                         joined, and the same id twice warns right here. -->
                                     <TextBlock Text="Transaction id (optional)" Style="{StaticResource FieldLabel}"
                                                Margin="0,8,0,0" />
                                     <TextBox Text="{Binding OnlineTxnRef, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Enter the id from the wallet's message." />
+                                             ToolTip="The id from the wallet's message. Two transfers: 600+400." />
                                     <TextBlock Text="{Binding OnlineTxnRefWarning}"
                                                Foreground="#B00020" TextWrapping="Wrap" FontSize="11"
                                                Margin="0,4,0,0"
