@@ -300,7 +300,13 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
         Reason = "changed mind",
         Lines = new List<ProvisionalLineInput>
         {
-            new() { ProductId = productId, QtyEntered = qty, Unit = unit }
+            new()
+            {
+                ProductId = productId,
+                QtyEntered = qty,
+                RatePaisa = double.IsFinite(qty) && qty > 0 ? Calc.Round((double)refundPaisa / qty) : refundPaisa,
+                Unit = unit
+            }
         }
     };
 

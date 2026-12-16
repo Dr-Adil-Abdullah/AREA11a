@@ -7,10 +7,9 @@ using Xunit;
 namespace Area11.Tests;
 
 /// <summary>
-/// D-126 / حصہ ۶ — the owner's four palettes × Light/Dark are the whole appearance surface.
-/// These tests pin: the registry is exactly eight known choices, Green Mango is the current release
-/// colour/wordmark, legacy Lagoon/Sodalite/Poppy/Dogwood settings keep their mode without a read-side rewrite,
-/// junk in the DB falls back safely, and every painted text/background pair clears WCAG AA (4.5:1).
+/// D-126 / حصہ ۶ — the Settings UI exposes one custom Brand/Accent colour; legacy Light/Dark theme
+/// values remain readable for compatibility. These tests pin the old registry, safe custom shades,
+/// owner-only persistence, read-only recovery from corrupt values, and WCAG AA contrast.
 /// </summary>
 public sealed class AppThemeTests
 {
@@ -160,11 +159,50 @@ public sealed class AppThemeTests
     }
 
     [Fact]
+    public void CustomAccentDerivesContrastSafeShadesWithoutChangingSemanticOrNeutralColours()
+    {
+        foreach (var key in new[] { "green-mango-light", "green-mango-dark" })
+        {
+            var original = AppThemes.Find(key)!;
+            var custom = AppThemes.WithAccent(original, "#FFFF00");
+            var colors = custom.Colors;
+
+            Assert.Equal(original.Colors.Canvas, colors.Canvas);
+            Assert.Equal(original.Colors.Surface, colors.Surface);
+            Assert.Equal(original.Colors.Danger, colors.Danger);
+            Assert.Equal(original.Colors.DangerSoft, colors.DangerSoft);
+            Assert.Equal(original.Colors.Success, colors.Success);
+            Assert.Equal(original.Colors.SuccessSoft, colors.SuccessSoft);
+            Assert.Equal(original.Colors.Warning, colors.Warning);
+            Assert.Equal(original.Colors.WarningSoft, colors.WarningSoft);
+            Assert.True(AppThemes.ContrastRatio("#FFFFFF", colors.Brand) >= 4.5d);
+            Assert.True(AppThemes.ContrastRatio("#FFFFFF", colors.BrandDark) >= 4.5d);
+            Assert.True(AppThemes.ContrastRatio(colors.BrandEmphasis, colors.BrandSoft) >= 4.5d);
+            Assert.True(AppThemes.ContrastRatio(colors.SelectedRowText, colors.SelectedRow) >= 4.5d);
+            Assert.NotEqual("#FFFF00", colors.Brand); // bright user input is safely darkened for white button text.
+        }
+    }
+
+    [Fact]
+    public void AccentHexNormalizesSixDigitsAndRejectsInvalidInput()
+    {
+        Assert.True(AppThemes.TryNormalizeAccent("  #a1B2c3  ", out var normalized));
+        Assert.Equal("#A1B2C3", normalized);
+        Assert.True(AppThemes.TryNormalizeAccent("abcdef", out normalized));
+        Assert.Equal("#ABCDEF", normalized);
+        Assert.False(AppThemes.TryNormalizeAccent("#12345", out _));
+        Assert.False(AppThemes.TryNormalizeAccent("#12345G", out _));
+        Assert.False(AppThemes.TryNormalizeAccent("transparent", out _));
+    }
+
+    [Fact]
     public void SettingsDefaultsKnowAppearanceThemeAsGreenMangoLight()
     {
         using var test = new TestDatabase();
         Assert.Contains("appearance.theme", SettingsService.KnownKeys);
         Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
+        Assert.Contains(AppThemes.AccentKey, SettingsService.KnownKeys);
+        Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
     [Fact]
@@ -189,13 +227,29 @@ public sealed class AppThemeTests
     }
 
     [Fact]
+    public void OwnerCanSaveAndReloadCanonicalCustomAccent()
+    {
+        using var test = new TestDatabase();
+
+        Assert.True(test.Settings.Set(AppThemes.AccentKey, "#ff8800", Owner).Ok);
+        test.Settings.Reload();
+        Assert.Equal("#FF8800", test.Settings.GetString(AppThemes.AccentKey));
+        Assert.True(test.Settings.Set(AppThemes.AccentKey, AppThemes.DefaultAccentHex, Owner).Ok);
+        test.Settings.Reload();
+        Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
+    }
+
+    [Fact]
     public void ManagerCashierAndStrangerCannotSaveATheme()
     {
         using var test = new TestDatabase();
         var manager = TestData.AddUser(test, "manager");
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", manager).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", TestData.Cashier(test)).Ok);
+        Assert.False(test.Settings.Set(AppThemes.AccentKey, "#2255AA", manager).Ok);
+        Assert.False(test.Settings.Set(AppThemes.AccentKey, "#2255AA", TestData.Cashier(test)).Ok);
         Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
     [Fact]
@@ -205,7 +259,9 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "banana", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "MARIGOLD-DARK ", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "popy-light", Owner).Ok);
+        Assert.False(test.Settings.Set(AppThemes.AccentKey, "#12GG00", Owner).Ok);
         Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
     [Fact]
@@ -213,7 +269,9 @@ public sealed class AppThemeTests
     {
         using var test = new TestDatabase();
         Assert.False(test.Settings.SetUiOnly("appearance.theme", "neem-dark").Ok);
+        Assert.False(test.Settings.SetUiOnly(AppThemes.AccentKey, "#2255AA").Ok);
         Assert.Equal("green-mango-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
     [Fact]
@@ -240,5 +298,20 @@ public sealed class AppThemeTests
         Assert.Equal(AppThemes.DefaultKey, variant.Key);
         Assert.NotNull(warning);
         Assert.Equal("banana", test.Settings.GetString("appearance.theme"));
+    }
+
+    [Fact]
+    public void ACorruptAccentReadsAsDefaultWithoutRewritingTheRow()
+    {
+        using var test = new TestDatabase();
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE settings SET value='\"#12GG00\"' WHERE key=@key;", new { key = AppThemes.AccentKey }));
+        test.Settings.Reload();
+
+        var accent = AppThemes.NormalizeAccent(test.Settings.GetString(AppThemes.AccentKey), out var warning);
+
+        Assert.Equal(AppThemes.DefaultAccentHex, accent);
+        Assert.NotNull(warning);
+        Assert.Equal("#12GG00", test.Settings.GetString(AppThemes.AccentKey));
     }
 }

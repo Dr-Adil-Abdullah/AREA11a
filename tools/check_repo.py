@@ -9853,7 +9853,7 @@ def check_provisional_posting_fault_boundaries():
                   'LegacyUnallocatedLinkKeepsItsSameBillAndNoNewMoney','ZeroRefundStillAddsGoodsButNoCashPaymentOrDrawerOutflow',
                   'KnownRefusalsPermitCorrectionWithoutMutation','Assert.Equal(financial, f.Snapshot(', 'Assert.Equal(stock, f.Snapshot('):
         if token not in tests: FAILURES.append('P39 PR regression source missing '+token)
-    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=45: FAILURES.append('P39 expected45 PR source cases')
+    if len(re.findall(r'\[(?:Fact|InlineData)(?:\(|\])',tests))!=46: FAILURES.append('P39 expected46 PR source cases')
     REPORT.append('P39 PR Create/Link/Cancel observed failure + acknowledged cleanup/target/reentry lexical contracts;45 C# cases UNRUN')
 
 

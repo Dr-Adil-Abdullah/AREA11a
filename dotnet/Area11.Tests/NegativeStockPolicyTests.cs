@@ -421,7 +421,7 @@ VALUES(@productId, @batchNo, @expiry, @expiryYm, @quantity, 20000, 30000, 0, 1, 
         // An incomplete legacy item must not bypass the same-batch guard by having a NULL batch id.
         var legacyProduct = TestData.AddProduct(test, name: "Legacy PR without batch", batchQty: 2);
         var legacyCreated = provisionals.Create(
-            TestData.RushReturn(legacyProduct, qty: 1, unit: "base", refundPaisa: 0), TestData.Owner);
+            TestData.RushReturn(legacyProduct, qty: 1, unit: "base", refundPaisa: 10000), TestData.Owner);
         Assert.True(legacyCreated.Ok, legacyCreated.Error);
         var legacyId = legacyCreated.Value!.Id;
         test.Database.Tx(connection => test.Database.Execute(connection,

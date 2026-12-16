@@ -370,7 +370,7 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
             Reason = "Full return before the bill was found.",
             Lines = new List<ProvisionalLineInput>
             {
-                new() { ProductId = productId, QtyEntered = 1, Unit = "tablet" }
+                new() { ProductId = productId, QtyEntered = 1, RatePaisa = sale.TotalPaisa, Unit = "tablet" }
             }
         }, TestData.Owner);
         Assert.True(provisional.Ok, provisional.Error);
@@ -413,7 +413,7 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
             Reason = "No bill was available at the counter.",
             Lines = new List<ProvisionalLineInput>
             {
-                new() { ProductId = productId, QtyEntered = 1, Unit = "tablet" }
+                new() { ProductId = productId, QtyEntered = 1, RatePaisa = sale.TotalPaisa, Unit = "tablet" }
             }
         }, TestData.Owner);
         Assert.True(provisional.Ok, provisional.Error);

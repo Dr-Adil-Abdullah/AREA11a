@@ -50,6 +50,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     private string _dueLabel = "-";
     private string _extraFieldsText = string.Empty;
     private bool _hasDiscount;
+    private bool _hasExtraDiscount;
     private bool _hasTax;
     private bool _hasRoundOff;
     private bool _hasReturns;
@@ -447,6 +448,12 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _hasDiscount, value);
     }
 
+    public bool HasExtraDiscount
+    {
+        get => _hasExtraDiscount;
+        private set => SetProperty(ref _hasExtraDiscount, value);
+    }
+
     public bool HasTax
     {
         get => _hasTax;
@@ -681,6 +688,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         PaidLabel = detail.PaidLabel;
         DueLabel = detail.DueLabel;
         HasDiscount = detail.HasDiscount;
+        HasExtraDiscount = detail.Sale.ExtraDiscountPaisa > 0;
         HasTax = detail.HasTax;
         HasRoundOff = detail.HasRoundOff;
         HasReturns = detail.HasReturns;
@@ -1170,6 +1178,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         DueLabel = "-";
         ExtraFieldsText = string.Empty;
         HasDiscount = false;
+        HasExtraDiscount = false;
         HasTax = false;
         HasRoundOff = false;
         HasReturns = false;

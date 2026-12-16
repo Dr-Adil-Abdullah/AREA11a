@@ -308,6 +308,20 @@ VALUES(@id,'EXPENSIVE','2028-06-30','2028-06',5,55000,56000,1);",
     }
 
     [Fact]
+    public void ReceiptOmitsExtraDiscountRowsWhenTheAmountIsZero()
+    {
+        using var t = new TestDatabase(); Grant(t);
+        var sale = Post(t, Cart(t, extra: 0));
+        var receipts = new ReceiptService(t.Database, t.Settings, t.Log, TestData.Permissions(t));
+
+        var receipt = receipts.Build(sale.SaleId, TestData.Owner);
+
+        Assert.True(receipt.Ok, receipt.Error);
+        Assert.DoesNotContain("Before Extra Discount", receipt.Value!.PlainText);
+        Assert.DoesNotContain("Extra Discount", receipt.Value.PlainText);
+    }
+
+    [Fact]
     public void ReportsProfitAndCategoriesReconcileWithoutProductAllocation()
     {
         using var t = new TestDatabase(); Grant(t); var input = Cart(t);

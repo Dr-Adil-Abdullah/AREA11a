@@ -128,16 +128,52 @@ public sealed class ProvisionalReturnService
         }
     }
 
+    /// <summary>
+    /// Suggests a per-selected-unit no-bill refund rate from the last ten dated, posted bills that
+    /// contain this medicine. The stored bill discount is included, while the separate sale-level
+    /// Extra Discount is deliberately not spread over item lines.
+    /// </summary>
+    public ServiceResult<ProvisionalRateQuote> QuoteRate(int productId, string? unit, User? user)
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                RequireReader(connection, user);
+                var product = _db.QuerySingle<ProductRow>(connection, @"
+SELECT id, name, base_unit AS baseUnit, box_strips AS boxStrips,
+       strip_tablets AS stripTablets, cost_paisa AS costPaisa, retail_paisa AS retailPaisa
+FROM products WHERE id = @id AND active = 1;", new { id = productId });
+                if (product is null)
+                    throw new ValidationException("That medicine is no longer active. Search again before setting its rate.");
+
+                var normalizedUnit = NormalizeUnit(product, unit);
+                var unitsPerSelected = PerUnit(product, normalizedUnit);
+                return ServiceResult<ProvisionalRateQuote>.Success(
+                    BuildRateQuote(connection, product, unitsPerSelected));
+            });
+        }
+        catch (ValidationException exception)
+        {
+            return ServiceResult<ProvisionalRateQuote>.Fail(exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Error("The no-bill return rate could not be checked.", exception);
+            return ServiceResult<ProvisionalRateQuote>.Fail("The current no-bill rate and price ceiling could not be checked.");
+        }
+    }
+
     private static string CanonicalContent(ProvisionalInput input) =>
         System.Text.Json.JsonSerializer.Serialize(new
         {
             name = (input.CustomerName ?? string.Empty).Trim(),
             phone = NormalizePhone(input.Phone),
-            input.RefundPaisa,
             reason = (input.Reason ?? string.Empty).Trim(),
             notes = (input.Notes ?? string.Empty).Trim(),
             lines = (input.Lines ?? new List<ProvisionalLineInput>())
-                .Select(line => new { line.ProductId, qty = line.QtyEntered.ToString("R", CultureInfo.InvariantCulture), unit = (line.Unit ?? string.Empty).Trim().ToLowerInvariant() })
+                .Select(line => new { line.ProductId, qty = line.QtyEntered.ToString("R", CultureInfo.InvariantCulture),
+                    line.RatePaisa, unit = (line.Unit ?? string.Empty).Trim().ToLowerInvariant() })
                 .OrderBy(line => line.ProductId).ThenBy(line => line.unit, StringComparer.Ordinal)
         }, Json.WriterOptions);
 
@@ -257,13 +293,14 @@ public sealed class ProvisionalReturnService
     {
         var rows = _db.Query<LineRow>(connection, @"
 SELECT i.qty_entered AS qtyEntered, i.unit_entered AS unitEntered, i.qty_base AS qtyBase,
-       pr.name AS productName
+       i.unit_rate_paisa AS unitRatePaisa, i.refund_paisa AS refundPaisa, pr.name AS productName
 FROM provisional_items i
 JOIN products pr ON pr.id = i.product_id
 WHERE i.provisional_id = @id
 ORDER BY i.id;", new { id = provisionalId });
-        return rows.Select(row =>
-            $"{Qty.Format(row.QtyEntered)} {Packs.Display(row.UnitEntered)} - {row.ProductName}").ToList();
+        return rows.Select(row => row.UnitRatePaisa > 0
+            ? $"{Qty.Format(row.QtyEntered)} {Packs.Display(row.UnitEntered)} @ {Money.Format(row.UnitRatePaisa)} = {Money.Format(row.RefundPaisa)} - {row.ProductName}"
+            : $"{Qty.Format(row.QtyEntered)} {Packs.Display(row.UnitEntered)} - {row.ProductName}").ToList();
     }
 
     /// <summary>
@@ -608,14 +645,66 @@ LIMIT @limit;",
     private ServiceResult<ProvisionalResult> Save(SqliteConnection connection, ProvisionalInput input, User user,
         string? operationId, bool useIdentity)
     {
-        var lines = (input.Lines ?? new List<ProvisionalLineInput>())
-            .Where(line => line.ProductId > 0 && line.QtyEntered > 0)
-            .ToList();
+        var lines = input.Lines ?? new List<ProvisionalLineInput>();
         if (lines.Count == 0) throw new ValidationException("Add at least one medicine and its quantity.");
-        if (input.RefundPaisa < 0) throw new ValidationException("The refund cannot be a minus number.");
+
+        // The header is derived from the saved per-line rates, never trusted from a caller's total.
+        // Validate all amounts and current hard caps before touching stock, numbering or cash.
+        var prepared = new List<PreparedReturnLine>(lines.Count);
+        long refundPaisa = 0;
+        foreach (var line in lines)
+        {
+            if (line is null || line.ProductId <= 0)
+                throw new ValidationException("Every no-bill line needs a medicine.");
+            if (!double.IsFinite(line.QtyEntered) || line.QtyEntered <= 0)
+                throw new ValidationException("Every no-bill line needs a finite quantity greater than zero.");
+            if (line.RatePaisa <= 0)
+                throw new ValidationException("Every no-bill line needs a positive rate. A zero or minus rate is not allowed.");
+
+            var product = _db.QuerySingle<ProductRow>(connection, @"
+SELECT id, name, base_unit AS baseUnit, box_strips AS boxStrips,
+       strip_tablets AS stripTablets, cost_paisa AS costPaisa, retail_paisa AS retailPaisa
+FROM products WHERE id = @id AND active = 1;", new { id = line.ProductId });
+            if (product is null)
+                throw new ValidationException("One of the medicines is not in the list any more.");
+
+            var unit = NormalizeUnit(product, line.Unit);
+            var perUnit = PerUnit(product, unit);
+            var qtyBase = Calc.ToBase(line.QtyEntered, perUnit);
+            if (!double.IsFinite(qtyBase) || qtyBase <= 0)
+                throw new ValidationException(product.Name + ": the quantity must be a finite number more than zero.");
+            if (UnitPolicy.RequiresWhole(_db, connection, product.BaseUnit) && !Qty.IsWhole(qtyBase))
+                throw new ValidationException(product.Name + ": a return uses whole " + product.BaseUnit
+                    + " units; strength is not a stock division.");
+
+            var maximumRate = MaximumRatePaisa(connection, product, perUnit);
+            if (maximumRate is long ceiling && line.RatePaisa > ceiling)
+                throw new ValidationException(product.Name + ": the rate " + Money.Format(line.RatePaisa)
+                    + " per " + Packs.Display(unit) + " is above the current hard cap " + Money.Format(ceiling)
+                    + ". Use the lower positive Product Master retail / active-batch MRP rate.");
+
+            var lineRefund = RefundForLine(line.QtyEntered, line.RatePaisa, product.Name);
+            try
+            {
+                refundPaisa = checked(refundPaisa + lineRefund);
+            }
+            catch (OverflowException)
+            {
+                throw new ValidationException("The calculated refund is too large to save safely.");
+            }
+
+            prepared.Add(new PreparedReturnLine
+            {
+                Input = line,
+                Product = product,
+                Unit = unit,
+                QtyBase = qtyBase,
+                RefundPaisa = lineRefund
+            });
+        }
 
         var maxPerReturn = LimitPaisa("returns.prMaxPerReturnRupees", 5000);
-        if (input.RefundPaisa > maxPerReturn)
+        if (refundPaisa > maxPerReturn)
             throw new ValidationException("A no-bill refund is limited to " + Money.Format(maxPerReturn)
                 + " per PR. Use the original bill return when the amount is larger.");
         var dailyLimit = LimitPaisa("returns.prDailyPerCashierRupees", 20000);
@@ -626,12 +715,12 @@ LIMIT @limit;",
 SELECT IFNULL(SUM(refund_paisa), 0) FROM provisional_returns
 WHERE user_id = @userId AND date >= @from AND date < @to;",
             new { userId = user.Id, from = dayStart, to = tomorrow }) ?? 0L);
-        if (input.RefundPaisa > 0 && (dailyLimit <= 0 || (decimal)dailyUsed + input.RefundPaisa > dailyLimit))
+        if (refundPaisa > 0 && (dailyLimit <= 0 || (decimal)dailyUsed + refundPaisa > dailyLimit))
             throw new ValidationException("This cashier's daily no-bill refund limit is " + Money.Format(dailyLimit)
                 + "; already paid today: " + Money.Format(dailyUsed) + ". The PR was not saved.");
 
-        var cashShiftId = input.RefundPaisa > 0
-            ? CashShiftGuard.RequireOpenShift(_db, connection, "no-bill cash refund", input.RefundPaisa)
+        var cashShiftId = refundPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "no-bill cash refund", refundPaisa)
             : (int?)null;
         var warnings = new List<string>();
         var stamp = Clock.Now();
@@ -656,8 +745,8 @@ WHERE phone_key = @phoneKey AND status <> 'cancelled' AND date >= @from AND date
         }
         if (name is null && phone is null)
             warnings.Add("No name and no phone: this entry can never be matched to a bill later.");
-        if (input.RefundPaisa == 0)
-            warnings.Add("The refund is zero - the customer went home with no money.");
+        if (refundPaisa == 0)
+            warnings.Add("The calculated refund rounds to zero paisa; no money will be handed over.");
 
         var code = _numbering.Take(connection, "provisional");
         _db.Execute(connection, @"
@@ -672,8 +761,8 @@ VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending',
                 phone,
                 name,
                 reason = string.IsNullOrWhiteSpace(input.Reason) ? "no bill" : input.Reason!.Trim(),
-                notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes!.Trim(),
-                refund = input.RefundPaisa,
+                notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
+                refund = refundPaisa,
                 userId = user.Id,
                 at = stamp,
                 shiftId = cashShiftId,
@@ -683,48 +772,23 @@ VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending',
 
         var headerId = (int)_db.NextId(connection);
 
-        var savedLines = new List<SavedLine>();
-
-        foreach (var line in lines)
+        foreach (var line in prepared)
         {
-            var product = _db.QuerySingle<ProductRow>(connection,
-                "SELECT id, name, base_unit AS baseUnit, box_strips AS boxStrips, strip_tablets AS stripTablets, cost_paisa AS costPaisa, retail_paisa AS retailPaisa FROM products WHERE id = @id AND active = 1;",
-                new { id = line.ProductId });
-
-            if (product is null)
-            {
-                throw new ValidationException("One of the medicines is not in the list any more.");
-            }
-
-            var perUnit = PerUnit(product, line.Unit);
-            var qtyBase = Calc.ToBase(line.QtyEntered, perUnit);
-
-            if (!double.IsFinite(qtyBase) || qtyBase <= 0)
-            {
-                throw new ValidationException(product.Name + ": the quantity must be a finite number more than zero.");
-            }
-
-            if (UnitPolicy.RequiresWhole(_db, connection, product.BaseUnit) && !Qty.IsWhole(qtyBase))
-            {
-                throw new ValidationException(
-                    product.Name + ": a return uses whole " + product.BaseUnit + " units; strength is not a stock division.");
-            }
-
-            var batch = FindOrOpenBatch(connection, product, stamp);
+            var batch = FindOrOpenBatch(connection, line.Product, stamp);
             var batchId = batch.Id;
 
             _db.Execute(connection,
                 "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
-                new { qty = qtyBase, id = batchId });
+                new { qty = line.QtyBase, id = batchId });
 
             _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)
 VALUES(@productId, @batchId, 'return_in', @qty, 'provisional_return', @refId, @code, @note, @userId, @at);",
                 new
                 {
-                    productId = product.Id,
+                    productId = line.Product.Id,
                     batchId,
-                    qty = qtyBase,
+                    qty = line.QtyBase,
                     refId = headerId,
                     code,
                     note = "No-bill return " + code,
@@ -734,29 +798,24 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'provisional_return', @refId, @c
 
             _db.Execute(connection, @"
 INSERT INTO provisional_items(provisional_id, product_id, qty_base, batch_id, qty_entered, unit_entered,
-                              refund_paisa, cost_paisa_at_return, created_at)
-VALUES(@provisionalId, @productId, @qtyBase, @batchId, @qtyEntered, @unit, 0, @cost, @at);",
+                              refund_paisa, cost_paisa_at_return, unit_rate_paisa, created_at)
+VALUES(@provisionalId, @productId, @qtyBase, @batchId, @qtyEntered, @unit, @refund, @cost, @unitRate, @at);",
                 new
                 {
                     provisionalId = headerId,
-                    productId = product.Id,
-                    qtyBase,
+                    productId = line.Product.Id,
+                    qtyBase = line.QtyBase,
                     batchId,
-                    qtyEntered = line.QtyEntered,
-                    unit = string.IsNullOrWhiteSpace(line.Unit) ? product.BaseUnit : line.Unit.Trim().ToLowerInvariant(),
+                    qtyEntered = line.Input.QtyEntered,
+                    unit = line.Unit,
+                    refund = line.RefundPaisa,
                     cost = batch.CostPaisa,
+                    unitRate = line.Input.RatePaisa,
                     at = stamp
                 });
-
-            savedLines.Add(new SavedLine
-            {
-                Id = (int)_db.NextId(connection)
-            });
         }
 
-        AllocateRefund(connection, savedLines, input.RefundPaisa);
-
-        if (input.RefundPaisa > 0)
+        if (refundPaisa > 0)
         {
             _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, provisional_return_id, user_id, note, shift_id)
@@ -764,7 +823,7 @@ VALUES(@date, 'cash', @amount, @provisionalId, @userId, @note, @shiftId);",
                 new
                 {
                     date = stamp,
-                    amount = -input.RefundPaisa,
+                    amount = -refundPaisa,
                     provisionalId = headerId,
                     userId = user.Id,
                     note = "No-bill cash refund " + code,
@@ -774,14 +833,14 @@ VALUES(@date, 'cash', @amount, @provisionalId, @userId, @note, @shiftId);",
 
         _audit.Record(connection, user, "Returns", "provisional_create", "provisional_returns", code,
             oldValue: null,
-            newValue: "no-bill return of " + Money.Format(input.RefundPaisa) + " for " + savedLines.Count.ToString() + " item(s)");
+            newValue: "no-bill return of " + Money.Format(refundPaisa) + " for " + prepared.Count.ToString() + " item(s)");
 
         var saved = new ProvisionalResult
         {
             Id = headerId,
             Code = code,
-            RefundPaisa = input.RefundPaisa,
-            ItemCount = savedLines.Count,
+            RefundPaisa = refundPaisa,
+            ItemCount = prepared.Count,
             Warnings = warnings
         };
         if (useIdentity && operationId is not null && _identity is not null)
@@ -820,6 +879,126 @@ ORDER BY p.id DESC;", parameters);
         if (!double.IsFinite(rupees) || rupees <= 0) return 0;
         if (rupees >= long.MaxValue / 100d) return long.MaxValue;
         return Calc.Round(rupees * 100d);
+    }
+
+    private ProvisionalRateQuote BuildRateQuote(SqliteConnection connection, ProductRow product, double unitsPerSelected)
+    {
+        var (historicalRate, billCount) = ReadHistoricalRate(connection, product.Id, unitsPerSelected);
+        var maximumRate = MaximumRatePaisa(connection, product, unitsPerSelected);
+        var suggestedRate = historicalRate ?? (product.RetailPaisa > 0
+            ? ConvertRateToSelectedUnit(product.RetailPaisa, unitsPerSelected)
+            : 0L);
+        var usedHistory = historicalRate is not null;
+        var source = usedHistory
+            ? "Quantity-weighted average from " + billCount + " dated posted bill(s)"
+            : product.RetailPaisa > 0
+                ? "Product Master retail price; no dated bill history"
+                : "No dated bill history or Product Master retail price; enter a rate";
+
+        if (maximumRate is long ceiling && suggestedRate > ceiling)
+        {
+            suggestedRate = ceiling;
+            source += "; suggested rate limited to current retail / active-batch MRP";
+        }
+
+        return new ProvisionalRateQuote
+        {
+            RatePaisa = suggestedRate,
+            MaximumRatePaisa = maximumRate,
+            UsedBillHistory = usedHistory,
+            HistoricalBillCount = billCount,
+            Source = source
+        };
+    }
+
+    private (long? RatePaisa, int BillCount) ReadHistoricalRate(
+        SqliteConnection connection, int productId, double unitsPerSelected)
+    {
+        var rows = _db.Query<HistoricalRateRow>(connection, @"
+WITH latest_bills AS (
+    SELECT s.id, s.date
+    FROM sales s
+    WHERE lower(trim(IFNULL(s.status, ''))) IN ('paid', 'partial', 'credit')
+      AND s.date IS NOT NULL AND trim(s.date) <> '' AND datetime(s.date) IS NOT NULL
+      AND EXISTS (
+          SELECT 1 FROM sale_items candidate
+          WHERE candidate.sale_id = s.id AND candidate.product_id = @productId
+            AND candidate.qty_base > 0)
+    ORDER BY datetime(s.date) DESC, s.id DESC
+    LIMIT 10
+)
+SELECT s.id AS saleId, CAST(si.qty_base AS REAL) AS qtyBase,
+       si.unit_price_paisa AS unitPricePaisa, si.discount_paisa AS discountPaisa
+FROM latest_bills recent
+JOIN sales s ON s.id = recent.id
+JOIN sale_items si ON si.sale_id = s.id
+WHERE si.product_id = @productId AND si.qty_base > 0
+  AND si.unit_price_paisa > 0 AND si.discount_paisa >= 0
+ORDER BY datetime(recent.date) DESC, recent.id DESC, si.id;",
+            new { productId });
+
+        var totalBaseQuantity = 0d;
+        var totalNetPaisa = 0d;
+        var usedBills = new HashSet<int>();
+        foreach (var row in rows)
+        {
+            if (!double.IsFinite(row.QtyBase) || row.QtyBase <= 0) continue;
+            var gross = row.UnitPricePaisa * row.QtyBase;
+            if (!double.IsFinite(gross) || gross <= 0 || row.DiscountPaisa > gross) continue;
+            var net = gross - row.DiscountPaisa;
+            if (!double.IsFinite(net) || net <= 0) continue;
+            totalBaseQuantity += row.QtyBase;
+            totalNetPaisa += net;
+            usedBills.Add(row.SaleId);
+        }
+
+        if (totalBaseQuantity <= 0 || !double.IsFinite(totalNetPaisa)) return (null, 0);
+        var selectedRate = totalNetPaisa / totalBaseQuantity * unitsPerSelected;
+        if (!double.IsFinite(selectedRate) || selectedRate <= 0) return (null, 0);
+        return (ConvertRateToSelectedUnit(selectedRate), usedBills.Count);
+    }
+
+    private long? MaximumRatePaisa(SqliteConnection connection, ProductRow product, double unitsPerSelected)
+    {
+        var positiveCaps = new List<long>();
+        if (product.RetailPaisa > 0) positiveCaps.Add(product.RetailPaisa);
+        var batchMrp = _db.QuerySingle<long?>(connection, @"
+SELECT MIN(retail_paisa)
+FROM batches
+WHERE product_id = @productId AND active = 1 AND retail_paisa > 0;",
+            new { productId = product.Id });
+        if (batchMrp is > 0) positiveCaps.Add(batchMrp.Value);
+        return positiveCaps.Count == 0
+            ? null
+            : ConvertRateToSelectedUnit(positiveCaps.Min(), unitsPerSelected);
+    }
+
+    private static long ConvertRateToSelectedUnit(long baseRatePaisa, double unitsPerSelected) =>
+        ConvertRateToSelectedUnit((double)baseRatePaisa * unitsPerSelected);
+
+    private static long ConvertRateToSelectedUnit(double ratePaisa)
+    {
+        if (!double.IsFinite(ratePaisa) || ratePaisa >= long.MaxValue)
+            return long.MaxValue;
+        return Math.Max(1L, Calc.Round(ratePaisa));
+    }
+
+    private static long RefundForLine(double quantity, long ratePaisa, string productName)
+    {
+        var amount = quantity * ratePaisa;
+        if (!double.IsFinite(amount) || amount >= long.MaxValue)
+            throw new ValidationException(productName + ": the calculated refund is too large to save safely.");
+        return Calc.Round(amount);
+    }
+
+    private static string NormalizeUnit(ProductRow product, string? unit)
+    {
+        var requested = string.IsNullOrWhiteSpace(unit) ? "unit" : unit.Trim().ToLowerInvariant();
+        if (requested is "box" or "strip") return requested;
+        if (requested is "unit" or "base"
+            || requested.Equals(product.BaseUnit, StringComparison.OrdinalIgnoreCase))
+            return "unit";
+        throw new ValidationException(product.Name + ": choose box, strip or unit for the returned quantity.");
     }
 
     /// <summary>
@@ -1069,31 +1248,6 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
         };
     }
 
-    /// <summary>
-    /// Stores the header refund on its lines for product and category reports. A no-bill entry has
-    /// no trustworthy line prices, so every line gets an equal integer share and the first lines
-    /// get the remaining paisa. Migration 024 uses the same long division/remainder rule: no
-    /// floating-point boundary can make old and new rows disagree.
-    /// </summary>
-    private void AllocateRefund(SqliteConnection connection, List<SavedLine> lines, long refundPaisa)
-    {
-        if (lines.Count == 0)
-        {
-            return;
-        }
-
-        var share = refundPaisa / lines.Count;
-        var remainder = refundPaisa % lines.Count;
-
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var lineRefund = share + (index < remainder ? 1 : 0);
-            _db.Execute(connection,
-                "UPDATE provisional_items SET refund_paisa = @refund WHERE id = @id;",
-                new { refund = lineRefund, id = lines[index].Id });
-        }
-    }
-
     private User RequireReader(SqliteConnection connection, User? user) =>
         SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Returns);
 
@@ -1181,6 +1335,30 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
         public long UnallocatedPaisa { get; set; }
     }
 
+    private sealed class PreparedReturnLine
+    {
+        public ProvisionalLineInput Input { get; init; } = new();
+
+        public ProductRow Product { get; init; } = new();
+
+        public string Unit { get; init; } = "unit";
+
+        public double QtyBase { get; init; }
+
+        public long RefundPaisa { get; init; }
+    }
+
+    private sealed class HistoricalRateRow
+    {
+        public int SaleId { get; set; }
+
+        public double QtyBase { get; set; }
+
+        public long UnitPricePaisa { get; set; }
+
+        public long DiscountPaisa { get; set; }
+    }
+
     private sealed class ProductRow
     {
         public int Id { get; set; }
@@ -1203,11 +1381,6 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
         public int Id { get; set; }
 
         public long CostPaisa { get; set; }
-    }
-
-    private sealed class SavedLine
-    {
-        public int Id { get; set; }
     }
 
     private sealed class StockRow
@@ -1234,6 +1407,10 @@ VALUES(@productId, 'OPEN', NULL, NULL, 0, @cost, @retail, 0, 1, @at);",
         public string? UnitEntered { get; set; }
 
         public double QtyBase { get; set; }
+
+        public long UnitRatePaisa { get; set; }
+
+        public long RefundPaisa { get; set; }
 
         public string? ProductName { get; set; }
     }

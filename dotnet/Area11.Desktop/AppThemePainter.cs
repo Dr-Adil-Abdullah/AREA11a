@@ -33,15 +33,17 @@ internal static class AppThemePainter
     public static void ApplySaved(SettingsService settings, LogService log)
     {
         string? raw;
+        string? rawAccent;
         try
         {
             raw = settings.GetRaw(AppThemes.ThemeKey);
+            rawAccent = settings.GetRaw(AppThemes.AccentKey);
         }
         catch (Exception exception)
         {
             // Settings are additive: an unreadable row must never stop the till from opening.
             log.Error("The saved application appearance could not be read; the default is used.", exception);
-            Apply(AppThemes.Default, log);
+            Apply(AppThemes.Default, AppThemes.DefaultAccentHex, log);
             return;
         }
 
@@ -51,12 +53,21 @@ internal static class AppThemePainter
             // The row itself is never rewritten by a read; the owner fixes it by saving in Settings.
             log.Warn(warning);
         }
+        var accent = AppThemes.NormalizeAccent(rawAccent, out var accentWarning);
+        if (accentWarning is not null) log.Warn(accentWarning);
 
-        Apply(variant, log);
+        Apply(variant, accent, log);
     }
 
-    /// <summary>Applies one known appearance. Returns false when anything needs the owner's eyes.</summary>
-    public static bool Apply(AppThemeVariant variant, LogService? log)
+    /// <summary>Applies one known appearance with the release-default accent.</summary>
+    public static bool Apply(AppThemeVariant variant, LogService? log) =>
+        Apply(variant, AppThemes.DefaultAccentHex, log);
+
+    /// <summary>Applies one known appearance and a custom accent by mutating shared brushes.</summary>
+    public static bool Apply(AppThemeVariant variant, string? accentHex, LogService? log) =>
+        ApplyColors(AppThemes.WithAccent(variant, accentHex), log);
+
+    private static bool ApplyColors(AppThemeVariant variant, LogService? log)
     {
         if (Application.Current is null)
         {

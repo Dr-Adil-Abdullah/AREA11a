@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Area11.Desktop.Views.SettingsView"
+<UserControl x:Class="Area11.Desktop.Views.SettingsView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="system.settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -61,28 +61,29 @@
                         <Border Style="{StaticResource SettingsGroup}">
                             <StackPanel>
                                 <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Text="Owner only: re-tint the whole application — pages, grids, dialogs, buttons and selected rows. Four palettes, each in Light and Dark. Picking one previews instantly; press Save below to keep it. The saved choice returns whenever the application starts, and receipts always print on white paper."
+                                <TextBlock Text="Owner only: customise the Brand/Accent colour used by buttons, links and selected rows. Pick a colour or enter a six-digit #RRGGBB value; the preview updates live. Press Save below to keep it, or Reset to Default to preview the shipped colour. Supporting shades are derived automatically; success, warning and error colours remain semantic. Bright colours are darkened only when needed to keep white button text readable."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding AppearanceSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,4" />
-                                <ListBox ItemsSource="{Binding AppearanceChoices}"
-                                         SelectedItem="{Binding SelectedAppearanceChoice, Mode=TwoWay}"
-                                         IsEnabled="{Binding CanChangeAppearance}"
-                                         Width="320" HorizontalAlignment="Left"
-                                         MinHeight="286"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         AutomationProperties.Name="Application appearance">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
-                                                <Border Width="34" Height="20" CornerRadius="4" Margin="0,0,10,0"
-                                                        Background="{Binding Key, Converter={StaticResource ThemeSwatchBrush}}"
-                                                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
-                                                <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                                <TextBlock Text="Not seeing the Save effect everywhere? The preview is immediate for this and every open window. A window opened earlier from before the preview keeps whatever bitmap it already drew; reopen it once."
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBox Text="{Binding AccentHexText, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding CanChangeAppearance}" Width="120"
+                                             ToolTip="Enter a six-digit hexadecimal colour, for example #0B5D3B."
+                                             AutomationProperties.Name="Brand accent hex colour" />
+                                    <Button Content="Pick colour..." Command="{Binding PickAccentColorCommand}"
+                                            IsEnabled="{Binding CanChangeAppearance}" Style="{StaticResource GhostButton}"
+                                            Margin="8,0,0,0" />
+                                    <Button Content="Reset to Default" Command="{Binding ResetAccentColorCommand}"
+                                            IsEnabled="{Binding CanChangeAppearance}" Style="{StaticResource GhostButton}"
+                                            Margin="8,0,0,0" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Border Width="42" Height="24" CornerRadius="4" Margin="0,0,10,0"
+                                            Background="{Binding AccentPreviewBrush}"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                    <TextBlock Text="{Binding AccentPreviewText}" Style="{StaticResource FieldHint}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="The preview applies to this and every open page. Receipts remain on white paper."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>

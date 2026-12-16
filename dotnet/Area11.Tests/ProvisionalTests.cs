@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
@@ -89,7 +90,201 @@ public sealed class ProvisionalTests
         var result = TestData.Provisionals(test).Create(TestData.RushReturn(product, refundPaisa: -100), TestData.Owner);
 
         Assert.False(result.Ok);
-        Assert.Contains("minus", result.Error ?? string.Empty);
+        Assert.Contains("positive rate", result.Error ?? string.Empty);
+    }
+
+    [Fact]
+    public void RateQuote_UsesQuantityWeightedLineDiscountedHistory_AndDoesNotSpreadBillExtraDiscount()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, costPaisa: 1000, retailPaisa: 12000, batchQty: 100);
+        var sales = TestData.Sales(test);
+        var first = sales.Create(TestData.Cart(product, qty: 2), TestData.Owner);
+        var second = sales.Create(TestData.Cart(product, qty: 1), TestData.Owner);
+        Assert.True(first.Ok, first.Error);
+        Assert.True(second.Ok, second.Error);
+
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+UPDATE sale_items SET unit_price_paisa = 10000, discount_paisa = 1000
+WHERE sale_id = @saleId;", new { saleId = first.Value!.SaleId });
+            test.Database.Execute(connection, @"
+UPDATE sale_items SET unit_price_paisa = 8000, discount_paisa = 0
+WHERE sale_id = @saleId;", new { saleId = second.Value!.SaleId });
+            test.Database.Execute(connection, @"
+UPDATE sales SET date = '2026-01-01 10:00:00', extra_discount_paisa = 5000
+WHERE id = @saleId;", new { saleId = first.Value.SaleId });
+            test.Database.Execute(connection, @"
+UPDATE sales SET date = '2026-01-02 10:00:00', extra_discount_paisa = 7000
+WHERE id = @saleId;", new { saleId = second.Value.SaleId });
+            test.Database.Execute(connection, @"
+UPDATE batches SET retail_paisa = 11000 WHERE product_id = @productId AND active = 1;",
+                new { productId = product });
+        });
+
+        var quote = TestData.Provisionals(test).QuoteRate(product, "box", TestData.Owner);
+
+        Assert.True(quote.Ok, quote.Error);
+        Assert.NotNull(quote.Value);
+        Assert.True(quote.Value!.UsedBillHistory);
+        Assert.Equal(2, quote.Value.HistoricalBillCount);
+        // (2 × 10,000 − 1,000) + (1 × 8,000) = 27,000 paisa / 3 base units.
+        Assert.Equal(180_000L, quote.Value.RatePaisa); // Rs 90 per base unit × 20 tablets per box.
+        Assert.Equal(220_000L, quote.Value.MaximumRatePaisa); // min(12,000 retail, 11,000 batch MRP) × 20.
+    }
+
+    [Fact]
+    public void RateQuote_UsesOnlyTheLatestTenEligiblePostedBills()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, costPaisa: 1000, retailPaisa: 30000, batchQty: 100);
+        var sales = TestData.Sales(test);
+
+        for (var index = 0; index < 15; index++)
+        {
+            var saved = sales.Create(TestData.Cart(product), TestData.Owner);
+            Assert.True(saved.Ok, saved.Error);
+            var saleId = saved.Value!.SaleId;
+            var price = index switch
+            {
+                0 => 30_000L, // Oldest posted bill must fall outside the ten-bill window.
+                11 => 100L,   // Voided and reversed rows must not occupy the window.
+                12 => 200L,
+                13 => 2_000L, // Complete partially-paid bills remain eligible.
+                14 => 3_000L,
+                _ => 1_000L
+            };
+            var status = index switch
+            {
+                11 => "void",
+                12 => "reversed",
+                13 => "partial",
+                14 => "credit",
+                _ => "paid"
+            };
+            var date = new DateTime(2026, 1, 1).AddDays(index)
+                .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            test.Database.Tx(connection =>
+            {
+                test.Database.Execute(connection, @"
+UPDATE sales SET date = @date, status = @status WHERE id = @saleId;",
+                    new { date, status, saleId });
+                test.Database.Execute(connection, @"
+UPDATE sale_items SET unit_price_paisa = @price, discount_paisa = 0 WHERE sale_id = @saleId;",
+                    new { price, saleId });
+            });
+        }
+
+        var quote = TestData.Provisionals(test).QuoteRate(product, "unit", TestData.Owner);
+
+        Assert.True(quote.Ok, quote.Error);
+        Assert.Equal(10, quote.Value!.HistoricalBillCount);
+        // Ten latest eligible bills: Rs 30 + Rs 20 + eight bills at Rs 10, divided by ten units.
+        Assert.Equal(1_300L, quote.Value.RatePaisa);
+    }
+
+    [Fact]
+    public void RateQuote_FallsBackToConvertedProductRetailWhenBillDateIsUnavailable()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, costPaisa: 1000, retailPaisa: 9000, batchQty: 10);
+        var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
+        Assert.True(sale.Ok, sale.Error);
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE sales SET date = 'not-a-date' WHERE id = @saleId;", new { saleId = sale.Value!.SaleId }));
+
+        var quote = TestData.Provisionals(test).QuoteRate(product, "strip", TestData.Owner);
+
+        Assert.True(quote.Ok, quote.Error);
+        Assert.False(quote.Value!.UsedBillHistory);
+        Assert.Equal(0, quote.Value.HistoricalBillCount);
+        Assert.Equal(90_000L, quote.Value.RatePaisa);
+        Assert.Equal(90_000L, quote.Value.MaximumRatePaisa);
+        Assert.Contains("Product Master", quote.Value.Source);
+    }
+
+    [Fact]
+    public void RateMustBePositiveAndAtOrBelowConvertedRetailAndBatchMrpCeiling()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, costPaisa: 1000, retailPaisa: 10000, batchQty: 20);
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active = 1;",
+            new { productId = product }));
+        var service = TestData.Provisionals(test);
+        var quote = service.QuoteRate(product, "box", TestData.Owner);
+        Assert.True(quote.Ok, quote.Error);
+        Assert.Equal(160_000L, quote.Value!.MaximumRatePaisa);
+        Assert.Equal(160_000L, quote.Value.RatePaisa); // Product retail quote is clipped to the lower active MRP.
+
+        var zero = service.Create(new ProvisionalInput
+        {
+            Lines = new List<ProvisionalLineInput>
+            {
+                new() { ProductId = product, QtyEntered = 1, RatePaisa = 0, Unit = "box" }
+            }
+        }, TestData.Owner);
+        Assert.False(zero.Ok);
+        Assert.Contains("positive rate", zero.Error ?? string.Empty);
+
+        var overCap = service.Create(new ProvisionalInput
+        {
+            Lines = new List<ProvisionalLineInput>
+            {
+                new() { ProductId = product, QtyEntered = 1, RatePaisa = 160_001, Unit = "box" }
+            }
+        }, TestData.Owner);
+        Assert.False(overCap.Ok);
+        Assert.Contains("hard cap", overCap.Error ?? string.Empty);
+        using (var connection = test.Database.Open())
+            Assert.Equal(0L, Convert.ToInt64(test.Database.Scalar(connection, "SELECT COUNT(*) FROM provisional_returns;") ?? 0L));
+
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "PR rate ceiling test").Ok);
+        var accepted = service.Create(new ProvisionalInput
+        {
+            Lines = new List<ProvisionalLineInput>
+            {
+                new() { ProductId = product, QtyEntered = 1, RatePaisa = 160_000, Unit = "box" }
+            }
+        }, TestData.Owner);
+        Assert.True(accepted.Ok, accepted.Error);
+        Assert.Equal(160_000L, accepted.Value!.RefundPaisa);
+        using var savedConnection = test.Database.Open();
+        Assert.Equal(160_000L, test.Database.QuerySingle<long>(savedConnection,
+            "SELECT unit_rate_paisa FROM provisional_items WHERE provisional_id = @id;",
+            new { id = accepted.Value.Id }));
+    }
+
+    [Fact]
+    public void ConfiguredNoBillCapsAreEnforcedPerReturnAndPerCashierDay()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        Assert.True(test.Settings.Set("returns.prMaxPerReturnRupees", 2, TestData.Owner).Ok);
+        Assert.True(test.Settings.Set("returns.prDailyPerCashierRupees", 3, TestData.Owner).Ok);
+        var service = TestData.Provisionals(test);
+
+        var overOneReturn = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 201), TestData.Owner);
+        Assert.False(overOneReturn.Ok);
+        Assert.Contains("limited to", overOneReturn.Error ?? string.Empty);
+
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "no-bill cap test").Ok);
+        var atPerReturnLimit = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 200), TestData.Owner);
+        Assert.True(atPerReturnLimit.Ok, atPerReturnLimit.Error);
+
+        var overDaily = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 101), TestData.Owner);
+        Assert.False(overDaily.Ok);
+        Assert.Contains("daily no-bill refund limit", overDaily.Error ?? string.Empty);
+
+        using var connection = test.Database.Open();
+        Assert.Equal(1, test.Database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM provisional_returns;"));
+        Assert.Equal(-200L, test.Database.QuerySingle<long>(connection,
+            "SELECT SUM(amount_paisa) FROM payments WHERE provisional_return_id IS NOT NULL;"));
     }
 
     [Fact]
@@ -289,15 +484,15 @@ public sealed class ProvisionalTests
     public void MultiLineRefund_IsAllocatedExactly_AndCostIsSnapshotted()
     {
         using var test = new TestDatabase();
-        var first = TestData.AddProduct(test, costPaisa: 500, retailPaisa: 800, name: "First");
-        var second = TestData.AddProduct(test, costPaisa: 700, retailPaisa: 1600, name: "Second");
+        var first = TestData.AddProduct(test, costPaisa: 500, retailPaisa: 5001, name: "First");
+        var second = TestData.AddProduct(test, costPaisa: 700, retailPaisa: 2500, name: "Second");
         var input = new ProvisionalInput
         {
             RefundPaisa = 10001,
             Lines = new List<ProvisionalLineInput>
             {
-                new() { ProductId = first, QtyEntered = 1, Unit = "base" },
-                new() { ProductId = second, QtyEntered = 2, Unit = "base" }
+                new() { ProductId = first, QtyEntered = 1, RatePaisa = 5001, Unit = "base" },
+                new() { ProductId = second, QtyEntered = 2, RatePaisa = 2500, Unit = "base" }
             }
         };
 
@@ -306,12 +501,14 @@ public sealed class ProvisionalTests
         Assert.True(saved.Ok, saved.Error);
         using var connection = test.Database.Open();
         var lines = test.Database.Query<ProvisionalMoneyRow>(connection, @"
-SELECT product_id AS productId, refund_paisa AS refundPaisa, cost_paisa_at_return AS costPaisa
+SELECT product_id AS productId, refund_paisa AS refundPaisa, cost_paisa_at_return AS costPaisa,
+       unit_rate_paisa AS unitRatePaisa
 FROM provisional_items WHERE provisional_id = @id ORDER BY id;", new { id = saved.Value!.Id });
 
         Assert.Equal(2, lines.Count);
-        Assert.Equal(5001L, lines[0].RefundPaisa);   // equal shares; first line gets the extra paisa
-        Assert.Equal(5000L, lines[1].RefundPaisa);   // no invented line-price weighting
+        Assert.Equal(5001L, lines[0].RefundPaisa);   // 1 × its saved 5,001-paisa rate.
+        Assert.Equal(5000L, lines[1].RefundPaisa);   // 2 × its saved 2,500-paisa rate.
+        Assert.Equal(new long[] { 5001, 2500 }, lines.Select(line => line.UnitRatePaisa));
         Assert.Equal(10001L, lines.Sum(line => line.RefundPaisa));
         Assert.Equal(500L, lines[0].CostPaisa);
         Assert.Equal(700L, lines[1].CostPaisa);
@@ -427,5 +624,7 @@ UPDATE shifts SET opened_at = datetime('now','localtime','-20 seconds'),
         public long RefundPaisa { get; set; }
 
         public long CostPaisa { get; set; }
+
+        public long UnitRatePaisa { get; set; }
     }
 }

@@ -459,7 +459,8 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     }
 
     private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
-        || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or "brand.appName" or "lockdown.focusGuard"
+        || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or AppThemes.AccentKey
+            or "brand.appName" or "lockdown.focusGuard"
             or "lockdown.fullscreen"
             or "startup.mode" or "discount.maxPercentCashier" or "discount.maxPercentManager" or MasterFoundationSettings.ProfitShowMargins;
 
@@ -996,6 +997,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             }
         }
 
+        if (key == AppThemes.AccentKey && AppThemes.TryNormalizeAccent(TextValue(value), out var accent))
+            return JsonSerializer.Serialize(accent, Json.WriterOptions);
+
         return JsonSerializer.Serialize(value, Json.WriterOptions);
     }
 
@@ -1027,9 +1031,13 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         switch (key)
         {
             case "appearance.theme":
-                // Stored canonically: exactly one of the eight registry keys, no silent re-casing.
+                // Retained as a compatibility setting for shops that previously chose Light or Dark.
                 return AppThemes.IsKnownKey(TextValue(value))
                     ? null : "Choose one of the available appearances (Green Mango, Marigold, Neem or Neel; Light or Dark).";
+
+            case AppThemes.AccentKey:
+                return AppThemes.TryNormalizeAccent(TextValue(value), out _)
+                    ? null : "Enter a six-digit hex accent such as #0B5D3B.";
 
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
@@ -1342,6 +1350,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // The owner-chosen appearance. Green Mango Light is the current release default; older
         // White Rose/Black Rose/Jasmine/Flora/Lagoon/Sodalite/Poppy/Dogwood keys remain readable without a read-side rewrite.
         Text("appearance.theme", "green-mango-light");
+        Text(AppThemes.AccentKey, AppThemes.DefaultAccentHex);
         // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
         // (the shipping default). The two top-search choices are owner-selected at runtime and are
         // read fresh every time the counter view loads, so a saved choice survives a restart.

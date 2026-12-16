@@ -7,11 +7,9 @@
     <BitmapImage x:Key="Area11WindowIcon" UriSource="/Area11;component/Resources/area11.ico" />
 
     <!-- ============ Palette (release colour fixed by BuildInfo; owner can re-tint at runtime) ============ -->
-    <!-- Brand colour = THE COLOUR OF THIS VERSION (see Area11.Core/Utils/BuildInfo.cs and
-         docs/VERSIONS.md). This release ships Green Mango Light in a deep leaf-green tone; the owner may
-         re-tint the app in Settings → Appearance (four palettes × Light/Dark, owner-only, saved as
-         appearance.theme; see AppTheme.cs). The brushes are mutated in place, so every open window
-         follows instantly. White text contrast on the brand shade is 7.95:1 (minimum 4.5:1). -->
+    <!-- Brand colour = the release default (see BuildInfo.BrandHex). The owner may choose one custom
+         accent in Settings → Appearance (picker or #RRGGBB, saved as appearance.accentHex). Supporting
+         shades are derived with readable white-text contrast; semantic status colours stay independent. -->
     <SolidColorBrush x:Key="BrandBrush" Color="#0B5D3B" />
     <SolidColorBrush x:Key="BrandDarkBrush" Color="#073F29" />
     <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#073F29" />

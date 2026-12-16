@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.Win32;
+using System.Windows.Media;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -141,6 +142,7 @@ public sealed class SettingsViewModel : ObservableObject
         "appearance.productPhotoSize",
         "stock.view",
         "appearance.theme",
+        AppThemes.AccentKey,
         "pos.searchLayout",
         DashboardLayouts.Key,
         IconAssetService.Key,
@@ -221,6 +223,11 @@ public sealed class SettingsViewModel : ObservableObject
         .ToList();
     private AppearanceChoice? _selectedAppearanceChoice;
     private string _savedAppearanceKey = AppThemes.DefaultKey;
+    private AppThemeVariant _previewAppearance = AppThemes.Default;
+    private string _accentHexText = AppThemes.DefaultAccentHex;
+    private string _savedAccentHex = AppThemes.DefaultAccentHex;
+    private string _previewAccentHex = AppThemes.DefaultAccentHex;
+    private SolidColorBrush _accentPreviewBrush = new(Color.FromRgb(11, 93, 59));
 
     private readonly List<PosLayoutChoice> _posLayoutChoices = new()
     {
@@ -271,16 +278,110 @@ public sealed class SettingsViewModel : ObservableObject
             var variant = AppThemes.Find(value.Key);
             if (variant is not null)
             {
-                // The shared brushes are mutated in place, so every open page/dialog follows instantly.
-                AppThemePainter.Apply(variant, _services.Log);
+                _previewAppearance = variant;
+                // This compatibility path preserves old saved Light/Dark choices; the new UI only
+                // lets the owner customise the Brand/Accent colour.
+                PreviewAccent(_previewAccentHex, announce: false);
             }
 
             SetStatus("Appearance preview applied — press Save to keep it.", false);
         }
     }
 
-    public string AppearanceSummary =>
-        "Saved: " + (_appearanceChoices.FirstOrDefault(choice => choice.Key == _savedAppearanceKey)?.DisplayName ?? "Jasmine — Light");
+    public string AppearanceSummary => "Saved accent: " + _savedAccentHex;
+
+    public string AccentHexText
+    {
+        get => _accentHexText;
+        set
+        {
+            if (!SetProperty(ref _accentHexText, value)) return;
+            if (!CanChangeAppearance) return;
+            if (!AppThemes.TryNormalizeAccent(value, out var normalized))
+            {
+                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #0B5D3B.";
+                SetStatus("Enter a valid six-digit hex colour, for example #0B5D3B.", true);
+                return;
+            }
+            if (!string.Equals(_accentHexText, normalized, StringComparison.Ordinal))
+            {
+                _accentHexText = normalized;
+                OnPropertyChanged(nameof(AccentHexText));
+            }
+            PreviewAccent(normalized, announce: true);
+        }
+    }
+
+    private string _accentPreviewText = "Live preview: #0B5D3B";
+    public string AccentPreviewText
+    {
+        get => _accentPreviewText;
+        private set => SetProperty(ref _accentPreviewText, value);
+    }
+
+    public SolidColorBrush AccentPreviewBrush
+    {
+        get => _accentPreviewBrush;
+        private set => SetProperty(ref _accentPreviewBrush, value);
+    }
+
+    public RelayCommand PickAccentColorCommand { get; }
+    public RelayCommand ResetAccentColorCommand { get; }
+
+    private void PickAccentColor()
+    {
+        if (!CanChangeAppearance)
+        {
+            SetStatus("Only the owner can change the Brand/Accent colour.", true);
+            return;
+        }
+
+        var initialHex = AppThemes.TryNormalizeAccent(AccentHexText, out var parsed)
+            ? parsed : _previewAccentHex;
+        var initialColor = System.Drawing.Color.FromArgb(
+            int.Parse(initialHex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(initialHex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(initialHex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+        try
+        {
+            using var dialog = new System.Windows.Forms.ColorDialog
+            {
+                AllowFullOpen = true,
+                FullOpen = true,
+                Color = initialColor
+            };
+            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            AccentHexText = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("The Brand/Accent colour picker could not be opened.", exception);
+            SetStatus("The colour picker could not be opened. Type a six-digit hex colour instead.", true);
+        }
+    }
+
+    private void ResetAccentColor()
+    {
+        if (!CanChangeAppearance)
+        {
+            SetStatus("Only the owner can reset the Brand/Accent colour.", true);
+            return;
+        }
+        AccentHexText = AppThemes.DefaultAccentHex;
+        SetStatus("Default Brand/Accent preview applied — press Save to keep it.", false);
+    }
+
+    private void PreviewAccent(string accentHex, bool announce)
+    {
+        _previewAccentHex = accentHex;
+        var tinted = AppThemes.WithAccent(_previewAppearance, accentHex);
+        AccentPreviewBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(tinted.Colors.Brand)!);
+        AccentPreviewText = string.Equals(tinted.Colors.Brand, accentHex, StringComparison.OrdinalIgnoreCase)
+            ? "Live preview: " + tinted.Colors.Brand
+            : "Live preview: " + tinted.Colors.Brand + " (darkened for white-text contrast)";
+        AppThemePainter.Apply(_previewAppearance, accentHex, _services.Log);
+        if (announce) SetStatus("Accent preview applied — press Save to keep it.", false);
+    }
 
     public bool CanChangePosSearchLayout => _user?.IsOwner == true;
 
@@ -340,6 +441,8 @@ public sealed class SettingsViewModel : ObservableObject
         StaffPhotosCommand = new RelayCommand(OpenStaffPhotos);
         ChooseAppIconCommand = new RelayCommand(ChooseAppIcon);
         ResetAppIconCommand = new RelayCommand(ResetAppIcon);
+        PickAccentColorCommand = new RelayCommand(PickAccentColor);
+        ResetAccentColorCommand = new RelayCommand(ResetAccentColor);
         ClearSyncKeyCommand = new RelayCommand(ClearSyncKey);
 
         PaperOptions = new ObservableCollection<PaperOption>
@@ -1059,9 +1162,16 @@ public sealed class SettingsViewModel : ObservableObject
         var themeVariant = AppThemes.Normalize(settings.GetString(AppThemes.ThemeKey), out _);
         _savedAppearanceKey = themeVariant.Key;
         _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
-        // Re-applying the saved theme is deliberate: a preview on this screen must never survive a
-        // reopen without Save. Normalize never rewrites the row — a corrupt value keeps Green Mango Light.
-        AppThemePainter.Apply(themeVariant, _services.Log);
+        _previewAppearance = themeVariant;
+        var savedAccent = AppThemes.NormalizeAccent(settings.GetString(AppThemes.AccentKey), out var accentWarning);
+        if (accentWarning is not null) _services.Log.Warn(accentWarning);
+        _savedAccentHex = savedAccent;
+        _accentHexText = savedAccent;
+        _previewAccentHex = savedAccent;
+        // Re-applying the saved accent is deliberate: an unsaved live preview never survives a
+        // reopen. Invalid stored text is shown as the default in memory, without rewriting its row.
+        PreviewAccent(savedAccent, announce: false);
+        OnPropertyChanged(nameof(AccentHexText));
         OnPropertyChanged(nameof(SelectedAppearanceChoice));
         OnPropertyChanged(nameof(AppearanceSummary));
 
@@ -1424,6 +1534,16 @@ public sealed class SettingsViewModel : ObservableObject
         if (!UpdateSettingsAccess()) return;
         var form = _editForm;
         if (form is null) { SetStatus("Refresh Settings and review the form before saving.", true); return; }
+        string? accentToSave = null;
+        if (_user.IsOwner)
+        {
+            if (!AppThemes.TryNormalizeAccent(AccentHexText, out var normalizedAccent))
+            {
+                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #0B5D3B.", true);
+                return;
+            }
+            accentToSave = normalizedAccent;
+        }
         var startupChoice = SelectedStartupMode;
         var focusChoice = FocusGuardEnabled;
         var fullscreenChoice = FullscreenEnabled;
@@ -1652,6 +1772,12 @@ public sealed class SettingsViewModel : ObservableObject
             values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
         }
 
+        if (_user.IsOwner && accentToSave is not null
+            && !string.Equals(accentToSave, form.GetString(AppThemes.AccentKey), StringComparison.Ordinal))
+        {
+            values[AppThemes.AccentKey] = accentToSave;
+        }
+
         if (_user.IsOwner && SelectedDashboardLayout != DashboardLayouts.Normalize(form.GetString(DashboardLayouts.Key)))
             values[DashboardLayouts.Key] = SelectedDashboardLayout;
 
@@ -1697,8 +1823,11 @@ public sealed class SettingsViewModel : ObservableObject
             if (values.TryGetValue(AppThemes.ThemeKey, out var committedTheme) && committedTheme is string committedKey)
             {
                 _savedAppearanceKey = committedKey;
-                OnPropertyChanged(nameof(AppearanceSummary));
+                _previewAppearance = AppThemes.Normalize(committedKey, out _);
             }
+            if (values.TryGetValue(AppThemes.AccentKey, out var committedAccent) && committedAccent is string savedAccent)
+                _savedAccentHex = savedAccent;
+            OnPropertyChanged(nameof(AppearanceSummary));
 
             if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
             {

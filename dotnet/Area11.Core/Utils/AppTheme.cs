@@ -5,10 +5,10 @@ namespace Area11.Core.Utils;
 /// <summary>
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
-/// Four palettes × two modes (light / dark) = eight choices. Green Mango is this release's default;
-/// Marigold, Neem and Neel remain available. Previous White Rose, Black Rose, Jasmine, Flora, Lagoon,
-/// Sodalite, Poppy and Dogwood keys resolve to Green Mango in the same mode without a database rewrite. Receipt / PDF
-/// output, the guide's own theme and the fixed dark sidebar are deliberately out of scope.
+/// The old eight preset keys remain readable so existing shops retain their Light/Dark surfaces;
+/// Settings now exposes only one custom Brand/Accent colour. Green Mango Light stays the release
+/// default, and old palette names resolve without a database rewrite. Receipts/PDF and the guide's
+/// own theme are deliberately outside the custom accent.
 ///
 /// The registry carries the hex colours as plain text so this file stays framework-free (Core has
 /// no WPF). The desktop shell applies them by mutating the shared SolidColorBrush instances in
@@ -31,6 +31,11 @@ public static class AppThemes
 {
     /// <summary>The settings key that stores the choice. Owner-only, audited (the Settings path).</summary>
     public const string ThemeKey = "appearance.theme";
+
+    /// <summary>Stable, owner-only setting for the single custom Brand/Accent colour.</summary>
+    public const string AccentKey = "appearance.accentHex";
+
+    public const string DefaultAccentHex = BuildInfo.BrandHex;
 
     /// <summary>The shipped default: this release's Green Mango palette in Light mode.</summary>
     public const string DefaultKey = "green-mango-light";
@@ -121,6 +126,109 @@ public static class AppThemes
         warning = "The saved appearance value is not one of the available themes; the default (Green Mango Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
+
+    /// <summary>Accepts a six-digit #RRGGBB colour and returns its canonical uppercase form.</summary>
+    public static bool TryNormalizeAccent(string? raw, out string hex)
+    {
+        var value = (raw ?? string.Empty).Trim().Trim('"').Trim();
+        if (value.StartsWith('#')) value = value[1..];
+        if (value.Length != 6 || !value.All(Uri.IsHexDigit))
+        {
+            hex = DefaultAccentHex;
+            return false;
+        }
+
+        hex = "#" + value.ToUpperInvariant();
+        return true;
+    }
+
+    /// <summary>Reads a stored accent safely without rewriting a corrupt settings row.</summary>
+    public static string NormalizeAccent(string? raw, out string? warning)
+    {
+        warning = null;
+        var value = (raw ?? string.Empty).Trim().Trim('"').Trim();
+        if (value.Length == 0 || string.Equals(value, "null", StringComparison.OrdinalIgnoreCase))
+            return DefaultAccentHex;
+        if (TryNormalizeAccent(value, out var hex)) return hex;
+
+        warning = "The saved Brand/Accent colour is invalid; the default is shown until the owner saves a valid #RRGGBB colour.";
+        return DefaultAccentHex;
+    }
+
+    /// <summary>
+    /// Builds the selected light/dark neutral theme with one custom accent. Only accent-derived
+    /// supporting shades change; success, warning, error, surfaces and readable text colours stay
+    /// semantic and fixed. Bright accents are darkened just enough for white button text to meet AA.
+    /// </summary>
+    public static AppThemeVariant WithAccent(AppThemeVariant variant, string? accentHex)
+    {
+        var requested = TryNormalizeAccent(accentHex, out var parsed) ? parsed : DefaultAccentHex;
+        var brand = DarkenForWhiteContrast(requested);
+        var brandDark = Scale(brand, 0.82d);
+        var softLight = Mix("#FFFFFF", brand, 0.10d);
+        var softDark = Mix("#0F172A", brand, 0.28d);
+        var isDark = string.Equals(variant.Mode, "Dark", StringComparison.OrdinalIgnoreCase);
+        var brandEmphasis = isDark ? LightenForContrast(brand, softDark) : brandDark;
+        var colors = variant.Colors with
+        {
+            Brand = brand,
+            BrandDark = brandDark,
+            BrandEmphasis = brandEmphasis,
+            BrandSoft = isDark ? softDark : softLight,
+            SelectedRow = isDark ? brand : softLight,
+            SelectedRowText = isDark ? "#FFFFFF" : brandDark
+        };
+        return variant with { Colors = colors };
+    }
+
+    private static string DarkenForWhiteContrast(string hex)
+    {
+        if (ContrastRatio("#FFFFFF", hex) >= 4.5d) return hex;
+        for (var percent = 99; percent >= 0; percent--)
+        {
+            var candidate = Scale(hex, percent / 100d);
+            if (ContrastRatio("#FFFFFF", candidate) >= 4.5d) return candidate;
+        }
+        return "#000000";
+    }
+
+    private static string LightenForContrast(string foreground, string background)
+    {
+        if (ContrastRatio(foreground, background) >= 4.5d) return foreground;
+        for (var percent = 1; percent <= 100; percent++)
+        {
+            var candidate = Mix(foreground, "#FFFFFF", percent / 100d);
+            if (ContrastRatio(candidate, background) >= 4.5d) return candidate;
+        }
+        return "#FFFFFF";
+    }
+
+    private static string Scale(string hex, double amount)
+    {
+        var value = hex.TrimStart('#');
+        var r = int.Parse(value.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var g = int.Parse(value.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var b = int.Parse(value.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return $"#{Channel(r * amount):X2}{Channel(g * amount):X2}{Channel(b * amount):X2}";
+    }
+
+    private static string Mix(string baseHex, string tintHex, double tintAmount)
+    {
+        var baseValue = baseHex.TrimStart('#');
+        var tintValue = tintHex.TrimStart('#');
+        var r = int.Parse(baseValue.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var g = int.Parse(baseValue.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var b = int.Parse(baseValue.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var tintR = int.Parse(tintValue.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var tintG = int.Parse(tintValue.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var tintB = int.Parse(tintValue.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return $"#{Channel(r + (tintR - r) * tintAmount):X2}"
+             + $"{Channel(g + (tintG - g) * tintAmount):X2}"
+             + $"{Channel(b + (tintB - b) * tintAmount):X2}";
+    }
+
+    private static int Channel(double value) =>
+        Math.Clamp((int)Calc.Round(value), 0, 255);
 
     /// <summary>WCAG 2.x contrast ratio between two #RRGGBB colours. Public so tests can pin the guarantees.</summary>
     public static double ContrastRatio(string hexA, string hexB)
