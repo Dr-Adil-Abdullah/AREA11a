@@ -45,6 +45,39 @@ public sealed class CustomerCreateTests
     }
 
     [Fact]
+    public void DoctorClinicAddressIsSavedAndMatchingIdentityCannotBeAddedTwice()
+    {
+        using var test = new TestDatabase();
+        var partners = Partners(test);
+        var first = partners.CreateCustomer(TestData.Owner, "Dr. Hira Khan", "0300-5556601", "doctor",
+            address: "Shifa Clinic, Model Town");
+        Assert.True(first.Ok, first.Error);
+
+        // Same Doctor and clinic, even without repeating the phone, is sent to the existing row.
+        var duplicate = partners.CreateCustomer(TestData.Owner, "  Dr. Hira Khan  ", null, "doctor",
+            address: "Shifa Clinic, Model Town");
+        Assert.False(duplicate.Ok);
+        Assert.Contains("already saved", duplicate.Error ?? string.Empty);
+        var ambiguousSameName = partners.CreateCustomer(TestData.Owner, "Dr. Hira Khan", null, "doctor");
+        Assert.False(ambiguousSameName.Ok);
+        Assert.Contains("already saved", ambiguousSameName.Error ?? string.Empty);
+
+        // Similar names are still distinguishable when the cashier enters a distinct phone and clinic.
+        var sameNameDifferentClinic = partners.CreateCustomer(TestData.Owner, "Dr. Hira Khan", "0300-5556602", "doctor",
+            address: "City Medical Centre");
+        Assert.True(sameNameDifferentClinic.Ok, sameNameDifferentClinic.Error);
+        var sameClinicDifferentDoctor = partners.CreateCustomer(TestData.Owner, "Dr. Hira Khan", "0300-5556603", "doctor",
+            address: "Shifa Clinic, Model Town");
+        Assert.True(sameClinicDifferentDoctor.Ok, sameClinicDifferentDoctor.Error);
+
+        var found = partners.GetCustomers("City Medical Centre", TestData.Owner);
+        Assert.True(found.Ok, found.Error);
+        var doctor = Assert.Single(found.Value!.Where(row => row.Id == sameNameDifferentClinic.Value));
+        Assert.Equal("doctor", doctor.Category);
+        Assert.Equal("City Medical Centre", doctor.Address);
+    }
+
+    [Fact]
     public void AnUnknownCategory_FallsBackToNormal()
     {
         using var test = new TestDatabase();

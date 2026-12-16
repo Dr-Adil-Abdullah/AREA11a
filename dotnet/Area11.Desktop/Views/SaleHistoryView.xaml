@@ -9,6 +9,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- ================================ the heading ================================ -->
@@ -25,6 +26,11 @@
                 <Button Content="Fix wrong time…" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
                         Command="{Binding FixTimeCommand}" ToolTip="Bills stamped with the wrong clock, fixed together"
                         Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding DisputedFilterLabel}" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                        Command="{Binding DisputedFilterCommand}" />
+                <Button Content="Exception report" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                        Command="{Binding ExceptionReportCommand}"
+                        Visibility="{Binding CanReadExceptionReport, Converter={StaticResource BoolToVis}}" />
                 <Button Content="Today" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
                         Command="{Binding TodayCommand}" />
                 <Button Content="7 days" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
@@ -101,6 +107,14 @@
                         <DataGridTextColumn Header="Due" Binding="{Binding DueLabel, Mode=OneWay}" Width="90" />
                         <DataGridTextColumn Header="Paid by" Binding="{Binding MethodLabel, Mode=OneWay}" Width="80" />
                         <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel, Mode=OneWay}" Width="90" />
+                        <DataGridTemplateColumn Header="Exception" Width="86">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisputeBadgeLabel, Mode=OneWay}" FontWeight="Bold"
+                                               Foreground="{StaticResource DangerBrush}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
             </Border>
@@ -112,6 +126,12 @@
                             <TextBlock Text="THE BILL" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding SelectedTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                        Margin="0,4,0,0" />
+                            <Border Background="#FFF1F0" BorderBrush="{StaticResource DangerBrush}" BorderThickness="1"
+                                    Padding="8" Margin="0,8,0,0"
+                                    Visibility="{Binding IsSelectedDisputed, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding DisputeBannerText}" Foreground="{StaticResource DangerBrush}"
+                                           FontWeight="Bold" TextWrapping="Wrap" />
+                            </Border>
 
                             <ItemsControl ItemsSource="{Binding Lines}" Margin="0,8,0,0">
                                 <ItemsControl.ItemTemplate>
@@ -261,6 +281,127 @@
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,10,0,0"
                             Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
+                            <TextBlock Text="VOID &amp; DISPUTE CONTROLS" Style="{StaticResource SectionTitle}" />
+                            <Border Background="#FFF1F0" BorderBrush="{StaticResource DangerBrush}" BorderThickness="1"
+                                    Padding="8" Margin="0,8,0,4"
+                                    Visibility="{Binding IsSelectedDisputed, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding DisputeBannerText}" Foreground="{StaticResource DangerBrush}"
+                                           FontWeight="Bold" TextWrapping="Wrap" />
+                            </Border>
+
+                            <StackPanel Visibility="{Binding CanRaiseDispute, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Raise dispute" FontWeight="SemiBold" Margin="0,6,0,0" />
+                                <ComboBox ItemsSource="{Binding DisputeReasons}" SelectedItem="{Binding DisputeReasonCode, Mode=TwoWay}" Margin="0,4,0,0" />
+                                <TextBox Text="{Binding DisputeReasonText, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42" />
+                                <Button Content="Raise linked dispute" Style="{StaticResource GhostButton}"
+                                        Command="{Binding RaiseDisputeCommand}" HorizontalAlignment="Left" Margin="0,5,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding HasDisputeRecord, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                                <TextBlock Text="Dispute notes &amp; evidence" FontWeight="SemiBold" />
+                                <ItemsControl ItemsSource="{Binding DisputeNotes}" Margin="0,5,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="3">
+                                                <StackPanel>
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="{Binding KindLabel, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding UserName, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding CreatedAt, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Body}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Separate approvals" FontWeight="SemiBold" Margin="0,7,0,0"
+                                           Visibility="{Binding HasDisputeRecord, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{Binding DisputeApprovals}" Margin="0,3,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="3">
+                                                <TextBlock TextWrapping="Wrap">
+                                                    <Run Text="{Binding ApprovalLabel, Mode=OneWay}" />
+                                                    <Run Text=" · " />
+                                                    <Run Text="{Binding ApprovedByName, Mode=OneWay}" />
+                                                    <Run Text=" · " />
+                                                    <Run Text="{Binding ApprovedAt, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Decision history" FontWeight="SemiBold" Margin="0,7,0,0"
+                                           Visibility="{Binding HasDisputeRecord, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{Binding DisputeResolutions}" Margin="0,3,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="3">
+                                                <StackPanel>
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="{Binding OutcomeLabel, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding ResolvedByName, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding CreatedAt, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding AmountLabel, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding ReasonText, Mode=OneWay}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Visibility="{Binding CanAddDisputeNote, Converter={StaticResource BoolToVis}}" Margin="0,5,0,0">
+                                    <ComboBox ItemsSource="{Binding DisputeNoteKinds}" SelectedItem="{Binding DisputeNoteKind, Mode=TwoWay}" />
+                                    <TextBox Text="{Binding DisputeNoteText, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42" />
+                                    <Button Content="Append note / evidence" Style="{StaticResource GhostButton}"
+                                            Command="{Binding AddDisputeNoteCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel Visibility="{Binding CanApproveOverdueDispute, Converter={StaticResource BoolToVis}}" Margin="0,5,0,0">
+                                    <TextBlock Text="At 30+ days: a separately designated Supervisor approves; Owner still resolves." Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                    <Button Content="Record Supervisor overdue approval" Style="{StaticResource GhostButton}"
+                                            Command="{Binding ApproveOverdueDisputeCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel Visibility="{Binding CanResolveDispute, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                                    <TextBlock Text="Owner resolution" FontWeight="SemiBold" />
+                                    <ComboBox ItemsSource="{Binding DisputeResolutionChoices}" SelectedItem="{Binding ResolutionChoice, Mode=TwoWay}" Margin="0,4,0,0" />
+                                    <TextBox Text="{Binding WriteoffAmountText, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                                             ToolTip="Write-off amount in rupees; positive amount only for write-off."
+                                             Visibility="{Binding IsWriteoffResolution, Converter={StaticResource BoolToVis}}" />
+                                    <TextBox Text="{Binding ResolutionReasonText, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42"
+                                             ToolTip="Required reason. Escalate records the decision and leaves this dispute open." />
+                                    <Button Content="Save Owner resolution" Style="{StaticResource PrimaryButton}"
+                                            Command="{Binding ResolveDisputeCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <TextBlock Text="VOID REQUEST" FontWeight="SemiBold" Margin="0,8,0,0" />
+                            <TextBlock Text="{Binding PendingVoidText}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                            <StackPanel Visibility="{Binding CanRequestVoid, Converter={StaticResource BoolToVis}}" Margin="0,4,0,0">
+                                <ComboBox ItemsSource="{Binding VoidReasons}" SelectedItem="{Binding VoidReasonCode, Mode=TwoWay}" />
+                                <TextBox Text="{Binding VoidReasonText, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42" />
+                                <Button Content="Request void / reversal" Style="{StaticResource GhostButton}"
+                                        Command="{Binding RequestVoidCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <TextBlock Text="Paid/partial bills are never directly voided: complete Returns for every line and amount, and confirm any real online outflow first." Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <Button Content="Approve this request" Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding ApproveVoidCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                    Visibility="{Binding CanApproveVoid, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,10,0,0"
+                            Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
                             <TextBlock Text="WHAT WILL PRINT" Style="{StaticResource SectionTitle}" />
                             <TextBlock Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0"
                                        Text="The paper, character for character, at the width in Settings. A missing last digit here is a missing digit on the printer." />
@@ -274,8 +415,41 @@
             </ScrollViewer>
         </Grid>
 
+        <Expander Grid.Row="3" Header="EXCEPTION REPORT · Void, disputes, approvals and resolutions"
+                  IsExpanded="{Binding ShowExceptionReport, Mode=TwoWay}"
+                  Visibility="{Binding CanReadExceptionReport, Converter={StaticResource BoolToVis}}"
+                  Margin="0,6,0,0">
+            <Border Style="{StaticResource Card}" Padding="8">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding ExceptionReportStatus}" Style="{StaticResource FieldHint}"
+                               Margin="0,0,0,5" TextWrapping="Wrap" />
+                    <DataGrid ItemsSource="{Binding ExceptionRows}" IsReadOnly="True" AutoGenerateColumns="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="210">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProminent}" Value="True">
+                                        <Setter Property="Background" Value="#FFFFE3E0" />
+                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding WhenLabel, Mode=OneWay}" Width="130" />
+                            <DataGridTextColumn Header="Bill" Binding="{Binding SaleCode}" Width="110" />
+                            <DataGridTextColumn Header="Event" Binding="{Binding EventLabel}" Width="160" />
+                            <DataGridTextColumn Header="By" Binding="{Binding ActorName}" Width="110" />
+                            <DataGridTextColumn Header="Reason / record" Binding="{Binding Details}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+        </Expander>
+
         <!-- ================================ the footer ================================ -->
-        <Grid Grid.Row="3" Margin="0,10,0,0">
+        <Grid Grid.Row="4" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />

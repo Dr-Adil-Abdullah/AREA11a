@@ -226,6 +226,10 @@ public sealed class DraftsViewModel : ObservableObject
 
     private (bool Ok, string? Error, string Code, string Warning) PostPurchase(DraftSummary draft)
     {
+        var stored = _services.Drafts.OpenPurchase(_user, draft.Id);
+        if (!stored.Ok || stored.Value is null) return (false, stored.Error, string.Empty, string.Empty);
+        var check = PurchaseCashConfirmation.Review(_services, _user, stored.Value);
+        if (!check.Ok) return (false, check.Error, string.Empty, string.Empty);
         var result = _services.Drafts.PostPurchase(_user, draft.Id, expected: draft.EditVersion);
         return result.Ok && result.Value is not null
             ? (true, null, result.Value.Code, (result.Value.Warnings.Count > 0 ? " " + string.Join(" ", result.Value.Warnings) : string.Empty))

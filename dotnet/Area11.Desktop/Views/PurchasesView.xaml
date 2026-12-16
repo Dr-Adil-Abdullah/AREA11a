@@ -39,6 +39,8 @@
                     <TextBlock Text="Supplier" Style="{StaticResource FieldLabel}" Margin="0,0,0,3" />
                     <ComboBox ItemsSource="{Binding Suppliers}" DisplayMemberPath="Name"
                               SelectedItem="{Binding SelectedSupplier, Mode=TwoWay}" />
+                    <TextBlock Text="Related suppliers first - preferred, then your purchase history (freshest first). Every supplier stays in the list."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,3,0,0" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2">
@@ -54,10 +56,33 @@
                 <Button Grid.Column="5" Content="Add supplier" Style="{StaticResource GhostButton}"
                         VerticalAlignment="Bottom" Margin="8,0,0,0" Command="{Binding AddSupplierCommand}" />
             </Grid>
-            <Expander Header="New supplier agency and extra fields" Margin="0,8,0,0">
+            <Expander Header="New supplier agency, city and extra fields" Margin="0,8,0,0">
                 <StackPanel>
                     <TextBlock Text="Agency" Style="{StaticResource FieldLabel}" />
                     <TextBox Text="{Binding NewSupplierAgency, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <!-- ===== owner's point F: the city comes from the same list as the Suppliers page ===== -->
+                    <TextBlock Text="City (place)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" ItemsSource="{Binding SupplierPlaces}"
+                                  SelectedItem="{Binding NewSupplierPlace, Mode=TwoWay}"
+                                  DisplayMemberPath="Name"
+                                  ToolTip="A city already in the list is picked here - never typed a second time." />
+                        <TextBox Grid.Column="1" Width="150" Margin="8,0,0,0"
+                                 Text="{Binding NewSupplierPlaceText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Not in the list? Type it here and press Add." />
+                        <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                Command="{Binding AddSupplierPlaceCommand}"
+                                ToolTip="Reuse the old name if it exists, otherwise add it." />
+                    </Grid>
+                    <TextBlock Text="{Binding NewSupplierPlaceStatus}" TextWrapping="Wrap" FontSize="11.5"
+                               Foreground="{StaticResource BrandEmphasisBrush}" Margin="0,2,0,0" />
+
                     <views:CustomFieldsEditorView DataContext="{Binding NewSupplierEditor}" />
                 </StackPanel>
             </Expander>
@@ -232,9 +257,19 @@
                         <TextBlock Text="Paid now (Rs)" Style="{StaticResource FieldLabel}" />
                         <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanPrepare}" />
 
-                        <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
-                        <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
-                                  ToolTip="Cash leaves the drawer; online and card leave the bank and never move the drawer count." />
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock DockPanel.Dock="Right" Width="125" Text="Source wallet" Style="{StaticResource FieldLabel}"
+                                       Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" />
+                        </DockPanel>
+                        <DockPanel LastChildFill="True">
+                            <ComboBox DockPanel.Dock="Right" Width="125" Margin="6,0,0,0"
+                                      Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}"
+                                      ItemsSource="{Binding WalletTags}" SelectedItem="{Binding WalletTag, Mode=TwoWay}"
+                                      AutomationProperties.Name="Source wallet" ToolTip="Select the wallet paying this supplier." />
+                            <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
+                                      ToolTip="Cash leaves the drawer. For online payments, select the source wallet beside this box." />
+                        </DockPanel>
 
                         <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" Visibility="{Binding CanPrepare, Converter={StaticResource BoolToVis}}" />
 

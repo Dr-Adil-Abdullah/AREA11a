@@ -86,7 +86,7 @@
                                                            HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsSkipped}" Value="True">
                                                                     <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
@@ -134,7 +134,7 @@
                         <Border Style="{StaticResource Card}" Padding="16">
                             <StackPanel>
                                 <TextBlock Text="Take the lists out" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Text="Each button writes a real .xlsx workbook with the names and rupee amounts as they are on the screen. No package or Excel installation is needed. Photos are not included — they travel in the backup zip."
+                                <TextBlock Text="Each button writes a real .xlsx workbook. Customer and supplier sheets include their Place External ID; the Places Catalog download carries the stable IDs used to resolve those links. Photos are not included — they travel in the backup zip."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -143,7 +143,9 @@
                                     <Button Content="Customers and udhaar" Style="{StaticResource GhostButton}"
                                             Margin="0,0,8,0" Command="{Binding ExportCustomersCommand}" />
                                     <Button Content="Suppliers and payable" Style="{StaticResource GhostButton}"
-                                            Command="{Binding ExportSuppliersCommand}" />
+                                            Margin="0,0,8,0" Command="{Binding ExportSuppliersCommand}" />
+                                    <Button Content="Places Catalog (External IDs)" Style="{StaticResource GhostButton}"
+                                            Command="{Binding ExportPlacesCommand}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -151,7 +153,7 @@
                         <Border Style="{StaticResource Card}" Padding="16">
                             <StackPanel>
                                 <TextBlock Text="Workbook or CSV — both are accepted for new records" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Text="Save a blank template to get Products, Customers, Suppliers and Instructions in one .xlsx file. Fill the matching sheet and choose it on the Import tab. An existing CSV UTF-8 still works too: open the old list in Excel, File → Save As → CSV UTF-8, then choose that file. Duplicate and opening-stock rules are identical for both formats."
+                                <TextBlock Text="Save a blank template to get Products, Customers, Suppliers, Places and Instructions in one .xlsx file. Fill the matching sheet and choose it on the Import tab. Customer area and supplier city links use Place External ID from the Places Catalog; unresolved IDs are shown as errors, never matched by name. An existing CSV UTF-8 still works too."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
@@ -182,7 +184,7 @@
                             </DockPanel>
 
                             <TextBlock Margin="0,10,0,0" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
-                                       Text="The workbook contains Products, Customers, Suppliers, Categories, Companies, Batches, Settings and Instructions — without photos. Empty cell = no change; type __CLEAR__ to clear an allowed value. Stock, balances, secrets and numbering counters stay protected." />
+                                       Text="The workbook contains Products, Customers, Suppliers, Categories, Companies, Batches, Settings and Instructions — without photos. Empty cell = no change; type **CLEAR** to clear an allowed value. Customer area and supplier city links use Place External ID. Stock, balances, structural links, secrets and numbering counters stay protected." />
                             <CheckBox Margin="0,10,0,0" IsChecked="{Binding IncludeSettings, Mode=TwoWay}"
                                       Content="Include Settings changes (separate confirmation; JSON types are preserved)" />
                             <TextBlock Text="{Binding BulkFileNameText}" Margin="0,10,0,0"
@@ -216,7 +218,7 @@
                                                            HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsSkipped}" Value="True">
                                                                     <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
@@ -340,7 +342,7 @@
 
                                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ChangeLabel}"
                                                        FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"
-                                                       Foreground="{StaticResource BrandDarkBrush}" />
+                                                       Foreground="{StaticResource BrandEmphasisBrush}" />
 
                                             <TextBlock Grid.Row="1" Grid.Column="1" Text="below cost - refused"
                                                        FontSize="10" HorizontalAlignment="Right"
@@ -375,7 +377,7 @@
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11.5">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{StaticResource BrandDarkBrush}" />
+                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStatusError}" Value="True">
                                 <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />

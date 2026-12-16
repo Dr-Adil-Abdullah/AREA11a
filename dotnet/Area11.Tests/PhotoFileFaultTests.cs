@@ -125,7 +125,9 @@ public sealed class PhotoFileFaultTests
     {
         using var t = new TestDatabase(); using var f = new Folder();
         var photos = Path.Combine(f.Root, "photos"); Directory.CreateDirectory(photos);
-        var source = Path.Combine(f.Root, "source.jpg"); File.WriteAllText(source, "synthetic source; not codec validation");
+        // Valid minimal bytes: the synthetic failure must come from the audit trigger inside the
+        // transaction, not from the content gate refusing the file before the copy.
+        var source = Path.Combine(f.Root, "source.jpg"); File.WriteAllBytes(source, TestData.MinimalImageBytes(".jpg"));
         var kept = Path.Combine(photos, "kept.jpg"); File.WriteAllText(kept, "keep");
         var product = TestData.AddProduct(t);
         var before = Counts(t);
@@ -144,7 +146,7 @@ public sealed class PhotoFileFaultTests
     {
         using var t = new TestDatabase(); using var f = new Folder();
         var photos = Path.Combine(f.Root, "photos"); Directory.CreateDirectory(photos);
-        var source = Path.Combine(f.Root, "source.jpg"); File.WriteAllText(source, "synthetic bytes");
+        var source = Path.Combine(f.Root, "source.jpg"); File.WriteAllBytes(source, TestData.MinimalImageBytes(".jpg"));
         var product = TestData.AddProduct(t); Assert.True(Create(t, photos, source, route, product).Ok);
         var file = Assert.Single(Directory.GetFiles(photos)); Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(file));
         var stored = t.Database.Read(c => t.Database.QuerySingle<string>(c, "SELECT file_name FROM photos;"));

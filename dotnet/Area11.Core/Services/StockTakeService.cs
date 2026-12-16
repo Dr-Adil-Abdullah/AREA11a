@@ -32,6 +32,7 @@ public sealed class StockTakeService
 {
     private const int MinimumReasonLength = 3;
 
+    private readonly OperationIdentityService _identity;
     private readonly Database _db;
     private readonly AuditService _audit;
     private readonly NumberingService _numbering;
@@ -45,8 +46,9 @@ public sealed class StockTakeService
         NumberingService numbering,
         SettingsService settings,
         PermissionService permissions,
-        LogService log)
+        LogService log, OperationIdentityService? identity = null)
     {
+        _identity = identity ?? new OperationIdentityService(db, audit, log);
         _db = db;
         _audit = audit;
         _numbering = numbering;
@@ -363,7 +365,20 @@ WHERE id = @id;", new { id = lineId });
             {
                 var reader = SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
                 var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+                // An already-applied sheet is a definite refusal for THIS attempt, not an
+                // unknown commit. Keep this independent of later changes to counts/unit context.
+                if (_db.QuerySingle<string>(connection, "SELECT status FROM stock_takes WHERE id=@sessionId;", new { sessionId }) == "applied")
+                    throw new ValidationException("This stock-take is already applied; it can be applied only once. Review its history.");
                 RequireApplyEdit(connection, sessionId, expected);
+                var operationId = "stocktake.apply." + sessionId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var content = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    sessionId, Sheet = expected?.Fingerprint ?? ApplyEditFingerprint(connection, sessionId), Note = note ?? ""
+                }, Json.WriterOptions);
+                var begin = _identity.BeginInPostingTransaction(connection, operationId,
+                    OperationIdentityService.OperationStockTakeApply, content, "Apply sheet #" + sessionId);
+                if (begin.Kind != OperationIdentityBeginKind.Proceed)
+                    return ServiceResult<StockTakeResult>.Fail("This sheet can be applied only once. Verify its history; no stock was posted again.");
                 var countedLineIds = _db.Query<int>(connection,
                     "SELECT id FROM stock_take_items WHERE stock_take_id=@id AND counted_qty_base IS NOT NULL ORDER BY id;", new { id = sessionId });
                 var result = ApplyInside(connection, user, sessionId, note);
@@ -374,6 +389,9 @@ WHERE id = @id;", new { id = lineId });
                 var stored = sheet.Session;
                 if (!stored.IsApplied) throw new ValidationException("The applied session could not be verified. Nothing was applied.");
                 var receipt = new StockTakeApplyReceipt(sheet, countedLineIds, value.NewBatches, value.Warnings);
+                // The receipt points to the permanent applied sheet. Do not persist valuation or
+                // return a historical cost-bearing editor to a caller whose rights may have changed.
+                _identity.Complete(connection, operationId, System.Text.Json.JsonSerializer.Serialize(new { sessionId, stored.Code }));
                 return new ServiceResult<StockTakeResult> { Ok = true, StockTakeApply = receipt,
                     Value = new StockTakeResult { Code = stored.Code, DiffCount = stored.DiffCount,
                         ShortPaisa = stored.ShortPaisa, ExtraPaisa = stored.ExtraPaisa, CostKnown = stored.CostKnown,

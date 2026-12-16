@@ -120,7 +120,7 @@ OPEN_ITEMS = (
 )
 
 
-def build_info() -> tuple[str, str, str]:
+def build_info() -> tuple[str, str, str, str]:
     """The version, its colour name and hex - read from BuildInfo.cs, one source of truth."""
     text = BUILD_INFO.read_text(encoding="utf-8")
 
@@ -128,7 +128,7 @@ def build_info() -> tuple[str, str, str]:
         match = re.search(name + r'\s*=\s*"([^"]+)"', text)
         return match.group(1) if match else "?"
 
-    return take("Version"), take("CodeName"), take("BrandHex")
+    return take("Version"), take("CodeName"), take("BrandHex"), take("WindowTitle")
 
 
 def short_title(title: str) -> str:
@@ -195,11 +195,11 @@ def percent(part: int, whole: int) -> str:
 
 
 def markdown(features: list[dict], counts: dict[str, int], today: str,
-             version: str, code_name: str, brand: str) -> str:
+             version: str, code_name: str, brand: str, product_name: str) -> str:
     """The readable copy: one table per phase and a page for what is left."""
     total = sum(counts.values())
     lines = [
-        "# Area11 — مکمل فیچر ٹک لسٹ (پرنٹ کرنے کے لیے)",
+        f"# {product_name} — مکمل فیچر ٹک لسٹ (پرنٹ کرنے کے لیے)",
         "",
         f"**ورژن:** v{version} ({code_name} `{brand}`) · **تاریخ:** {today}",
         "",
@@ -292,7 +292,7 @@ def markdown(features: list[dict], counts: dict[str, int], today: str,
 
 
 def html(features: list[dict], counts: dict[str, int], today: str,
-         version: str, code_name: str, brand: str) -> str:
+         version: str, code_name: str, brand: str, product_name: str) -> str:
     """The printable copy: A4, big marks, one box per feature to tick with a pen."""
     total = sum(counts.values())
 
@@ -304,7 +304,7 @@ def html(features: list[dict], counts: dict[str, int], today: str,
         '<html lang="ur" dir="rtl">',
         "<head>",
         '<meta charset="utf-8" />',
-        f"<title>Area11 - مکمل فیچر ٹک لسٹ - v{version} ({code_name})</title>",
+        f"<title>{product_name} - مکمل فیچر ٹک لسٹ - v{version} ({code_name})</title>",
         "<style>",
         "  @page { size: A4; margin: 12mm; }",
         "  * { box-sizing: border-box; }",
@@ -333,7 +333,7 @@ def html(features: list[dict], counts: dict[str, int], today: str,
         "</head>",
         "<body>",
         '<div class="brand">',
-        "<h1>Area11 — مکمل فیچر ٹک لسٹ</h1>",
+        f"<h1>{product_name} — مکمل فیچر ٹک لسٹ</h1>",
         f'<div class="muted">ورژن v{version} ({code_name} <span class="en">{brand}</span>) · {today} · '
         f'کل {total} فیچر</div>',
         "</div>",
@@ -431,15 +431,15 @@ def html(features: list[dict], counts: dict[str, int], today: str,
 
 def main() -> int:
     features, counts = read_board()
-    version, code_name, brand = build_info()
+    version, code_name, brand, product_name = build_info()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=datetime.date.fromisoformat,
                         help="Explicit ISO as-of date for reproducible release documentation")
     args = parser.parse_args()
     today = (args.date or datetime.date.today()).isoformat()
 
-    OUT_MD.write_text(markdown(features, counts, today, version, code_name, brand), encoding="utf-8")
-    OUT_HTML.write_text(html(features, counts, today, version, code_name, brand), encoding="utf-8")
+    OUT_MD.write_text(markdown(features, counts, today, version, code_name, brand, product_name), encoding="utf-8")
+    OUT_HTML.write_text(html(features, counts, today, version, code_name, brand, product_name), encoding="utf-8")
 
     total = sum(counts.values())
     print(f"wrote {OUT_MD.relative_to(ROOT)} and {OUT_HTML.relative_to(ROOT)}: "

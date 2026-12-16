@@ -157,7 +157,7 @@ public sealed class SaleHistoryTests
     public void AKhataBillShowsWhatIsStillOwed()
     {
         using var test = new TestDatabase();
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
         var sale = Bill(test, method: "credit", customerId: customer);
 
         var row = History(test).Search(TestData.Owner, new SaleHistoryFilter()).Value!.Rows[0];

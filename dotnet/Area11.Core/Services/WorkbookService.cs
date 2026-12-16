@@ -15,7 +15,7 @@ namespace Area11.Core.Services;
 /// Native .xlsx templates, list downloads and the all-data workbook (T-10, Spec 24).
 ///
 /// New-record imports still use <see cref="ImportService"/>. This service handles the different job
-/// of updating rows that came from "Download your data". Empty cells mean no change; __CLEAR__ is
+/// of updating rows that came from "Download your data". Empty cells mean no change; **CLEAR** is
 /// explicit. Every row carries a snapshot hash: a changed database row cannot be silently overwritten
 /// by an old workbook, while an already-applied workbook still previews as zero changes. Stock,
 /// balances, security/secrets, counters and photos are never writable here. Apply verifies every old
@@ -23,7 +23,7 @@ namespace Area11.Core.Services;
 /// </summary>
 public sealed class WorkbookService
 {
-    private const string ClearToken = "__CLEAR__";
+    private const string ClearToken = "**CLEAR**";
     private const string KeyAlias = "K";
 
     private readonly Database _db;
@@ -49,7 +49,7 @@ public sealed class WorkbookService
         _imports = imports;
     }
 
-    /// <summary>Products, Customers and Suppliers worksheets plus instructions, with no package.</summary>
+    /// <summary>Products, Customers, Suppliers and portable Places worksheets plus instructions.</summary>
     public static byte[] Template() => XlsxFile.Write(new XlsxWorkbook
     {
         Sheets =
@@ -57,6 +57,7 @@ public sealed class WorkbookService
             HeaderSheet("Products", ImportService.ProductColumns),
             HeaderSheet("Customers", ImportService.CustomerColumns),
             HeaderSheet("Suppliers", ImportService.SupplierColumns),
+            HeaderSheet("Places", ImportService.PlaceColumns),
             InstructionsSheet(isTemplate: true)
         }
     });
@@ -68,6 +69,7 @@ public sealed class WorkbookService
         {
             "Customers" => _imports.ExportCustomers(user),
             "Suppliers" => _imports.ExportSuppliers(user),
+            "Places" => _imports.ExportPlaces(user),
             _ => _imports.ExportProducts(user)
         };
 
@@ -251,6 +253,8 @@ public sealed class WorkbookService
                 foreach (var record in preview.Pending)
                 {
                     VerifyPlan(record);
+                    if (record.Table == "customers" && record.Fields.Any(field => field.SqlName == "credit_limit_paisa"))
+                        SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.CustomersCreditLimit);
                     VerifyCurrentRow(connection, record);
                     if (record.Table == "products")
                     {
@@ -422,7 +426,9 @@ public sealed class WorkbookService
                 ParsedCell value;
                 try
                 {
-                    value = ParseCell(column, text);
+                    value = column.Kind == CellKind.PlaceExternalId
+                        ? ParsePlaceExternalId(connection, schema, text)
+                        : ParseCell(column, text);
                 }
                 catch (ValidationException exception)
                 {
@@ -504,7 +510,9 @@ public sealed class WorkbookService
 
             foreach (var pair in changed)
             {
-                var oldDisplay = Display(pair.Key, current[pair.Key.SqlName]);
+                var oldDisplay = Display(pair.Key, pair.Key.DisplayExpression is null
+                    ? current[pair.Key.SqlName]
+                    : current[pair.Key.DisplayAlias]);
                 row.Changes.Add(new BulkFieldChange
                 {
                     Field = pair.Key.Heading,
@@ -620,6 +628,9 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
             {
                 return "Customer Category must be normal, vip or doctor.";
             }
+            if (changed.Contains("place_id") && after["place_id"] is not null
+                && !ActivePlaceExists(connection, after["place_id"], PlaceKind.Customer))
+                return "Choose an active customer-area Catalog place by its Place External ID.";
         }
         else if (schema.Name == "Suppliers")
         {
@@ -632,6 +643,9 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
                     "Supplier agency", Convert.ToString(after["agency"], CultureInfo.InvariantCulture));
                 if (agencyError is not null) return agencyError;
             }
+            if (changed.Contains("place_id") && after["place_id"] is not null
+                && !ActivePlaceExists(connection, after["place_id"], PlaceKind.Supplier))
+                return "Choose an active supplier-city Catalog place by its Place External ID.";
         }
         else if (schema.Name == "Categories" && after["parent_id"] is not null)
         {
@@ -667,6 +681,12 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         };
         return Convert.ToInt64(_db.Scalar(connection, sql, new { id = value }) ?? 0L) > 0;
     }
+
+    private bool ActivePlaceExists(SqliteConnection connection, object? placeId, string kind) =>
+        Convert.ToInt64(_db.Scalar(connection, @"
+SELECT COUNT(1) FROM places
+WHERE id = @id AND IFNULL(active, 1) = 1 AND (type = @kind OR type = 'any');",
+            new { id = placeId, kind }) ?? 0L) > 0;
 
     private bool ActiveUnitExists(SqliteConnection connection, string name) =>
         name.Length > 0 && Convert.ToInt64(_db.Scalar(connection,
@@ -915,9 +935,11 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
     {
         using var oldDocument = JsonDocument.Parse(oldRaw);
         var kind = oldDocument.RootElement.ValueKind;
+        if (text == "__CLEAR__")
+            throw new ValidationException("Use exactly **CLEAR** to clear a text setting; __CLEAR__ is not a clear token.");
         if (text == ClearToken && kind != JsonValueKind.String)
         {
-            throw new ValidationException("__CLEAR__ is only for a text setting; arrays, objects, numbers and booleans need an explicit value.");
+            throw new ValidationException("**CLEAR** is only for a text setting; arrays, objects, numbers and booleans need an explicit value.");
         }
 
         switch (kind)
@@ -1056,17 +1078,18 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         var lines = isTemplate
             ? new[]
             {
-                "Area11 native Excel template - fill Products, Customers and/or Suppliers, then use the Import tab.",
+                "Area11 native Excel template - fill Products, Customers, Suppliers and/or Places, then use the Import tab.",
                 "The first row of each data sheet is its headings. Do not rename a heading you need.",
                 "Rates are rupees. Opening stock needs Batch no and Expiry (yyyy-mm-dd). Duplicates are skipped.",
+                "Customer area and supplier city links use Place External ID from the Places Catalog; importing Places first is necessary on another shop.",
                 "CSV UTF-8 files are still accepted for new-record imports. Nothing is written before the preview."
             }
             : new[]
             {
                 "Area11 native .xlsx workbook. Use Download your data, edit, then preview on the Bulk update tab.",
-                "Empty cell = no change. To clear a nullable text, reference or date value, type __CLEAR__.",
+                "Empty cell = no change. To clear an allowed nullable value, type exactly **CLEAR**; __CLEAR__ is not a clear token.",
                 "Do not edit Id or Snapshot. A stale or edited snapshot refuses that record instead of overwriting newer work.",
-                "Stock quantities, account balances, opening balances, record links, security, secrets, counters and photos are protected.",
+                "Stock quantities, account balances, opening balances, security, secrets, counters and photos are protected. Customer area and supplier city changes use Place External ID.",
                 "Settings change only with the separate Settings tick. Strings, numbers, booleans, arrays and objects keep their types.",
                 "New records belong on the Import tab. Every accepted change has a before → after preview and one atomic, audited apply.",
                 "CSV remains for report/black-box exports and new-record imports; this workbook needs no Excel installation or package."
@@ -1090,7 +1113,8 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         foreach (var row in rows)
         {
             var output = new List<string> { KeyText(row[KeyAlias]) };
-            output.AddRange(schema.Columns.Select(column => Display(column, row[column.SqlName])));
+            output.AddRange(schema.Columns.Select(column => Display(column,
+                column.DisplayExpression is null ? row[column.SqlName] : row[column.DisplayAlias])));
             output.Add(Fingerprint(schema, row));
             sheet.Rows.Add(output);
         }
@@ -1131,7 +1155,10 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
             };
             for (var index = 0; index < schema.Columns.Count; index++)
             {
-                row[schema.Columns[index].SqlName] = source["C" + index.ToString(CultureInfo.InvariantCulture)];
+                var column = schema.Columns[index];
+                row[column.SqlName] = source["C" + index.ToString(CultureInfo.InvariantCulture)];
+                if (column.DisplayExpression is not null)
+                    row[column.DisplayAlias] = source[column.DisplayAlias];
             }
 
             result.Add(row);
@@ -1146,14 +1173,44 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
 
     // ============================== Values and fingerprints ==============================
 
+    private ParsedCell ParsePlaceExternalId(SqliteConnection connection, SheetSchema schema, string source)
+    {
+        var externalId = source.Trim();
+        if (externalId == "__CLEAR__")
+            throw new ValidationException("Use exactly **CLEAR** to clear a place link; __CLEAR__ is not a clear token.");
+        if (externalId == ClearToken)
+            return new ParsedCell(null, string.Empty);
+
+        var kind = schema.Name switch
+        {
+            "Customers" => PlaceKind.Customer,
+            "Suppliers" => PlaceKind.Supplier,
+            _ => throw new ValidationException("Place External ID is only supported for Customers and Suppliers.")
+        };
+        var place = _db.QuerySingle<Place>(connection, @"
+SELECT id, name, type, external_id AS externalId, IFNULL(active, 1) AS active
+FROM places
+WHERE external_id = @externalId COLLATE NOCASE
+  AND IFNULL(active, 1) = 1
+  AND (type = @kind OR type = 'any')
+LIMIT 1;", new { externalId, kind });
+        if (place is null)
+            throw new ValidationException("Place External ID '" + externalId
+                + "' does not resolve to an active " + PlaceKind.LabelFor(kind) + " Catalog place. Place names are not accepted here.");
+
+        return new ParsedCell(place.Id, place.ExternalId ?? externalId);
+    }
+
     private static ParsedCell ParseCell(ColumnSchema column, string source)
     {
         var text = source.Trim();
+        if (text == "__CLEAR__")
+            throw new ValidationException("Use exactly **CLEAR** to clear an allowed value; __CLEAR__ is not a clear token.");
         if (text == ClearToken)
         {
             if (!column.Clearable)
             {
-                throw new ValidationException("__CLEAR__ is not allowed for this column; type an explicit value instead.");
+                throw new ValidationException("**CLEAR** is not allowed for this column; type an explicit value instead.");
             }
 
             return new ParsedCell(null, string.Empty);
@@ -1270,7 +1327,7 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
 
         return column.Kind switch
         {
-            CellKind.Money or CellKind.Integer or CellKind.NullableInteger or CellKind.Reference =>
+            CellKind.Money or CellKind.Integer or CellKind.NullableInteger or CellKind.Reference or CellKind.PlaceExternalId =>
                 Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
             CellKind.Quantity => Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture),
             CellKind.Boolean => Convert.ToInt64(value, CultureInfo.InvariantCulture) != 0 ? "1" : "0",
@@ -1399,6 +1456,7 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         Boolean,
         Date,
         Reference,
+        PlaceExternalId,
         Integer,
         NullableInteger
     }
@@ -1408,6 +1466,8 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         public string Heading { get; init; } = string.Empty;
         public string SqlName { get; init; } = string.Empty;
         public string? SelectExpression { get; init; }
+        public string? DisplayExpression { get; init; }
+        public string DisplayAlias => "D_" + SqlName;
         public CellKind Kind { get; init; }
         public bool Editable { get; init; } = true;
         public bool Clearable { get; init; }
@@ -1428,9 +1488,18 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         public bool HasUpdatedAt { get; init; }
         public IReadOnlyList<ColumnSchema> Columns { get; init; } = Array.Empty<ColumnSchema>();
 
-        private string SelectedColumns => $"{KeyExpression} AS {KeyAlias}, "
-            + string.Join(", ", Columns.Select((column, index) =>
-                (column.SelectExpression ?? column.SqlName) + " AS C" + index.ToString(CultureInfo.InvariantCulture)));
+        private string SelectedColumns
+        {
+            get
+            {
+                var selected = new List<string> { $"{KeyExpression} AS {KeyAlias}" };
+                selected.AddRange(Columns.Select((column, index) =>
+                    (column.SelectExpression ?? column.SqlName) + " AS C" + index.ToString(CultureInfo.InvariantCulture)));
+                selected.AddRange(Columns.Where(column => column.DisplayExpression is not null)
+                    .Select(column => column.DisplayExpression + " AS " + column.DisplayAlias));
+                return string.Join(", ", selected);
+            }
+        }
 
         public string SelectSql => $"SELECT {SelectedColumns} FROM {From} ORDER BY {KeyExpression};";
 
@@ -1475,7 +1544,8 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         int maxLength = 500,
         long minimum = 0,
         long maximum = int.MaxValue,
-        bool allowNegative = false) => new()
+        bool allowNegative = false,
+        string? display = null) => new()
     {
         Heading = heading,
         SqlName = sql,
@@ -1484,6 +1554,7 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
         Clearable = clearable,
         AllowNegative = allowNegative,
         SelectExpression = select,
+        DisplayExpression = display,
         MaxLength = maxLength,
         Minimum = minimum,
         Maximum = maximum
@@ -1526,6 +1597,11 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
             {
                 Col("Name", "name", CellKind.RequiredText, maxLength: 200),
                 Col("Phone", "phone", clearable: true, maxLength: 60),
+                Col("Phone 2", "phone2", clearable: true, maxLength: 60),
+                Col("Address", "address", clearable: true, maxLength: 2000),
+                Col("Place External ID", "place_id", CellKind.PlaceExternalId, clearable: true,
+                    select: "customers.place_id",
+                    display: "(SELECT pl.external_id FROM places pl WHERE pl.id = customers.place_id)"),
                 Col("Category", "category", CellKind.RequiredText, maxLength: 20),
                 Col("Credit limit", "credit_limit_paisa", CellKind.Money),
                 Col("Notes", "notes", clearable: true, maxLength: 2000),
@@ -1545,6 +1621,9 @@ WHERE active = 1 AND product_id <> @id AND LOWER(TRIM(barcode)) = LOWER(@code);"
                 Col("Phone", "phone", clearable: true, maxLength: 60),
                 Col("Agency", "agency", clearable: true, maxLength: 200),
                 Col("Address", "address", clearable: true, maxLength: 2000),
+                Col("Place External ID", "place_id", CellKind.PlaceExternalId, clearable: true,
+                    select: "suppliers.place_id",
+                    display: "(SELECT pl.external_id FROM places pl WHERE pl.id = suppliers.place_id)"),
                 Col("Notes", "notes", clearable: true, maxLength: 2000),
                 Col("Opening payable", "opening_balance_paisa", CellKind.Money, editable: false),
                 Col("Payable now", "balance_paisa", CellKind.Money, editable: false, allowNegative: true),

@@ -69,6 +69,7 @@ public sealed class SyncService
         ["generic_formulas"] = "SELECT * FROM generic_formulas ORDER BY id",
         ["brands"] = "SELECT * FROM brands ORDER BY id",
         ["suppliers"] = "SELECT * FROM suppliers ORDER BY id",
+        ["places"] = "SELECT * FROM places ORDER BY id",
         ["customers"] = "SELECT * FROM customers ORDER BY id",
         ["products"] = "SELECT * FROM products ORDER BY id",
         ["batches"] = "SELECT * FROM batches ORDER BY id",

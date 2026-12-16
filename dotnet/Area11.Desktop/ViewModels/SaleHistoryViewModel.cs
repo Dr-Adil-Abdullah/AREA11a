@@ -58,6 +58,20 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     private bool _isStatusError;
     private bool _hasDriftHint;
     private string _driftHintText = string.Empty;
+    private bool _onlyDisputed;
+    private bool _showExceptionReport;
+    private string _exceptionReportStatus = string.Empty;
+    private SaleDisputeDetail? _disputeDetail;
+    private SaleVoidRequestRow? _pendingVoidRequest;
+    private string _disputeReasonCode = SaleExceptionService.DisputeReasonCodes[^1];
+    private string _disputeReasonText = string.Empty;
+    private string _disputeNoteKind = SaleExceptionService.NoteKind;
+    private string _disputeNoteText = string.Empty;
+    private string _resolutionChoice = SaleExceptionService.ResolutionValid;
+    private string _resolutionReasonText = string.Empty;
+    private string _writeoffAmountText = string.Empty;
+    private string _voidReasonCode = SaleExceptionService.VoidReasonCodes[^1];
+    private string _voidReasonText = string.Empty;
 
     private const string AllMethods = "All methods";
 
@@ -82,6 +96,14 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         PrintReturnCommand = new RelayCommand(PrintSelectedReturn);
         PrintReturnWindowsCommand = new RelayCommand(PrintReturnWindows);
         FixTimeCommand = new RelayCommand(FixTime);
+        DisputedFilterCommand = new RelayCommand(ToggleDisputedFilter);
+        ExceptionReportCommand = new RelayCommand(ToggleExceptionReport);
+        RaiseDisputeCommand = new RelayCommand(RaiseDispute, () => CanRaiseDispute);
+        AddDisputeNoteCommand = new RelayCommand(AddDisputeNote, () => CanAddDisputeNote);
+        ResolveDisputeCommand = new RelayCommand(ResolveDispute, () => CanResolveDispute);
+        ApproveOverdueDisputeCommand = new RelayCommand(ApproveOverdueDispute, () => CanApproveOverdueDispute);
+        RequestVoidCommand = new RelayCommand(RequestVoid, () => CanRequestVoid);
+        ApproveVoidCommand = new RelayCommand(ApproveVoid, () => CanApproveVoid);
 
         Load();
     }
@@ -93,6 +115,23 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     public ObservableCollection<SaleHistoryPayment> Payments { get; } = new();
 
     public ObservableCollection<SaleHistoryReturn> Returns { get; } = new();
+
+    public ObservableCollection<SaleExceptionReportRow> ExceptionRows { get; } = new();
+
+    public ObservableCollection<SaleDisputeNote> DisputeNotes { get; } = new();
+
+    public ObservableCollection<SaleDisputeApprovalRow> DisputeApprovals { get; } = new();
+
+    public ObservableCollection<SaleDisputeResolutionRow> DisputeResolutions { get; } = new();
+
+    public IReadOnlyList<string> DisputeReasons { get; } = SaleExceptionService.DisputeReasonCodes;
+    public IReadOnlyList<string> VoidReasons { get; } = SaleExceptionService.VoidReasonCodes;
+    public IReadOnlyList<string> DisputeNoteKinds { get; } = new[] { SaleExceptionService.NoteKind, SaleExceptionService.EvidenceKind };
+    public IReadOnlyList<string> DisputeResolutionChoices { get; } = new[]
+    {
+        SaleExceptionService.ResolutionVoided, SaleExceptionService.ResolutionValid,
+        SaleExceptionService.ResolutionWriteoff, SaleExceptionService.ResolutionEscalated
+    };
 
     /// <summary>What the method drop-down offers; the first entry means "do not filter".</summary>
     public IReadOnlyList<string> Methods { get; } = new[]
@@ -129,7 +168,83 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     /// <summary>The owner-only modal that lists the wrongly-stamped bills and fixes them in one press.</summary>
     public RelayCommand FixTimeCommand { get; }
 
+    public RelayCommand DisputedFilterCommand { get; }
+
+    public RelayCommand ExceptionReportCommand { get; }
+
     public bool IsOwner => _user.IsOwner;
+    public bool OnlyDisputed => _onlyDisputed;
+    public string DisputedFilterLabel => _onlyDisputed ? "Show all bills" : "Open disputes";
+    public bool CanReadExceptionReport => _services.Permissions.Can(_user, Modules.Sales)
+        || _services.Permissions.Can(_user, Modules.Reports);
+    public bool ShowExceptionReport
+    {
+        get => _showExceptionReport;
+        set
+        {
+            if (SetProperty(ref _showExceptionReport, value) && value)
+                LoadExceptionReport();
+        }
+    }
+    public string ExceptionReportStatus
+    {
+        get => _exceptionReportStatus;
+        private set => SetProperty(ref _exceptionReportStatus, value);
+    }
+    public bool HasDisputeRecord => _disputeDetail is not null || _selected?.HasDisputeHistory == true;
+    public bool IsSelectedDisputed => _disputeDetail?.Dispute.IsOpen == true || _selected?.IsDisputed == true;
+    public string DisputeBannerText => _disputeDetail is not null
+        ? "DISPUTED · " + _disputeDetail.Dispute.AgingNotice + " · " + _disputeDetail.Dispute.ReasonCode + ": " + _disputeDetail.Dispute.ReasonText
+        : _selected?.IsDisputed == true ? "DISPUTED · Refresh this bill to load its linked reason and history." : string.Empty;
+    public string PendingVoidText => _pendingVoidRequest is null ? "No pending void request."
+        : "Request " + _pendingVoidRequest.Id + " · " + _pendingVoidRequest.ApprovalLabel
+          + " · " + _pendingVoidRequest.AmountLabel + " · by " + _pendingVoidRequest.RequestedByName
+          + " · " + _pendingVoidRequest.RequestedAt + " · " + _pendingVoidRequest.ReasonCode + ": " + _pendingVoidRequest.ReasonText;
+    public bool IsWriteoffResolution => _resolutionChoice == SaleExceptionService.ResolutionWriteoff;
+    public bool CanRaiseDispute => _selected is not null && IsActiveSelected && !IsSelectedDisputed
+        && _services.Permissions.Can(_user, Modules.Sales) && _services.Permissions.Can(_user, Modules.SalesDisputeRaise);
+    public bool CanAddDisputeNote => _disputeDetail?.Dispute.IsOpen == true
+        && _services.Permissions.Can(_user, Modules.Sales) && _services.Permissions.Can(_user, Modules.SalesDisputeRaise);
+    public bool CanRequestVoid => _selected is not null && IsActiveSelected && !IsSelectedDisputed
+        && _services.Permissions.Can(_user, Modules.Sales) && _services.Permissions.Can(_user, Modules.SalesVoidRequest);
+    public bool CanApproveVoid => _pendingVoidRequest is not null
+        && _pendingVoidRequest.SaleUserId is int sellerId && sellerId != _user.Id
+        && _services.Permissions.Can(_user, Modules.Sales)
+        && (_pendingVoidRequest.ApprovalMode == "same"
+            ? HasSaleSupervisorAuthority && _services.Permissions.Can(_user, Modules.SalesVoidApproveSame)
+            : _pendingVoidRequest.ApprovalMode == "large"
+                ? (_user.IsOwner || HasSaleSupervisorAuthority) && _services.Permissions.Can(_user, Modules.SalesVoidApproveLarge)
+                : _user.IsOwner && _services.Permissions.Can(_user, Modules.SalesVoidApproveCross));
+    public bool CanResolveDispute => _disputeDetail?.Dispute.IsOpen == true && _user.IsOwner
+        && _services.Permissions.Can(_user, Modules.Sales) && _services.Permissions.Can(_user, Modules.SalesDisputeResolve);
+    public bool CanApproveOverdueDispute => IsSelectedDisputed && _disputeDetail?.Dispute.RequiresDualApproval == true
+        && _disputeDetail.Dispute.SaleUserId is int disputeSellerId && disputeSellerId != _user.Id
+        && HasSaleSupervisorAuthority && _services.Permissions.Can(_user, Modules.Sales)
+        && _services.Permissions.Can(_user, Modules.SalesDisputeResolve);
+    private bool HasSaleSupervisorAuthority => !_user.IsOwner
+        && _services.Permissions.Can(_user, Modules.SalesSupervisor);
+    private bool IsActiveSelected => _selected?.Status is "paid" or "partial" or "credit";
+
+    public string DisputeReasonCode { get => _disputeReasonCode; set => SetProperty(ref _disputeReasonCode, value); }
+    public string DisputeReasonText { get => _disputeReasonText; set => SetProperty(ref _disputeReasonText, value); }
+    public string DisputeNoteKind { get => _disputeNoteKind; set => SetProperty(ref _disputeNoteKind, value); }
+    public string DisputeNoteText { get => _disputeNoteText; set => SetProperty(ref _disputeNoteText, value); }
+    public string ResolutionChoice
+    {
+        get => _resolutionChoice;
+        set { if (SetProperty(ref _resolutionChoice, value)) OnPropertyChanged(nameof(IsWriteoffResolution)); }
+    }
+    public string ResolutionReasonText { get => _resolutionReasonText; set => SetProperty(ref _resolutionReasonText, value); }
+    public string WriteoffAmountText { get => _writeoffAmountText; set => SetProperty(ref _writeoffAmountText, value); }
+    public string VoidReasonCode { get => _voidReasonCode; set => SetProperty(ref _voidReasonCode, value); }
+    public string VoidReasonText { get => _voidReasonText; set => SetProperty(ref _voidReasonText, value); }
+
+    public RelayCommand RaiseDisputeCommand { get; }
+    public RelayCommand AddDisputeNoteCommand { get; }
+    public RelayCommand ResolveDisputeCommand { get; }
+    public RelayCommand ApproveOverdueDisputeCommand { get; }
+    public RelayCommand RequestVoidCommand { get; }
+    public RelayCommand ApproveVoidCommand { get; }
 
     /// <summary>True when the computer clock stands far enough from true time to warn about.</summary>
     public bool HasDriftHint
@@ -184,6 +299,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
 
             HasSelection = value is not null;
             CanPrint = value is not null;
+            NotifyWorkflowState();
             Open();
         }
     }
@@ -372,10 +488,25 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     /// <summary>Dashboard drill-down: the card means today's bills, not the default last month.</summary>
     public void ShowToday()
     {
+        _onlyDisputed = false;
+        OnPropertyChanged(nameof(OnlyDisputed));
+        OnPropertyChanged(nameof(DisputedFilterLabel));
         FromText = Clock.Today();
         ToText = Clock.Today();
         SearchText = string.Empty;
         SelectedMethod = AllMethods;
+        Load();
+    }
+
+    public void ShowOpenDisputes()
+    {
+        _onlyDisputed = true;
+        OnPropertyChanged(nameof(OnlyDisputed));
+        OnPropertyChanged(nameof(DisputedFilterLabel));
+        SearchText = string.Empty;
+        SelectedMethod = AllMethods;
+        FromText = "1900-01-01";
+        ToText = Clock.Today();
         Load();
     }
 
@@ -428,7 +559,8 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
             Search = SearchText,
             From = FromText,
             To = ToText,
-            Method = MethodValue()
+            Method = MethodValue(),
+            OnlyDisputed = _onlyDisputed
         });
 
         if (!page.Ok || page.Value is null)
@@ -562,6 +694,159 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
             : string.Empty;
 
         PreviewText = BuildPreview();
+        LoadSaleExceptionState();
+    }
+
+    private void LoadSaleExceptionState()
+    {
+        _disputeDetail = null;
+        _pendingVoidRequest = null;
+        DisputeNotes.Clear();
+        DisputeApprovals.Clear();
+        DisputeResolutions.Clear();
+        if (Selected is not null)
+        {
+            var dispute = _services.SaleExceptions.Dispute(_user, Selected.Id);
+            if (dispute.Ok && dispute.Value is not null)
+            {
+                _disputeDetail = dispute.Value;
+                foreach (var note in dispute.Value.Notes) DisputeNotes.Add(note);
+                foreach (var approval in dispute.Value.Approvals) DisputeApprovals.Add(approval);
+                foreach (var resolution in dispute.Value.Resolutions) DisputeResolutions.Add(resolution);
+            }
+            var request = _services.SaleExceptions.PendingVoidRequest(_user, Selected.Id);
+            if (request.Ok && request.Value is not null) _pendingVoidRequest = request.Value;
+        }
+        NotifyWorkflowState();
+    }
+
+    private void NotifyWorkflowState()
+    {
+        OnPropertyChanged(nameof(HasDisputeRecord));
+        OnPropertyChanged(nameof(IsSelectedDisputed));
+        OnPropertyChanged(nameof(DisputeBannerText));
+        OnPropertyChanged(nameof(PendingVoidText));
+        OnPropertyChanged(nameof(CanRaiseDispute));
+        OnPropertyChanged(nameof(CanAddDisputeNote));
+        OnPropertyChanged(nameof(CanRequestVoid));
+        OnPropertyChanged(nameof(CanApproveVoid));
+        OnPropertyChanged(nameof(CanResolveDispute));
+        OnPropertyChanged(nameof(CanApproveOverdueDispute));
+        OnPropertyChanged(nameof(DisputeNotes));
+        RaiseDisputeCommand?.RaiseCanExecuteChanged();
+        AddDisputeNoteCommand?.RaiseCanExecuteChanged();
+        ResolveDisputeCommand?.RaiseCanExecuteChanged();
+        ApproveOverdueDisputeCommand?.RaiseCanExecuteChanged();
+        RequestVoidCommand?.RaiseCanExecuteChanged();
+        ApproveVoidCommand?.RaiseCanExecuteChanged();
+    }
+
+    private void RefreshSelectedBill()
+    {
+        var saleId = Selected?.Id;
+        Load();
+        if (saleId is int id)
+        {
+            var row = Rows.FirstOrDefault(item => item.Id == id);
+            if (row is not null) Selected = row;
+        }
+        if (ShowExceptionReport) LoadExceptionReport();
+    }
+
+    private void RaiseDispute()
+    {
+        if (Selected is null) return;
+        var result = _services.SaleExceptions.RaiseDispute(_user, Selected.Id, DisputeReasonCode, DisputeReasonText);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The dispute could not be raised.", true);
+            return;
+        }
+        DisputeReasonText = string.Empty;
+        RefreshSelectedBill();
+        SetStatus("Dispute " + result.Value.Id + " saved. The bill is frozen until Owner resolution; its amount still counts toward credit limits.", false);
+    }
+
+    private void AddDisputeNote()
+    {
+        if (_disputeDetail is null) return;
+        var result = _services.SaleExceptions.AddDisputeNote(_user, _disputeDetail.Dispute.Id, DisputeNoteKind, DisputeNoteText);
+        if (!result.Ok)
+        {
+            SetStatus(result.Error ?? "The dispute note could not be saved.", true);
+            return;
+        }
+        DisputeNoteText = string.Empty;
+        RefreshSelectedBill();
+        SetStatus("The note/evidence was appended to the dispute history.", false);
+    }
+
+    private void ApproveOverdueDispute()
+    {
+        if (_disputeDetail is null) return;
+        var result = _services.SaleExceptions.ApproveOverdueDisputeResolution(_user, _disputeDetail.Dispute.Id);
+        SetStatus(result.Ok ? "Supervisor approval saved. The Owner must still resolve the dispute." : result.Error ?? "The overdue approval failed.", !result.Ok);
+        if (result.Ok) RefreshSelectedBill();
+    }
+
+    private void ResolveDispute()
+    {
+        if (_disputeDetail is null) return;
+        long amount = 0;
+        if (IsWriteoffResolution)
+        {
+            if (!Money.TryParse(WriteoffAmountText, out var rupees) || rupees <= 0)
+            {
+                SetStatus("Enter a positive write-off amount in rupees. It is non-cash; no money leaves a drawer or wallet.", true);
+                return;
+            }
+            try { amount = Money.ToPaisa(rupees); }
+            catch (OverflowException)
+            {
+                SetStatus("That write-off amount is too large to record. Enter a smaller rupee amount.", true);
+                return;
+            }
+        }
+        var result = _services.SaleExceptions.ResolveDispute(_user, _disputeDetail.Dispute.Id,
+            ResolutionChoice, ResolutionReasonText, amount);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The dispute could not be resolved.", true);
+            return;
+        }
+        ResolutionReasonText = string.Empty;
+        WriteoffAmountText = string.Empty;
+        RefreshSelectedBill();
+        var note = result.Warnings.FirstOrDefault() ?? "Owner resolution saved.";
+        SetStatus(note, false);
+    }
+
+    private void RequestVoid()
+    {
+        if (Selected is null) return;
+        var result = _services.SaleExceptions.RequestVoid(_user, Selected.Id,
+            VoidReasonCode, VoidReasonText, Guid.NewGuid().ToString("N"));
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The void request could not be saved.", true);
+            return;
+        }
+        VoidReasonText = string.Empty;
+        RefreshSelectedBill();
+        SetStatus(result.Value.Message, false);
+    }
+
+    private void ApproveVoid()
+    {
+        if (_pendingVoidRequest is null) return;
+        var result = _services.SaleExceptions.ApproveVoid(_user, _pendingVoidRequest.Id);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The void approval could not be saved.", true);
+            return;
+        }
+        RefreshSelectedBill();
+        SetStatus(result.Value.Message, false);
     }
 
     private string BuildPreview()
@@ -737,8 +1022,7 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         }
 
         var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "bill-" + Selected.Code + ".pdf");
+            document.Value);
         SetStatus(sent.Message, !sent.Ok);
     }
 
@@ -796,6 +1080,9 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
     {
         SearchText = string.Empty;
         SelectedMethod = AllMethods;
+        _onlyDisputed = false;
+        OnPropertyChanged(nameof(OnlyDisputed));
+        OnPropertyChanged(nameof(DisputedFilterLabel));
         FromText = Clock.DateDaysAgo(30);
         ToText = Clock.Today();
         Load();
@@ -803,12 +1090,58 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
 
     private void SetRange(int daysBack)
     {
+        _onlyDisputed = false;
+        OnPropertyChanged(nameof(OnlyDisputed));
+        OnPropertyChanged(nameof(DisputedFilterLabel));
         FromText = Clock.DateDaysAgo(daysBack);
         ToText = Clock.Today();
         Load();
     }
 
     /// <summary>"All methods" -> "" so the SQL does not filter; the rest travels as the stored word.</summary>
+    private void ToggleDisputedFilter()
+    {
+        _onlyDisputed = !_onlyDisputed;
+        OnPropertyChanged(nameof(OnlyDisputed));
+        OnPropertyChanged(nameof(DisputedFilterLabel));
+        if (_onlyDisputed)
+        {
+            FromText = "1900-01-01";
+            ToText = Clock.Today();
+        }
+        else
+        {
+            FromText = Clock.DateDaysAgo(30);
+            ToText = Clock.Today();
+        }
+        Load();
+    }
+
+    private void ToggleExceptionReport() => ShowExceptionReport = !ShowExceptionReport;
+
+    private void LoadExceptionReport()
+    {
+        if (!CanReadExceptionReport)
+        {
+            ExceptionRows.Clear();
+            ShowExceptionReport = false;
+            ExceptionReportStatus = "Current Sales/Reports access is required.";
+            OnPropertyChanged(nameof(CanReadExceptionReport));
+            return;
+        }
+        var report = _services.SaleExceptions.ExceptionReport(_user);
+        ExceptionRows.Clear();
+        if (!report.Ok || report.Value is null)
+        {
+            ExceptionReportStatus = report.Error ?? "The exception report could not be read.";
+            return;
+        }
+        foreach (var row in report.Value) ExceptionRows.Add(row);
+        ExceptionReportStatus = ExceptionRows.Count == 0
+            ? "No void, dispute or resolution records yet."
+            : ExceptionRows.Count + " linked event(s). 15+ day open disputes are marked red.";
+    }
+
     private string MethodValue() => SelectedMethod switch
     {
         "Cash" => "cash",
@@ -841,6 +1174,12 @@ public sealed class SaleHistoryViewModel : ObservableObject, IEmptyPage
         HasRoundOff = false;
         HasReturns = false;
         HasPayments = false;
+        _disputeDetail = null;
+        _pendingVoidRequest = null;
+        DisputeNotes.Clear();
+        DisputeApprovals.Clear();
+        DisputeResolutions.Clear();
+        NotifyWorkflowState();
         CanPrint = false;
         SelectedReturn = null;
         OnPropertyChanged(nameof(CanPrintReturn));

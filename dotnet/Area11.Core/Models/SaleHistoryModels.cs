@@ -24,7 +24,7 @@ public sealed class SaleHistoryRow
 
     public string Status { get; set; } = "paid";
 
-    /// <summary>cash | credit | online | card | split</summary>
+    /// <summary>cash | credit | online | split; Card may appear on historical saved bills only.</summary>
     public string Method { get; set; } = "cash";
 
     public string Customer { get; set; } = string.Empty;
@@ -33,6 +33,11 @@ public sealed class SaleHistoryRow
 
     /// <summary>How many return receipts hang from this bill.</summary>
     public int Returns { get; set; }
+
+    /// <summary>Open linked dispute marker; it never changes the sale amount or its detail.</summary>
+    public bool IsDisputed { get; set; }
+
+    public bool HasDisputeHistory { get; set; }
 
     public long SubtotalPaisa { get; set; }
 
@@ -82,6 +87,7 @@ public sealed class SaleHistoryRow
         "credit" => "Khata",
         "hold" => "Held",
         "void" => "Void",
+        "reversed" => "Reversed",
         _ => Status
     };
 
@@ -90,6 +96,8 @@ public sealed class SaleHistoryRow
     public bool HasDue => DuePaisa > 0;
 
     public bool HasReturns => Returns > 0;
+
+    public string DisputeBadgeLabel => IsDisputed ? "DISPUTED" : string.Empty;
 }
 
 /// <summary>One line of a bill - exactly what the paper shows, so a reprint and the screen agree.</summary>
@@ -123,7 +131,7 @@ public sealed class SaleHistoryLine
     public string DiscountLabel => Money.Format(DiscountPaisa);
 }
 
-/// <summary>Money that came in against the bill (cash, card, khata payment).</summary>
+/// <summary>Money that came in against the bill, including historical Card rows and khata payments.</summary>
 public sealed class SaleHistoryPayment
 {
     public string Date { get; set; } = string.Empty;
@@ -194,6 +202,9 @@ public sealed class SaleHistoryFilter
 
     /// <summary>Empty means every status.</summary>
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>When true, list only bills with an unresolved linked dispute.</summary>
+    public bool OnlyDisputed { get; set; }
 }
 
 /// <summary>One bill, opened: its lines, its money and its returns.</summary>

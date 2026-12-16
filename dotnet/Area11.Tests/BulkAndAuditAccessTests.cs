@@ -229,11 +229,27 @@ public sealed class BulkAndAuditAccessTests
     }
 
     [Fact]
+    public void CustomerCsvWithInitialLimitRechecksTheGrantAfterPreview()
+    {
+        using var t = new TestDatabase(); var u = Delegate(t); var service = Imports(t);
+        Grant(t, u, Modules.CustomersCreditLimit);
+        var preview = service.PreviewCustomers(u, "Name,Phone,Category,Opening udhaar,Credit limit\r\nLimit test,,normal,0,800\r\n");
+        Assert.True(preview.CanApply, preview.SummaryText);
+        Grant(t, u, Modules.CustomersCreditLimit, false);
+        Assert.False(service.ApplyCustomers(u, preview).Ok);
+        Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM customers WHERE name='Limit test'"));
+        Grant(t, u, Modules.CustomersCreditLimit);
+        Assert.True(service.ApplyCustomers(u, preview).Ok);
+    }
+
+    [Fact]
     public void AuditCsvRequiresBulkPermissionEvenForMetadata()
     {
         using var t = new TestDatabase(); SeedAudit(t); var u = TestData.Cashier(t); Grant(t, u, Modules.Audit);
         Assert.True(Audit(t).Read(Filter(), u).Ok); Assert.False(Audit(t).BuildCsv(Filter(), u).Ok);
+        Grant(t, u, Modules.AuditExport); Assert.False(Audit(t).BuildCsv(Filter(), u).Ok);
         Grant(t, u, Modules.Import); var csv = Audit(t).BuildCsv(Filter(), u); Assert.True(csv.Ok, csv.Error);
+        Grant(t, u, Modules.AuditExport, false); Assert.False(Audit(t).BuildCsv(Filter(), u).Ok);
         Assert.Contains("changed", csv.Value!); Assert.DoesNotContain("secret-14", csv.Value!);
     }
 
@@ -241,6 +257,7 @@ public sealed class BulkAndAuditAccessTests
     public void AuditExportRereadsAfterRevocationInsteadOfUsingEarlierRawPage()
     {
         using var t = new TestDatabase(); SeedAudit(t); var u = Delegate(t, true, true); Grant(t, u, Modules.Audit); var s = Audit(t);
+        Grant(t, u, Modules.AuditExport);
         var old = s.Read(Filter(), u).Value!; Assert.Contains("old-secret-14", old.ToCsv());
         Grant(t, u, Modules.PurchaseCost, false); var csv = s.BuildCsv(Filter(), u);
         Assert.True(csv.Ok, csv.Error); Assert.DoesNotContain("secret-14", csv.Value!);

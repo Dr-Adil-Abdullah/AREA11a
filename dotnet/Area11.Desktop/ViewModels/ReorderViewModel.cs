@@ -259,8 +259,14 @@ public sealed class ReorderViewModel : ObservableObject, IEmptyPage
             .Select(line => new OrderPadPrintSelection(line.Row.ProductId, line.OrderQty, line.Row.BaseUnit,
                 line.Row.BoxStrips, line.Row.StripTablets, line.Row.SupplierId)).ToArray();
         var reader = new OrderPadPrintService(_services.Database, _services.Permissions, _services.Reorder);
-        var printed = WindowsDocumentPrinter.PrintSingle(_services, () => reader.Build(_user, selection));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = reader.Build(_user, selection);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The order pad could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => reader.Build(_user, selection));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Load()
@@ -558,10 +564,11 @@ public sealed class ReorderViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        // Portion 12: the native app opens with the order text, and the same pad is prepared as a
-        // PDF the owner attaches by hand; opening is not evidence of sending.
+        // Portion 12 + 9 (الف): the native app opens with the order text, and the same pad is shown
+        // in the print preview, from which the owner produces the A4 file via Windows (print to
+        // PDF) and attaches it by hand; opening is not evidence of sending.
         var sent = WhatsAppFlow.Send(_services, PhoneText, OrderText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text), "order-pad.pdf");
+            document.Value);
         if (!sent.Ok)
         {
             SetStatus(sent.Message, true);

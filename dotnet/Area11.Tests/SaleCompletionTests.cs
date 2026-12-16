@@ -1,4 +1,5 @@
 using Area11.Core.Models;
+using Area11.Core.Services;
 using Xunit;
 
 namespace Area11.Tests;
@@ -52,19 +53,19 @@ public sealed class SaleCompletionTests
     }
 
     [Fact]
-    public void CardAndOnlineNeverReportCashOrCashChange()
+    public void OnlineNeverReportsCashOrCashChange()
     {
-        foreach (var method in new[] { "card", "online" })
-        {
-            using var test = new TestDatabase();
-            var product = TestData.AddProduct(test);
-            var saved = TestData.Sales(test).Create(One(product, method, 50000), TestData.Owner);
-            Assert.True(saved.Ok, saved.Error);
-            Assert.Equal(30000L, saved.Value!.PaidPaisa);
-            Assert.Equal(0L, saved.Value.CashReceivedPaisa);
-            Assert.Equal(0L, saved.Value.ChangePaisa);
-            Assert.False(saved.Value.CashReceivedAssumed);
-        }
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var input = One(product, "online", 50000);
+        input.OnlineWalletTag = OnlineLedgerService.Easypaisa;
+        input.OnlineTransactionRef = "DIRECT-123";
+        var saved = TestData.Sales(test).Create(input, TestData.Owner);
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal(30000L, saved.Value!.PaidPaisa);
+        Assert.Equal(0L, saved.Value.CashReceivedPaisa);
+        Assert.Equal(0L, saved.Value.ChangePaisa);
+        Assert.False(saved.Value.CashReceivedAssumed);
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class SaleCompletionTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var input = One(product, "credit", 50000);
-        input.CustomerId = TestData.AddCustomer(test);
+        input.CustomerId = TestData.AddCreditCustomer(test);
         var saved = TestData.Sales(test).Create(input, TestData.Owner);
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(30000L, saved.Value!.DuePaisa);
@@ -84,15 +85,15 @@ public sealed class SaleCompletionTests
     }
 
     [Fact]
-    public void SplitSaleSeparatesCardCreditAndCashTender()
+    public void SplitSaleSeparatesOnlineCreditAndCashTender()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var input = One(product, "split", 20000);
-        input.CustomerId = TestData.AddCustomer(test);
+        input.CustomerId = TestData.AddCreditCustomer(test);
         input.Payments = new List<SalePaymentInput>
         {
-            new() { Method = "card", AmountPaisa = 10000 },
+            new() { Method = "online", AmountPaisa = 10000, Tag = OnlineLedgerService.Easypaisa },
             new() { Method = "credit", AmountPaisa = 5000 }
         }; // Rs 150 remaining is cash. Rs 200 handed over means Rs 50 change.
         var saved = TestData.Sales(test).Create(input, TestData.Owner);

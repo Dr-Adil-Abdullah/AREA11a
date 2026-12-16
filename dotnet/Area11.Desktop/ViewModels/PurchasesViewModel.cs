@@ -30,6 +30,9 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _newSupplierName = string.Empty;
     private string _newSupplierPhone = string.Empty;
     private string _newSupplierAgency = string.Empty;
+    private string _newSupplierPlaceText = string.Empty;
+    private string _newSupplierPlaceStatus = string.Empty;
+    private Place? _newSupplierPlace;
     private string _productSearch = string.Empty;
     private Product? _selectedProduct;
     private string _unit = "box";
@@ -43,6 +46,7 @@ public sealed class PurchasesViewModel : ObservableObject
     private bool _isSample;
     private string _paidText = string.Empty;
     private string _paidMethod = "cash";
+    private string? _walletTag;
     private string _statusMessage = "Enter a delivery and add lines.";
     private bool _isStatusError;
     private int _openDraftId;
@@ -67,6 +71,7 @@ public sealed class PurchasesViewModel : ObservableObject
         PrintWindowsCommand = new RelayCommand(PrintWindows);
         WhatsAppCommand = new RelayCommand(SendLastOnWhatsApp);
         AddSupplierCommand = new RelayCommand(AddSupplier);
+        AddSupplierPlaceCommand = new RelayCommand(AddNewSupplierPlace);
         RefreshCommand = new RelayCommand(LoadLookups);
 
         foreach (var month in Area11.Core.Utils.Expiry.MonthOptions()) ExpiryMonths.Add(month);
@@ -110,6 +115,72 @@ public sealed class PurchasesViewModel : ObservableObject
     public bool CanSendLastOnWhatsApp => _lastPurchaseId > 0;
 
     public RelayCommand AddSupplierCommand { get; }
+
+    public RelayCommand AddSupplierPlaceCommand { get; }
+
+    // ------------- owner's point F: the supplier's city on the purchase page too -------------
+
+    /// <summary>
+    /// The cities offered here. This page creates suppliers as well (the counter cannot always wait
+    /// for the Suppliers page), so a supplier born here must be able to carry a city - otherwise the
+    /// owner's "the city comes from a list" would be true on one page and false on the other.
+    /// </summary>
+    public ObservableCollection<Place> SupplierPlaces { get; } = new();
+
+    public Place? NewSupplierPlace
+    {
+        get => _newSupplierPlace;
+        set => SetProperty(ref _newSupplierPlace, value);
+    }
+
+    public string NewSupplierPlaceText
+    {
+        get => _newSupplierPlaceText;
+        set => SetProperty(ref _newSupplierPlaceText, value);
+    }
+
+    /// <summary>What the Add button said - the owner's «پرانا نام منتخب» answer, never silent.</summary>
+    public string NewSupplierPlaceStatus
+    {
+        get => _newSupplierPlaceStatus;
+        private set => SetProperty(ref _newSupplierPlaceStatus, value);
+    }
+
+    /// <summary>
+    /// Adds the typed city to the shared list and chooses it. A name that already exists - as a
+    /// supplier city or as a customer area - is REUSED; the message says which, because the owner's
+    /// whole point was "pick the old name instead of typing a second spelling".
+    /// </summary>
+    private void AddNewSupplierPlace()
+    {
+        var typed = NewSupplierPlaceText;
+        var existing = SupplierPlaces.FirstOrDefault(row =>
+            string.Equals(PlaceService.CleanName(row.Name), PlaceService.CleanName(typed), StringComparison.OrdinalIgnoreCase));
+
+        var result = _services.Places.Ensure(_user, PlaceKind.Supplier, typed);
+        if (!result.Ok || result.Value is null)
+        {
+            NewSupplierPlaceStatus = result.Error ?? "That city could not be saved.";
+            return;
+        }
+
+        ReloadSupplierPlaces();
+        NewSupplierPlace = SupplierPlaces.FirstOrDefault(row => row.Id == result.Value.Id);
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = existing is not null
+            ? "پرانا نام منتخب: " + result.Value.Name + " - chosen for this supplier."
+            : "Saved: " + result.Value.Name + " - chosen for this supplier.";
+    }
+
+    private void ReloadSupplierPlaces()
+    {
+        var keep = NewSupplierPlace?.Id;
+        SupplierPlaces.Clear();
+        var list = _services.Places.List(PlaceKind.Supplier);
+        if (list.Ok && list.Value is not null)
+            foreach (var place in list.Value) SupplierPlaces.Add(place);
+        if (keep is > 0) NewSupplierPlace = SupplierPlaces.FirstOrDefault(row => row.Id == keep);
+    }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -271,9 +342,14 @@ public sealed class PurchasesViewModel : ObservableObject
         if (_saveInProgress) { SetStatus("Wait for the current save to finish. Do not post again.", true); return; }
         var purchaseId = _lastPurchaseId;
         if (purchaseId <= 0) { SetStatus("Save a purchase first. This prints only the last saved invoice.", true); return; }
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.Purchases.BuildInvoiceDocument(purchaseId, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.Purchases.BuildInvoiceDocument(purchaseId, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The purchase invoice could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.Purchases.BuildInvoiceDocument(purchaseId, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void ApplyMonthYear()
@@ -321,7 +397,21 @@ public sealed class PurchasesViewModel : ObservableObject
     public string PaidMethod
     {
         get => _paidMethod;
-        set => SetProperty(ref _paidMethod, value);
+        set
+        {
+            if (!SetProperty(ref _paidMethod, value)) return;
+            WalletTag = null;
+            OnPropertyChanged(nameof(IsOnlinePayment));
+        }
+    }
+
+    public bool IsOnlinePayment => PaidMethod == "online" && CanPrepare;
+    public ObservableCollection<string> WalletTags { get; } = new()
+        { OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank };
+    public string? WalletTag
+    {
+        get => _walletTag;
+        set => SetProperty(ref _walletTag, value);
     }
 
     public string StatusMessage
@@ -354,6 +444,7 @@ public sealed class PurchasesViewModel : ObservableObject
         foreach (var line in Lines) line.CostVisible = access.Ok;
         OnPropertyChanged(nameof(CanPrepare));
         OnPropertyChanged(nameof(EntryAccessMessage));
+        OnPropertyChanged(nameof(IsOnlinePayment));
         OnPropertyChanged(nameof(CostText));
         OnPropertyChanged(nameof(PaidText));
         OnPropertyChanged(nameof(TotalText));
@@ -362,10 +453,39 @@ public sealed class PurchasesViewModel : ObservableObject
         return access.Ok;
     }
 
+    /// <summary>
+    /// Portion 7 (D-127): related suppliers on top - the preferred ones first, then the ones with
+    /// genuine purchase history (freshest first) - and everybody else underneath in the usual name
+    /// order. **Nobody is hidden and nobody is refused.** A read problem leaves the ordinary
+    /// alphabetical list untouched.
+    /// </summary>
+    private IEnumerable<Supplier> OrderForPurchasePicker(List<Supplier> alphabetical)
+    {
+        var ranks = _services.Products.GetSupplierDirectoryRanks();
+        if (!ranks.Ok || ranks.Value is null)
+        {
+            return alphabetical;
+        }
+
+        var byId = ranks.Value.ToDictionary(row => row.SupplierId);
+
+        return alphabetical
+            .OrderBy(supplier => byId.TryGetValue(supplier.Id, out var rank)
+                ? (rank.IsPreferred ? 0 : 1)
+                : 2)
+            .ThenByDescending(supplier => byId.TryGetValue(supplier.Id, out var rank) ? rank.LastPurchasedAt : null,
+                StringComparer.Ordinal)
+            .ThenBy(supplier => supplier.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
     private void LoadLookups()
     {
         _lastLookupsSucceeded = false;
         if (!RefreshEntryAccess()) return;
+        foreach (var tag in _services.Sales.KnownOnlineTags())
+            if (!WalletTags.Contains(tag)) WalletTags.Add(tag);
+        // Point F: the city dropdown is filled from the shared list beside the suppliers.
+        ReloadSupplierPlaces();
         var suppliers = _services.Partners.GetSuppliers(_user);
         Suppliers.Clear();
         if (!suppliers.Ok || suppliers.Value is null)
@@ -379,7 +499,7 @@ public sealed class PurchasesViewModel : ObservableObject
         }
         if (suppliers.Ok && suppliers.Value is not null)
         {
-            foreach (var supplier in suppliers.Value)
+            foreach (var supplier in OrderForPurchasePicker(suppliers.Value))
             {
                 Suppliers.Add(supplier);
             }
@@ -448,7 +568,8 @@ public sealed class PurchasesViewModel : ObservableObject
         try
         {
             var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
-                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave());
+                NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
+                placeId: NewSupplierPlace?.Id);
             if (!result.Ok)
             {
                 _newSupplierSave.ObserveFailure(result);
@@ -459,6 +580,9 @@ public sealed class PurchasesViewModel : ObservableObject
             NewSupplierName = string.Empty;
             NewSupplierPhone = string.Empty;
             NewSupplierAgency = string.Empty;
+            NewSupplierPlace = null;
+            NewSupplierPlaceText = string.Empty;
+            NewSupplierPlaceStatus = string.Empty;
             NewSupplierEditor.LoadNew();
             LoadLookups();
             SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
@@ -581,7 +705,7 @@ public sealed class PurchasesViewModel : ObservableObject
             {
                 SupplierId = SelectedSupplier.Id,
                 PaidPaisa = Money.ToPaisa(paid),
-                PaidMethod = PaidMethod,
+                PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
                 CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
                 Lines = Lines.Select(line => new PurchaseLineInput
                 {
@@ -596,6 +720,9 @@ public sealed class PurchasesViewModel : ObservableObject
                 }).ToList()
             };
 
+            var check = PurchaseCashConfirmation.Review(_services, _user, input);
+            if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
+            if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
             var wasDraft = _openDraftId > 0;
             if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
             var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
@@ -669,8 +796,7 @@ public sealed class PurchasesViewModel : ObservableObject
         }
 
         var sent = WhatsAppFlow.Send(_services, null, document.Value.PlainText,
-            document.Value.Title, document.Value.Lines.Select(line => line.Text),
-            "purchase-" + _lastPurchaseCode + ".pdf");
+            document.Value);
         SetStatus(sent.Message, !sent.Ok);
     }
 
@@ -719,7 +845,7 @@ public sealed class PurchasesViewModel : ObservableObject
         {
             SupplierId = SelectedSupplier?.Id ?? 0,
             PaidPaisa = Money.ToPaisa(paid),
-            PaidMethod = PaidMethod,
+            PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
             CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
             Lines = Lines.Select(line => new PurchaseLineInput
             {
@@ -815,6 +941,10 @@ public sealed class PurchasesViewModel : ObservableObject
             // An old draft has no method stored; it was written when everything was cash.
             var draftMethod = (input.PaidMethod ?? "cash").Trim().ToLowerInvariant();
             PaidMethod = draftMethod is "cash" or "online" or "card" ? draftMethod : "cash";
+
+            var tag = input.WalletTag?.Trim().ToLowerInvariant();
+            if (IsOnlinePayment && !string.IsNullOrEmpty(tag) && !WalletTags.Contains(tag)) WalletTags.Add(tag);
+            WalletTag = IsOnlinePayment ? tag : null;
 
             var skipped = 0;
             Lines.Clear();

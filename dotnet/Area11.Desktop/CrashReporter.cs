@@ -19,7 +19,7 @@ public static class CrashReporter
     /// product name before that. Set once after the services exist; a crash before then cannot
     /// know the shop's choice.
     /// </summary>
-    public static string AppName { get; set; } = "Area11";
+    public static string AppName { get; set; } = BuildInfo.WindowTitle;
 
     public static void Report(string area, Exception? exception, string? note = null)
     {

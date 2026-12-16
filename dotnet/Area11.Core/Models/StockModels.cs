@@ -1,5 +1,16 @@
 namespace Area11.Core.Models;
 
+/// <summary>Read-only, non-financial row in the whole-shop expiry diary.</summary>
+public sealed class ExpiryDiaryRow
+{
+    public int BatchId { get; set; }
+    public string Medicine { get; set; } = string.Empty;
+    public string BatchNo { get; set; } = string.Empty;
+    public string ExpiryDate { get; set; } = string.Empty;
+    public double Quantity { get; set; }
+    public string Band { get; set; } = string.Empty;
+}
+
 /// <summary>One batch of a medicine, as the write-off screen shows it.</summary>
 public sealed class BatchRow
 {

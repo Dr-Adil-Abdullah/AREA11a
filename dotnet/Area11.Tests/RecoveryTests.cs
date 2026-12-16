@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -58,7 +58,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 1, days: 0);
 
@@ -84,7 +84,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 1, days: daysOld);
 
@@ -108,7 +108,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 10, days: 100);   // Rs 3,000 - very old
         CreditBill(test, product, customer, units: 4, days: 10);     // Rs 1,200 - fresh
@@ -131,7 +131,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 10, days: 120);   // Rs 3,000
 
@@ -151,7 +151,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var saleId = CreditBill(test, product, customer, units: 4, days: 100);   // Rs 1,200
 
@@ -189,8 +189,8 @@ public sealed class RecoveryTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
 
-        var fresh = TestData.AddCustomer(test, name: "Fresh", phone: "0300-1");
-        var old = TestData.AddCustomer(test, name: "Old", phone: "0300-2");
+        var fresh = TestData.AddCreditCustomer(test, name: "Fresh", phone: "0300-1");
+        var old = TestData.AddCreditCustomer(test, name: "Old", phone: "0300-2");
 
         CreditBill(test, product, fresh, units: 10, days: 5);      // more money, newer
         CreditBill(test, product, old, units: 2, days: 200);       // less money, much older
@@ -207,7 +207,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var cash = TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "cash", customerId: customer),
             TestData.Owner);
@@ -227,15 +227,19 @@ public sealed class RecoveryTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 500);
 
-        var first = TestData.AddCustomer(test, name: "First", phone: "0300-1");
-        var second = TestData.AddCustomer(test, name: "Second", phone: "0300-2");
+        var first = TestData.AddCreditCustomer(test, name: "First", phone: "0300-1");
+        var second = TestData.AddCreditCustomer(test, name: "Second", phone: "0300-2");
 
         CreditBill(test, product, first, units: 3, days: 95);
         CreditBill(test, product, first, units: 2, days: 40);
         CreditBill(test, product, second, units: 7, days: 12);
 
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, first, 50000, "cash", "part").Ok);
-        Assert.True(TestData.Ledger(test).Collect(TestData.Owner, second, 10000, "online", "part").Ok);
+        // Part 5: the online half must name its wallet, because it is written in the online book too.
+        // No opening line: a collection brings money IN, so the wallet needs nothing to start with -
+        // and an opening row here would be a second fact the report never asked for.
+        Assert.True(TestData.Ledger(test).Collect(TestData.Owner, second, 10000, "online", "part",
+            tag: OnlineLedgerService.Easypaisa).Ok);
 
         var report = Report(test);
 
@@ -250,7 +254,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 1, days: 29);    // Rs 300, fresh
         CreditBill(test, product, customer, units: 2, days: 75);    // Rs 600, overdue
@@ -269,7 +273,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 5, days: 120);   // Rs 1,500, old
         CreditBill(test, product, customer, units: 4, days: 20);    // Rs 1,200, fresh
@@ -301,7 +305,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 10, days: 100);  // Rs 3,000
 
@@ -328,7 +332,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 2, days: 10);
 
@@ -363,7 +367,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 1, days: 5);
 
@@ -400,7 +404,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         // A cash sale leaves a payment row against the sale - it is already inside the bill, so the
         // ageing must never subtract it a second time.
@@ -433,7 +437,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 1, days: 100);  // old bill stays owed
         var newer = CreditBill(test, product, customer, units: 1, days: 10);
@@ -463,7 +467,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, units: 3, days: 100); // Rs 900
         var paid = TestData.Ledger(test).Collect(TestData.Owner, customer, 30000, "cash", "part");
@@ -489,7 +493,7 @@ public sealed class RecoveryTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         using (var connection = test.Database.Open())
         {

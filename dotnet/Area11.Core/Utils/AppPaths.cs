@@ -31,11 +31,36 @@ public static class AppPaths
 
     public static string DatabaseFile => Path.Combine(DatabaseFolder, "area11.db");
 
+    public const string LocalAlertStateDatabaseName = "alert-local-state.db";
+
+    /// <summary>
+    /// Per-computer alert read/snooze state. Unlike the shop database this is always in the
+    /// Windows profile-local folder, never beside a LAN-shared database or in the cloud payload.
+    /// </summary>
+    public static string LocalAlertStateDatabaseFile
+    {
+        get
+        {
+            var localRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localRoot))
+            {
+                throw new InvalidOperationException("The computer's local application-data folder is unavailable.");
+            }
+
+            return Path.Combine(localRoot, "Area11", LocalAlertStateDatabaseName);
+        }
+    }
+
     /// <summary>
     /// Photos sit **beside the database** (U-19 stores only the file name), so both counters see the
     /// same pictures and a backup of one folder keeps them together.
+    ///
+    /// Creating the folder is best-effort on purpose (حصہ ۱۰). If the folder was replaced from
+    /// outside - for example with a file at the same path - the app must still start; photo Add
+    /// re-creates the folder right before it copies (and reports failure as an ordinary refusal),
+    /// and the owner-only folder audit tells him what happened. Everything else throws as before.
     /// </summary>
-    public static string PhotosFolder => EnsureUnder(DatabaseFolder, "photos");
+    public static string PhotosFolder => EnsureUnder(DatabaseFolder, "photos", throwOnFailure: false);
 
     public static string LogsFolder => EnsureFolder("logs");
 
@@ -45,10 +70,24 @@ public static class AppPaths
 
     private static string EnsureFolder(string name) => EnsureUnder(DataRoot, name);
 
-    private static string EnsureUnder(string root, string name)
+    private static string EnsureUnder(string root, string name, bool throwOnFailure = true)
     {
         var path = Path.Combine(root, name);
-        Directory.CreateDirectory(path);
+        try
+        {
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // Not every caller can survive this being ignored (logs, backups, exports still
+            // throw); only the photos path asks to be tolerant, because the folder audit and
+            // the Add hook both recover honestly.
+            if (throwOnFailure)
+            {
+                throw;
+            }
+        }
+
         return path;
     }
 

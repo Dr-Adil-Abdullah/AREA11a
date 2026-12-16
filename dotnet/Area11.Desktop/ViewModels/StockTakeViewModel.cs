@@ -319,6 +319,84 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         finally { _postingInProgress = false; }
     }
 
+    /// <summary>
+    /// Opens the exact open session and counted line carried by a Stock Take mismatch alert.
+    /// It never falls back to another line or another open/newest session if the selected evidence has changed.
+    /// </summary>
+    public void OpenAlertedMismatch(int sessionId, int stockTakeLineId, int productId)
+    {
+        if (sessionId <= 0 || stockTakeLineId <= 0 || productId <= 0)
+        {
+            SetStatus("This mismatch no longer identifies its exact open Stock Take line. Refresh Alerts.", true);
+            return;
+        }
+
+        if (CountPageBlocked()) return;
+        if ((_openNoteSessionId.HasValue && _openNoteSessionId != sessionId)
+            || (_cancelIntentSessionId.HasValue && _cancelIntentSessionId != sessionId))
+        {
+            SetStatus("Finish or clear the note/reason pinned to the other Stock Take before opening this mismatch.", true);
+            return;
+        }
+
+        _postingInProgress = true;
+        try
+        {
+            _reviewReady = false;
+            _sessionEdit = null;
+            _emptyReviewVerified = false;
+            _reviewSessionId = sessionId;
+            InvalidateSessionView();
+
+            var loaded = _services.StockTake.LoadReview(_user, sessionId);
+            if (!loaded.Ok || loaded.Value?.Current is null)
+            {
+                SetStatus((loaded.Error ?? "The selected Stock Take session was not found.")
+                          + " No other session was substituted; refresh Alerts and verify the mismatch.", true);
+                return;
+            }
+
+            var review = loaded.Value!;
+            var form = review.Current!;
+            var session = form.Session;
+            if (!session.IsOpen)
+            {
+                SetStatus("This Stock Take is no longer open. No other session was substituted; refresh Alerts.", true);
+                return;
+            }
+
+            var targetLine = form.Lines.FirstOrDefault(line => line.Id == stockTakeLineId
+                && line.ProductId == productId
+                && line.CountedQtyBase is not null
+                && line.DiffQtyBase is { } difference
+                && Math.Abs(difference) > AlertService.StockMismatchThreshold);
+            if (targetLine is null)
+            {
+                SetStatus("This exact counted line no longer exceeds the mismatch threshold. Refresh Alerts and review the exact session.", true);
+                return;
+            }
+
+            History.Clear();
+            foreach (var row in review.History) History.Add(row);
+            _foundProduct = null;
+            Found.Clear();
+            OnPropertyChanged(nameof(FoundProduct));
+            AdoptSessionEdit(form, targetLine.Id);
+            SetStatus("Opened " + session.Code + " on " + targetLine.ProductName
+                      + " · " + targetLine.WhereLabel + " to review the counted mismatch. No stock was changed.", false);
+        }
+        catch (Exception exception)
+        {
+            _reviewReady = false;
+            _sessionEdit = null;
+            _services.Log.Error("The Stock Take mismatch destination could not be loaded.", exception);
+            SetStatus("The selected Stock Take mismatch could not be reviewed. Refresh Alerts; no other session was selected.", true);
+            OnPropertyChanged(nameof(EmptyHint));
+            OnPropertyChanged(nameof(SessionCaption));
+        }
+        finally { _postingInProgress = false; }
+    }
+
     private void PrintWindows()
     {
         if (CountPageBlocked() || !RequireReviewedSession()) return;
@@ -328,9 +406,14 @@ public sealed class StockTakeViewModel : ObservableObject, IEmptyPage
         _postingInProgress = true;
         try
         {
-            var printed = WindowsDocumentPrinter.PrintSingle(_services,
-                () => _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly));
-            SetStatus(WindowsDocumentPrinter.ResultMessage(printed) + " Input kept.", !printed.Ok);
+            var built = _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly);
+            if (!built.Ok || built.Value is null)
+            {
+                SetStatus((built.Error ?? "The sheet could not be rebuilt.") + " Input kept.", true);
+                return;
+            }
+            PrintPreviewDoor.Show(_services, built.Value, () => _services.StockTake.BuildSheetDocument(sessionId, _user, differencesOnly));
+            SetStatus("Print preview closed. Input kept.", false);
         }
         finally { _postingInProgress = false; }
     }

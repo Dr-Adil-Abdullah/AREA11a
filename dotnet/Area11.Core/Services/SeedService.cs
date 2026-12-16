@@ -70,6 +70,11 @@ VALUES('admin', 'owner', @hash, 1, @at);",
         }
     }
 
+    /// <summary>
+    /// True while the first-owner password still verifies against the factory word. Portion 2
+    /// (mandatory initial password): when the check itself fails we answer **true** - business
+    /// screens stay closed rather than open on an unchecked password. The failure is logged, never silent.
+    /// </summary>
     public bool UsesDefaultOwnerPassword()
     {
         try
@@ -82,8 +87,9 @@ VALUES('admin', 'owner', @hash, 1, @at);",
         }
         catch (Exception exception)
         {
-            _log.Warn($"The owner password could not be checked: {exception.Message}");
-            return false;
+            _log.Warn($"The owner password could not be checked: {exception.Message} " +
+                      "- business screens stay closed until the admin password is changed.");
+            return true;
         }
     }
 }
