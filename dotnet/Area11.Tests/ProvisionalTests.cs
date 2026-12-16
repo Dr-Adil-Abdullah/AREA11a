@@ -288,34 +288,36 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
     }
 
     [Fact]
-    public void ConfiguredNoBillCapsAreEnforcedPerReturnAndPerCashierDay()
+    public void ZeroDailyNoBillCashLimit_AllowsOnlyAZeroPaisaStockReturn()
     {
         using var test = new TestDatabase();
-        var product = TestData.AddProduct(test);
-        Assert.True(test.Settings.Set("returns.prMaxPerReturnRupees", 2, TestData.Owner).Ok);
-        Assert.True(test.Settings.Set("returns.prDailyPerCashierRupees", 3, TestData.Owner).Ok);
+        var product = TestData.AddProduct(test, batchQty: 10);
+        Assert.True(test.Settings.Set("returns.prDailyPerCashierRupees", 0, TestData.Owner).Ok);
         var service = TestData.Provisionals(test);
+        var beforeStock = StockOf(test, product);
 
-        var overOneReturn = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 201), TestData.Owner);
-        Assert.False(overOneReturn.Ok);
-        Assert.Contains("limited to", overOneReturn.Error ?? string.Empty);
+        var positiveRefund = service.Create(
+            TestData.RushReturn(product, unit: "base", refundPaisa: 1), TestData.Owner);
+        Assert.False(positiveRefund.Ok);
+        Assert.Contains("daily no-bill refund limit", positiveRefund.Error ?? string.Empty);
 
-        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "no-bill cap test").Ok);
-        var atPerReturnLimit = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 200), TestData.Owner);
-        Assert.True(atPerReturnLimit.Ok, atPerReturnLimit.Error);
+        var zeroRefund = service.Create(new ProvisionalInput
+        {
+            Lines = new List<ProvisionalLineInput>
+            {
+                new() { ProductId = product, QtyEntered = 0.25d, RatePaisa = 1, Unit = "base" }
+            }
+        }, TestData.Owner);
 
-        var overDaily = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 101), TestData.Owner);
-        Assert.False(overDaily.Ok);
-        Assert.Contains("daily no-bill refund limit", overDaily.Error ?? string.Empty);
-
+        Assert.True(zeroRefund.Ok, zeroRefund.Error);
+        Assert.Equal(0L, zeroRefund.Value!.RefundPaisa);
+        Assert.Contains(zeroRefund.Value.Warnings, warning => warning.Contains("zero paisa"));
+        Assert.Equal(beforeStock + 0.25d, StockOf(test, product));
         using var connection = test.Database.Open();
         Assert.Equal(1, test.Database.QuerySingle<int>(connection,
             "SELECT COUNT(1) FROM provisional_returns;"));
-        Assert.Equal(-200L, test.Database.QuerySingle<long>(connection,
-            "SELECT SUM(amount_paisa) FROM payments WHERE provisional_return_id IS NOT NULL;"));
+        Assert.Equal(0, test.Database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM payments;"));
     }
 
     [Fact]
