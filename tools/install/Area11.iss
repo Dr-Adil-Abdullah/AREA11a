@@ -55,7 +55,7 @@ ArchitecturesAllowed=x64compatible
 MinVersion=10.0.17763
 ; An upgrade over a running shop asks to close it instead of failing on a lock.
 CloseApplications=yes
-; One file out: dist\Area11-Setup-v0.64.0.exe - the file the owner sends.
+; One file out: dist\Area11-Setup-v12.exe - the file the owner sends.
 OutputDir=..\..\dist
 OutputBaseFilename=Area11-Setup-v{#MyAppVersion}
 Compression=lzma2

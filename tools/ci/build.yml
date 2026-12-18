@@ -59,7 +59,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $source = Get-Content dotnet/Area11.Core/Utils/BuildInfo.cs -Raw
-          if ($source -notmatch 'public const string Version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') { throw 'Version missing' }
+          if ($source -notmatch 'public const string Version\s*=\s*"([0-9]+(?:\.[0-9]+){0,2})"') { throw 'Version missing' }
           $version = $Matches[1]
           dotnet publish dotnet/Area11.Desktop/Area11.Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/Area11
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }

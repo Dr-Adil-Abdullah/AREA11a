@@ -100,6 +100,7 @@ if exist "WPFSample" (
 )
 
 rem ---- 3. update from GitHub ------------------------------------------------
+set "WORK_BRANCH=arena/efb1b3cc-area11a"
 if not exist ".git" (
     echo  [4/6] This copy was downloaded as a file, not cloned - skipping the update.
     goto :build
@@ -112,21 +113,20 @@ if errorlevel 1 (
     goto :build
 )
 
-rem  The product normally lives on "main". An Arena repair is delivered on the named working
-rem  branch until its pull request is merged, so that branch must be accepted explicitly too.
-rem  Anything else is refused: a stray branch can otherwise make an old copy look like an update.
-set "WORK_BRANCH=arena/b4b7bf7b-area11a"
+rem  The product normally lives on "main". During this Arena round, only the current working
+rem  branch is accepted. A previous Arena branch is refused so an old folder cannot look current.
 set "BRANCH="
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "BRANCH=%%b"
 
 if not "%BRANCH%"=="main" if not "%BRANCH%"=="%WORK_BRANCH%" (
     echo.
-    echo  [X]  This folder is on "%BRANCH%", which is not an approved code branch.
-    echo       Use "main" after the repair is merged, or "%WORK_BRANCH%" for this round.
+    echo  [X]  This folder is on "%BRANCH%".
+    echo       Current approved Arena branch: "%WORK_BRANCH%".
+    echo       Use "main" after the repair is merged, or switch to "%WORK_BRANCH%" for this round.
     echo.
     echo       Fix it in one step:
-    echo         GitHub Desktop - click "Current Branch" at the top, pick the branch
-    echo                          you were given, then "Fetch origin" and "Pull origin".
+    echo         GitHub Desktop - click "Current Branch" at the top, pick "%WORK_BRANCH%",
+    echo                          then "Fetch origin" and "Pull origin".
     echo         Visual Studio  - the branch list is in the bottom right corner.
     echo         VS Code        - click the branch name in the bottom left corner.
     echo.
@@ -137,10 +137,14 @@ if not "%BRANCH%"=="main" if not "%BRANCH%"=="%WORK_BRANCH%" (
 )
 
 echo  [4/6] Updating the code from GitHub ^(branch %BRANCH%^)...
-git pull --ff-only
+git pull --ff-only origin "%BRANCH%"
 if errorlevel 1 (
     echo.
-    echo        Could not update automatically. Continuing with the code already here.
+    echo        GitHub could not update branch "%BRANCH%". This may be a DNS or internet issue.
+    echo        Checking whether the local source is already v12 ^(White Egg^)...
+    call :checklocalversion
+    if errorlevel 1 goto :updatefailed
+    echo        Local source identity matches v12 ^(White Egg^); using this offline copy.
 )
 
 rem ---- 4a. close the copy that is still open --------------------------------
@@ -194,12 +198,17 @@ exit /b 1
 
 rem ---- 4b. build -------------------------------------------------------------
 :build
+rem  Never label old or incomplete source as the new release. Even an archive without .git,
+rem  or an offline fallback, must match the current version and codename before it can build.
+call :checklocalversion
+if errorlevel 1 goto :wrongversion
+
 rem  Which build is about to run? The line below is the ONLY place this script names a version,
 rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it cannot go stale, and
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v0.166.0 (Begonia)"
+set "BUILD=v12 (White Egg)"
 
 echo        Code on this PC: %BUILD%
 
@@ -401,3 +410,41 @@ echo   Copy EVERYTHING above this line and send it in the chat.
 echo   Your shop data is untouched: C:\ProgramData\Area11 was only read.
 pause
 exit /b 1
+
+:updatefailed
+echo.
+echo  ==========================================================
+echo   UPDATE FAILED - OLD CODE WAS NOT BUILT
+echo  ==========================================================
+echo   GitHub could not update branch "%BRANCH%".
+echo   Local source: v%LOCAL_VERSION% (%LOCAL_CODENAME%). Required: v12 (White Egg).
+echo   This is usually a DNS/internet issue, not a compiler error.
+echo   Restore the connection, Fetch/Pull "%WORK_BRANCH%", then run START-AREA11.bat again.
+echo   No shop data was touched: C:\ProgramData\Area11 is safe.
+echo.
+pause
+exit /b 1
+
+:wrongversion
+echo.
+echo  ==========================================================
+echo   WRONG OR STALE SOURCE - NO BUILD STARTED
+echo  ==========================================================
+echo   Local source: v%LOCAL_VERSION% (%LOCAL_CODENAME%). Required: v12 (White Egg).
+echo   Switch to "%WORK_BRANCH%" and fetch/pull the latest code before retrying.
+echo   No shop data was touched: C:\ProgramData\Area11 is safe.
+echo.
+pause
+exit /b 1
+
+:checklocalversion
+set "LOCAL_VERSION="
+set "LOCAL_CODENAME="
+if not exist "dotnet\Area11.Core\Utils\BuildInfo.cs" exit /b 1
+for /f tokens^=2^ delims^=^" %%V in ('findstr /c:"public const string Version" "dotnet\Area11.Core\Utils\BuildInfo.cs" 2^>nul') do set "LOCAL_VERSION=%%V"
+for /f tokens^=2^ delims^=^" %%V in ('findstr /c:"public const string CodeName" "dotnet\Area11.Core\Utils\BuildInfo.cs" 2^>nul') do set "LOCAL_CODENAME=%%V"
+if not "%LOCAL_VERSION%"=="12" exit /b 1
+if not "%LOCAL_CODENAME%"=="White Egg" exit /b 1
+findstr /c:"<Version>12</Version>" "dotnet\Directory.Build.props" >nul 2>nul
+if errorlevel 1 exit /b 1
+exit /b 0

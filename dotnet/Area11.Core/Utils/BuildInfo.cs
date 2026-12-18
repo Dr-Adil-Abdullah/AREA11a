@@ -19,24 +19,24 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the window title and on the sign-in screen.</summary>
-    public const string Version = "0.166.0";
+    public const string Version = "12";
 
-    /// <summary>The colour of this version, in one word - also the name of the release.</summary>
-    public const string CodeName = "Begonia";
+    /// <summary>The release name/codename; it may contain spaces.</summary>
+    public const string CodeName = "White Egg";
 
     /// <summary>The exact brand colour of this version (must equal BrandBrush in Theme.xaml).</summary>
-    public const string BrandHex = "#76596B";
+    public const string BrandHex = "#5B4E42";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#503D49";
+    public const string BrandDarkHex = "#40362E";
 
     /// <summary>Very light tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#F7F0F4";
+    public const string BrandSoftHex = "#F5F0E8";
 
-    public const string ReleasedOn = "2026-11-10";
+    public const string ReleasedOn = "2026-11-30";
 
-    /// <summary>"v0.2.0 · Purple" - the label the owner looks for.</summary>
-    public static string Label => $"v{Version} · {CodeName}";
+    /// <summary>"v12 (White Egg)" - the label the owner looks for.</summary>
+    public static string Label => $"v{Version} ({CodeName})";
 
     /// <summary>
     /// The window title. One shop, one title: the demo shop was removed from the product on the

@@ -2641,6 +2641,9 @@ def check_version_colour() -> None:
             fail(f"BuildInfo.cs is missing {label}")
             return
 
+    if not re.search(r'public static string Label\s*=>\s*\$"v\{Version\} \(\{CodeName\}\)"\s*;', build_info):
+        fail('BuildInfo.Label must use the display format "v{Version} ({CodeName})"')
+
     theme_brand = re.search(r'x:Key="BrandBrush"\s+Color="([^"]+)"', theme)
     theme_dark = re.search(r'x:Key="BrandDarkBrush"\s+Color="([^"]+)"', theme)
     theme_soft = re.search(r'x:Key="BrandSoftBrush"\s+Color="([^"]+)"', theme)
@@ -2661,7 +2664,7 @@ def check_version_colour() -> None:
     # last row of the released-versions table
     version_lines = versions.splitlines()
     row_at = [index for index, line in enumerate(version_lines)
-              if re.match(r"^\|\s*\d+\.\d+\.\d+\s*\|", line)]
+              if re.match(r"^\|\s*\d+(?:\.\d+){0,2}\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|", line)]
     rows = [version_lines[index] for index in row_at]
     if not rows:
         fail("docs/VERSIONS.md has no released-version row")

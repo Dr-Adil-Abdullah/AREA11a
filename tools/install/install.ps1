@@ -69,7 +69,12 @@ function Get-Area11Version([string]$exePath, [string]$rootPath) {
 
     if (Test-Path -LiteralPath $exePath) {
         $fileVersion = (Get-Item -LiteralPath $exePath).VersionInfo.FileVersion
-        if (-not [string]::IsNullOrWhiteSpace($fileVersion)) { return $fileVersion }
+        if (-not [string]::IsNullOrWhiteSpace($fileVersion)) {
+            # A one-part release (v12) is stored in Windows' fixed four-part file metadata as
+            # 12.0.0.0. Keep the installer display consistent with BuildInfo.Version.
+            if ($fileVersion -match '^([1-9][0-9]*)\.0\.0\.0$') { return $Matches[1] }
+            return $fileVersion
+        }
     }
 
     return '0.0.0'

@@ -7,9 +7,12 @@
     <Deterministic>true</Deterministic>
     <Product>Area11</Product>
     <Company>Area11</Company>
-    <!-- Must equal BuildInfo.Version: Windows shows this number in the exe's properties and the
-         installer writes it into Add/Remove Programs. `tools/check_repo.py` fails if they differ. -->
-    <Version>0.166.0</Version>
+    <!-- Must equal BuildInfo.Version: the user-facing release and installer display number.
+         `tools/check_repo.py` fails if they differ. -->
+    <Version>12</Version>
+    <!-- Keep Windows' fixed-width assembly/file metadata at four parts while the release stays v12. -->
+    <AssemblyVersion>12.0.0.0</AssemblyVersion>
+    <FileVersion>12.0.0.0</FileVersion>
     <NeutralLanguage>en</NeutralLanguage>
     <!-- Zero-warning quality gate (Spec 4.5.1). Kept as warning-as-info during the first
          compile on the shop PC; the gate is switched on once the solution builds clean. -->
