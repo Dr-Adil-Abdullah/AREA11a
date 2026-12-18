@@ -52,3 +52,4 @@ __pycache__/
 
 # Downloaded wheel used only for local static-analysis tooling.
 /tree_sitter-0.27.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+test-total.txt
