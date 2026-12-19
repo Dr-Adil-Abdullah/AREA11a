@@ -73,19 +73,34 @@
 
                         <TextBlock Text="2. Items on the counter" Style="{StaticResource SectionTitle}" Margin="0,12,0,0" />
 
-                        <DataGrid ItemsSource="{Binding Lines}" Height="120" Margin="0,4,0,0"
+                        <TextBlock Text="{Binding TotalText}" Style="{StaticResource FieldHint}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding Lines}" Height="150" Margin="0,4,0,0"
+                                  CanUserAddRows="False" CanUserDeleteRows="False"
                                   SelectedItem="{Binding SelectedLine, Mode=TwoWay}">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Medicine" Binding="{Binding Name}" Width="*" />
-                                <DataGridTextColumn Header="How many" Binding="{Binding Quantity}" Width="90" />
-                                <DataGridTextColumn Header="Unit" Binding="{Binding Unit}" Width="70" />
+                                <DataGridTextColumn Header="Medicine" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
+                                <DataGridTextColumn Header="How many" Binding="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" Width="86" />
+                                <DataGridTextColumn Header="Unit" Binding="{Binding Unit}" Width="62" IsReadOnly="True" />
+                                <DataGridTemplateColumn Header="Rate (Rs/unit)" Width="112">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding RateText}" ToolTip="{Binding RateHint}" VerticalAlignment="Center" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                    <DataGridTemplateColumn.CellEditingTemplate>
+                                        <DataTemplate>
+                                            <TextBox Text="{Binding RateText, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding RateHint}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellEditingTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Refund" Binding="{Binding LineRefundText, Mode=OneWay}" Width="92" IsReadOnly="True" />
                             </DataGrid.Columns>
                         </DataGrid>
 
                         <Button Content="Remove the selected line" Style="{StaticResource GhostButton}"
                                 HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding RemoveCommand}" />
 
-                        <TextBlock Text="3. Money and customer" Style="{StaticResource SectionTitle}" Margin="0,12,0,0" />
+                        <TextBlock Text="3. Customer and calculated refund" Style="{StaticResource SectionTitle}" Margin="0,12,0,0" />
 
                         <Grid Margin="0,2,0,0">
                             <Grid.ColumnDefinitions>
@@ -114,9 +129,9 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Money paid back (Rs)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding RefundText, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="What you actually handed to the customer" />
+                                <TextBlock Text="Calculated refund" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="{Binding RefundTotalText}" FontWeight="SemiBold" FontSize="16"
+                                           ToolTip="The total is the sum of quantity times each saved per-unit rate." />
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">

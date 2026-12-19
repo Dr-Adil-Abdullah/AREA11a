@@ -5,8 +5,9 @@ using Area11.Desktop.ViewModels;
 namespace Area11.Desktop.Views;
 
 /// <summary>
-/// Code-behind refreshes current parent-tab access only. The three tabs are the existing customer, recovery and supplier views,
-/// fed by PartnersViewModel; every rule still lives in the services they call.
+/// Refreshes the People hub's current parent/child access. Its five tabs compose existing
+/// Customers, recovery, Suppliers, Doctors/reps and lifetime-profit views; each service remains
+/// authoritative for its own reads and writes.
 /// </summary>
 public partial class PartnersView : UserControl
 {

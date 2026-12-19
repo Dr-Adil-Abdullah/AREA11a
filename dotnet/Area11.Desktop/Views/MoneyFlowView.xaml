@@ -1,0 +1,247 @@
+<UserControl x:Class="Area11.Desktop.Views.MoneyFlowView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,12" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="{DynamicResource AppLabel.moneyFlow}" Style="{StaticResource PageTitle}" />
+                    <TextBlock Text="{Binding PeriodLabel}" Style="{StaticResource PageSubtitle}" />
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Content="Export CSV" Style="{StaticResource GhostButton}"
+                        Command="{Binding ExportCommand}" Visibility="{Binding CanExport, Converter={StaticResource BoolToVis}}"
+                        Margin="0,0,8,0" />
+                <Button DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource GhostButton}"
+                        Command="{Binding RefreshCommand}" />
+            </DockPanel>
+
+            <UniformGrid Columns="4" Margin="0,0,0,12">
+                <Button Command="{Binding DrawerBucketCommand}" Style="{StaticResource GhostButton}"
+                        Margin="0,0,6,0" Padding="12" HorizontalContentAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="DRAWER CASH" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Buckets.DrawerCashLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding SafeBucketCommand}" Style="{StaticResource GhostButton}"
+                        Margin="3,0,3,0" Padding="12" HorizontalContentAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="SAFE BALANCE" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Buckets.SafeBalanceLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding WalletsBucketCommand}" Style="{StaticResource GhostButton}"
+                        Margin="3,0,3,0" Padding="12" HorizontalContentAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="ONLINE WALLETS" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Buckets.OnlineWalletsLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding TotalBucketCommand}" Style="{StaticResource GhostButton}"
+                        Margin="6,0,0,0" Padding="12" HorizontalContentAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="TOTAL" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Buckets.TotalLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+            <TextBlock Text="{Binding WalletBalancesText}" Style="{StaticResource PageSubtitle}"
+                       TextWrapping="Wrap" Margin="2,0,0,10" />
+
+            <UniformGrid Columns="4" Margin="0,0,0,12">
+                <Button Content="Today" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                        Command="{Binding TodayCommand}" />
+                <Button Content="Last 7 days" Style="{StaticResource GhostButton}" Margin="3,0,3,0"
+                        Command="{Binding WeekCommand}" />
+                <Button Content="Last 30 days" Style="{StaticResource GhostButton}" Margin="3,0,3,0"
+                        Command="{Binding Last30Command}" />
+                <Button Content="This month" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                        Command="{Binding ThisMonthCommand}" />
+            </UniformGrid>
+
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource PageSubtitle}"
+                       TextWrapping="Wrap" Margin="0,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <TextBlock Text="Card tender is excluded. Internal drawer/Safe and wallet transfers remain visible but do not add to external totals; a wallet transfer fee counts once as money out. Pending wallet entries are separate. Count-only reconciliations and Safe variance decisions are records, not money movements."
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <UniformGrid Columns="4" Margin="0,0,0,12">
+                <Border Style="{StaticResource Card}" Margin="0,0,6,0">
+                    <StackPanel>
+                        <TextBlock Text="CASH IN" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.CashInLabel}" Style="{StaticResource MetricValue}"
+                                   Foreground="{StaticResource SuccessBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="3,0,3,0">
+                    <StackPanel>
+                        <TextBlock Text="CASH OUT" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.CashOutLabel}" Style="{StaticResource MetricValue}"
+                                   Foreground="{StaticResource DangerBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="3,0,3,0">
+                    <StackPanel>
+                        <TextBlock Text="WALLETS IN" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.OnlineInLabel}" Style="{StaticResource MetricValue}"
+                                   Foreground="{StaticResource SuccessBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="6,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="WALLETS OUT" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.OnlineOutLabel}" Style="{StaticResource MetricValue}"
+                                   Foreground="{StaticResource DangerBrush}" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <UniformGrid Columns="3" Margin="0,0,0,14">
+                <Border Style="{StaticResource Card}" Margin="0,0,6,0">
+                    <StackPanel>
+                        <TextBlock Text="TOTAL MONEY IN" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.MoneyInLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="3,0,3,0">
+                    <StackPanel>
+                        <TextBlock Text="TOTAL MONEY OUT" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.MoneyOutLabel}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="6,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="NET MOVEMENT" Style="{StaticResource MetricLabel}" />
+                        <TextBlock Text="{Binding Totals.NetLabel}" Style="{StaticResource MetricValue}"
+                                   Foreground="{StaticResource BrandBrush}" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="QUICK FILTERS" Style="{StaticResource SectionTitle}" />
+                    <WrapPanel Margin="0,8,0,4">
+                        <Button Content="All" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding AllFilterCommand}" />
+                        <Button Content="Returns Only" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding ReturnsFilterCommand}" />
+                        <Button Content="Expenses" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding ExpensesFilterCommand}" />
+                        <Button Content="Khata / Advance" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding KhataAdvanceFilterCommand}" />
+                        <Button Content="Safe Transfers" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding SafeTransfersFilterCommand}" />
+                        <Button Content="Shift Adjustments" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding ShiftAdjustmentsFilterCommand}" />
+                        <Button Content="Doctor Bonus" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Command="{Binding DoctorBonusFilterCommand}" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource PageSubtitle}">
+                        <Run Text="Showing " />
+                        <Run Text="{Binding BucketSelectionText, Mode=OneWay}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding QuickFilterText, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="CONFIRMED MOVEMENTS" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Select a row to inspect its balance walk and linked source. The amount changes only the selected drawer, Safe or wallet bucket."
+                               Style="{StaticResource PageSubtitle}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                    <DataGrid ItemsSource="{Binding FilteredMovements}"
+                              SelectedItem="{Binding SelectedMovement, Mode=TwoWay}"
+                              IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False"
+                              HeadersVisibility="Column" MinHeight="80" MaxHeight="340"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsShiftVariance}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding DateLabel, Mode=OneWay}" Width="145" />
+                            <DataGridTextColumn Header="Bucket / wallet" Binding="{Binding ChannelLabel, Mode=OneWay}" Width="160" />
+                            <DataGridTextColumn Header="Shift" Binding="{Binding ShiftLabel, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Direction" Binding="{Binding DirectionLabel, Mode=OneWay}" Width="145" />
+                            <DataGridTextColumn Header="What happened" Binding="{Binding Description, Mode=OneWay}" Width="2*" />
+                            <DataGridTextColumn Header="Signed amount" Binding="{Binding SignedAmountLabel, Mode=OneWay}" Width="125" />
+                            <DataGridTextColumn Header="Linked source" Binding="{Binding SourceDetailsLabel, Mode=OneWay}" Width="220" />
+                            <DataGridTextColumn Header="Transfer" Binding="{Binding ReferenceLabel, Mode=OneWay}" Width="140" />
+                            <DataGridTextColumn Header="Totals" Binding="{Binding TreatmentLabel, Mode=OneWay}" Width="180" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Border Style="{StaticResource Card}" Margin="0,10,0,0"
+                            Visibility="{Binding HasSelectedMovement, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding SelectedMovementTitle}" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="{Binding SelectedWalkText}" FontWeight="Bold" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding SelectedSourceText}" TextWrapping="Wrap" Style="{StaticResource PageSubtitle}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="PENDING WALLET ENTRIES" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Not confirmed yet; these rows are shown separately and never enter confirmed totals."
+                               Style="{StaticResource PageSubtitle}" Margin="0,3,0,8" />
+                    <DataGrid ItemsSource="{Binding FilteredPendingOnline}" IsReadOnly="True" CanUserAddRows="False"
+                              AutoGenerateColumns="False" HeadersVisibility="Column" MinHeight="54" MaxHeight="220"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding DateLabel, Mode=OneWay}" Width="145" />
+                            <DataGridTextColumn Header="Wallet" Binding="{Binding ChannelLabel, Mode=OneWay}" Width="170" />
+                            <DataGridTextColumn Header="Shift" Binding="{Binding ShiftLabel, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Direction" Binding="{Binding DirectionLabel, Mode=OneWay}" Width="155" />
+                            <DataGridTextColumn Header="What happened" Binding="{Binding Description, Mode=OneWay}" Width="2*" />
+                            <DataGridTextColumn Header="Signed amount" Binding="{Binding SignedAmountLabel, Mode=OneWay}" Width="125" />
+                            <DataGridTextColumn Header="Linked source" Binding="{Binding SourceDetailsLabel, Mode=OneWay}" Width="220" />
+                            <DataGridTextColumn Header="Transfer" Binding="{Binding ReferenceLabel, Mode=OneWay}" Width="150" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="RECONCILIATION, HANDOVER AND SAFE RECORDS" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Shift shortage/excess, frozen handover breakdowns, Khata return offsets, online refund status and Safe count decisions are witness records, not extra cash or wallet movements. A wallet refund appears in totals only when its payout is recorded."
+                               Style="{StaticResource PageSubtitle}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                    <DataGrid ItemsSource="{Binding FilteredReconciliationRecords}" IsReadOnly="True" CanUserAddRows="False"
+                              AutoGenerateColumns="False" HeadersVisibility="Column" MinHeight="54" MaxHeight="260"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsShiftVariance}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding DateLabel, Mode=OneWay}" Width="145" />
+                            <DataGridTextColumn Header="Record" Binding="{Binding EventLabel, Mode=OneWay}" Width="190" />
+                            <DataGridTextColumn Header="Shift" Binding="{Binding ShiftLabel, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Shift breakdown" Binding="{Binding BreakdownLabel, Mode=OneWay}" Width="2*" />
+                            <DataGridTextColumn Header="Related amount" Binding="{Binding RelatedAmountLabel, Mode=OneWay}" Width="110" />
+                            <DataGridTextColumn Header="Channel" Binding="{Binding ChannelLabel, Mode=OneWay}" Width="120" />
+                            <DataGridTextColumn Header="Expected" Binding="{Binding ExpectedLabel, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Counted" Binding="{Binding CountedLabel, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Short / excess" Binding="{Binding VarianceLabel, Mode=OneWay}" Width="130" />
+                            <DataGridTextColumn Header="Safe book adjustment" Binding="{Binding SafeBookAdjustmentLabel, Mode=OneWay}" Width="145" />
+                            <DataGridTextColumn Header="Effect" Binding="{Binding EffectLabel, Mode=OneWay}" Width="2*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -276,6 +276,8 @@ public sealed class SettingsService
             return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
         if (key == FocusGuardService.GuardKey)
             return ServiceResult.Fail("Screen lock must use the audited owner settings path.");
+        if (key == FocusGuardService.FullscreenKey)
+            return ServiceResult.Fail("Full screen must use the audited owner settings path.");
         if (key == MasterFoundationSettings.ProfitShowMargins)
             return ServiceResult.Fail("Financial visibility must use the audited owner settings path.");
         if (key is "discount.billBasis" or "discount.blockBelowCost")
@@ -457,7 +459,9 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     }
 
     private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
-        || key is "discount.billBasis" or "appearance.iconFileName" or "brand.appName" or "lockdown.focusGuard"
+        || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or AppThemes.AccentKey
+            or "brand.appName" or "lockdown.focusGuard"
+            or "lockdown.fullscreen"
             or "startup.mode" or "discount.maxPercentCashier" or "discount.maxPercentManager" or MasterFoundationSettings.ProfitShowMargins;
 
     // Workbook applies prevalidated settings within its existing ONE transaction, never via nested Tx.
@@ -590,9 +594,27 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
             return ServiceResult.Fail("Only the owner can change the application icon.");
         }
 
+        if (values.ContainsKey("appearance.theme") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the application appearance.");
+        }
+
+        if (values.ContainsKey(DashboardLayouts.Key) && actor?.IsOwner != true)
+            return ServiceResult.Fail("Only the owner can change the dashboard layout.");
+
+        if (values.ContainsKey("pos.searchLayout") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the POS layout.");
+        }
+
         if (values.ContainsKey("lockdown.focusGuard") && actor?.IsOwner != true)
         {
             return ServiceResult.Fail("Only the owner can change the screen lock.");
+        }
+
+        if (values.ContainsKey("lockdown.fullscreen") && actor?.IsOwner != true)
+        {
+            return ServiceResult.Fail("Only the owner can change the full screen.");
         }
 
         // Owner's word (Nov 2026, reverses D-77): the window title shows his own app name.
@@ -975,6 +997,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             }
         }
 
+        if (key == AppThemes.AccentKey && AppThemes.TryNormalizeAccent(TextValue(value), out var accent))
+            return JsonSerializer.Serialize(accent, Json.WriterOptions);
+
         return JsonSerializer.Serialize(value, Json.WriterOptions);
     }
 
@@ -1005,6 +1030,15 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 
         switch (key)
         {
+            case "appearance.theme":
+                // Retained as a compatibility setting for shops that previously chose Light or Dark.
+                return AppThemes.IsKnownKey(TextValue(value))
+                    ? null : "Choose one of the available appearances (Green Mango, Marigold, Neem or Neel; Light or Dark).";
+
+            case AppThemes.AccentKey:
+                return AppThemes.TryNormalizeAccent(TextValue(value), out _)
+                    ? null : "Enter a six-digit hex accent such as #0B5D3B.";
+
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
                 return iconName.Length == 0 || (iconName.Length == 48
@@ -1012,6 +1046,17 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                     && iconName.EndsWith(".ico", StringComparison.Ordinal)
                     && Guid.TryParseExact(iconName.Substring(12, 32), "N", out _))
                     ? null : "The application icon name is invalid.";
+
+            case DashboardLayouts.Key:
+                return DashboardLayouts.IsValid(TextValue(value)) ? null : "Choose dashboard layout 01, 03 or 09.";
+
+            case "pos.searchLayout":
+                return TextValue(value) is "side" or "dropdown" or "fullscreen"
+                    ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
+
+            case "stock.view":
+                return TextValue(value) is "list" or "boxes"
+                    ? null : "Choose the table or the boxes for the medicine list.";
 
             case "appearance.productPhotoSize":
                 return TextValue(value) is "medium" or "large"
@@ -1092,6 +1137,32 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                     : "The reminder must start earlier than the supplier's cutoff (for example 180 and 90 days).";
             }
 
+            case "advance.customer.enabled":
+            case "advance.supplier.enabled":
+                return IsBooleanFlag(value)
+                    ? null
+                    : "Advance controls must be switched on or off.";
+
+            case "advance.customer.maxRupees":
+            case "advance.supplier.maxRupees":
+                return number is >= 0 and <= 1_000_000_000_000
+                       && (decimal)number.Value == decimal.Round((decimal)number.Value, 2, MidpointRounding.AwayFromZero)
+                    ? null : "An advance cap must be Rs 0 or more, up to two decimal places.";
+
+            case "returns.maxDays":
+                return number is >= 0 and <= 3650 && number.Value == Math.Floor(number.Value)
+                    ? null : "The original-bill return window must be 0 to 3650 whole days; 0 means no age limit.";
+
+            case "returns.prMaxPerReturnRupees":
+            case "returns.prDailyPerCashierRupees":
+                return number is >= 0 and <= 1_000_000_000_000
+                       && (decimal)number.Value == decimal.Round((decimal)number.Value, 2, MidpointRounding.AwayFromZero)
+                    ? null : "A no-bill refund limit must be Rs 0 or more, up to two decimal places.";
+
+            case "returns.prSameCustomerDays":
+                return number is >= 0 and <= 365 && number.Value == Math.Floor(number.Value)
+                    ? null : "The repeated no-bill-return warning window must be 0 to 365 whole days.";
+
             case "tax.percent":
                 return number is >= 0 and <= 100 ? null : "The tax rate must be between 0 and 100 percent.";
 
@@ -1160,6 +1231,21 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return null;
         }
     }
+
+    private static bool IsBooleanFlag(object? value) => value switch
+    {
+        bool => true,
+        int number => number is 0 or 1,
+        long number => number is 0 or 1,
+        short number => number is 0 or 1,
+        decimal number => number is 0m or 1m,
+        double number => number is 0d or 1d,
+        float number => number is 0f or 1f,
+        JsonElement element when element.ValueKind is JsonValueKind.True or JsonValueKind.False => true,
+        JsonElement element when element.ValueKind == JsonValueKind.Number
+            && element.TryGetInt32(out var number) => number is 0 or 1,
+        _ => false
+    };
 
     private static double? ToNumber(object? value)
     {
@@ -1261,6 +1347,19 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Medium and large are deliberately bounded so product grids remain usable.
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
+        // The owner-chosen appearance. Green Mango Light is the current release default; older
+        // White Rose/Black Rose/Jasmine/Flora/Lagoon/Sodalite/Poppy/Dogwood keys remain readable without a read-side rewrite.
+        Text("appearance.theme", "green-mango-light");
+        Text(AppThemes.AccentKey, AppThemes.DefaultAccentHex);
+        // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
+        // (the shipping default). The two top-search choices are owner-selected at runtime and are
+        // read fresh every time the counter view loads, so a saved choice survives a restart.
+        Text(DashboardLayouts.Key, DashboardLayouts.Default);
+        Text("pos.searchLayout", "side");
+
+        // Owner, 2026-11-30: the stock list can be read as a table or as a wall of boxes. Table is the
+        // default because it is what every existing user already knows; the choice is per shop.
+        Text("stock.view", "list");
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");
@@ -1268,7 +1367,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Text("store.phone", string.Empty);
         Text("store.footerNote", "Thank you for your visit.");
         Text("store.terms", "Medicines are returnable within 7 days with the original receipt.");
-        Text("brand.appName", "Area11");
+        // Seed only for a new shop. Existing customized values are never replaced by a release bump.
+        Text("brand.appName", BuildInfo.WindowTitle);
 
         // ---- Billing and numbering (Spec 12.5.12) ----
         Text("bill.purchasePrefix", "PINV-");
@@ -1332,12 +1432,32 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         Flag("stock.allowNegative", true);
         Flag("stock.warnNegative", true);
 
-        // ---- Returns (U-28, D-02) ----
+        // ---- Returns (U-28, D-02 and approved PR controls) ----
         Number("returns.maxDays", 0);
+        Number("returns.prMaxPerReturnRupees", 5000);
+        Number("returns.prDailyPerCashierRupees", 20000);
+        Number("returns.prSameCustomerDays", 7);
+        Number("refund.pendingDays", 30);
 
-        // ---- Credit ----
-        Flag("credit.blockOverLimit", false);
+        // ---- Credit and account advances ----
+        Flag("credit.blockOverLimit", true);
         Flag("credit.managerCanOverride", true);
+        // Advances remain available by default, matching the established ledger behavior, but each
+        // account type has its own owner-controlled switch and per-transaction cap.
+        Flag("advance.customer.enabled", true);
+        Number("advance.customer.maxRupees", 5000);
+        Flag("advance.supplier.enabled", true);
+        Number("advance.supplier.maxRupees", 5000);
+
+        // ---- Online money (owner, points 5, 6, 8) ----
+        // The reconciliation limit is stored in RUPEES (the same unit the owner speaks and the
+        // screen shows), like every other limit in this file; the service converts to paisa at the
+        // moment it compares. Cash and online are two separate limits on purpose: the owner ruled
+        // that the two halves are counted separately, so a small online difference must never
+        // borrow the cash limit and vice versa. Zero means "no settle at all for a non-owner" -
+        // absence of a setting must never be the same as permission.
+        Number("reconcile.cashLimit", 500);
+        Number("reconcile.onlineLimit", 500);
 
         // ---- Security ----
         Number("security.pinLength", 4);
@@ -1399,6 +1519,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // ---- Screen lockdown (owner's word, Nov 2026): off until the owner opts in; session.*
         // is the run's own silent telemetry (kill detection), never audited per write.
         Flag("lockdown.focusGuard", false);
+        Flag("lockdown.fullscreen", false);
         Text("session.lastUser", string.Empty);
         Text("session.lastStart", string.Empty);
         Text("session.lastSeen", string.Empty);

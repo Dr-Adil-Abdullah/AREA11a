@@ -35,6 +35,14 @@ public sealed class ReturnTests
         Assert.True(sale.Ok, sale.Error);
         Assert.Equal(97d, BatchQty(test, product));
 
+        var cardInput = TestData.Return(sale.Value!, 3);
+        cardInput.RefundMethod = "card";
+        var cardRefusal = returns.Create(cardInput, TestData.Owner);
+        Assert.False(cardRefusal.Ok);
+        Assert.Contains("Card is no longer accepted", cardRefusal.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(97d, BatchQty(test, product));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sale_returns;")));
+
         var result = returns.Create(TestData.Return(sale.Value!, 3), TestData.Owner);
 
         Assert.True(result.Ok, result.Error);
@@ -108,14 +116,16 @@ public sealed class ReturnTests
     {
         using var test = new TestDatabase();
         var (sales, returns, product) = Build(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var cart = TestData.Cart(product, qty: 2, method: "credit", customerId: customer);
         var sale = sales.Create(cart, TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
         Assert.Equal(60000L, sale.Value!.DuePaisa);
 
-        var result = returns.Create(TestData.Return(sale.Value, 2), TestData.Owner);
+        var input = TestData.Return(sale.Value, 2);
+        input.ConfirmCustomerKhataOffset = true;
+        var result = returns.Create(input, TestData.Owner);
 
         Assert.True(result.Ok, result.Error);
         Assert.Equal(0L, result.Value!.CashPaisa);            // nothing leaves the drawer
@@ -296,7 +306,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
     {
         using var test = new TestDatabase();
         var (sales, returns, product) = Build(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var sale = sales.Create(TestData.Cart(product, qty: 2, method: "credit", customerId: customer),
             TestData.Owner);
@@ -304,6 +314,11 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.True(TestData.Ledger(test).Collect(TestData.Owner, customer, 50000, "cash", null).Ok);
 
         var input = TestData.Return(sale.Value!, 2);
+        var unconfirmed = returns.Quote(input, TestData.Owner);
+        Assert.False(unconfirmed.Ok);
+        Assert.Contains("Khata", unconfirmed.Error, StringComparison.OrdinalIgnoreCase);
+
+        input.ConfirmCustomerKhataOffset = true;
         var quote = returns.Quote(input, TestData.Owner);
         Assert.True(quote.Ok, quote.Error);
         Assert.Equal(60000L, quote.Value!.RefundPaisa);
@@ -327,13 +342,15 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
     {
         using var test = new TestDatabase();
         var (sales, returns, product) = Build(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var sale = sales.Create(TestData.Cart(product, qty: 2, method: "credit", customerId: customer),
             TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
 
-        var first = returns.Create(TestData.Return(sale.Value!, 1), TestData.Owner);
+        var firstInput = TestData.Return(sale.Value!, 1);
+        firstInput.ConfirmCustomerKhataOffset = true;
+        var first = returns.Create(firstInput, TestData.Owner);
         Assert.True(first.Ok, first.Error);
         Assert.Equal(30000L, first.Value!.CreditReducedPaisa);
         Assert.Equal(0L, first.Value.CashPaisa);
@@ -354,7 +371,7 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
     {
         using var test = new TestDatabase();
         var (sales, returns, product) = Build(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var older = sales.Create(TestData.Cart(product, method: "credit", customerId: customer),
             TestData.Owner);
@@ -371,7 +388,9 @@ FROM sales WHERE id = @id;", new { id = saleId }) ?? string.Empty;
         Assert.Equal(30000L, oldReturn.Value!.CashPaisa);
         Assert.Equal(0L, oldReturn.Value.CreditReducedPaisa);
 
-        var newReturn = returns.Create(TestData.Return(newer.Value!, 1), TestData.Owner);
+        var newReturnInput = TestData.Return(newer.Value!, 1);
+        newReturnInput.ConfirmCustomerKhataOffset = true;
+        var newReturn = returns.Create(newReturnInput, TestData.Owner);
         Assert.True(newReturn.Ok, newReturn.Error);
         Assert.Equal(0L, newReturn.Value!.CashPaisa);
         Assert.Equal(30000L, newReturn.Value.CreditReducedPaisa);

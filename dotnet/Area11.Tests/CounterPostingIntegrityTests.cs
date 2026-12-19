@@ -15,7 +15,7 @@ public sealed class CounterPostingIntegrityTests
         public int Second { get; }
         public CounterPostingFixture()
         {
-            Customer = TestData.AddCustomer(T, name: "Synthetic counter posting");
+            Customer = TestData.AddCreditCustomer(T, name: "Synthetic counter posting");
             First = TestData.AddProduct(T, costPaisa: 1000, retailPaisa: 2000, name: "Synthetic A");
             Second = TestData.AddProduct(T, costPaisa: 1000, retailPaisa: 2000, name: "Synthetic B");
             Execute("UPDATE customers SET loyalty_points=40;");
@@ -37,6 +37,9 @@ public sealed class CounterPostingIntegrityTests
         public ReturnInput Back(SaleResult sale, bool restock = true) => new()
         {
             SaleId = sale.SaleId, Restock = restock,
+            // The integrity cases return the full credit-backed bill; model the operator's explicit
+            // confirmation so failures exercise the injected posting fault, not the Khata guard.
+            ConfirmCustomerKhataOffset = sale.DuePaisa > 0,
             Lines = sale.SaleItemIds.Select(id => new ReturnLineInput { SaleItemId = id, QtyBase = 10 }).ToList()
         };
         public SaleResult Post(string method = "split")
@@ -142,9 +145,20 @@ public sealed class CounterPostingIntegrityTests
 
     [Theory]
     [InlineData("cash")] [InlineData("card")] [InlineData("online")] [InlineData("credit")] [InlineData("split")]
-    public void FullReturnUsesOriginalBillCashCreditAndDrawerAcrossMethods(string method)
+    public void FullReturnUsesOriginalBillAcrossSupportedMethodsAndRejectsCard(string method)
     {
-        using var f = new CounterPostingFixture(); var sale = f.Post(method);
+        using var f = new CounterPostingFixture();
+        if (method == "card")
+        {
+            var before = f.Snapshot();
+            var refused = TestData.Sales(f.T).Create(f.Bill(method), TestData.Owner);
+            Assert.False(refused.Ok);
+            Assert.Contains("Card is no longer accepted", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(before, f.Snapshot());
+            f.Reconcile(0, 200, 40, cashSales: 0, cashRefund: 0);
+            return;
+        }
+        var sale = f.Post(method);
         var cash = method == "cash" ? 40000L : method == "split" ? 10000L : 0L;
         var due = method == "credit" ? 40000L : method == "split" ? 30000L : 0L;
         f.Reconcile(due, 180, 44, cash);

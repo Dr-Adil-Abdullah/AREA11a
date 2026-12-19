@@ -12,7 +12,6 @@ def run():
     tokens = [
         'set => SaveAutoPrintChoice(value);',
         'public bool CanEditAutoPrint => _autoPrintEdit is not null && !_autoPrintNeedsReview;',
-        'public bool CanReadAutoPrint => _autoPrintAttempt.Ready || (_autoPrintEdit is not null && !_autoPrintNeedsReview);',
         'if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;',
         '_services.Settings.LoadEditForm(_user, new[] { "printer.autoPrint" })',
         '_autoPrintEdit = loaded.Ok ? loaded.Value : null;',
@@ -31,12 +30,13 @@ def run():
         'InvalidateAutoPrintChoice(_autoPrintAttempt.WasAcknowledged',
         'private ServiceResult CheckAutoPrintAccess() => _services.CheckInteractiveSession()',
         '? _services.Sales.CheckPostingAccess(_user)',
-        'OnPropertyChanged(nameof(AutoPrint));', 'RefreshAutoPrintCommand.RaiseCanExecuteChanged();',
+        'OnPropertyChanged(nameof(AutoPrint));', 'OnPropertyChanged(nameof(CanEditAutoPrint));',
         '_autoPrint = false;', '_autoPrintEdit = null;', '_autoPrintHint = message;'
     ]
     cases = [(vm, token, 'REMOVED_PRINT_CONTRACT') for token in tokens]
     cases += [(xaml, token, 'REMOVED_PRINT_BINDING') for token in (
-        'IsEnabled="{Binding CanEditAutoPrint}"', 'Command="{Binding RefreshAutoPrintCommand}"',
+        'Content="Print automatically"', 'IsChecked="{Binding AutoPrint, Mode=TwoWay}"',
+        'IsEnabled="{Binding CanEditAutoPrint}"', '<Button Content="Refresh" Command="{Binding RefreshCommand}"',
         'Text="{Binding AutoPrintHint}"', 'ToolTipService.ShowOnDisabled="True"')]
     for forbidden in ('LoadAutoPrintChoice();', 'LoadLookups();', 'RefreshCounter();', 'Cart.Clear();',
                       '_services.Settings.Set("printer.autoPrint", wanted, _user);'):

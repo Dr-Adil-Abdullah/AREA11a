@@ -9,7 +9,7 @@ namespace Area11.Desktop.Views;
 /// <summary>
 /// Code-behind carries the list's ticked rows to the view-model; the list, the selected customer's
 /// book and the receive box are bound to CustomersViewModel, and CustomerLedgerService owns every
-/// rule (over-payment refused, the balance rebuilt from history, the mismatch warning). A list
+/// rule (capped customer advances, the balance rebuilt from history, the mismatch warning). A list
 /// cannot bind its own multi-selection, so the ticked set travels through
 /// <c>SelectionChanged</c> (Portion 11 bulk printing).
 /// </summary>

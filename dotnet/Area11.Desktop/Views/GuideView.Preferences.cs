@@ -16,7 +16,7 @@ public partial class GuideView
     private void InitializeGuideBrushes()
     {
         // Guide-local resources only; consumers use DynamicResource and WPF may freeze a brush.
-        foreach (var key in new[] { "CanvasBrush", "SurfaceBrush", "TextBrush", "MutedBrush", "LineBrush", "BrandBrush", "BrandDarkBrush", "BrandSoftBrush" })
+        foreach (var key in new[] { "CanvasBrush", "SurfaceBrush", "TextBrush", "MutedBrush", "LineBrush", "BrandBrush", "BrandDarkBrush", "BrandEmphasisBrush", "BrandSoftBrush" })
         {
             if (GuideBrush(key) is not SolidColorBrush original) continue;
             _systemGuideColors[key] = original.Color;

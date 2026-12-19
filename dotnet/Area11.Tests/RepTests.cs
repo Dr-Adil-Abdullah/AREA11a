@@ -151,6 +151,146 @@ public sealed class RepTests
         Assert.True(reps.SaveRep(TestData.Owner, company, "Imran", null, 1).Ok);
     }
 
+    // ============================== several reps of one company (B3) ==============================
+
+    /// <summary>
+    /// The owner's own example (B3): one company, TWO reps - one fixed for Monday every week, the
+    /// other Thursday every second week. Both must be listed, each with its own schedule.
+    /// </summary>
+    [Fact]
+    public void OneCompanyCanHaveTwoRepsWithDifferentSchedules()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var company = AddCompany(test, "GSK");
+
+        var first = reps.SaveCompanyRep(TestData.Owner, company, "Imran", "0300-1234567", 1, RepWeeks.EveryWeek, null);
+        var second = reps.SaveCompanyRep(TestData.Owner, company, "Zubair", "0301-7654321", 4, RepWeeks.EverySecondWeek, "comes with samples");
+
+        Assert.True(first.Ok, first.Error);
+        Assert.True(second.Ok, second.Error);
+        Assert.NotEqual(first.Value, second.Value);
+
+        var rows = reps.ListCompanyReps(TestData.Owner);
+
+        Assert.True(rows.Ok, rows.Error);
+        var both = rows.Value!.Where(row => row.CompanyId == company).ToList();
+
+        Assert.Equal(2, both.Count);
+        Assert.Equal("Monday · every week", both.Single(row => row.Name == "Imran").ScheduleLabel);
+        Assert.Equal("Thursday · every 2nd week", both.Single(row => row.Name == "Zubair").ScheduleLabel);
+        Assert.Equal("comes with samples", both.Single(row => row.Name == "Zubair").NoteLabel);
+
+        // Two writes, two permanent lines: both schedules are explainable later.
+        Assert.Equal(2L, Rows(test, "SELECT COUNT(1) FROM audit_logs WHERE action = 'company_rep_update';"));
+    }
+
+    [Fact]
+    public void ASecondSaveOfTheSamePersonUpdatesThatRowInsteadOfAddingATwin()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var company = AddCompany(test, "GSK");
+
+        var first = reps.SaveCompanyRep(TestData.Owner, company, "Imran", "0300-1234567", 1, RepWeeks.EveryWeek, null);
+        var second = reps.SaveCompanyRep(TestData.Owner, company, " imran ", "0300-9999999", 3, RepWeeks.EveryThirdWeek, null);
+
+        Assert.True(first.Ok, first.Error);
+        Assert.True(second.Ok, second.Error);
+        Assert.Equal(first.Value, second.Value);
+
+        var rows = reps.ListCompanyReps(TestData.Owner).Value!.Where(row => row.CompanyId == company).ToList();
+
+        Assert.Single(rows);
+        Assert.Equal("Wednesday · every 3rd week", rows[0].ScheduleLabel);
+        Assert.Equal("0300-9999999", rows[0].PhoneLabel);
+    }
+
+    [Fact]
+    public void ARepWhoLeavesIsDeactivatedNotDeleted_AndTheOldLineStays()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var company = AddCompany(test, "GSK");
+
+        var imran = reps.SaveCompanyRep(TestData.Owner, company, "Imran", "0300-1234567", 1, RepWeeks.EveryWeek, null);
+        var zubair = reps.SaveCompanyRep(TestData.Owner, company, "Zubair", null, 4, RepWeeks.EverySecondWeek, null);
+        Assert.True(imran.Ok, imran.Error);
+        Assert.True(zubair.Ok, zubair.Error);
+
+        var removed = reps.RemoveCompanyRep(TestData.Owner, imran.Value);
+
+        Assert.True(removed.Ok, removed.Error);
+
+        var left = reps.ListCompanyReps(TestData.Owner).Value!.Where(row => row.CompanyId == company).ToList();
+
+        Assert.Single(left);
+        Assert.Equal("Zubair", left[0].Name);
+
+        // The row is still in the table (deactivated), and the black box explains who left.
+        Assert.Equal(1L, Rows(test,
+            "SELECT COUNT(1) FROM company_reps WHERE id = " + imran.Value + " AND active = 0;"));
+        Assert.Equal(1L, Rows(test, "SELECT COUNT(1) FROM audit_logs WHERE action = 'company_rep_remove';"));
+
+        using var connection = test.Database.Open();
+        var oldValue = test.Database.Scalar(connection,
+            "SELECT old_value FROM audit_logs WHERE action = 'company_rep_remove' ORDER BY id DESC LIMIT 1;");
+        Assert.Contains("Imran", oldValue?.ToString());
+    }
+
+    [Fact]
+    public void AScheduleWithoutAPersonIsRefused()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var company = AddCompany(test, "GSK");
+
+        var refused = reps.SaveCompanyRep(TestData.Owner, company, "  ", "0300-1234567", 1, RepWeeks.EveryWeek, null);
+
+        Assert.False(refused.Ok);
+        Assert.Contains("name first", refused.Error);
+        Assert.Empty(reps.ListCompanyReps(TestData.Owner).Value!.Where(row => row.CompanyId == company));
+    }
+
+    [Fact]
+    public void AnUnknownDayOrFrequencyIsRefused_ButNotSetIsAllowed()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var company = AddCompany(test, "GSK");
+
+        Assert.False(reps.SaveCompanyRep(TestData.Owner, company, "Imran", null, 9, RepWeeks.EveryWeek, null).Ok);
+        Assert.False(reps.SaveCompanyRep(TestData.Owner, company, "Imran", null, 1, 7, null).Ok);
+
+        // "Not set" is honest: nobody has said yet, and the screen says so instead of guessing.
+        var saved = reps.SaveCompanyRep(TestData.Owner, company, "Imran", null, null, null, null);
+
+        Assert.True(saved.Ok, saved.Error);
+        var row = reps.ListCompanyReps(TestData.Owner).Value!.Single(item => item.CompanyId == company);
+
+        Assert.Equal("no fixed day · not set", row.ScheduleLabel);
+    }
+
+    [Fact]
+    public void EveryCompanyIsStillListed_AndTheOldSingleRepFormStillWorks()
+    {
+        using var test = new TestDatabase();
+        var reps = Reps(test);
+        var gsk = AddCompany(test, "GSK");
+        var other = AddCompany(test, "Searle");
+
+        // The old single-rep form (still on the page) writes the company's own columns...
+        Assert.True(reps.SaveRep(TestData.Owner, gsk, "Old Rep", "0300-1111111", 2).Ok);
+
+        // ...and the new list starts empty for a shop that never used it - never a guessed twin.
+        Assert.Empty(reps.ListCompanyReps(TestData.Owner).Value!.Where(row => row.CompanyId == gsk));
+
+        // Both companies remain on the old page, so nobody disappears when the list is empty.
+        var rows = reps.ListReps(TestData.Owner).Value!;
+        Assert.Equal(2, rows.Count(item => item.Id == gsk || item.Id == other));
+        Assert.Equal("Old Rep", rows.Single(item => item.Id == gsk).RepName);
+    }
+
     // ============================== the doctor on the bill ==============================
 
     [Fact]

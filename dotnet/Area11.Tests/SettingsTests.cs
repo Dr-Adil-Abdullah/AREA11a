@@ -1,5 +1,6 @@
 using Area11.Core.Models;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 using Xunit;
 
 namespace Area11.Tests;
@@ -47,12 +48,13 @@ public sealed class SettingsTests
     public void AppNameRequiresOwnerAndOneToFortyLetters()
     {
         using var test = new TestDatabase();
-        Assert.Equal("Area11", test.Settings.GetString("brand.appName"));
+        Assert.Equal("Green Mango POS", test.Settings.GetString("brand.appName"));
         Assert.False(test.Settings.Set("brand.appName", "MediCare", TestData.Cashier(test)).Ok);
         Assert.False(test.Settings.Set("brand.appName", "   ", Owner).Ok);
         Assert.False(test.Settings.Set("brand.appName", new string('A', 41), Owner).Ok);
         Assert.False(test.Settings.SetUiOnly("brand.appName", "MediCare").Ok);
         Assert.True(test.Settings.Set("brand.appName", "MediCare", Owner).Ok);
+        test.Settings.EnsureDefaults();
         test.Settings.Reload();
         Assert.Equal("MediCare", test.Settings.GetString("brand.appName"));
     }
@@ -119,6 +121,62 @@ public sealed class SettingsTests
         Assert.False(result.Ok);
         Assert.NotNull(result.Error);
         Assert.Equal(5, test.Settings.GetInt("discount.maxPercentCashier"));
+    }
+
+    [Fact]
+    public void ReturnAndNoBillRefundSettings_ExposeCurrentDefaultsAndRejectInvalidValues()
+    {
+        using var test = new TestDatabase();
+
+        Assert.Equal(0, test.Settings.GetInt("returns.maxDays", -1));
+        Assert.Equal(5000d, test.Settings.GetDouble("returns.prMaxPerReturnRupees"));
+        Assert.Equal(20000d, test.Settings.GetDouble("returns.prDailyPerCashierRupees"));
+        Assert.Equal(7, test.Settings.GetInt("returns.prSameCustomerDays", -1));
+
+        Assert.False(test.Settings.Set("returns.maxDays", -1, Owner).Ok);
+        Assert.False(test.Settings.Set("returns.maxDays", 7.5, Owner).Ok);
+        Assert.True(test.Settings.Set("returns.maxDays", 7, Owner).Ok);
+        Assert.Equal(7, test.Settings.GetInt("returns.maxDays"));
+
+        Assert.False(test.Settings.Set("returns.prMaxPerReturnRupees", -1, Owner).Ok);
+        Assert.False(test.Settings.Set("returns.prMaxPerReturnRupees", 5.555, Owner).Ok);
+        Assert.True(test.Settings.Set("returns.prMaxPerReturnRupees", 5000.25m, Owner).Ok);
+        Assert.Equal(5000.25d, test.Settings.GetDouble("returns.prMaxPerReturnRupees"));
+
+        Assert.False(test.Settings.Set("returns.prDailyPerCashierRupees", 20_000.001m, Owner).Ok);
+        Assert.True(test.Settings.Set("returns.prDailyPerCashierRupees", 0, Owner).Ok);
+        Assert.Equal(0d, test.Settings.GetDouble("returns.prDailyPerCashierRupees"));
+
+        Assert.False(test.Settings.Set("returns.prSameCustomerDays", -1, Owner).Ok);
+        Assert.False(test.Settings.Set("returns.prSameCustomerDays", 7.5, Owner).Ok);
+        Assert.True(test.Settings.Set("returns.prSameCustomerDays", 0, Owner).Ok);
+        Assert.Equal(0, test.Settings.GetInt("returns.prSameCustomerDays"));
+    }
+
+    [Fact]
+    public void CustomerAndSupplierAdvanceSettingsHaveIndependentSwitchesAndCaps()
+    {
+        using var test = new TestDatabase();
+
+        Assert.True(test.Settings.GetBool("advance.customer.enabled", false));
+        Assert.True(test.Settings.GetBool("advance.supplier.enabled", false));
+        Assert.Equal(5000d, test.Settings.GetDouble("advance.customer.maxRupees"));
+        Assert.Equal(5000d, test.Settings.GetDouble("advance.supplier.maxRupees"));
+
+        Assert.False(test.Settings.Set("advance.customer.maxRupees", -1, Owner).Ok);
+        Assert.False(test.Settings.Set("advance.customer.maxRupees", 1.001m, Owner).Ok);
+        Assert.False(test.Settings.Set("advance.supplier.maxRupees", 1_000_000_000_001m, Owner).Ok);
+        Assert.False(test.Settings.Set("advance.supplier.enabled", "sometimes", Owner).Ok);
+
+        Assert.True(test.Settings.Set("advance.customer.maxRupees", 2500.25m, Owner).Ok);
+        Assert.True(test.Settings.Set("advance.customer.enabled", false, Owner).Ok);
+        Assert.True(test.Settings.Set("advance.supplier.enabled", true, Owner).Ok);
+        test.Settings.Reload();
+
+        Assert.Equal(2500.25d, test.Settings.GetDouble("advance.customer.maxRupees"));
+        Assert.False(test.Settings.GetBool("advance.customer.enabled", true));
+        Assert.True(test.Settings.GetBool("advance.supplier.enabled", false));
+        Assert.Equal(5000d, test.Settings.GetDouble("advance.supplier.maxRupees"));
     }
 
     [Fact]

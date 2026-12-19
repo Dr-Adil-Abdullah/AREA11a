@@ -12,15 +12,19 @@
         <DockPanel Grid.Row="0" Margin="0,0,0,10">
             <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                 <TextBlock Text="{DynamicResource AppLabel.alerts}" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="A reminder may be put away by anyone. Anything that is money or stock needs the owner, and the reason stays on record."
+                <TextBlock Text="Reminders may be put away locally. Expiry-family snoozes affect this computer only; any other money or stock alert needs the owner or a permitted staff member and a recorded reason to end it."
                            Style="{StaticResource PageSubtitle}" />
+                <TextBlock Text="Double-click a line to open it. A right-click offers one door only: end it, with a reason."
+                           Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
             </StackPanel>
 
             <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
                     Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
         </DockPanel>
 
-        <Grid Grid.Row="1">
+        <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">
+            <TabItem Header="Alert board">
+        <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.35*" />
                 <ColumnDefinition Width="14" />
@@ -32,6 +36,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -40,38 +45,138 @@
                         <TextBlock Text="{Binding SummaryText}" Style="{StaticResource FieldHint}" />
                     </StackPanel>
 
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding Live}"
+                    <!-- Four filter boxes (Point 2). "All" shows every line; the other three split the
+                         board by what the line is about, so the owner can walk his money first without
+                         reading the whole list. -->
+                    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+                        <RadioButton Content="All" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsAllFilter, Mode=TwoWay}"
+                                     ToolTip="Every live alert." />
+                        <RadioButton Content="Cash / Shift" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsCashShiftFilter, Mode=TwoWay}"
+                                     ToolTip="The drawer and the counted-cash differences." />
+                        <RadioButton Content="Stock / Expiry" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsStockFilter, Mode=TwoWay}"
+                                     ToolTip="Minus stock, quarantine, supplier return, expiry and a thin shelf." />
+                        <RadioButton Content="Other" GroupName="AlertFilter" Style="{StaticResource FilterChip}"
+                                     IsChecked="{Binding IsRestFilter, Mode=TwoWay}"
+                                     ToolTip="No-bill returns and everything that is not cash or stock." />
+                        <RadioButton Content="Urgent" GroupName="AlertFilter" Style="{StaticResource FilterChip}" IsChecked="{Binding IsUrgentFilter, Mode=TwoWay}" />
+                        <RadioButton Content="Information" GroupName="AlertFilter" Style="{StaticResource FilterChip}" IsChecked="{Binding IsInformationFilter, Mode=TwoWay}" />
+                    </WrapPanel>
+
+                    <Grid Grid.Row="2">
+                    <DataGrid x:Name="LiveGrid" ItemsSource="{Binding Live}"
+                              MouseDoubleClick="OnAlertDoubleClick"
                               SelectedItem="{Binding Selected, Mode=TwoWay}">
-                        <DataGrid.RowStyle>
-                            <Style TargetType="DataGridRow">
-                                <Style.Triggers>
-                                    <!-- Red: financial/urgent. Yellow: medium warning. Green: ordinary reminder. -->
-                                    <DataTrigger Binding="{Binding IsCritical}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsAmber}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsGreen}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
+                            <!-- Severity strip: red financial/urgent, yellow medium, green reminder.
+                                 The colour lives in this thin left strip only; the row background
+                                 stays free for the selection light background (Theme.xaml). -->
+                            <DataGridTemplateColumn Width="6">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border>
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCritical}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsAmber}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource WarningBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsGreen}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource SuccessBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding StockLevel}" Value="1">
+                                                            <Setter Property="Background" Value="#EAB308" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding StockLevel}" Value="2">
+                                                            <Setter Property="Background" Value="#F97316" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding StockLevel}" Value="3">
+                                                            <Setter Property="Background" Value="{StaticResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <!-- Who may touch it: the two kinds the owner asked for (D-50). -->
                             <DataGridTextColumn Header="Who" Binding="{Binding KindLabel, Mode=OneWay}" Width="86" />
                             <DataGridTextColumn Header="Alert" Binding="{Binding TypeLabel, Mode=OneWay}" Width="130" />
                             <DataGridTextColumn Header="Item" Binding="{Binding Title, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Detail" Binding="{Binding Detail, Mode=OneWay}" Width="2.4*" />
+                            <!-- Selection tick: a small circle with a tick on the right, visible
+                                 only while this row is the selected one. -->
+                            <DataGridTemplateColumn Width="36">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Ellipse Width="20" Height="20" Fill="{StaticResource BrandBrush}">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <TextBlock Text="✓" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+
+                    <!-- The box is chosen but empty: say so instead of showing a blank white grid. -->
+                    <Border Background="{StaticResource SurfaceBrush}" Padding="14" CornerRadius="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding ShowFilterEmpty, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Nothing in this box right now. Choose All to see the whole board."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" MaxWidth="240"
+                                   TextAlignment="Center" />
+                    </Border>
+                    </Grid>
                 </Grid>
             </Border>
 
             <!-- Ending an alert: owner only -->
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
+                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12"
+                            Visibility="{Binding ShowSnooze, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Snooze one expiry type" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Batch" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding Selected.ExpiryBatches}" DisplayMemberPath="Label"
+                                      SelectedItem="{Binding SelectedBatch, Mode=TwoWay}" />
+                            <TextBlock Text="Remind me in days (1 = daily)" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding SnoozeChoices}" SelectedItem="{Binding SnoozeDays, Mode=TwoWay}" />
+                            <TextBlock Text="Choose a batch to confirm the expiry type. This computer snoozes this type for this product, including its other listed batches; expired and near-expiry are separate alerts. Nothing is added to shared alert history. Use Put away for a near-expiry reminder, or End with a reason below for expired stock. That required reason is not saved; only the local snooze time is kept."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="Put a reminder away" Style="{StaticResource SectionTitle}" />
@@ -83,6 +188,22 @@
                                     Command="{Binding DismissLightCommand}"
                                     IsEnabled="{Binding CanPutAway}"
                                     ToolTip="Any signed-in person may do this for a reminder." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Open the picked alert" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Cash and shift lines open their original event in the black box - only for a person who may read it. Stock Take mismatches open the exact open count session and line. Other Stock and expiry alerts still open Products on the same medicine, with “Back to alert” at the top."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                            <Button Content="Open the picked alert" Style="{StaticResource GhostButton}"
+                                    Margin="0,8,0,0" HorizontalAlignment="Left"
+                                    Command="{Binding OpenRowCommand}"
+                                    ToolTip="The same door as a double-click or a right-click." />
+
+                            <TextBlock Text="The right-click menu on a live line has one box: end it, with a reason. Opening is a double-click or the button above; bringing an ended line back is on the lower list's right-click menu and on its button below."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
@@ -101,10 +222,10 @@
 
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="End an alert (owner)" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="End an alert" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding SelectedCaption}" Style="{StaticResource FieldHint}" />
 
-                            <StackPanel Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Visibility="{Binding CanDismissAlerts, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Reason (compulsory)" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding ReasonText, UpdateSourceTrigger=PropertyChanged}"
                                          ToolTip="For example: counted the shelf, stock is fine" />
@@ -118,8 +239,8 @@
 
                             <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="8" Padding="10"
                                     Margin="0,8,0,0"
-                                    Visibility="{Binding IsNotOwner, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Only the owner can end this alert by writing a reason."
+                                    Visibility="{Binding IsNotDismisser, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Only the owner, or a person the owner has given the permission End alerts in Staff, can end an alert here."
                                            FontSize="11.5" TextWrapping="Wrap"
                                            Foreground="{StaticResource WarningBrush}" />
                             </Border>
@@ -131,12 +252,47 @@
                             <TextBlock Text="Alerts the owner ended" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="Reason, who and when - kept for good." Style="{StaticResource FieldHint}" />
 
-                            <DataGrid ItemsSource="{Binding Ended}" Height="220" Margin="0,8,0,0"
+                            <DataGrid x:Name="EndedGrid" ItemsSource="{Binding Ended}" Height="220" Margin="0,8,0,0"
                                       SelectedItem="{Binding Selected, Mode=TwoWay}">
+
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Item" Binding="{Binding Title, Mode=OneWay}" Width="*" />
                                     <DataGridTextColumn Header="Reason" Binding="{Binding Reason, Mode=OneWay}" Width="1.6*" />
                                     <DataGridTextColumn Header="When" Binding="{Binding EndedAt, Mode=OneWay}" Width="120" />
+                                    <!-- Selection tick: same right-side circle as the live list. -->
+                                    <DataGridTemplateColumn Width="36">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource BrandBrush}">
+                                                        <Ellipse.Style>
+                                                            <Style TargetType="Ellipse">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Ellipse.Style>
+                                                    </Ellipse>
+                                                    <TextBlock Text="✓" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
 
@@ -153,6 +309,22 @@
             </ScrollViewer>
         </Grid>
 
+            </TabItem>
+            <TabItem Header="Expiry · soonest first">
+                <DockPanel Margin="10">
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding ExpiryMessage}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                    <DataGrid ItemsSource="{Binding ExpiryDiary}" IsReadOnly="True" AutoGenerateColumns="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="110" />
+                            <DataGridTextColumn Header="Medicine" Binding="{Binding Medicine, Mode=OneWay}" Width="2*" />
+                            <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="*" />
+                            <DataGridTextColumn Header="On shelf" Binding="{Binding Quantity, Mode=OneWay}" Width="85" />
+                            <DataGridTextColumn Header="Expiry band" Binding="{Binding Band, Mode=OneWay}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
         <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,10,0,0">
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap">

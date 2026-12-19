@@ -56,6 +56,84 @@ public sealed class LoyaltyTests
         Assert.Equal(6, Points(test, customer));
     }
 
+    [Fact]
+    public void EarnedPointsBelongToBuyer_NotPrescriptionDoctor()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
+        var buyer = TestData.AddCustomer(test, name: "Buyer", phone: null);
+        var doctor = TestData.AddCustomer(test, name: "Dr. Sana", phone: null, category: "doctor");
+        EnableLoyalty(test, perRupeePoint: 100);
+
+        var sale = TestData.Sales(test).Create(
+            TestData.Cart(product, customerId: buyer, doctorId: doctor), TestData.Owner);
+
+        Assert.True(sale.Ok, sale.Error);
+        Assert.Equal(3, Points(test, buyer));
+        Assert.Equal(0, Points(test, doctor));
+
+        // Naming a prescription Doctor without a buyer does not create a points owner.
+        var walkIn = TestData.Sales(test).Create(
+            TestData.Cart(product, doctorId: doctor), TestData.Owner);
+        Assert.True(walkIn.Ok, walkIn.Error);
+        Assert.Equal(3, Points(test, buyer));
+        Assert.Equal(0, Points(test, doctor));
+    }
+
+    [Fact]
+    public void EarnedPointsExcludeTheUnpaidCreditPart()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
+        var customer = TestData.AddCreditCustomer(test, phone: null);
+        EnableLoyalty(test, perRupeePoint: 100);
+
+        var split = TestData.Cart(product, method: "split", customerId: customer);
+        split.Payments = new List<SalePaymentInput>
+        {
+            new() { Method = "cash", AmountPaisa = 10000 },
+            new() { Method = "credit", AmountPaisa = 20000 }
+        };
+        var partial = TestData.Sales(test).Create(split, TestData.Owner);
+        Assert.True(partial.Ok, partial.Error);
+        Assert.Equal(10000L, partial.Value!.PaidPaisa);
+        Assert.Equal(20000L, partial.Value.DuePaisa);
+        Assert.Equal(1, Points(test, customer));
+
+        var onCredit = TestData.Sales(test).Create(
+            TestData.Cart(product, method: "credit", customerId: customer), TestData.Owner);
+        Assert.True(onCredit.Ok, onCredit.Error);
+        Assert.Equal(0L, onCredit.Value!.PaidPaisa);
+        Assert.Equal(1, Points(test, customer));
+    }
+
+    [Fact]
+    public void RepeatedReturnsReverseBuyerPointsCumulativelyAtTheSaleRate()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, costPaisa: 2000, retailPaisa: 3000, batchQty: 100);
+        var customer = TestData.AddCustomer(test, phone: null);
+        EnableLoyalty(test, perRupeePoint: 100);
+
+        var sale = TestData.Sales(test).Create(
+            TestData.Cart(product, qty: 5, customerId: customer), TestData.Owner);
+        Assert.True(sale.Ok, sale.Error);
+        Assert.Equal(1, Points(test, customer)); // Rs 150 at the saved Rs 100/point rate.
+
+        Assert.True(test.Settings.Set("loyalty.rupeesPerPoint", 60, TestData.Owner).Ok);
+        Assert.True(test.Settings.Set("loyalty.enabled", false, TestData.Owner).Ok);
+        test.Settings.Reload();
+
+        var returns = TestData.Returns(test);
+        var first = returns.Create(TestData.Return(sale.Value!, 2), TestData.Owner);
+        Assert.True(first.Ok, first.Error);
+        Assert.Equal(1, Points(test, customer)); // Rs 60 alone is below the saved threshold.
+
+        var second = returns.Create(TestData.Return(sale.Value!, 2), TestData.Owner);
+        Assert.True(second.Ok, second.Error);
+        Assert.Equal(0, Points(test, customer)); // cumulative Rs 120 reverses one point, once.
+    }
+
     // ============================== spending ==============================
 
     [Fact]
@@ -135,7 +213,7 @@ public sealed class LoyaltyTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         EnableLoyalty(test, perRupeePoint: 100);
         Give(test, customer, points: 50);

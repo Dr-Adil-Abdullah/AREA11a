@@ -233,8 +233,10 @@ VALUES(@productId, 'P7-1', '2027-06-30', '2027-06', @quantity, 100, 200, 0, 1, @
         using var test = new TestDatabase();
         var products = Products(test);
         var id = Create(products, "Loose ampoule", baseUnit: "injection", boxStrips: 0, stripTablets: 0);
+        TestData.EnsureDrawerOpen(test);
 
-        var refused = TestData.Provisionals(test).Create(TestData.RushReturn(id, qty: 0.5, unit: "unit"), TestData.Owner);
+        var refused = TestData.Provisionals(test).Create(
+            TestData.RushReturn(id, qty: 0.5, unit: "unit", refundPaisa: 200), TestData.Owner);
 
         Assert.False(refused.Ok);
         Assert.Contains("whole", refused.Error!);
@@ -251,8 +253,10 @@ VALUES(@productId, 'P7-1', '2027-06-30', '2027-06', @quantity, 100, 200, 0, 1, @
         using var test = new TestDatabase();
         var products = Products(test);
         var id = Create(products, "Whole ampoule", baseUnit: "injection", boxStrips: 0, stripTablets: 0);
+        TestData.EnsureDrawerOpen(test);
 
-        var accepted = TestData.Provisionals(test).Create(TestData.RushReturn(id, qty: 1, unit: "unit"), TestData.Owner);
+        var accepted = TestData.Provisionals(test).Create(
+            TestData.RushReturn(id, qty: 1, unit: "unit", refundPaisa: 200), TestData.Owner);
 
         Assert.True(accepted.Ok, accepted.Error);
         Assert.Equal(1d, StockOf(test, id));

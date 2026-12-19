@@ -1,4 +1,4 @@
-using Area11.Core.Data;
+﻿using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -40,32 +40,52 @@ public sealed class AppServices
         PartnerAccess = new PartnerAccessService(Database, Permissions, Log);
         Auth = new AuthService(Database, Audit, Settings, Log);
         DefaultPassword = new OwnerDefaultPasswordService(Database, Audit, Settings, Log);
+        OperationIdentity = new OperationIdentityService(Database, Audit, Log);
         AppLabels = new AppLabelService(Settings, Permissions);
         Numbering = new NumberingService(Settings);
-        Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings);
-        Dashboard = new DashboardService(Database, Settings, Permissions, Log);
+        Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
+        Places = new PlaceService(Database, Audit, Log);
         Partners = new PartnerService(Database, Audit, Log);
-        Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log);
-        SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
+        SupplierLedger = new SupplierLedgerService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Pricing = new PricingAllowanceService(Database, Audit, Log);
-        Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log);
-        Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
+        Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
         Holds = new HoldCartService(Database, Audit, Numbering, Permissions, Sales, Log);
         Drafts = new DraftService(Database, Audit, Sales, Purchases, Permissions, Log);
-        Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log);
+        Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Quarantine = new QuarantineService(Database, Audit, Permissions, Log);
         ReturnReceipts = new ReturnReceiptService(Database, Settings, Log, Permissions);
         // The paper two people sign when the drawer changes hands (F-55).
         HandoverSlips = new HandoverSlipService(Settings);
-        Alert = new AlertService(Database, Settings, Audit, Permissions, Log);
-        Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log);
+        try
+        {
+            AlertLocalState = new AlertLocalStateStore();
+        }
+        catch (Exception exception)
+        {
+            // Local acknowledgement storage must never prevent the shared shop board from starting.
+            Log.Error("The PC-local alert-state file is unavailable; local read/snooze actions will be disabled.", exception);
+        }
+        Alert = new AlertService(Database, Settings, Audit, Permissions, Log, localState: AlertLocalState);
+        Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log, Settings);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
-        StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log);
-        Shifts = new ShiftService(Database, Audit, Permissions, Log);
-        CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log);
+        StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
+        Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth, Settings);
+        SafeCash = new SafeCashService(Database, Audit, Permissions, Log, OperationIdentity);
+        WalletTransfers = new OnlineTransferService(Database, Audit, Log,
+            new OnlineLedgerService(Database, Audit, Log), OperationIdentity);
+        // Built AFTER the drawer service: the dashboard's "cash drawer" line asks it for the
+        // figure the counter will count against, instead of inventing a second formula.
+        Dashboard = new DashboardService(Database, Settings, Permissions, Log, Shifts);
+        // Roman point 1, second half: the written record of a drawer left open - written by the
+        // three doors (sign-out, app close, sign-in window) before they let anybody go.
+        ShiftsLeave = new ShiftLeaveService(Database, Audit, Shifts, Log);
+        CashOut = new ExpenseService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
         ExpenseCategories = new ExpenseCategoryService(Database, Audit, Permissions, Log);
         Recovery = new RecoveryService(Database, Audit, Settings, Permissions, Log);
         Reports = new ReportService(Database, Settings, Permissions, Log);
+        MoneyFlow = new MoneyFlowService(Database, Permissions, Log, Shifts, Audit);
         Tax = new TaxService(Database, Settings, Permissions, Log);
         AuditHistory = new AuditHistoryService(Database, Permissions, Log, Settings);
         ProvisionalReceipts = new ProvisionalReceiptService(Provisional, Settings, Log);
@@ -85,6 +105,7 @@ public sealed class AppServices
         NativeFields = new NativeFieldPolicyService(Database, Audit, Log);
         Barcodes = new BarcodeService(Database, Audit, Permissions, Log);
         Reps = new RepService(Database, Audit, Settings, Permissions, Log);
+        DoctorPoints = new DoctorPointsService(Database, Audit, Permissions, Log);
         Hardware = new HardwareService(Settings, Audit, Permissions, Log);
         // The one service that talks to the internet. Its rules are in Core; the wire is a
         // replaceable piece so every test runs without a network (F-48).
@@ -94,6 +115,7 @@ public sealed class AppServices
         Startup = new StartupService(Settings, Auth, Permissions, Audit, Log, new HklmRunStore(), new HkcuRunStore());
         // The bill history and its reprint: the same ReceiptService that printed the original (F-52).
         History = new SaleHistoryService(Database, Receipts, ReturnReceipts, Audit, Permissions, Log);
+        SaleExceptions = new SaleExceptionService(Database, Audit, Permissions, Log);
         TimeCorrection = new TimeCorrectionService(Database, Audit, Log);
         // Do the books add up? A read-only check over the shop's own rows (F-54).
         Books = new BookCheckService(Database, Permissions, Log, Settings);
@@ -123,6 +145,8 @@ public sealed class AppServices
     /// <summary>Portion 2: the first-start mandatory change of the factory owner password.</summary>
     public OwnerDefaultPasswordService DefaultPassword { get; }
 
+    public OperationIdentityService OperationIdentity { get; }
+
     public PermissionService Permissions { get; }
 
     public PartnerAccessService PartnerAccess { get; }
@@ -134,6 +158,8 @@ public sealed class AppServices
     public ProductService Products { get; }
 
     public DashboardService Dashboard { get; }
+
+    public PlaceService Places { get; }
 
     public PartnerService Partners { get; }
 
@@ -158,13 +184,21 @@ public sealed class AppServices
 
     public AlertService Alert { get; }
 
+    /// <summary>This PC's profile-local alert acknowledgement and snooze store.</summary>
+    public AlertLocalStateStore? AlertLocalState { get; }
+
     public ProvisionalReturnService Provisional { get; }
 
     public StockService Stock { get; }
 
     public StockTakeService StockTake { get; }
 
+    public OnlineTransferService WalletTransfers { get; }
     public ShiftService Shifts { get; }
+
+    public SafeCashService SafeCash { get; }
+
+    public ShiftLeaveService ShiftsLeave { get; }
 
     public ExpenseService CashOut { get; }
 
@@ -173,6 +207,9 @@ public sealed class AppServices
     public RecoveryService Recovery { get; }
 
     public ReportService Reports { get; }
+
+    /// <summary>One authorized read-only snapshot of cash and wallet movement, with confirmed totals.</summary>
+    public MoneyFlowService MoneyFlow { get; }
 
     /// <summary>The month's tax for the accountant (F-49).</summary>
     public TaxService Tax { get; }
@@ -190,6 +227,8 @@ public sealed class AppServices
 
     /// <summary>Find any bill and print it again (F-52).</summary>
     public SaleHistoryService History { get; }
+
+    public SaleExceptionService SaleExceptions { get; }
 
     public TimeCorrectionService TimeCorrection { get; }
 
@@ -229,6 +268,9 @@ public sealed class AppServices
 
     /// <summary>Medical reps, doctors and lifetime profit (F-44).</summary>
     public RepService Reps { get; }
+
+    /// <summary>Separate prescription Doctor points, monthly activity and Owner-approved bonuses.</summary>
+    public DoctorPointsService DoctorPoints { get; }
 
     public ImportService Import { get; }
 
@@ -282,6 +324,16 @@ public sealed class AppServices
         CurrentUser = user;
         _authenticationLost = false;
         NotifyHistoryAccessChanged();
+
+        // Roman point 1, second half (the spec's risk 2): the doors write the leave record, but a
+        // killed app, a power cut or a Windows shutdown passes no door at all. Without this line the
+        // next person could not take that drawer over (answer 4A needs evidence) and the shop would
+        // stay stopped until the leaver returned. So the FIRST signed-in person is the witness: an
+        // open drawer that is not his own and has no record gets one, marked 'crash'/'not_stated'.
+        // It claims nothing that was not seen. Never throws: a record that cannot be written must
+        // not stop a sign-in. Deliberately AFTER the history notice, which must never wait on a
+        // database write this screen does not need.
+        ShiftsLeave.RecordIfCrashed(user);
         Log.Info($"Signed in: {user.Name} ({user.RoleLabel}).");
     }
 
@@ -295,6 +347,54 @@ public sealed class AppServices
 
     // Local settings/staff writers notify open history without waiting for its remote-access timer.
     public event Action? HistoryAccessChanged;
+
+    /// <summary>
+    /// Raised when Settings are saved (any scope). Lightweight observers (the counter's search
+    /// layout) re-read their own keys - the frame never pulls a page's strings in behind it.
+    /// </summary>
+    public event Action? SettingsSaved;
+
+    /// <summary>
+    /// Session-only POS layout preview (owner 2026-12-02): the open counter follows the Settings
+    /// picker instantly, the database takes the choice on Save, and the saved choice is what
+    /// returns on restart. Normalised on the way in; anything else reads as the shipping default.
+    /// </summary>
+    public string? PosSearchLayoutOverride { get; private set; }
+
+    public void PreviewPosSearchLayout(string layout)
+    {
+        PosSearchLayoutOverride = layout is "side" or "dropdown" or "fullscreen" ? layout : null;
+        NotifySettingsSaved();
+    }
+
+    /// <summary>Drops any session preview; the open counter falls back to the saved choice.</summary>
+    public void ClearPosSearchLayoutPreview()
+    {
+        PosSearchLayoutOverride = null;
+        NotifySettingsSaved();
+    }
+
+    /// <summary>Observers must never take the settings save down; a throwing handler is logged and skipped.</summary>
+    public void NotifySettingsSaved()
+    {
+        var handlers = SettingsSaved;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)handler)();
+            }
+            catch (Exception exception)
+            {
+                Log.Error("A settings observer failed while applying the new settings.", exception);
+            }
+        }
+    }
 
     public void NotifyHistoryAccessChanged()
     {

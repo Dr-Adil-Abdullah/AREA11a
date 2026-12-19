@@ -88,12 +88,17 @@ public sealed class WorkbookTests
     }
 
     [Fact]
-    public void Template_HasFourSheets_AndWorkbookImportUsesTheMatchingOne()
+    public void Template_HasFiveSheetsAndPortableContactColumns_AndWorkbookImportUsesTheMatchingOne()
     {
         using var test = new TestDatabase();
         var workbook = XlsxFile.Read(WorkbookService.Template());
-        Assert.Equal(new[] { "Products", "Customers", "Suppliers", "Instructions" },
+        Assert.Equal(new[] { "Products", "Customers", "Suppliers", "Places", "Instructions" },
             workbook.Sheets.Select(sheet => sheet.Name));
+        Assert.Equal(ImportService.CustomerColumns, workbook.Sheet("Customers")!.Rows[0].ToArray());
+        Assert.Equal(ImportService.SupplierColumns, workbook.Sheet("Suppliers")!.Rows[0].ToArray());
+        Assert.Equal(ImportService.PlaceColumns, workbook.Sheet("Places")!.Rows[0].ToArray());
+        var instructions = string.Join("\n", workbook.Sheet("Instructions")!.Rows.SelectMany(row => row));
+        Assert.Contains("Place External ID", instructions);
 
         var products = workbook.Sheet("Products")!;
         products.Rows.Add(new List<string>());
@@ -106,6 +111,109 @@ public sealed class WorkbookTests
         Assert.Equal(1, preview.ReadyCount);
         Assert.True(preview.CanApply, preview.SummaryText);
         Assert.Equal(0L, Count(test, "products")); // preview still writes nothing
+    }
+
+    [Fact]
+    public void NativeTemplate_ImportsPlacesAndPartnerContactsByExternalId()
+    {
+        using var test = new TestDatabase();
+        var imports = Imports(test);
+        var workbook = XlsxFile.Read(WorkbookService.Template());
+
+        var places = workbook.Sheet("Places")!;
+        places.Rows.Add(new List<string>());
+        Set(places, 1, "External ID", "area-001");
+        Set(places, 1, "Name", "Satellite Town");
+        Set(places, 1, "Type", PlaceKind.Customer);
+        places.Rows.Add(new List<string>());
+        Set(places, 2, "External ID", "city-001");
+        Set(places, 2, "Name", "Multan");
+        Set(places, 2, "Type", PlaceKind.Supplier);
+
+        var placesPreview = imports.PreviewWorkbook(TestData.Owner, "Places", XlsxFile.Write(workbook));
+        Assert.True(placesPreview.CanApply, placesPreview.SummaryText);
+        Assert.Equal(2, placesPreview.ReadyCount);
+        Assert.True(imports.ApplyPlaces(TestData.Owner, placesPreview).Ok);
+
+        var customers = workbook.Sheet("Customers")!;
+        customers.Rows.Add(new List<string>());
+        Set(customers, 1, "Name", "XLSX Customer");
+        Set(customers, 1, "Phone", "0300-1112233");
+        Set(customers, 1, "Phone 2", "0321-4445566");
+        Set(customers, 1, "Address", "House 3, Street 8\nGujranwala");
+        Set(customers, 1, "Place External ID", "Satellite Town");
+        Set(customers, 1, "Category", "normal");
+        Set(customers, 1, "Opening udhaar", "0");
+        Set(customers, 1, "Credit limit", "0");
+        var nameInsteadOfId = imports.PreviewWorkbook(TestData.Owner, "Customers", XlsxFile.Write(workbook));
+        Assert.False(nameInsteadOfId.CanApply);
+        Assert.Contains(nameInsteadOfId.Rows, row => row.IsError && row.Message.Contains("External ID"));
+
+        Set(customers, 1, "Place External ID", "area-001");
+        var customerPreview = imports.PreviewWorkbook(TestData.Owner, "Customers", XlsxFile.Write(workbook));
+        Assert.True(customerPreview.CanApply, customerPreview.SummaryText);
+        Assert.True(imports.ApplyCustomers(TestData.Owner, customerPreview).Ok);
+
+        var suppliers = workbook.Sheet("Suppliers")!;
+        suppliers.Rows.Add(new List<string>());
+        Set(suppliers, 1, "Name", "XLSX Supplier");
+        Set(suppliers, 1, "Phone", "042-1112233");
+        Set(suppliers, 1, "Agency", "GSK Pakistan");
+        Set(suppliers, 1, "Address", "Warehouse 4, Lahore");
+        Set(suppliers, 1, "Place External ID", "city-001");
+        Set(suppliers, 1, "Opening payable", "0");
+        var supplierPreview = imports.PreviewWorkbook(TestData.Owner, "Suppliers", XlsxFile.Write(workbook));
+        Assert.True(supplierPreview.CanApply, supplierPreview.SummaryText);
+        Assert.True(imports.ApplySuppliers(TestData.Owner, supplierPreview).Ok);
+
+        Assert.Equal("0321-4445566", Scalar(test, "SELECT phone2 FROM customers WHERE name = 'XLSX Customer';")?.ToString());
+        Assert.Equal("House 3, Street 8\nGujranwala", Scalar(test,
+            "SELECT address FROM customers WHERE name = 'XLSX Customer';")?.ToString());
+        Assert.Equal("Satellite Town", Scalar(test, @"
+SELECT p.name FROM places p JOIN customers c ON c.place_id = p.id WHERE c.name = 'XLSX Customer';")?.ToString());
+        Assert.Equal("Warehouse 4, Lahore", Scalar(test, "SELECT address FROM suppliers WHERE name = 'XLSX Supplier';")?.ToString());
+        Assert.Equal("Multan", Scalar(test, @"
+SELECT p.name FROM places p JOIN suppliers s ON s.place_id = p.id WHERE s.name = 'XLSX Supplier';")?.ToString());
+    }
+
+    [Fact]
+    public void NativeExports_IncludePartnerContactsAndPortablePlaces()
+    {
+        using var test = new TestDatabase();
+        var area = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Customer, "Model Town").Value!;
+        var city = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Supplier, "Faisalabad").Value!;
+        var customerId = TestData.AddCustomer(test, name: "Native Customer");
+        var supplierId = TestData.AddSupplier(test, name: "Native Supplier");
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+UPDATE customers SET phone2 = '0321-1234567', address = 'Street 2, Block C', place_id = @placeId WHERE id = @id;",
+                new { id = customerId, placeId = area.Id });
+            test.Database.Execute(connection, @"
+UPDATE suppliers SET address = 'Warehouse 9, City Centre', place_id = @placeId WHERE id = @id;",
+                new { id = supplierId, placeId = city.Id });
+        });
+
+        var customersResult = Workbooks(test).ExportList(TestData.Owner, "Customers");
+        Assert.True(customersResult.Ok, customersResult.Error);
+        var customerSheet = XlsxFile.Read(customersResult.Value!).Sheet("Customers")!;
+        Assert.Equal("0321-1234567", Cell(customerSheet, 1, "Phone 2"));
+        Assert.Equal("Street 2, Block C", Cell(customerSheet, 1, "Address"));
+        Assert.Equal(area.ExternalId, Cell(customerSheet, 1, "Place External ID"));
+
+        var suppliersResult = Workbooks(test).ExportList(TestData.Owner, "Suppliers");
+        Assert.True(suppliersResult.Ok, suppliersResult.Error);
+        var supplierSheet = XlsxFile.Read(suppliersResult.Value!).Sheet("Suppliers")!;
+        Assert.Equal("Warehouse 9, City Centre", Cell(supplierSheet, 1, "Address"));
+        Assert.Equal(city.ExternalId, Cell(supplierSheet, 1, "Place External ID"));
+
+        var placesResult = Workbooks(test).ExportList(TestData.Owner, "Places");
+        Assert.True(placesResult.Ok, placesResult.Error);
+        var placeSheet = XlsxFile.Read(placesResult.Value!).Sheet("Places")!;
+        Assert.Contains(placeSheet.Rows.Skip(1), row => row[0] == area.ExternalId && row[1] == "Model Town" && row[2] == PlaceKind.Customer);
+        Assert.Contains(placeSheet.Rows.Skip(1), row => row[0] == city.ExternalId && row[1] == "Faisalabad" && row[2] == PlaceKind.Supplier);
     }
 
     [Fact]
@@ -130,8 +238,21 @@ public sealed class WorkbookTests
     {
         using var test = new TestDatabase();
         TestData.AddProduct(test);
-        TestData.AddCustomer(test);
-        TestData.AddSupplier(test);
+        var customerId = TestData.AddCustomer(test);
+        var supplierId = TestData.AddSupplier(test);
+        var area = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Customer, "Satellite Town").Value!;
+        var city = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Supplier, "Lahore").Value!;
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+UPDATE customers SET phone2 = '0321-7654321', address = 'House 4, Street 5', place_id = @placeId WHERE id = @id;",
+                new { id = customerId, placeId = area.Id });
+            test.Database.Execute(connection, @"
+UPDATE suppliers SET address = 'Warehouse 3, Lahore', place_id = @placeId WHERE id = @id;",
+                new { id = supplierId, placeId = city.Id });
+        });
 
         var exported = Workbooks(test).ExportAll(TestData.Owner);
         Assert.True(exported.Ok, exported.Error);
@@ -140,6 +261,15 @@ public sealed class WorkbookTests
         {
             "Products", "Customers", "Suppliers", "Categories", "Companies", "Batches", "Settings", "Instructions"
         }, workbook.Sheets.Select(sheet => sheet.Name));
+        var customers = workbook.Sheet("Customers")!;
+        Assert.Equal("0321-7654321", Cell(customers, 1, "Phone 2"));
+        Assert.Equal("House 4, Street 5", Cell(customers, 1, "Address"));
+        Assert.Equal(area.ExternalId, Cell(customers, 1, "Place External ID"));
+        var suppliers = workbook.Sheet("Suppliers")!;
+        Assert.Equal("Warehouse 3, Lahore", Cell(suppliers, 1, "Address"));
+        Assert.Equal(city.ExternalId, Cell(suppliers, 1, "Place External ID"));
+        Assert.Contains("**CLEAR**", string.Join("\n",
+            workbook.Sheet("Instructions")!.Rows.SelectMany(row => row)));
 
         foreach (var sheet in workbook.Sheets.Where(sheet => sheet.Rows.Count > 0))
         {
@@ -166,7 +296,7 @@ public sealed class WorkbookTests
         var row = RowWithId(products, productId);
         Set(products, row, "Name", "Panadol Extra");
         Set(products, row, "Retail", "350");
-        Set(products, row, "Generic", "__CLEAR__");
+        Set(products, row, "Generic", "**CLEAR**");
         var bytes = XlsxFile.Write(workbook);
 
         var previewResult = Workbooks(test).PreviewBulk(TestData.Owner, bytes, includeSettings: false);
@@ -185,6 +315,35 @@ public sealed class WorkbookTests
         Assert.Null(Scalar(test, "SELECT generic FROM products WHERE id = " + productId + ";"));
         Assert.Equal(100d, Convert.ToDouble(Scalar(test, "SELECT qty_base FROM batches WHERE product_id = " + productId + ";")));
         Assert.Equal(1L, Count(test, "audit_logs WHERE action = 'workbook_update'"));
+    }
+
+    [Fact]
+    public void WorkbookClearToken_IsExactlyDoubleStarClearForTextAndPlaceLinks()
+    {
+        using var test = new TestDatabase();
+        var customerId = TestData.AddCustomer(test, name: "Clear Token Customer");
+        var area = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Customer, "Satellite Town").Value!;
+        Execute(test, "UPDATE customers SET phone2 = '0321-5550000', place_id = " + area.Id + " WHERE id = " + customerId + ";");
+        var workbook = Download(test);
+        var customers = workbook.Sheet("Customers")!;
+        var row = RowWithId(customers, customerId);
+        var service = Workbooks(test);
+
+        Set(customers, row, "Phone 2", "__CLEAR__");
+        Set(customers, row, "Place External ID", "__CLEAR__");
+        var oldToken = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
+        Assert.False(oldToken.CanApply);
+        Assert.Contains(oldToken.Rows, entry => entry.IsError && entry.Message.Contains("exactly **CLEAR**"));
+
+        Set(customers, row, "Phone 2", "**CLEAR**");
+        Set(customers, row, "Place External ID", "**CLEAR**");
+        var clear = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
+        Assert.True(clear.CanApply, clear.SummaryText);
+        var applied = service.ApplyBulk(TestData.Owner, clear);
+        Assert.True(applied.Ok, applied.Error);
+        Assert.Null(Scalar(test, "SELECT phone2 FROM customers WHERE id = " + customerId + ";"));
+        Assert.Null(Scalar(test, "SELECT place_id FROM customers WHERE id = " + customerId + ";"));
     }
 
     [Fact]
@@ -416,7 +575,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         var field = policy.List(TestData.Owner).Value!.Single(item => item.FieldKey == key);
         var workbook = Download(test);
         var sheet = workbook.Sheet("Products")!;
-        Set(sheet, RowWithId(sheet, id), heading, "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), heading, "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);
@@ -438,7 +597,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         var field = policy.List(TestData.Owner).Value!.Single(row => row.FieldKey == "supplier.agency");
         var workbook = Download(test);
         var sheet = workbook.Sheet("Suppliers")!;
-        Set(sheet, RowWithId(sheet, id), "Agency", "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), "Agency", "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);
@@ -460,7 +619,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         var field = policy.List(TestData.Owner).Value!.Single(row => row.FieldKey == "supplier.phone");
         var workbook = Download(test);
         var sheet = workbook.Sheet("Suppliers")!;
-        Set(sheet, RowWithId(sheet, id), "Phone", "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), "Phone", "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);
@@ -475,6 +634,23 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
     }
 
     [Fact]
+    public void BulkWorkbookCannotChangeCustomerLimitWithOnlyTheFileGrants()
+    {
+        using var test = new TestDatabase(); var id = TestData.AddCustomer(test);
+        var user = TestData.Cashier(test); var permissions = TestData.Permissions(test);
+        foreach (var module in new[] { Modules.Import, Modules.PurchaseCost, Modules.Profit })
+            Assert.True(permissions.Set(TestData.Owner, user.Id, module, true).Ok);
+        var workbook = Download(test); var sheet = workbook.Sheet("Customers")!;
+        Set(sheet, RowWithId(sheet, id), "Credit limit", "900");
+        var service = Workbooks(test);
+        var preview = service.PreviewBulk(user, XlsxFile.Write(workbook), false).Value!;
+        Assert.True(preview.CanApply, preview.SummaryText);
+        Assert.False(service.ApplyBulk(user, preview).Ok);
+        Assert.True(permissions.Set(TestData.Owner, user.Id, Modules.CustomersCreditLimit, true).Ok);
+        Assert.True(service.ApplyBulk(user, preview).Ok);
+    }
+
+    [Fact]
     public void CustomerPhonePolicyIsRecheckedAtWorkbookPreviewAndApply()
     {
         using var test = new TestDatabase();
@@ -484,7 +660,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         var field = policy.List(TestData.Owner).Value!.Single(item => item.FieldKey == "customer.phone");
         var workbook = Download(test);
         var sheet = workbook.Sheet("Customers")!;
-        Set(sheet, RowWithId(sheet, id), "Phone", "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), "Phone", "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);
@@ -512,7 +688,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         var row = RowWithId(sheet, id);
         var service = Workbooks(test);
 
-        Set(sheet, row, "Category Id", "__CLEAR__");
+        Set(sheet, row, "Category Id", "**CLEAR**");
         var clear = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.False(clear.CanApply);
         Assert.Contains(clear.Rows, entry => entry.IsError && entry.Message.Contains("primary category"));
@@ -534,7 +710,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         Execute(test, $"UPDATE products SET category_id = {primary} WHERE id = {id};");
         var workbook = Download(test);
         var sheet = workbook.Sheet("Products")!;
-        Set(sheet, RowWithId(sheet, id), "Category Id", "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), "Category Id", "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);
@@ -554,7 +730,7 @@ VALUES(@id, 'import', 1), (@id, 'settings', 1);", new { id = cashier.Id }));
         Execute(test, $"UPDATE products SET category_id = {primary} WHERE id = {id};");
         var workbook = Download(test);
         var sheet = workbook.Sheet("Products")!;
-        Set(sheet, RowWithId(sheet, id), "Category Id", "__CLEAR__");
+        Set(sheet, RowWithId(sheet, id), "Category Id", "**CLEAR**");
         var service = Workbooks(test);
         var preview = service.PreviewBulk(TestData.Owner, XlsxFile.Write(workbook), false).Value!;
         Assert.True(preview.CanApply, preview.SummaryText);

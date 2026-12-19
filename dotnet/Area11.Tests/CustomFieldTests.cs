@@ -604,10 +604,18 @@ BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;"));
 
         public string SourceFolder { get; }
 
-        public string SourceFile(string name, string text = "pretend this is a picture")
+        public string SourceFile(string name, string? text = null)
         {
             var path = Path.Combine(SourceFolder, name);
-            File.WriteAllText(path, text);
+            if (text is not null)
+            {
+                File.WriteAllText(path, text);
+            }
+            else
+            {
+                File.WriteAllBytes(path, TestData.MinimalImageBytes(Path.GetExtension(name)));
+            }
+
             return path;
         }
 

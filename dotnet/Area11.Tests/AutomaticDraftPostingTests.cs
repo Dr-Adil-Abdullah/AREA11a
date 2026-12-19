@@ -38,6 +38,19 @@ public sealed class AutomaticDraftPostingTests
         public ServiceResult<DocumentDraft> Save(bool purchase, int id = 0) => purchase
             ? D.SavePurchaseDraft(TestData.Owner, Purchase, id) : D.SaveSaleDraft(TestData.Owner, Sale, id);
         public bool Post(bool purchase, int id) => purchase ? D.PostPurchase(TestData.Owner, id, Purchase).Ok : D.PostSale(TestData.Owner, id, Sale).Ok;
+        public (bool Ok, bool NoCommitConfirmed, string? Error) PostOutcome(bool purchase, int id)
+        {
+            if (purchase)
+            {
+                var result = D.PostPurchase(TestData.Owner, id, Purchase);
+                return (result.Ok, result.NoCommitConfirmed, result.Error);
+            }
+
+            var sale = D.PostSale(TestData.Owner, id, Sale);
+            return (sale.Ok, sale.NoCommitConfirmed, sale.Error);
+        }
+        public string DraftStatus(int id) => T.Database.Read(c =>
+            T.Database.QuerySingle<string>(c, "SELECT status FROM document_drafts WHERE id=@id;", new { id }));
         public void Dispose() => T.Dispose();
     }
 
@@ -124,12 +137,26 @@ public sealed class AutomaticDraftPostingTests
     public void OrdinarySaveSequenceIsSharedRecoverableAndPostsTheSameDraftOnlyOnce(bool purchase, string method)
     {
         using var f = new AutoPostingFixture(); f.Sale.PaymentMethod = method; f.Purchase.PaidMethod = method;
+        if (purchase && method == "online") { f.Purchase.WalletTag = OnlineLedgerService.Bank; TestData.FundWallet(f.T, f.Purchase.PaidPaisa); }
         var money = f.Money(); var saved = f.Save(purchase); Assert.True(saved.Ok, saved.Error); var id = saved.Value!.Id;
         Assert.Equal(money, f.Money());
         var manager = TestData.AddUser(f.T, "manager");
         Assert.Contains(TestData.Drafts(f.T).List(manager, purchase ? DraftType.Purchase : DraftType.Sale).Value!, row => row.Id == id);
         var restarted = TestData.Drafts(f.T);
         Assert.True(purchase ? restarted.OpenPurchase(TestData.Owner, id).Ok : restarted.OpenSale(TestData.Owner, id).Ok);
+
+        if (method == "card")
+        {
+            var refused = f.PostOutcome(purchase, id);
+            Assert.False(refused.Ok);
+            Assert.True(refused.NoCommitConfirmed);
+            Assert.Contains("Card is no longer accepted", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(money, f.Money());
+            Assert.Equal("draft", f.DraftStatus(id));
+            Assert.Equal(0, f.Number(purchase ? "SELECT COUNT(*) FROM purchases;" : "SELECT COUNT(*) FROM sales;"));
+            return;
+        }
+
         Assert.True(f.Post(purchase, id));
         Assert.Equal(1, f.Number("SELECT COUNT(*) FROM document_drafts;"));
         var before = f.Snapshot(); Assert.False(f.Post(purchase, id)); Assert.Equal(before, f.Snapshot());
