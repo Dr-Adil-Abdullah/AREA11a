@@ -34,6 +34,7 @@
                             <DataGridTextColumn Header="Stock products" Binding="{Binding ProductCount}" Width="Auto" />
                             <DataGridTextColumn Header="Strength uses" Binding="{Binding StrengthCount}" Width="Auto" />
                             <DataGridTextColumn Header="Quantity rule" Binding="{Binding QuantityLabel, Mode=OneWay}" Width="Auto" />
+                            <DataGridTextColumn Header="Step" Binding="{Binding QtyStep, StringFormat=0.###}" Width="Auto" />
                             <DataGridTextColumn Header="State" Binding="{Binding ActiveLabel, Mode=OneWay}" Width="Auto" />
                         </DataGrid.Columns>
                     </DataGrid>
@@ -49,6 +50,10 @@
                     <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="Order" Style="{StaticResource FieldLabel}" />
                     <TextBox Text="{Binding OrderText, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Quantity step (+ / − on the counter)" Style="{StaticResource FieldLabel}" />
+                    <TextBox Text="{Binding StepText, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="How far one press of + or − moves a cart line (ml can stay 0.25). The step is always greater than zero; whole-only units need a whole step of at least 1. On the counter, any decimal can still be typed by hand." />
                     <CheckBox Content="Whole stock quantities only (for example injections)"
                               IsChecked="{Binding WholeOnly, Mode=TwoWay}"
                               IsEnabled="{Binding CanEdit}" Margin="0,10,0,0" />

@@ -39,3 +39,15 @@ Git/APItimestampsاورفراہم کردہ موجودہ تاریخ میں فرق
 |---|---|
 |`portion-2-windows-run.json`|`a1e9288dbc0d60cf620cfde82b13a2b4d8c4cc7ff0c3c59c411ea8a83c93cf17`|
 |`portion-2-windows-annotations.json`|`d3e5618a3a660abdfc1081f82ba4a711fc877b9c8e7dc9558e0b4166622bea28`|
+
+## حصہ ۳ کی تازہ وینڈوز رن کی نقلیں (۳۰ نومبر ۲۰۲۶)
+
+مالک کے «نیکسٹ» پر حصہ ۳ مکمل کرنے کے بعد [وینڈوز رن 46567323166](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/46567323166)،جاب `142369470759`،head `be691b0` (commit `be691b03ab21f0127236bbdceddff51bb38ef3d1`) — **0 errors/32 warnings؛4326 PASS/0 FAIL/0 SKIP؛۱۱/۱۱ WPF صفحہ ساز PASS**۔ اس سے پہلے dispatch `46567079450` (head `b97cbf3`) دو compiler errors کے ساتھ ناکام؛درستگی و دوبارہ dispatch، حتمی ثبوت یہی رن ہے:
+
+- [رن/جاب نتیجہ](portion-3-windows-run.json) (conclusion/headSha/steps؛14 دن artifact retention)
+- [Check-run annotations](portion-3-windows-annotations.json) — tail؛CI کے Node/analyser انتباہ compiler warnings میں شمار نہ کریں
+
+|فائل|SHA-256|
+|---|---|
+|`portion-3-windows-run.json`|`ae07e009b6330997c85cdc4a232452f3324a3deaadf16a91ce490acc0ca05c78`|
+|`portion-3-windows-annotations.json`|`2f44c19b0e759e579b71e9c422eb12e8f28daf041cb7a0505844d589622f6928`|

@@ -13,7 +13,9 @@ public static class SyncTables
     public static readonly string[] Order =
     {
         "units", "form_field_definitions", "categories", "companies", "generic_formulas", "brands",
-        "suppliers", "customers", "products", "batches",
+        // Point D: `places` travels BEFORE its users, or a customer restored from the cloud would
+        // point at a place id the other machine never received.
+        "places", "suppliers", "customers", "products", "batches",
         "sales", "sale_items", "purchases", "purchase_items",
         "provisional_returns", "provisional_items", "provisional_return_allocations",
         "payments", "expenses"
@@ -30,7 +32,11 @@ public static class SyncTables
     /// </summary>
     public static readonly string[] Seeds =
     {
-        "units", "categories", "form_field_definitions"
+        "units", "categories", "form_field_definitions",
+        // Point F: the owner's starter cities are seed data in exactly this sense - a shop that has
+        // done no work yet should not push them on their own. They still TRAVEL with the first real
+        // push (every table in Order is written), they simply do not count as "work to send".
+        "places"
     };
 
     public static readonly string[] Recent =
@@ -45,6 +51,7 @@ public static class SyncTables
         "products" => "Medicines",
         "batches" => "Batches",
         "customers" => "Customers",
+        "places" => "Places",
         "suppliers" => "Suppliers",
         "categories" => "Categories",
         "companies" => "Companies",

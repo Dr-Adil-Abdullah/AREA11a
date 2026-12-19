@@ -7,8 +7,27 @@ public sealed class ProvisionalLineInput
 
     public double QtyEntered { get; set; } = 1;
 
-    /// <summary>box | strip | tablet - the words the cashier uses (5.1.3).</summary>
+    /// <summary>Saved positive rate in paisa per selected unit (box / strip / unit).</summary>
+    public long RatePaisa { get; set; }
+
+    /// <summary>box | strip | unit - the words the cashier uses (5.1.3).</summary>
     public string Unit { get; set; } = "box";
+}
+
+/// <summary>Rate suggestion and the current sale-price ceiling for one product/selected unit.</summary>
+public sealed class ProvisionalRateQuote
+{
+    public long RatePaisa { get; init; }
+
+    /// <summary>Lowest positive product retail or active-batch MRP; null when neither exists.</summary>
+    public long? MaximumRatePaisa { get; init; }
+
+    public bool UsedBillHistory { get; init; }
+
+    public int HistoricalBillCount { get; init; }
+
+    /// <summary>English explanation shown beside the editable rate.</summary>
+    public string Source { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -22,7 +41,7 @@ public sealed class ProvisionalInput
 
     public string? Phone { get; set; }
 
-    /// <summary>Money handed back to the customer - typed by the cashier, because there is no bill.</summary>
+    /// <summary>Legacy caller total; ignored. The saved refund is derived from each line's quantity and positive rate.</summary>
     public long RefundPaisa { get; set; }
 
     /// <summary>Why it came back (defective, wrong medicine, …). Optional at the counter.</summary>

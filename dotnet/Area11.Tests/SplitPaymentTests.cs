@@ -60,7 +60,7 @@ public sealed class SplitPaymentTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
         var sales = TestData.Sales(test);
 
         var input = Split(product, ("cash", 10000), ("credit", 20000));
@@ -91,25 +91,162 @@ public sealed class SplitPaymentTests
     }
 
     [Fact]
-    public void PartsThatAddUpToLess_AreFoldedIntoCash()
+    public void OnlyAnExplicitSplitMayFoldTheRemainderIntoCash()
+    {
+        using (var test = new TestDatabase())
+        {
+            var product = TestData.AddProduct(test);
+            var sales = TestData.Sales(test);
+
+            // The cashier selected split and typed only the online part; its remainder is cash (Spec 13.3.2).
+            var result = sales.Create(Split(product, ("online", 10000)), TestData.Owner);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Equal(30000L, result.Value!.PaidPaisa);
+
+            using var connection = test.Database.Open();
+            var rows = test.Database.Query<TestData.PaymentDbRow>(connection,
+                "SELECT method, amount_paisa AS amountPaisa FROM payments WHERE sale_id = @id ORDER BY id;",
+                new { id = result.Value.SaleId });
+
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(20000L, rows.Single(row => row.Method == "cash").AmountPaisa);
+        }
+
+        using var strict = new TestDatabase();
+        var strictProduct = TestData.AddProduct(strict);
+        var incomplete = Split(strictProduct, ("card", 10000));
+        incomplete.PaymentMethod = "card";
+        var refused = TestData.Sales(strict).Create(incomplete, TestData.Owner);
+        Assert.False(refused.Ok);
+        Assert.Contains("no cash was assumed", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        using var strictConnection = strict.Database.Open();
+        Assert.Equal(0L, Convert.ToInt64(strict.Database.Scalar(strictConnection, "SELECT COUNT(1) FROM sales;") ?? 0L));
+    }
+
+    [Fact]
+    public void ExplicitStagedSplitQuoteShowsTheUnallocatedBalanceAndPostingRefusesIt()
     {
         using var test = new TestDatabase();
-        var product = TestData.AddProduct(test);
+        var product = TestData.AddProduct(test, retailPaisa: 100000);
         var sales = TestData.Sales(test);
+        var input = TestData.Cart(product);
+        input.PaymentMethod = "split";
+        input.PaymentPlanIsExplicit = true;
+        input.TenderedPaisa = 50000;
 
-        // The cashier typed only the online part; the rest is collected in cash (Spec 13.3.2).
-        var result = sales.Create(Split(product, ("online", 10000)), TestData.Owner);
+        var quote = sales.Quote(input, TestData.Owner);
+        Assert.True(quote.Ok, quote.Error);
+        Assert.Equal(100000L, quote.Value!.TotalPaisa);
+        Assert.Equal(50000L, quote.Value.CashPartPaisa);
+        Assert.Equal(50000L, quote.Value.PaymentRemainingPaisa);
+
+        var refused = sales.Create(input, TestData.Owner);
+        Assert.False(refused.Ok);
+        Assert.Contains("short by Rs 500", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+    }
+
+    [Fact]
+    public void ExplicitStagedCashOverpaymentProducesChangeAndCoversTheBill()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 100000);
+        var sales = TestData.Sales(test);
+        var input = TestData.Cart(product);
+        input.PaymentMethod = "split";
+        input.PaymentPlanIsExplicit = true;
+        input.TenderedPaisa = 120000;
+
+        var quote = sales.Quote(input, TestData.Owner);
+        Assert.True(quote.Ok, quote.Error);
+        Assert.Equal(0L, quote.Value!.PaymentRemainingPaisa);
+        Assert.Equal(100000L, quote.Value.CashPartPaisa);
+        Assert.Equal(20000L, quote.Value.ChangePaisa);
+
+        var sale = sales.Create(input, TestData.Owner);
+        Assert.True(sale.Ok, sale.Error);
+        Assert.Equal(100000L, sale.Value!.PaidPaisa);
+        Assert.Equal(120000L, sale.Value.CashReceivedPaisa);
+        Assert.Equal(20000L, sale.Value.ChangePaisa);
+
+        // Even if Online has already covered the bill, any extra cash handed over is still returned.
+        var onlineProduct = TestData.AddProduct(test, retailPaisa: 100000, name: "Online-covered medicine");
+        var mixedInput = TestData.Cart(onlineProduct);
+        mixedInput.PaymentMethod = "split";
+        mixedInput.PaymentPlanIsExplicit = true;
+        mixedInput.TenderedPaisa = 20000;
+        mixedInput.Payments = new List<SalePaymentInput>
+        {
+            new() { Method = "online", AmountPaisa = 100000, Tag = "easypaisa" }
+        };
+        var mixedQuote = sales.Quote(mixedInput, TestData.Owner);
+        Assert.True(mixedQuote.Ok, mixedQuote.Error);
+        Assert.Equal(0L, mixedQuote.Value!.CashPartPaisa);
+        Assert.Equal(20000L, mixedQuote.Value.ChangePaisa);
+        var mixedSale = sales.Create(mixedInput, TestData.Owner);
+        Assert.True(mixedSale.Ok, mixedSale.Error);
+        Assert.Equal(100000L, mixedSale.Value!.PaidPaisa);
+        Assert.Equal(20000L, mixedSale.Value.CashReceivedPaisa);
+        Assert.Equal(20000L, mixedSale.Value.ChangePaisa);
+    }
+
+    [Fact]
+    public void ExplicitStagedOnlineAndCreditPartsCannotExceedTheBill()
+    {
+        foreach (var method in new[] { "online", "credit" })
+        {
+            using var test = new TestDatabase();
+            var product = TestData.AddProduct(test, retailPaisa: 100000);
+            var customer = method == "credit" ? TestData.AddCreditCustomer(test) : (int?)null;
+            var sales = TestData.Sales(test);
+            var input = TestData.Cart(product, customerId: customer);
+            input.PaymentMethod = "split";
+            input.PaymentPlanIsExplicit = true;
+            input.Payments = new List<SalePaymentInput>
+            {
+                new() { Method = method, AmountPaisa = 120000 }
+            };
+
+            var quote = sales.Quote(input, TestData.Owner);
+            Assert.False(quote.Ok);
+            Assert.Contains("more than the bill", quote.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+            var refused = sales.Create(input, TestData.Owner);
+            Assert.False(refused.Ok);
+            Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+        }
+    }
+
+    [Fact]
+    public void ExplicitStagedSplitCanCoverCashOnlineAndCreditInRepeatedParts()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 100000);
+        var customer = TestData.AddCreditCustomer(test);
+        var sales = TestData.Sales(test);
+        var input = TestData.Cart(product, customerId: customer);
+        input.PaymentMethod = "split";
+        input.PaymentPlanIsExplicit = true;
+        input.TenderedPaisa = 20000;
+        input.Payments = new List<SalePaymentInput>
+        {
+            new() { Method = "online", AmountPaisa = 30000, Tag = "easypaisa", TransactionRef = "A" },
+            new() { Method = "online", AmountPaisa = 10000, Tag = "easypaisa", TransactionRef = "B" },
+            new() { Method = "credit", AmountPaisa = 25000 },
+            new() { Method = "credit", AmountPaisa = 15000 }
+        };
+
+        var result = sales.Create(input, TestData.Owner);
 
         Assert.True(result.Ok, result.Error);
-        Assert.Equal(30000L, result.Value!.PaidPaisa);
-
-        using var connection = test.Database.Open();
-        var rows = test.Database.Query<TestData.PaymentDbRow>(connection,
-            "SELECT method, amount_paisa AS amountPaisa FROM payments WHERE sale_id = @id ORDER BY id;",
-            new { id = result.Value.SaleId });
-
-        Assert.Equal(2, rows.Count);
-        Assert.Equal(20000L, rows.Single(row => row.Method == "cash").AmountPaisa);
+        Assert.Equal(60000L, result.Value!.PaidPaisa);
+        Assert.Equal(40000L, result.Value.DuePaisa);
+        Assert.Equal(20000L, result.Value.CashReceivedPaisa);
+        Assert.Equal(0L, result.Value.ChangePaisa);
+        var paymentRows = test.Database.Read(c => test.Database.QuerySingle<long>(c,
+            "SELECT COUNT(*) FROM payments WHERE sale_id = (SELECT id FROM sales ORDER BY id DESC LIMIT 1) AND method = 'online';"));
+        Assert.Equal(2L, paymentRows);
     }
 
     [Fact]
@@ -150,8 +287,10 @@ public sealed class SplitPaymentTests
         var customer = TestData.AddCustomer(test, limitPaisa: 5000);
         var sales = TestData.Sales(test);
 
-        // Two settings decide this: the block must be ON (it ships OFF) and the person must not be
-        // the owner (spec 13.4.2 always allows the owner), so the limit is tested from the counter.
+        // Two settings decide this: the block must be ON and the person must not be the owner
+        // (spec 13.4.2 always allows the owner), so the limit is tested from the counter. The block
+        // now ships ON (owner, 2026-12-06) and is still set here explicitly, so this test proves the
+        // rule and not the default.
         Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);
         var cashier = TestData.Cashier(test);
 
@@ -171,39 +310,69 @@ public sealed class SplitPaymentTests
         Assert.Equal(5000L, ok.Value!.DuePaisa);
     }
 
-    [Fact]
-    public void TheOwner_MayCrossTheLimit_AndTheManagerOnlyWhenTheSettingAllows()
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("manager")]
+    [InlineData("cashier")]
+    public void AZeroCustomerLimitIsAHardZeroForEveryRole(string role)
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test);
+        var customer = TestData.AddCustomer(test); // zero is the hard ceiling, not unlimited credit.
+        var actor = role switch
+        {
+            "owner" => TestData.Owner,
+            "manager" => TestData.AddUser(test, "manager"),
+            _ => TestData.Cashier(test)
+        };
+        var input = Split(product, ("cash", 20000), ("credit", 10000));
+        input.CustomerId = customer;
+
+        var result = TestData.Sales(test).Create(input, actor);
+
+        Assert.False(result.Ok);
+        Assert.Contains("credit limit", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no role can bypass", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c,
+            "SELECT balance_paisa FROM customers WHERE id=@id;", new { id = customer })));
+    }
+
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("manager")]
+    [InlineData("cashier")]
+    public void NoRoleOrLegacySettingCanBypassTheCustomerCreditLimit(string role)
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var customer = TestData.AddCustomer(test, limitPaisa: 5000);
         var sales = TestData.Sales(test);
+        var actor = role switch
+        {
+            "owner" => TestData.Owner,
+            "manager" => TestData.AddUser(test, "manager"),
+            _ => TestData.Cashier(test)
+        };
+
+        // Simulate an upgraded shop that still has the old bypass switches stored. They are ignored.
+        test.Database.Tx(connection => test.Database.Execute(connection, @"
+INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
+('credit.blockOverLimit','false','2026-11-30 00:00:00'),
+('credit.managerCanOverride','true','2026-11-30 00:00:00');"));
+        test.Settings.Reload();
 
         var over = Split(product, ("cash", 20000), ("credit", 10000));
         over.CustomerId = customer;
+        var result = sales.Create(over, actor);
 
-        Assert.True(test.Settings.Set("credit.blockOverLimit", true, TestData.Owner).Ok);
-
-        // Owner: always allowed (spec 13.4.2), and it is written down in the black box by the sale.
-        var byOwner = sales.Create(over, TestData.Owner);
-        Assert.True(byOwner.Ok, byOwner.Error);
-        Assert.Equal(10000L, byOwner.Value!.DuePaisa);
-
-        // A second bill for the same customer from the cashier is refused on top of that khata.
-        var cashier = TestData.Cashier(test);
-        var again = Split(product, ("cash", 20000), ("credit", 10000));
-        again.CustomerId = customer;
-        Assert.False(sales.Create(again, cashier).Ok);
-
-        var manager = TestData.AddUser(test, "manager");
-        Assert.True(test.Settings.Set("credit.managerCanOverride", false, TestData.Owner).Ok);
-        var before = test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;"));
-        Assert.False(sales.Create(again, manager).Ok);
-        Assert.Equal(before, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
-        Assert.True(test.Settings.Set("credit.managerCanOverride", true, TestData.Owner).Ok);
-        var byManager = sales.Create(again, manager);
-        Assert.True(byManager.Ok, byManager.Error);
-        Assert.Equal(10000L, byManager.Value!.DuePaisa);
+        Assert.False(result.Ok);
+        Assert.Contains("credit limit", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no role can bypass", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM payments;")));
+        Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c,
+            "SELECT balance_paisa FROM customers WHERE id=@id;", new { id = customer })));
     }
 
     [Fact]

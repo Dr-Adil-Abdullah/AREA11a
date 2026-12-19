@@ -17,7 +17,7 @@ public sealed class AppLabelTests
         using var test = new TestDatabase();
         var rows = Service(test).List();
 
-        Assert.Equal(32, rows.Count);
+        Assert.Equal(34, rows.Count);
         Assert.Equal(rows.Count, rows.Select(row => row.Key).Distinct(StringComparer.Ordinal).Count());
         Assert.All(rows, row =>
         {
@@ -123,7 +123,7 @@ ORDER BY id DESC LIMIT 1;");
         Assert.All(service.List(), row => Assert.Equal(row.DefaultText, row.Text));
 
         using var connection = test.Database.Open();
-        Assert.Equal(32L, Convert.ToInt64(test.Database.Scalar(connection,
+        Assert.Equal((long)AppLabelService.Definitions.Count, Convert.ToInt64(test.Database.Scalar(connection,
             "SELECT COUNT(1) FROM audit_logs WHERE action = 'settings_change' AND entity_id LIKE 'labels.%';") ?? 0L) - 2L);
     }
 

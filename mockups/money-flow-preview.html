@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Mango POS — Money Flow Design Options</title>
+  <style>
+    :root { color-scheme: light; --navy:#07192b; --green:#0a7653; --ink:#182536; --muted:#6f7c8b; --line:#dce4eb; --bg:#eef2f6; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI", Arial, sans-serif; }
+    header { position:sticky; top:0; z-index:5; padding:18px 24px 14px; color:#fff; background:var(--navy); box-shadow:0 3px 12px #091a2d33; }
+    header h1 { margin:0 0 4px; font-size:19px; letter-spacing:.01em; }
+    header p { margin:0; color:#c7d4df; font-size:12px; }
+    nav { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+    nav button { border:1px solid #52677b; border-radius:9px; padding:9px 14px; color:#eaf0f5; background:#102b46; font:600 12px "Segoe UI", Arial, sans-serif; cursor:pointer; }
+    nav button[aria-selected="true"] { border-color:#2aa176; background:var(--green); color:white; }
+    main { max-width:1800px; margin:18px auto; padding:0 16px 28px; }
+    .option { display:none; }
+    .option.active { display:block; }
+    .option h2 { margin:0 0 10px; color:var(--ink); font-size:15px; }
+    .option img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:white; box-shadow:0 5px 20px #1424371a; }
+    .hint { margin:10px 2px 0; color:var(--muted); font-size:12px; }
+    @media (max-width:650px) { header { padding:14px; } main { padding:0 8px 20px; } nav button { flex:1 1 100%; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Green Mango POS · Money Flow</h1>
+    <p>Three design-only full-page PNG mockups. No application code or live data is included.</p>
+    <nav role="tablist" aria-label="Money Flow design options">
+      <button type="button" role="tab" id="tab-1" aria-controls="option-1" aria-selected="true" data-target="option-1">1 · POS Control Desk</button>
+      <button type="button" role="tab" id="tab-2" aria-controls="option-2" aria-selected="false" data-target="option-2">2 · Bank Statement</button>
+      <button type="button" role="tab" id="tab-3" aria-controls="option-3" aria-selected="false" data-target="option-3">3 · Audit Trail</button>
+    </nav>
+  </header>
+  <main>
+    <section class="option active" id="option-1" role="tabpanel" aria-labelledby="tab-1">
+      <h2>Option 1 — POS Control Desk</h2>
+      <img src="money-flow-option-1-pos-control-desk.png" width="1800" height="2460" alt="Full-page Green Mango POS Money Flow control desk mockup">
+      <p class="hint">Dense account-by-account movement table, with colour-coded Before / In-Out / After columns and a selected-row evidence panel.</p>
+    </section>
+    <section class="option" id="option-2" role="tabpanel" aria-labelledby="tab-2">
+      <h2>Option 2 — Bank Statement</h2>
+      <img src="money-flow-option-2-bank-statement.png" width="1800" height="2460" alt="Full-page Green Mango POS Money Flow bank statement mockup">
+      <p class="hint">Drawer cash and easypaisa are presented as separate account statements with prominent post-transaction balances.</p>
+    </section>
+    <section class="option" id="option-3" role="tabpanel" aria-labelledby="tab-3">
+      <h2>Option 3 — Audit Trail</h2>
+      <img src="money-flow-option-3-audit-trail.png" width="1800" height="2460" alt="Full-page Green Mango POS Money Flow audit timeline mockup">
+      <p class="hint">A reverse-chronological event timeline, with linked source evidence and a fixed reverse-walk panel.</p>
+    </section>
+  </main>
+  <script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+    function activate(tab) {
+      tabs.forEach(item => item.setAttribute('aria-selected', String(item === tab)));
+      panels.forEach(panel => panel.classList.toggle('active', panel.id === tab.dataset.target));
+    }
+    tabs.forEach(tab => tab.addEventListener('click', () => activate(tab)));
+    document.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const index = tabs.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+      const next = (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+      tabs[next].focus(); activate(tabs[next]);
+    });
+  </script>
+</body>
+</html>

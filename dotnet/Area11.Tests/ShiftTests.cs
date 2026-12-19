@@ -86,16 +86,21 @@ INSERT INTO users(name, role, active, created_at) VALUES('Cashier', 'cashier', 1
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
         var cash = TestData.Sales(test).Create(TestData.Cart(product, qty: 3, method: "cash"), TestData.Owner);
+        var onlineInput = TestData.Cart(product, qty: 1, method: "online");
+        onlineInput.OnlineWalletTag = OnlineLedgerService.Easypaisa;
+        var online = TestData.Sales(test).Create(onlineInput, TestData.Owner);
         var card = TestData.Sales(test).Create(TestData.Cart(product, qty: 1, method: "card"), TestData.Owner);
         var credit = TestData.Sales(test).Create(
             TestData.Cart(product, qty: 1, method: "credit", customerId: customer), TestData.Owner);
 
-        Assert.True(cash.Ok && card.Ok && credit.Ok, cash.Error ?? card.Error ?? credit.Error);
+        Assert.True(cash.Ok && online.Ok && credit.Ok, cash.Error ?? online.Error ?? credit.Error);
+        Assert.False(card.Ok);
+        Assert.Contains("Card is no longer accepted", card.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
         var shift = Shifts(test).Page(TestData.Owner).Value!.Current!;
 
@@ -105,11 +110,44 @@ INSERT INTO users(name, role, active, created_at) VALUES('Cashier', 'cashier', 1
     }
 
     [Fact]
+    public void APaymentStampedBeforeShiftOpeningCannotLeakIntoItsCashTotal()
+    {
+        using var test = new TestDatabase();
+        var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 10);
+        var shifts = Shifts(test);
+        Assert.True(shifts.Open(TestData.Owner, 0, "prior drawer").Ok);
+        var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
+        Assert.True(sale.Ok, sale.Error);
+
+        Assert.True(shifts.Close(TestData.Owner, 30000, null).Ok);
+        var opened = shifts.Open(TestData.Owner, 12000, "date window fixture");
+        Assert.True(opened.Ok, opened.Error);
+
+        // Simulate one bad current-shift attribution and one legacy NULL attribution. The source
+        // rows predate the new drawer, so neither can belong to its cash movement window.
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+UPDATE payments SET date = '2000-01-01 00:00:00', shift_id = @shiftId
+WHERE sale_id = @saleId AND method = 'cash';", new { shiftId = opened.Value!.Id, saleId = sale.Value!.SaleId });
+            test.Database.Execute(connection, @"
+INSERT INTO payments(date, method, amount_paisa, sale_id, shift_id)
+VALUES('2000-01-01 00:00:00', 'cash', 10000, @saleId, NULL);", new { saleId = sale.Value.SaleId });
+        });
+
+        var current = shifts.Page(TestData.Owner).Value!.Current!;
+
+        Assert.Equal(12000L, current.OpeningFloatPaisa);
+        Assert.Equal(0L, current.CashSalesPaisa);
+        Assert.Equal(12000L, current.ExpectedPaisa);
+    }
+
+    [Fact]
     public void KhataMoneyReceived_AddsToTheDrawer()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         // Open the drawer before the bill. TestData.Sales() also ensures that one is open; asking
         // it to make the credit bill first and then calling Open() again is correctly refused.
@@ -228,12 +266,13 @@ INSERT INTO users(name, role, active, created_at) VALUES('Cashier', 'cashier', 1
 
         Assert.True(Shifts(test).Open(TestData.Owner, 50000, null).Ok);
 
+        TestData.FundWallet(test, 4000);
         // Rs 40 of the delivery paid from the bank, not from the till.
         var bought = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplier,
             PaidPaisa = 4000,
-            PaidMethod = "online",
+            PaidMethod = "online", WalletTag = OnlineLedgerService.Bank,
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "box", Quantity = 2, BatchNo = "B-9", Expiry = "2027-06",

@@ -2,6 +2,9 @@ using Area11.Core.Models;
 
 namespace Area11.Core.Services;
 
+/// <summary>The normalized POS query and whether the cashier entered its all-products marker.</summary>
+public readonly record struct CounterSearchQuery(bool IsActive, string Term);
+
 /// <summary>
 /// Descriptive pack/variant metadata and the shared in-memory product search used by Desktop pages.
 /// A pack label never creates a variant row and never changes the base unit or box/strip conversion.
@@ -39,6 +42,23 @@ public static class PackagingPolicy
             .Select(character => character == '×' ? 'x' : character)
             .ToArray());
         return key.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Parses the counter's initial marker without confusing an empty box with an active show-all
+    /// search. A single space or dot has an empty term but remains active; a dot prefix is removed
+    /// before ordinary word/number matching continues.
+    /// </summary>
+    public static CounterSearchQuery ParseCounterSearch(string? rawTerm)
+    {
+        var raw = rawTerm ?? string.Empty;
+        var term = raw.Trim();
+        if (term.StartsWith(".", StringComparison.Ordinal))
+        {
+            term = term[1..].Trim();
+        }
+
+        return new CounterSearchQuery(raw.Length > 0, term);
     }
 
     /// <summary>Portion 10: a query is that many words at most; the rest is ignored, never an error.</summary>

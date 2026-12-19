@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 
@@ -14,6 +15,7 @@ public sealed class UnitWindowViewModel : ObservableObject
     private string _name = string.Empty;
     private string _orderText = "0";
     private bool _wholeOnly;
+    private string _stepText = "0.25";
     private string _statusText = "Add a unit such as injection or ml. Used units cannot be put away.";
     private bool _isStatusError;
     private bool _loading;
@@ -80,8 +82,9 @@ public sealed class UnitWindowViewModel : ObservableObject
             if (!_loading)
             {
                 Name = value?.Name ?? string.Empty;
-                OrderText = value?.SortOrder.ToString() ?? "0";
+                OrderText = value?.SortOrder.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0";
                 WholeOnly = value?.WholeOnly ?? false;
+                StepText = value is null ? "0.25" : Qty.Edit(value.QtyStep);
             }
         }
     }
@@ -102,6 +105,13 @@ public sealed class UnitWindowViewModel : ObservableObject
     {
         get => _wholeOnly;
         set => SetProperty(ref _wholeOnly, value);
+    }
+
+    /// <summary>Counter + / − step (D-125). Default 0.25; whole-only units need a whole step of at least 1.</summary>
+    public string StepText
+    {
+        get => _stepText;
+        set => SetProperty(ref _stepText, value);
     }
 
     public string StatusText
@@ -145,8 +155,9 @@ public sealed class UnitWindowViewModel : ObservableObject
         _lastLoadSucceeded = true;
         if (!RefreshAccess()) return false;
         Name = SelectedUnit?.Name ?? string.Empty;
-        OrderText = SelectedUnit?.SortOrder.ToString() ?? "0";
+        OrderText = SelectedUnit?.SortOrder.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0";
         WholeOnly = SelectedUnit?.WholeOnly ?? false;
+        StepText = SelectedUnit is null ? "0.25" : Qty.Edit(SelectedUnit.QtyStep);
         OnPropertyChanged(nameof(HasNoUnits));
         return true;
     }
@@ -156,17 +167,31 @@ public sealed class UnitWindowViewModel : ObservableObject
         if (!RequireEdit()) return;
         SelectedUnit = null;
         Name = string.Empty;
-        OrderText = ((Units.Select(row => row.SortOrder).DefaultIfEmpty(0).Max() + 10)).ToString();
+        OrderText = ((Units.Select(row => row.SortOrder).DefaultIfEmpty(0).Max() + 10)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         WholeOnly = false;
+        StepText = "0.25";
         SetStatus("New unit: enter one canonical name, choose its quantity rule, then Save.", false);
     }
 
     private void Save()
     {
         if (!RequireEdit()) return;
-        if (!int.TryParse(OrderText, out var order) || order < 0)
+        if (!int.TryParse(OrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order) || order < 0)
         {
             SetStatus("Order must be a whole number of zero or more.", true);
+            return;
+        }
+
+        if (!double.TryParse((StepText ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var step)
+            || !QuantityStep.IsValidStep(step))
+        {
+            SetStatus("Step must be a positive number (for example 0.25). It can never be zero or negative.", true);
+            return;
+        }
+
+        if (WholeOnly && !QuantityStep.IsWholeNumber(step))
+        {
+            SetStatus("Whole-only units need a whole step of at least 1 (for example 1).", true);
             return;
         }
 
@@ -180,7 +205,7 @@ public sealed class UnitWindowViewModel : ObservableObject
             int id;
             if (SelectedUnit is null)
             {
-                var added = _services.Products.AddUnit(_user, Name, order, WholeOnly);
+                var added = _services.Products.AddUnit(_user, Name, order, WholeOnly, step);
                 if (!added.Ok)
                 {
                     _recordSave.ObserveFailure(added);
@@ -193,8 +218,24 @@ public sealed class UnitWindowViewModel : ObservableObject
             }
             else
             {
-                id = SelectedUnit.Id;
-                var updated = _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, SelectedUnit.EditVersion);
+                if (SelectedUnit is null)
+                {
+                    SetStatus("Choose the unit first.", true);
+                    return;
+                }
+
+                var current = SelectedUnit;
+                id = current.Id;
+                // Edit-concurrency guard always flows through; when the step is untouched the call
+                // carries no new value (and matches the saved-unit concurrency contract exactly).
+                var stepUnchanged = Math.Abs(current.QtyStep - step) < 1e-9d;
+                // The no-step call keeps the saved-unit concurrency contract exactly; SelectedUnit is
+                // pattern-narrowed non-null inside this same expression (unreachable otherwise).
+                var updated = SelectedUnit is { } narrowed
+                    ? (stepUnchanged
+                        ? _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, SelectedUnit.EditVersion)
+                        : _services.Products.UpdateUnit(_user, id, Name, order, WholeOnly, narrowed.EditVersion, step))
+                    : ServiceResult.Fail("Choose the unit first.");
                 if (!updated.Ok)
                 {
                     _recordSave.ObserveFailure(updated);
@@ -205,7 +246,7 @@ public sealed class UnitWindowViewModel : ObservableObject
                 _recordSave.AcknowledgeCommit();
             }
             if (!ReloadAfterWrite(id)) return;
-            SetStatus("Unit saved. Current product labels use the canonical name; stock quantities are unchanged. The whole-unit rule follows the unit, not its name.", false);
+            SetStatus("Unit saved. Current product labels use the canonical name; stock quantities are unchanged. The whole-unit rule and the counter step follow the unit, not its name.", false);
             _recordSave.CompleteReset();
         }
         catch (Exception exception)

@@ -1,7 +1,7 @@
 <#
-    Area11 - uninstaller  (F-47, D-19)
+    Green Mango POS - uninstaller  (F-47, D-19)
 
-    Removes Area11 from this PC: the program folder, the three icons and the entry in
+    Removes Green Mango POS from this PC: the program folder, the three icons and the entry in
     "Add or remove programs".
 
     It does NOT remove  C:\ProgramData\Area11  - that folder holds every bill, every khata
@@ -23,9 +23,9 @@ $ErrorActionPreference = 'Stop'
 $installFolderName     = 'Area11'
 $exeName               = 'Area11.exe'
 $uninstallKey          = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Area11'
-$desktopShortcutName   = 'Area11'
-$startMenuShortcutName = 'Area11'
-$uninstallShortcutName = 'Uninstall Area11'
+$desktopShortcutName   = 'Green Mango POS'
+$startMenuShortcutName = 'Green Mango POS'
+$uninstallShortcutName = 'Uninstall Green Mango POS'
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -54,7 +54,7 @@ function Remove-Area11 {
         if (-not [string]::IsNullOrWhiteSpace($stored)) { $installFolder = $stored }
     }
 
-    Show-Headline 'AREA11 UNINSTALLER'
+    Show-Headline 'GREEN MANGO POS UNINSTALLER'
     Write-Host ('  Program   : ' + $installFolder)
     Write-Host ('  Shop data : ' + $dataFolder)
     Write-Host ''
@@ -63,7 +63,7 @@ function Remove-Area11 {
     Write-Host ''
 
     if (-not $Quiet) {
-        $answer = Read-Host '  Type YES to remove Area11 from this PC'
+        $answer = Read-Host '  Type YES to remove Green Mango POS from this PC'
         if ($answer -ne 'YES') {
             Write-Host ''
             Write-Host '  Nothing was changed.'
@@ -73,12 +73,12 @@ function Remove-Area11 {
     }
 
     if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-        if ($Quiet) { throw 'Area11 is open. Close it and run the uninstaller again.' }
+        if ($Quiet) { throw 'Green Mango POS is open. Close it and run the uninstaller again.' }
 
-        Read-Host '  Area11 is open. Close it, then press Enter here to continue' | Out-Null
+        Read-Host '  Green Mango POS is open. Close it, then press Enter here to continue' | Out-Null
 
         if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-            throw 'Area11 is still open. Close it and run the uninstaller again.'
+            throw 'Green Mango POS is still open. Close it and run the uninstaller again.'
         }
     }
 
@@ -88,7 +88,16 @@ function Remove-Area11 {
     $shortcuts = @(
         (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')),
         (Join-Path $startFolder ($startMenuShortcutName + '.lnk')),
-        (Join-Path $startFolder ($uninstallShortcutName + '.lnk'))
+        (Join-Path $startFolder ($uninstallShortcutName + '.lnk')),
+        (Join-Path $desktopFolder 'Jasmine POS.lnk'),
+        (Join-Path $startFolder 'Jasmine POS.lnk'),
+        (Join-Path $startFolder 'Uninstall Jasmine POS.lnk'),
+        (Join-Path $desktopFolder 'Black Rose POS.lnk'),
+        (Join-Path $startFolder 'Black Rose POS.lnk'),
+        (Join-Path $startFolder 'Uninstall Black Rose POS.lnk'),
+        (Join-Path $desktopFolder 'White Rose POS.lnk'),
+        (Join-Path $startFolder 'White Rose POS.lnk'),
+        (Join-Path $startFolder 'Uninstall White Rose POS.lnk')
     )
 
     foreach ($shortcutPath in $shortcuts) {
@@ -119,13 +128,13 @@ function Remove-Area11 {
             Start-Process -FilePath 'cmd.exe' -ArgumentList $command -WindowStyle Hidden
         }
     } else {
-        Write-Host ('  Nothing to remove: there is no Area11 in ' + $installFolder + '.')
+        Write-Host ('  Nothing to remove: there is no Green Mango POS in ' + $installFolder + '.')
     }
 
-    Show-Headline 'AREA11 HAS BEEN REMOVED'
+    Show-Headline 'GREEN MANGO POS HAS BEEN REMOVED'
     Write-Host ('  Your shop data is still here: ' + $dataFolder)
     Write-Host '  Nothing in that folder was deleted. Keep it: it holds every bill of the shop.'
-    Write-Host '  To use Area11 again, run the installer; it will find this data and carry on.'
+    Write-Host '  To use Green Mango POS again, run the installer; it will find this data and carry on.'
     Write-Host ''
 
     return $true

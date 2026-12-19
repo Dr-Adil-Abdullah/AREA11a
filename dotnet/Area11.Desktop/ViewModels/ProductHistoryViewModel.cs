@@ -125,7 +125,7 @@ public sealed class ProductHistoryViewModel : ObservableObject
     private void PrintWindows()
     {
         var printed = WindowsExternalDocumentDoor.Product(_services, _user, _productId);
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        SetStatus(printed.Ok ? "Print preview closed." : printed.Error ?? "Windows printing did not finish.", !printed.Ok);
     }
 
     private void AccessChanged()

@@ -131,7 +131,7 @@ Receipt/return builders require current actor; explicit Counter purpose retains 
 
 **Date:** 2026-11-10. **Status: IN PROGRESS, not a full audit PASS.** No .NET SDK / Windows runtime on this machine. F = focused source review + bounded fix + written, UNEXECUTED C# regressions. T = route/call/data/gate trace only; not all methods or all 15 dimensions reviewed. Prior phase evidence is explicitly inherited, not rerun C# evidence.
 
-## Navigation inventory — 26 routes (25 AddPage + wordmark Dashboard)
+## Navigation inventory — 27 routes (26 AddPage + wordmark Dashboard)
 
 Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, `AppServices.cs` wiring, corresponding Views/ViewModels; Core paths below are `dotnet/Area11.Core/Services/*Service.cs`. View stems are `<stem>View.xaml`, VM stems `<stem>ViewModel.cs`. Partners delegates Customers/Recovery/Suppliers; Settings/Backup/Books use factories. Route visibility is not service authorization. Table data column names the affected data families, not an exhaustive SQL inventory.
 
@@ -152,6 +152,8 @@ Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, 
 | doctors | Doctors | Rep | doctors/reps/sales profit | Products or Customers navigation; each block separately gated; profit visibility separate | 18 | T; direct profit query projection pending |
 | shift | Shift | Shift/HandoverSlip | shifts/payments/handovers | Cash + per-operation role rules | 03 | T; transaction/race and drawer report failure review pending |
 | expenses | Expenses | Expense/ExpenseCategory | expenses/drawings/categories | Cash + drawing/expense role rules | 22 | T; stock tag is label only, not stock receiving; broader money audit pending |
+| safeCash | SafeCash | SafeCash | verified Safe opening, denomination counts, cash movements and variances | Owner opening; Owner/Manager/Cashier count/read; CashShiftGuard for movements | 03,22 | F source review + authored service cases; migrations 060/061, .NET/WPF and Windows validation pending |
+| moneyFlow | MoneyFlow | MoneyFlow | cash payments/refunds/expenses/drawings/settlements; online entries; count and Safe variance witnesses | Existing Reports grant and role defaults; rechecked inside the Core snapshot read | — | Group 2: read-only snapshot classifications and regressions written; .NET/WPF/Windows execution pending |
 | reports | Reports | Report | sales/returns/expenses/ledger aggregates | Reports; Profit separate | 23 | T + prior Extra evidence; per-report role matrix pending |
 | tax | Tax | Tax | monthly sale/return tax snapshots | Reports | 23 | T; compatibility retained, no sales-tax policy introduced |
 | audit | Audit | AuditHistory | audit_logs | Audit | 25 | T; read-only history, no universal undo; payload/export disclosure pending |

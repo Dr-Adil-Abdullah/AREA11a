@@ -13,11 +13,22 @@ public sealed class ShiftCurrentAccessTests
     private static void Execute(TestDatabase t, string sql) => t.Database.Tx(c => { t.Database.Execute(c, sql); });
     private static long Number(TestDatabase t, string sql)
     { using var c = t.Database.Open(); return Convert.ToInt64(t.Database.Scalar(c, sql) ?? 0L); }
+    /// <summary>Roman point 1: every receiver now needs his own secret on file.</summary>
+    internal const string StaffSecret = "4321";
+
+    // The attempt table is an in-memory static shared by the whole process, and one fact here
+    // deliberately enters five wrong passwords. Without this, that lock would follow "Synthetic
+    // worker" into whatever test runs next (Windows run 47224858718 proved the leak is real).
+    static ShiftCurrentAccessTests() => AuthService.ResetThrottleForTests("Synthetic worker", shop: null);
+
     private static User Staff(TestDatabase t, string name = "Synthetic worker", string role = "cashier")
     {
         var id = t.Database.Tx(c => { t.Database.Execute(c, "INSERT INTO users(name,role,active) VALUES(@name,@role,1);", new { name, role }); return (int)t.Database.NextId(c); });
         var user = new User { Id = id, Name = name, Role = role };
-        Assert.True(TestData.Permissions(t).Set(TestData.Owner, id, Modules.Cash, true).Ok); return user;
+        Assert.True(TestData.Permissions(t).Set(TestData.Owner, id, Modules.Cash, true).Ok);
+        t.Database.Tx(c => t.Database.Execute(c, "UPDATE users SET pin_hash=@hash WHERE id=@id;",
+            new { hash = PasswordHasher.Hash(StaffSecret), id }));
+        return user;
     }
     private static void Cash(TestDatabase t, User u, bool yes) => Assert.True(TestData.Permissions(t).Set(TestData.Owner, u.Id, Modules.Cash, yes).Ok);
     private static ShiftPage Page(TestDatabase t)
@@ -133,8 +144,8 @@ public sealed class ShiftCurrentAccessTests
     public void DeactivatedAndForgedActorsCannotOpenCloseOrHandover()
     {
         using var t = new TestDatabase(); var u = Staff(t); var next = Staff(t, "Synthetic next"); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok);
-        var forged = new User { Id = u.Id, Role = "owner" }; Assert.False(service.Open(forged, 0, null).Ok); Assert.False(service.Close(forged, 10000, null).Ok); Assert.False(service.Handover(forged, next, 10000, null).Ok);
-        Execute(t, "UPDATE users SET active=0 WHERE id=1;"); Assert.False(service.Close(TestData.Owner, 10000, null).Ok); Assert.False(service.Handover(TestData.Owner, next, 10000, null).Ok);
+        var forged = new User { Id = u.Id, Role = "owner" }; Assert.False(service.Open(forged, 0, null).Ok); Assert.False(service.Close(forged, 10000, null).Ok); Assert.False(service.Handover(forged, next, 10000, null, StaffSecret).Ok);
+        Execute(t, "UPDATE users SET active=0 WHERE id=1;"); Assert.False(service.Close(TestData.Owner, 10000, null).Ok); Assert.False(service.Handover(TestData.Owner, next, 10000, null, StaffSecret).Ok);
     }
 
     [Fact]
@@ -149,7 +160,7 @@ public sealed class ShiftCurrentAccessTests
     public void HandoverUsesStoredActorAndRecipientNames()
     {
         using var t = new TestDatabase(); var next = Staff(t, "Old next"); Execute(t, "UPDATE users SET name='Stored next' WHERE id=" + next.Id); Execute(t, "UPDATE users SET name='Stored actor' WHERE id=1;");
-        var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok); var result = service.Handover(TestData.Owner, next, 10000, null); Assert.True(result.Ok, result.Error);
+        var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok); var result = service.Handover(TestData.Owner, next, 10000, null, StaffSecret); Assert.True(result.Ok, result.Error);
         Assert.Equal("Stored actor", result.Value!.GivenBy); Assert.Equal("Stored next", result.Value.GivenTo); Assert.Equal("Stored next", result.Value.From.HandedToName);
     }
 
@@ -157,22 +168,22 @@ public sealed class ShiftCurrentAccessTests
     public void RevokedRecipientCannotTakeDrawer()
     {
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok); Cash(t, next, false);
-        Assert.False(service.Handover(TestData.Owner, next, 10000, null).Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;"));
+        Assert.False(service.Handover(TestData.Owner, next, 10000, null, StaffSecret).Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;"));
     }
 
     [Fact]
     public void InactiveOrChangedRecipientCannotTakeDrawer()
     {
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok);
-        Execute(t, "UPDATE users SET active=0 WHERE id=" + next.Id); Assert.False(service.Handover(TestData.Owner, next, 10000, null).Ok);
-        Execute(t, "UPDATE users SET active=1,role='manager' WHERE id=" + next.Id); Assert.False(service.Handover(TestData.Owner, next, 10000, null).Ok);
+        Execute(t, "UPDATE users SET active=0 WHERE id=" + next.Id); Assert.False(service.Handover(TestData.Owner, next, 10000, null, StaffSecret).Ok);
+        Execute(t, "UPDATE users SET active=1,role='manager' WHERE id=" + next.Id); Assert.False(service.Handover(TestData.Owner, next, 10000, null, StaffSecret).Ok);
     }
 
     [Fact]
     public void PeerStillCannotCloseOrHandoverAnotherDrawer()
     {
         using var t = new TestDatabase(); var peer = Staff(t); var next = Staff(t, "Synthetic next"); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok);
-        Assert.False(service.Close(peer, 10000, null).Ok); Assert.False(service.Handover(peer, next, 10000, null).Ok);
+        Assert.False(service.Close(peer, 10000, null).Ok); Assert.False(service.Handover(peer, next, 10000, null, StaffSecret).Ok);
     }
 
     [Fact]
@@ -193,7 +204,7 @@ public sealed class ShiftCurrentAccessTests
     public void HandoverAuditFaultRollsBackBothHalves()
     {
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok); Fault(t, "audit_logs");
-        Assert.False(service.Handover(TestData.Owner, next, 9000, "Synthetic short count").Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;")); Assert.Equal(1, Page(t).Current!.UserId); Assert.Empty(Page(t).Discrepancies);
+        Assert.False(service.Handover(TestData.Owner, next, 9000, "Synthetic short count", StaffSecret).Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;")); Assert.Equal(1, Page(t).Current!.UserId); Assert.Empty(Page(t).Discrepancies);
     }
 
     [Fact]
@@ -215,7 +226,7 @@ public sealed class ShiftCurrentAccessTests
     public void HandoverDiscrepancyFaultRollsBackUpdateInsertAndAudits()
     {
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok); var audit = Number(t, "SELECT COUNT(*) FROM audit_logs;"); Fault(t, "shift_discrepancies");
-        Assert.False(service.Handover(TestData.Owner, next, 9000, "Synthetic short").Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;")); Assert.True(Page(t).Current!.IsOpen); Assert.Equal(audit, Number(t, "SELECT COUNT(*) FROM audit_logs;"));
+        Assert.False(service.Handover(TestData.Owner, next, 9000, "Synthetic short", StaffSecret).Ok); Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;")); Assert.True(Page(t).Current!.IsOpen); Assert.Equal(audit, Number(t, "SELECT COUNT(*) FROM audit_logs;"));
     }
 
     [Fact]
@@ -229,8 +240,8 @@ public sealed class ShiftCurrentAccessTests
     public void OneRupeeReasonAndCountedNextFloatArePreserved()
     {
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t); Assert.True(service.Open(TestData.Owner, 10000, null).Ok);
-        Assert.False(service.Close(TestData.Owner, 9900, null).Ok); Assert.False(service.Handover(TestData.Owner, next, 9900, null).Ok);
-        var result = service.Handover(TestData.Owner, next, 9900, "Synthetic one rupee short"); Assert.True(result.Ok, result.Error);
+        Assert.False(service.Close(TestData.Owner, 9900, null).Ok); Assert.False(service.Handover(TestData.Owner, next, 9900, null, StaffSecret).Ok);
+        var result = service.Handover(TestData.Owner, next, 9900, "Synthetic one rupee short", StaffSecret); Assert.True(result.Ok, result.Error);
         Assert.Equal(-100L, result.Value!.From.DifferencePaisa); Assert.Equal(9900L, result.Value.To.OpeningFloatPaisa); Assert.Single(Page(t).Discrepancies);
     }
 
@@ -253,7 +264,8 @@ public sealed class ShiftCurrentAccessTests
     {
         using var t = new TestDatabase(); var first = Shifts(t);
         var secondDb = new Database(t.Database.FilePath, pooling: false, durable: false); var secondAudit = new AuditService(secondDb, t.Log);
-        var second = new ShiftService(secondDb, secondAudit, new PermissionService(secondDb, t.Log, secondAudit), t.Log);
+        var second = new ShiftService(secondDb, secondAudit, new PermissionService(secondDb, t.Log, secondAudit), t.Log,
+            new AuthService(secondDb, secondAudit, t.Settings, t.Log));
         using var gate = new System.Threading.ManualResetEventSlim(false);
         var a = Task.Run(() => { gate.Wait(); return first.Open(TestData.Owner, 10000, null); });
         var b = Task.Run(() => { gate.Wait(); return second.Open(TestData.Owner, 10000, null); }); gate.Set(); Task.WaitAll(a, b);
@@ -272,7 +284,7 @@ public sealed class ShiftCurrentAccessTests
         using var t = new TestDatabase(); var next = Staff(t); var service = Shifts(t);
         Assert.True(service.Open(TestData.Owner, 10000, null).Ok); var audit = Number(t, "SELECT COUNT(*) FROM audit_logs;");
         Execute(t, "CREATE TRIGGER synthetic_remove_next AFTER INSERT ON shifts WHEN NEW.opened_from_shift_id IS NOT NULL BEGIN DELETE FROM shifts WHERE id=NEW.id; END;");
-        Assert.False(service.Handover(TestData.Owner, next, 10000, null).Ok);
+        Assert.False(service.Handover(TestData.Owner, next, 10000, null, StaffSecret).Ok);
         Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM shifts;")); Assert.True(Page(t).Current!.IsOpen);
         Assert.Equal(audit, Number(t, "SELECT COUNT(*) FROM audit_logs;"));
     }

@@ -13,7 +13,7 @@ def run():
     original={p:p.read_bytes() for p in (P,R,S,T)};cases=[]
     for p,method,mutations in (
         (P,'CompleteSaleOnce',[('if (!result.Ok)','if (!result.Ok || result.Value is null)'),('_openDraftId = 0;',''),('Cart.Clear();',''),
-                              ('TenderedText = string.Empty;',''),('SecondAmountText = string.Empty;',''),('_appliedExtraDiscount = 0;',''),
+                              ('TenderedText = string.Empty;',''),('ResetSplitPaymentState();',''),('_appliedExtraDiscount = 0;',''),
                               ('ResetBillBasis();',''),('if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)','if (false)'),
                               ('catch (Exception exception)','catch (InvalidOperationException exception)'),('Do not bill or collect this sale again;','Try billing again;')]),
         (R,'TakeReturn',[('if (_returnInProgress) return;',''),('_returnInProgress = true;',''),('finally { _returnInProgress = false; }',''),
@@ -23,7 +23,7 @@ def run():
         text=original[p].decode();a=text.index('    private void '+method+'()');b=text.index('\n    private ',a+15);body=text[a:b]
         for old,new in mutations:
             assert old in body;cases.append((p,body,body.replace(old,new),method+': '+old))
-    for p,old,new in [(S,'if (!HasOpenDrawer(connection))','if (false)'),(P,'_committedCartNeedsReset = true;',''),(P,'if (RefuseCommittedCart()) return;',''),(S,'return false;','return true;'),
+    for p,old,new in [(S,'CashShiftGuard.RequireOpenShift(_db, check, "cash bill")',''),(P,'_committedCartNeedsReset = true;',''),(P,'if (RefuseCommittedCart()) return;',''),(S,'if (MayMoveCash(input))','if (false)'),
                        (P,'_lastBarcodeLoadSucceeded = false;',''),(P,'_lastLookupsSucceeded = false;',''),
                        (R,'_lastQuarantineLoadSucceeded = false;',''),
                        (R,'if (!pending.Ok || pending.Value is null || !history.Ok || history.Value is null)','if (false)'),

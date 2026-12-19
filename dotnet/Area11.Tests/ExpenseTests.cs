@@ -232,14 +232,17 @@ SELECT type AS type, qty_base AS qtyBase FROM stock_movements WHERE product_id =
     }
 
     [Fact]
-    public void AnEntryWithNoOpenShift_IsSavedWithAWarning()
+    public void AnEntryWithNoOpenShift_IsSavedWithAWarning_AndExcludedFromTheNextDrawerCount()
     {
         using var test = new TestDatabase();
+        var shifts = Shifts(test);
 
         var expense = TestData.CashOut(test).AddExpense(TestData.Owner, Rent());
         Assert.True(expense.Ok, expense.Error);
         Assert.True(expense.Value!.HasWarning);
-        Assert.Contains("No shift", expense.Value.WarningText, StringComparison.OrdinalIgnoreCase);
+        var expenseId = expense.Value!.Id;
+        Assert.Contains("No shift", expense.Value!.WarningText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("drawer count", expense.Value!.Warnings.Single(), StringComparison.OrdinalIgnoreCase);
 
         var drawing = TestData.CashOut(test).AddDrawing(TestData.Owner, new DrawingInput
         {
@@ -249,6 +252,67 @@ SELECT type AS type, qty_base AS qtyBase FROM stock_movements WHERE product_id =
 
         Assert.True(drawing.Ok, drawing.Error);
         Assert.True(drawing.Value!.HasWarning);
+        var drawingId = drawing.Value!.Id;
+        Assert.Contains("drawer count", drawing.Value!.WarningText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("drawer count", drawing.Value!.Warnings.Single(), StringComparison.OrdinalIgnoreCase);
+
+        using (var connection = test.Database.Open())
+        {
+            Assert.Null(test.Database.QuerySingle<int?>(connection,
+                "SELECT shift_id FROM expenses WHERE id = @id;", new { id = expenseId }));
+            Assert.Equal(1L, test.Database.QuerySingle<long>(connection,
+                "SELECT shift_excluded FROM expenses WHERE id = @id;", new { id = expenseId }));
+            Assert.Null(test.Database.QuerySingle<int?>(connection,
+                "SELECT shift_id FROM owner_drawings WHERE id = @id;", new { id = drawingId }));
+            Assert.Equal(1L, test.Database.QuerySingle<long>(connection,
+                "SELECT shift_excluded FROM owner_drawings WHERE id = @id;", new { id = drawingId }));
+        }
+
+        var opened = shifts.Open(TestData.Owner, 100000, "after unshifted cash out");
+        Assert.True(opened.Ok, opened.Error);
+        var shiftId = opened.Value!.Id;
+
+        // The clock stores whole seconds. Put the saved rows on the next opening boundary to prove
+        // the explicit exclusion wins even when a date-window-only query would claim them.
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+UPDATE expenses SET date = (SELECT opened_at FROM shifts WHERE id = @shiftId) WHERE id = @expenseId;",
+                new { shiftId, expenseId });
+            test.Database.Execute(connection, @"
+UPDATE owner_drawings SET date = (SELECT opened_at FROM shifts WHERE id = @shiftId) WHERE id = @drawingId;",
+                new { shiftId, drawingId });
+        });
+
+        var current = shifts.Page(TestData.Owner).Value!.Current!;
+        Assert.Equal(0L, current.ExpensesPaisa);
+        Assert.Equal(0L, current.DrawingsPaisa);
+        Assert.Equal(100000L, current.ExpectedPaisa);
+    }
+
+    [Fact]
+    public void LegacyUnlinkedCashOutRowsStillUseTheShiftDateWindow()
+    {
+        using var test = new TestDatabase();
+        var shifts = Shifts(test);
+        var opened = shifts.Open(TestData.Owner, 100000, "legacy cash-out fallback");
+        Assert.True(opened.Ok, opened.Error);
+        var stamp = opened.Value!.OpenedAt;
+
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, @"
+INSERT INTO expenses(date, category, title, amount_paisa, paid_method, created_at)
+VALUES(@at, 'rent', 'Legacy unlinked expense', 12000, 'cash', @at);", new { at = stamp });
+            test.Database.Execute(connection, @"
+INSERT INTO owner_drawings(date, type, amount_paisa, paid_method, created_at)
+VALUES(@at, 'cash', 7000, 'cash', @at);", new { at = stamp });
+        });
+
+        var current = shifts.Page(TestData.Owner).Value!.Current!;
+        Assert.Equal(12000L, current.ExpensesPaisa);
+        Assert.Equal(7000L, current.DrawingsPaisa);
+        Assert.Equal(81000L, current.ExpectedPaisa);
     }
 
     [Fact]

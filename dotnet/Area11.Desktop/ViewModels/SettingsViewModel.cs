@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.Win32;
+using System.Windows.Media;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -33,8 +34,10 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action? _onSaved;
 
     private string _storeName = string.Empty;
-    private string _appDisplayName = "Area11";
+    private string _appDisplayName = BuildInfo.WindowTitle;
     private string _productPhotoSize = "medium";
+
+    private string _stockView = "list";
     private string _storeAddress = string.Empty;
     private string _storePhone = string.Empty;
     private string _footerNote = string.Empty;
@@ -54,7 +57,6 @@ public sealed class SettingsViewModel : ObservableObject
     private string _cashierLimitText = "5";
     private string _managerLimitText = "20";
     private bool _blockBelowCost;
-    private bool _blockOverLimit;
     private bool _showMargins;
     private bool _taxEnabled;
     private string _taxPercentText = "0";
@@ -66,6 +68,14 @@ public sealed class SettingsViewModel : ObservableObject
 
     private string _supplierCutoffText = "90";
     private string _supplierAlertText = "180";
+    private string _returnWindowDaysText = "0";
+    private string _provisionalMaxPerReturnText = "5000";
+    private string _provisionalDailyLimitText = "20000";
+    private string _provisionalRepeatDaysText = "7";
+    private bool _customerAdvancesEnabled = true;
+    private string _customerAdvanceCapText = "5000";
+    private bool _supplierAdvancesEnabled = true;
+    private string _supplierAdvanceCapText = "5000";
 
     private bool _loyaltyEnabled;
     private string _loyaltyPerPointText = "100";
@@ -75,6 +85,7 @@ public sealed class SettingsViewModel : ObservableObject
     // ---- Cloud sync (F-48): the key is typed here but never read back onto the screen ----
     private StartupModeOption? _selectedStartupMode;
     private bool _focusGuardEnabled;
+    private bool _fullscreenEnabled;
     private bool _savingSettings;
     private readonly PostingAttemptGuard _mainSettingsAttempt = new();
     private string _mainSettingsHint = string.Empty;
@@ -129,6 +140,11 @@ public sealed class SettingsViewModel : ObservableObject
     private static readonly string[] FormKeys =
     {
         "appearance.productPhotoSize",
+        "stock.view",
+        "appearance.theme",
+        AppThemes.AccentKey,
+        "pos.searchLayout",
+        DashboardLayouts.Key,
         IconAssetService.Key,
         "store.name",
         "brand.appName",
@@ -138,6 +154,7 @@ public sealed class SettingsViewModel : ObservableObject
         "session.idleHours",
         "startup.mode",
         "lockdown.focusGuard",
+        "lockdown.fullscreen",
         "printer.name",
         "printer.autoPrint",
         "printer.autoCut",
@@ -153,18 +170,253 @@ public sealed class SettingsViewModel : ObservableObject
         "discount.maxPercentManager",
         "discount.blockBelowCost",
         "discount.billBasis",
-        "credit.blockOverLimit",
         "profit.showMargins",
         "tax.enabled",
         "tax.percent",
         "expiry.levels",
         "supplier.returnCutoffDays",
         "supplier.returnAlertDays",
+        "returns.maxDays",
+        "returns.prMaxPerReturnRupees",
+        "returns.prDailyPerCashierRupees",
+        "returns.prSameCustomerDays",
+        "advance.customer.enabled",
+        "advance.customer.maxRupees",
+        "advance.supplier.enabled",
+        "advance.supplier.maxRupees",
         "loyalty.enabled",
         "loyalty.rupeesPerPoint",
         "loyalty.vipThreshold",
     };
     private static readonly string[] CloudFormKeys = { "sync.enabled", "sync.url", "sync.table", "sync.shopId", "sync.automaticEnabled", "sync.automaticMinutes", "sync.key" };
+
+    /// <summary>One selectable appearance (palette + mode). Public class so the XAML binding
+    /// checker can see it; immutable by construction.</summary>
+    public sealed class AppearanceChoice
+    {
+        public AppearanceChoice(string key, string displayName)
+        {
+            Key = key;
+            DisplayName = displayName;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+    }
+
+    public sealed class PosLayoutChoice
+    {
+        public PosLayoutChoice(string key, string displayName, string detail)
+        {
+            Key = key;
+            DisplayName = displayName;
+            Detail = detail;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        public string Detail { get; }
+    }
+
+    private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
+        .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
+        .ToList();
+    private AppearanceChoice? _selectedAppearanceChoice;
+    private string _savedAppearanceKey = AppThemes.DefaultKey;
+    private AppThemeVariant _previewAppearance = AppThemes.Default;
+    private string _accentHexText = AppThemes.DefaultAccentHex;
+    private string _savedAccentHex = AppThemes.DefaultAccentHex;
+    private string _previewAccentHex = AppThemes.DefaultAccentHex;
+    private SolidColorBrush _accentPreviewBrush = new(Color.FromRgb(11, 93, 59));
+
+    private readonly List<PosLayoutChoice> _posLayoutChoices = new()
+    {
+        new PosLayoutChoice("side", "Side search (default)", "Reserved narrow pane beside the cart"),
+        new PosLayoutChoice("dropdown", "Top search - half-screen dropdown", "Full-width cart; matches in a detail overlay"),
+        new PosLayoutChoice("fullscreen", "Full Screen Grid — فل سکرین گرڈ", "Full-width cart; matches as a large card grid")
+    };
+    private PosLayoutChoice? _selectedPosLayout;
+    public IReadOnlyList<AppearanceChoice> DashboardLayoutChoices { get; } = new AppearanceChoice[]
+    {
+        new(DashboardLayouts.Default, "01 — Clean grid (default)"),
+        new("03", "03 — Segmented"),
+        new("09", "09 — Minimum")
+    };
+    private string _dashboardLayout = DashboardLayouts.Default;
+    public string SelectedDashboardLayout
+    {
+        get => _dashboardLayout;
+        set { if (_user.IsOwner && DashboardLayouts.IsValid(value)) SetProperty(ref _dashboardLayout, value); }
+    }
+
+    private string _savedPosLayoutKey = "side";
+
+    public bool CanChangeAppearance => _user?.IsOwner == true;
+
+    public IReadOnlyList<AppearanceChoice> AppearanceChoices => _appearanceChoices;
+
+    /// <summary>Live preview only — the choice reaches the database on Save.</summary>
+    public AppearanceChoice? SelectedAppearanceChoice
+    {
+        get => _selectedAppearanceChoice;
+        set
+        {
+            if (value is null || value.Key == _selectedAppearanceChoice?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangeAppearance)
+            {
+                SetStatus("Only the owner can change the application appearance.", true);
+                OnPropertyChanged(nameof(SelectedAppearanceChoice));
+                return;
+            }
+
+            _selectedAppearanceChoice = value;
+            OnPropertyChanged(nameof(SelectedAppearanceChoice));
+            var variant = AppThemes.Find(value.Key);
+            if (variant is not null)
+            {
+                _previewAppearance = variant;
+                // This compatibility path preserves old saved Light/Dark choices; the new UI only
+                // lets the owner customise the Brand/Accent colour.
+                PreviewAccent(_previewAccentHex, announce: false);
+            }
+
+            SetStatus("Appearance preview applied — press Save to keep it.", false);
+        }
+    }
+
+    public string AppearanceSummary => "Saved accent: " + _savedAccentHex;
+
+    public string AccentHexText
+    {
+        get => _accentHexText;
+        set
+        {
+            if (!SetProperty(ref _accentHexText, value)) return;
+            if (!CanChangeAppearance) return;
+            if (!AppThemes.TryNormalizeAccent(value, out var normalized))
+            {
+                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #0B5D3B.";
+                SetStatus("Enter a valid six-digit hex colour, for example #0B5D3B.", true);
+                return;
+            }
+            if (!string.Equals(_accentHexText, normalized, StringComparison.Ordinal))
+            {
+                _accentHexText = normalized;
+                OnPropertyChanged(nameof(AccentHexText));
+            }
+            PreviewAccent(normalized, announce: true);
+        }
+    }
+
+    private string _accentPreviewText = "Live preview: #0B5D3B";
+    public string AccentPreviewText
+    {
+        get => _accentPreviewText;
+        private set => SetProperty(ref _accentPreviewText, value);
+    }
+
+    public SolidColorBrush AccentPreviewBrush
+    {
+        get => _accentPreviewBrush;
+        private set => SetProperty(ref _accentPreviewBrush, value);
+    }
+
+    public RelayCommand PickAccentColorCommand { get; }
+    public RelayCommand ResetAccentColorCommand { get; }
+
+    private void PickAccentColor()
+    {
+        if (!CanChangeAppearance)
+        {
+            SetStatus("Only the owner can change the Brand/Accent colour.", true);
+            return;
+        }
+
+        var initialHex = AppThemes.TryNormalizeAccent(AccentHexText, out var parsed)
+            ? parsed : _previewAccentHex;
+        var initialColor = System.Drawing.Color.FromArgb(
+            int.Parse(initialHex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(initialHex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(initialHex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+        try
+        {
+            using var dialog = new System.Windows.Forms.ColorDialog
+            {
+                AllowFullOpen = true,
+                FullOpen = true,
+                Color = initialColor
+            };
+            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            AccentHexText = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Error("The Brand/Accent colour picker could not be opened.", exception);
+            SetStatus("The colour picker could not be opened. Type a six-digit hex colour instead.", true);
+        }
+    }
+
+    private void ResetAccentColor()
+    {
+        if (!CanChangeAppearance)
+        {
+            SetStatus("Only the owner can reset the Brand/Accent colour.", true);
+            return;
+        }
+        AccentHexText = AppThemes.DefaultAccentHex;
+        SetStatus("Default Brand/Accent preview applied — press Save to keep it.", false);
+    }
+
+    private void PreviewAccent(string accentHex, bool announce)
+    {
+        _previewAccentHex = accentHex;
+        var tinted = AppThemes.WithAccent(_previewAppearance, accentHex);
+        AccentPreviewBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(tinted.Colors.Brand)!);
+        AccentPreviewText = string.Equals(tinted.Colors.Brand, accentHex, StringComparison.OrdinalIgnoreCase)
+            ? "Live preview: " + tinted.Colors.Brand
+            : "Live preview: " + tinted.Colors.Brand + " (darkened for white-text contrast)";
+        AppThemePainter.Apply(_previewAppearance, accentHex, _services.Log);
+        if (announce) SetStatus("Accent preview applied — press Save to keep it.", false);
+    }
+
+    public bool CanChangePosSearchLayout => _user?.IsOwner == true;
+
+    public IReadOnlyList<PosLayoutChoice> PosLayoutChoices => _posLayoutChoices;
+
+    /// <summary>
+    /// Live preview only - like the appearance picker, the saved choice is what returns on restart;
+    /// pressing Save is what makes it the shop's layout.
+    /// </summary>
+    public PosLayoutChoice? SelectedPosLayout
+    {
+        get => _selectedPosLayout;
+        set
+        {
+            if (value is null || value.Key == _selectedPosLayout?.Key)
+            {
+                return;
+            }
+
+            if (!CanChangePosSearchLayout)
+            {
+                SetStatus("Only the owner can change the POS layout.", true);
+                OnPropertyChanged(nameof(SelectedPosLayout));
+                return;
+            }
+
+            _selectedPosLayout = value;
+            OnPropertyChanged(nameof(SelectedPosLayout));
+            _services.PreviewPosSearchLayout(value.Key); // the open counter re-layouts right now
+            SetStatus("POS layout preview applied - press Save to keep it.", false);
+        }
+    }
+
+    public string PosLayoutSummary =>
+        "Saved: " + (_posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey)?.DisplayName ?? "Side search (default)");
 
     private bool _settingsAccessAllowed;
     private bool _cloudAccessAllowed;
@@ -189,6 +441,8 @@ public sealed class SettingsViewModel : ObservableObject
         StaffPhotosCommand = new RelayCommand(OpenStaffPhotos);
         ChooseAppIconCommand = new RelayCommand(ChooseAppIcon);
         ResetAppIconCommand = new RelayCommand(ResetAppIcon);
+        PickAccentColorCommand = new RelayCommand(PickAccentColor);
+        ResetAccentColorCommand = new RelayCommand(ResetAccentColor);
         ClearSyncKeyCommand = new RelayCommand(ClearSyncKey);
 
         PaperOptions = new ObservableCollection<PaperOption>
@@ -253,6 +507,17 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _focusGuardEnabled, value);
     }
 
+    /// <summary>
+    /// Ordinary full screen, NOT the focus guard (Portion 7, D-127): the shop frame stays
+    /// maximized and the taskbar stays hidden - nothing else. Independent of the screen lock;
+    /// off until the owner opts in. Owner-only, audited (the Settings path), like the screen lock.
+    /// </summary>
+    public bool FullscreenEnabled
+    {
+        get => _fullscreenEnabled;
+        set => SetProperty(ref _fullscreenEnabled, value);
+    }
+
     public StartupModeOption? SelectedStartupMode
     {
         get => _selectedStartupMode;
@@ -282,6 +547,14 @@ public sealed class SettingsViewModel : ObservableObject
     public ObservableCollection<PermissionToggle> Permissions { get; } = new();
     public ObservableCollection<PermissionToggle> PagePermissions { get; } = new();
     public ObservableCollection<PermissionToggle> FinancialPermissions { get; } = new();
+
+    /// <summary>
+    /// Owner (point 8): the online-money ticks get their own heading, so a person ticking "settle a
+    /// money difference" reads what it allows before ticking it. Kept apart from the financial
+    /// heading on purpose: those two are the profit/cost switch, these four are money actions, and
+    /// mixing them would make a manager's ordinary tick look like a financial grant.
+    /// </summary>
+    public ObservableCollection<PermissionToggle> OnlineMoneyPermissions { get; } = new();
 
     public IReadOnlyList<string> StaffRoles { get; } = new[] { "Manager", "Salesman", "Cashier" };
 
@@ -450,6 +723,19 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _productPhotoSize, value);
     }
 
+    /// <summary>
+    /// Owner, 2026-11-30: the stock page can read as the full table or as a wall of boxes; the box
+    /// says nearly everything at a glance, and double-clicking one asks for the rest. The table is
+    /// never taken away - this only chooses which one opens first.
+    /// </summary>
+    public IReadOnlyList<string> StockViews { get; } = new[] { "list", "boxes" };
+
+    public string StockView
+    {
+        get => _stockView;
+        set => SetProperty(ref _stockView, value);
+    }
+
     public string StoreName
     {
         get => _storeName;
@@ -589,12 +875,6 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _blockBelowCost, value);
     }
 
-    public bool BlockOverLimit
-    {
-        get => _blockOverLimit;
-        set => SetProperty(ref _blockOverLimit, value);
-    }
-
     public bool TaxEnabled
     {
         get => _taxEnabled;
@@ -638,6 +918,58 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _supplierAlertText;
         set => SetProperty(ref _supplierAlertText, value);
+    }
+
+    /// <summary>Zero keeps original-bill returns unlimited by age; otherwise the bill age is bounded in days.</summary>
+    public string ReturnWindowDaysText
+    {
+        get => _returnWindowDaysText;
+        set => SetProperty(ref _returnWindowDaysText, value);
+    }
+
+    /// <summary>Maximum cash refund for one no-bill provisional return, in rupees. Zero disables positive payouts.</summary>
+    public string ProvisionalMaxPerReturnText
+    {
+        get => _provisionalMaxPerReturnText;
+        set => SetProperty(ref _provisionalMaxPerReturnText, value);
+    }
+
+    /// <summary>Maximum no-bill cash refunds per cashier per day, in rupees. Zero disables positive payouts.</summary>
+    public string ProvisionalDailyLimitText
+    {
+        get => _provisionalDailyLimitText;
+        set => SetProperty(ref _provisionalDailyLimitText, value);
+    }
+
+    /// <summary>How many days trigger the repeat phone warning on a no-bill return; zero turns off that warning.</summary>
+    public string ProvisionalRepeatDaysText
+    {
+        get => _provisionalRepeatDaysText;
+        set => SetProperty(ref _provisionalRepeatDaysText, value);
+    }
+
+    public bool CustomerAdvancesEnabled
+    {
+        get => _customerAdvancesEnabled;
+        set => SetProperty(ref _customerAdvancesEnabled, value);
+    }
+
+    public string CustomerAdvanceCapText
+    {
+        get => _customerAdvanceCapText;
+        set => SetProperty(ref _customerAdvanceCapText, value);
+    }
+
+    public bool SupplierAdvancesEnabled
+    {
+        get => _supplierAdvancesEnabled;
+        set => SetProperty(ref _supplierAdvancesEnabled, value);
+    }
+
+    public string SupplierAdvanceCapText
+    {
+        get => _supplierAdvanceCapText;
+        set => SetProperty(ref _supplierAdvanceCapText, value);
     }
 
     // ------------------------------ Loyalty -------------------------------
@@ -827,10 +1159,40 @@ public sealed class SettingsViewModel : ObservableObject
         var settings = loaded.Value;
         _editForm = settings;
 
+        var themeVariant = AppThemes.Normalize(settings.GetString(AppThemes.ThemeKey), out _);
+        _savedAppearanceKey = themeVariant.Key;
+        _selectedAppearanceChoice = _appearanceChoices.FirstOrDefault(choice => choice.Key == themeVariant.Key);
+        _previewAppearance = themeVariant;
+        var savedAccent = AppThemes.NormalizeAccent(settings.GetString(AppThemes.AccentKey), out var accentWarning);
+        if (accentWarning is not null) _services.Log.Warn(accentWarning);
+        _savedAccentHex = savedAccent;
+        _accentHexText = savedAccent;
+        _previewAccentHex = savedAccent;
+        // Re-applying the saved accent is deliberate: an unsaved live preview never survives a
+        // reopen. Invalid stored text is shown as the default in memory, without rewriting its row.
+        PreviewAccent(savedAccent, announce: false);
+        OnPropertyChanged(nameof(AccentHexText));
+        OnPropertyChanged(nameof(SelectedAppearanceChoice));
+        OnPropertyChanged(nameof(AppearanceSummary));
+
+        _dashboardLayout = DashboardLayouts.Normalize(settings.GetString(DashboardLayouts.Key));
+        OnPropertyChanged(nameof(SelectedDashboardLayout));
+
+        var savedLayout = settings.GetString("pos.searchLayout");
+        _savedPosLayoutKey = savedLayout is "side" or "dropdown" or "fullscreen" ? savedLayout : "side";
+        _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
+        OnPropertyChanged(nameof(SelectedPosLayout));
+        OnPropertyChanged(nameof(PosLayoutSummary));
+        // Same rule as the appearance preview above: a preview on this screen must never survive
+        // a reopen without Save, so the open counter falls back to the saved choice.
+        _services.ClearPosSearchLayoutPreview();
+
         var photoSize = settings.GetString("appearance.productPhotoSize");
         ProductPhotoSize = photoSize is "large" ? "large" : "medium";
+
+        StockView = settings.GetString("stock.view") is "boxes" ? "boxes" : "list";
         StoreName = settings.GetString("store.name");
-        AppDisplayName = settings.GetString("brand.appName");
+        AppDisplayName = BuildInfo.ResolveAppDisplayName(settings.GetString("brand.appName"));
         StoreAddress = settings.GetString("store.address");
         StorePhone = settings.GetString("store.phone");
         FooterNote = settings.GetString("store.footerNote");
@@ -844,6 +1206,7 @@ public sealed class SettingsViewModel : ObservableObject
         SelectedStartupMode = StartupModeOptions.FirstOrDefault(option => option.Key == startupMode)
                               ?? StartupModeOptions[0];
         FocusGuardEnabled = settings.GetBool(FocusGuardService.GuardKey);
+        FullscreenEnabled = settings.GetBool(FocusGuardService.FullscreenKey);
 
         // The clock line (v0.35.0, D-92). It says where the time comes from and how far the two
         // clocks were apart when Area11 last looked - a shop whose PC is a day out must see it here.
@@ -869,7 +1232,6 @@ public sealed class SettingsViewModel : ObservableObject
         ManagerLimitText = Text(settings.GetDouble("discount.maxPercentManager", 20));
         BlockBelowCost = true;
         BillDiscountBasis = settings.GetString("discount.billBasis");
-        BlockOverLimit = settings.GetBool("credit.blockOverLimit", false);
         ShowMargins = settings.GetBool("profit.showMargins", true);
         TaxEnabled = settings.GetBool("tax.enabled");
         TaxPercentText = Text(settings.GetDouble("tax.percent"));
@@ -882,6 +1244,14 @@ public sealed class SettingsViewModel : ObservableObject
 
         SupplierCutoffText = settings.GetLong("supplier.returnCutoffDays", 90).ToString(CultureInfo.InvariantCulture);
         SupplierAlertText = settings.GetLong("supplier.returnAlertDays", 180).ToString(CultureInfo.InvariantCulture);
+        ReturnWindowDaysText = settings.GetInt("returns.maxDays", 0).ToString(CultureInfo.InvariantCulture);
+        ProvisionalMaxPerReturnText = Text(settings.GetDouble("returns.prMaxPerReturnRupees", 5000));
+        ProvisionalDailyLimitText = Text(settings.GetDouble("returns.prDailyPerCashierRupees", 20000));
+        ProvisionalRepeatDaysText = settings.GetInt("returns.prSameCustomerDays", 7).ToString(CultureInfo.InvariantCulture);
+        CustomerAdvancesEnabled = settings.GetBool("advance.customer.enabled", true);
+        CustomerAdvanceCapText = Text(settings.GetDouble("advance.customer.maxRupees", 5000));
+        SupplierAdvancesEnabled = settings.GetBool("advance.supplier.enabled", true);
+        SupplierAdvanceCapText = Text(settings.GetDouble("advance.supplier.maxRupees", 5000));
 
         LoyaltyEnabled = settings.GetBool("loyalty.enabled", false);
         LoyaltyPerPointText = settings.GetLong("loyalty.rupeesPerPoint", 100).ToString(CultureInfo.InvariantCulture);
@@ -1086,6 +1456,7 @@ public sealed class SettingsViewModel : ObservableObject
         Permissions.Clear();
         PagePermissions.Clear();
         FinancialPermissions.Clear();
+        OnlineMoneyPermissions.Clear();
         ClearPricing();
         NewStaffName = NewStaffPin = ResetStaffSecret = NewRecoveryWord = string.Empty;
         OnPropertyChanged(nameof(ResetStaffSecret));
@@ -1116,7 +1487,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void ClearPermissionRows()
     {
-        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear();
+        Permissions.Clear(); PagePermissions.Clear(); FinancialPermissions.Clear(); OnlineMoneyPermissions.Clear();
     }
 
     private void ShowPermissions(PermissionEditForm form)
@@ -1133,7 +1504,8 @@ public sealed class SettingsViewModel : ObservableObject
                     editable || (CanManageFinancialVisibility && PermissionService.IsFinancialVisibility(module)));
                 toggle.Changed += OnPermissionChanged;
                 Permissions.Add(toggle);
-                if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
+                if (PermissionDocumentation.IsOnlineMoney(module)) OnlineMoneyPermissions.Add(toggle);
+                else if (PermissionDocumentation.IsSensitive(module)) FinancialPermissions.Add(toggle);
                 else PagePermissions.Add(toggle);
             }
         }
@@ -1162,8 +1534,19 @@ public sealed class SettingsViewModel : ObservableObject
         if (!UpdateSettingsAccess()) return;
         var form = _editForm;
         if (form is null) { SetStatus("Refresh Settings and review the form before saving.", true); return; }
+        string? accentToSave = null;
+        if (_user.IsOwner)
+        {
+            if (!AppThemes.TryNormalizeAccent(AccentHexText, out var normalizedAccent))
+            {
+                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #0B5D3B.", true);
+                return;
+            }
+            accentToSave = normalizedAccent;
+        }
         var startupChoice = SelectedStartupMode;
         var focusChoice = FocusGuardEnabled;
+        var fullscreenChoice = FullscreenEnabled;
         var canChangeStartup = CanChangeStartup;
 
         var paper = SelectedPaper;
@@ -1222,6 +1605,44 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (!int.TryParse(ReturnWindowDaysText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var returnWindowDays)
+            || returnWindowDays is < 0 or > 3650)
+        {
+            SetStatus("The original-bill return window must be 0 to 3650 whole days; 0 means no age limit.", true);
+            return;
+        }
+
+        if (!TryMoneyAmount(ProvisionalMaxPerReturnText, out var provisionalMaxPerReturn))
+        {
+            SetStatus("The no-bill refund limit per return must be Rs 0 or more, up to two decimal places.", true);
+            return;
+        }
+
+        if (!TryMoneyAmount(ProvisionalDailyLimitText, out var provisionalDailyLimit))
+        {
+            SetStatus("The no-bill refund limit per cashier per day must be Rs 0 or more, up to two decimal places.", true);
+            return;
+        }
+
+        if (!int.TryParse(ProvisionalRepeatDaysText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var provisionalRepeatDays)
+            || provisionalRepeatDays is < 0 or > 365)
+        {
+            SetStatus("The repeated no-bill-return warning window must be 0 to 365 whole days.", true);
+            return;
+        }
+
+        if (!TryMoneyAmount(CustomerAdvanceCapText, out var customerAdvanceCap))
+        {
+            SetStatus("The customer advance cap must be Rs 0 or more, up to two decimal places.", true);
+            return;
+        }
+
+        if (!TryMoneyAmount(SupplierAdvanceCapText, out var supplierAdvanceCap))
+        {
+            SetStatus("The supplier advance cap must be Rs 0 or more, up to two decimal places.", true);
+            return;
+        }
+
         if (!int.TryParse(LoyaltyPerPointText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var perPoint)
             || perPoint < 1)
         {
@@ -1276,6 +1697,7 @@ public sealed class SettingsViewModel : ObservableObject
         var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["appearance.productPhotoSize"] = ProductPhotoSize,
+            ["stock.view"] = StockView is "boxes" ? "boxes" : "list",
             ["store.name"] = StoreName.Trim(),
             ["store.address"] = StoreAddress.Trim(),
             ["store.phone"] = StorePhone.Trim(),
@@ -1294,7 +1716,6 @@ public sealed class SettingsViewModel : ObservableObject
             ["sale.successPopup"] = SaleSuccessPopup,
 
             ["discount.blockBelowCost"] = true,
-            ["credit.blockOverLimit"] = BlockOverLimit,
             ["tax.enabled"] = TaxEnabled,
             ["tax.percent"] = taxPercent,
             ["expiry.levels"] = form.ExpiryBands
@@ -1303,6 +1724,14 @@ public sealed class SettingsViewModel : ObservableObject
                 .ToList(),
             ["supplier.returnCutoffDays"] = cutoffDays,
             ["supplier.returnAlertDays"] = alertDays,
+            ["returns.maxDays"] = returnWindowDays,
+            ["returns.prMaxPerReturnRupees"] = provisionalMaxPerReturn,
+            ["returns.prDailyPerCashierRupees"] = provisionalDailyLimit,
+            ["returns.prSameCustomerDays"] = provisionalRepeatDays,
+            ["advance.customer.enabled"] = CustomerAdvancesEnabled,
+            ["advance.customer.maxRupees"] = customerAdvanceCap,
+            ["advance.supplier.enabled"] = SupplierAdvancesEnabled,
+            ["advance.supplier.maxRupees"] = supplierAdvanceCap,
             ["loyalty.enabled"] = LoyaltyEnabled,
             ["loyalty.rupeesPerPoint"] = perPoint,
             ["loyalty.vipThreshold"] = vipPoints,
@@ -1333,6 +1762,31 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 values[SyncService.KeyKey] = SyncKey.Trim();
             }
+        }
+
+        // The appearance is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedAppearanceChoice is not null
+            && !string.Equals(SelectedAppearanceChoice.Key, form.GetString(AppThemes.ThemeKey), StringComparison.Ordinal))
+        {
+            values[AppThemes.ThemeKey] = SelectedAppearanceChoice.Key;
+        }
+
+        if (_user.IsOwner && accentToSave is not null
+            && !string.Equals(accentToSave, form.GetString(AppThemes.AccentKey), StringComparison.Ordinal))
+        {
+            values[AppThemes.AccentKey] = accentToSave;
+        }
+
+        if (_user.IsOwner && SelectedDashboardLayout != DashboardLayouts.Normalize(form.GetString(DashboardLayouts.Key)))
+            values[DashboardLayouts.Key] = SelectedDashboardLayout;
+
+        // The POS layout is owner-only too: a manager's ordinary save must not trip the whole
+        // atomic dictionary on one key, so it travels only when the owner changed it.
+        if (_user.IsOwner && SelectedPosLayout is not null
+            && !string.Equals(SelectedPosLayout.Key, form.GetString("pos.searchLayout"), StringComparison.Ordinal))
+        {
+            values["pos.searchLayout"] = SelectedPosLayout.Key;
         }
 
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
@@ -1366,6 +1820,24 @@ public sealed class SettingsViewModel : ObservableObject
                 return;
             }
             _mainSettingsAttempt.AcknowledgeCommit();
+            if (values.TryGetValue(AppThemes.ThemeKey, out var committedTheme) && committedTheme is string committedKey)
+            {
+                _savedAppearanceKey = committedKey;
+                _previewAppearance = AppThemes.Normalize(committedKey, out _);
+            }
+            if (values.TryGetValue(AppThemes.AccentKey, out var committedAccent) && committedAccent is string savedAccent)
+                _savedAccentHex = savedAccent;
+            OnPropertyChanged(nameof(AppearanceSummary));
+
+            if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
+            {
+                _savedPosLayoutKey = committedPosKey;
+                OnPropertyChanged(nameof(PosLayoutSummary));
+                // The counter re-reads the saved choice now that it exists; a failed save never
+                // fires this, so the live preview stays honest either way.
+                _services.NotifySettingsSaved();
+            }
+
             savedStages = "Main settings SAVED.";
             form = result.SettingsEdit;
             _editForm = form;
@@ -1431,13 +1903,39 @@ public sealed class SettingsViewModel : ObservableObject
                 focusNote = " Screen lock: " + (focusChoice ? "on." : "off.");
             }
 
+            var fullscreenNote = string.Empty;
+            if (canChangeStartup && fullscreenChoice != form.GetBool(FocusGuardService.FullscreenKey))
+            {
+                var fullscreen = _services.Settings.SaveEditForm(new Dictionary<string, object?> { [FocusGuardService.FullscreenKey] = fullscreenChoice }, _user, form);
+                if (!fullscreen.Ok)
+                {
+                    _editForm = null;
+                    laterFailure = "Full screen result: " + fullscreen.Error;
+                    SetMainSettingsHint(savedStages + " " + laterFailure
+                        + " The Save sequence stopped. Verify the completed and unfinished stages before reopening; do not repeat Save.");
+                    SetStatus(_mainSettingsHint, true); return;
+                }
+                savedStages += " Full screen SAVED.";
+                if (fullscreen.SettingsEdit is not { } fullscreenReceipt || fullscreenReceipt.GetBool(FocusGuardService.FullscreenKey) != fullscreenChoice)
+                    throw new InvalidOperationException("The full screen receipt is missing or mismatched.");
+                form = fullscreenReceipt;
+                _editForm = form;
+                _fullscreenEnabled = fullscreenChoice;
+                // Apply the committed switch before a property/status subscriber can throw.
+                LockdownChromeChanged?.Invoke();
+                OnPropertyChanged(nameof(FullscreenEnabled));
+                fullscreenNote = " Full screen: " + (fullscreenChoice ? "on." : "off.");
+            }
+
             SetMainSettingsHint(string.Empty);
             SetStatus($"SAVED. Paper {primaryReceipt.GetInt("printer.width")} mm, printing " +
                 (primaryReceipt.GetBool("printer.autoPrint", true) ? "automatic." : "manual (use the button on the counter screen).")
-                + cloudNote + startupNote + focusNote, false);
+                + cloudNote + startupNote + focusNote + fullscreenNote, false);
             RequireMainSettingsHandoff(form);
             if (focusNote.Length > 0 && FocusGuardEnabled != focusChoice)
                 throw new InvalidOperationException("The saved screen-lock choice was not retained.");
+            if (fullscreenNote.Length > 0 && FullscreenEnabled != fullscreenChoice)
+                throw new InvalidOperationException("The saved full screen choice was not retained.");
             _mainSettingsAttempt.CompleteReset();
         }
         catch (Exception exception)
@@ -2007,6 +2505,14 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     private static string Text(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static bool TryMoneyAmount(string? raw, out decimal amount)
+    {
+        return decimal.TryParse((raw ?? string.Empty).Trim(), NumberStyles.Number,
+                   CultureInfo.InvariantCulture, out amount)
+               && amount is >= 0 and <= 1_000_000_000_000m
+               && amount == decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
+    }
 
     private static bool TryNumber(string? raw, out double value) =>
         double.TryParse((raw ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);

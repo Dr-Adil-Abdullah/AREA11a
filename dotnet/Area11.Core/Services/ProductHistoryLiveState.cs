@@ -41,7 +41,11 @@ public sealed class ProductHistoryLiveState
             row.CostKnown = false;
             row.RatePaisa = row.LineTotalPaisa = 0;
         }
-        foreach (var row in Sales) row.ProfitPaisa = 0;
+        foreach (var row in Sales)
+        {
+            row.ProfitPaisa = 0;
+            row.ProfitKnown = false;
+        }
         Purchases.Clear();
         Sales.Clear();
         Changed?.Invoke();
@@ -82,7 +86,10 @@ public sealed class ProductHistoryLiveState
                 if (!row.CostKnown) row.RatePaisa = row.LineTotalPaisa = 0;
             }
             foreach (var row in history.Sales)
-                if (!history.CanSeeProfit) row.ProfitPaisa = 0;
+            {
+                row.ProfitKnown = history.CanSeeProfit;
+                if (!row.ProfitKnown) row.ProfitPaisa = 0;
+            }
             CostVisible = history.CanSeeCost;
             ProfitVisible = history.CanSeeProfit;
             TotalsText = "Bought " + history.BoughtQtyLabel + " (" + history.BoughtTotalLabel + ")"

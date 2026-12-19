@@ -8,8 +8,8 @@ namespace Area11.Desktop.ViewModels;
 /// <summary>
 /// No-bill (rush) returns, `PR-nnnn` (F-22, 15.5, U-33).
 ///
-/// Left: the counter. Search a medicine, add what came back, type the money that was handed over
-/// and save - the goods go on the shelf and the customer leaves with a slip.
+/// Left: the counter. Search a medicine, add what came back, confirm its suggested per-unit rate,
+/// and save - the refund is calculated from the lines as the goods go back on the shelf.
 /// Right: the paper trail. Every entry stays pending, red, until the real bill is attached; after
 /// that it turns amber and waits for the owner. Attaching a bill never touches stock a second time.
 ///
@@ -27,6 +27,7 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     private readonly AppServices _services;
     private readonly User _user;
     private readonly PostingAttemptGuard _posting = new();
+    private string _provisionalOperationId = Guid.NewGuid().ToString("N");
     private bool _postingInProgress;
     private bool _accessAllowed;
     private bool _decisionAllowed;
@@ -40,12 +41,12 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     private string _searchText = string.Empty;
     private string _qtyText = "1";
     private string _unit = "box";
-    private string _refundText = string.Empty;
+    private string _refundTotalText = "Rs 0";
     private string _customerName = string.Empty;
     private string _phone = string.Empty;
     private string _reason = ReturnService.ReasonChangedMind;
     private string _notes = string.Empty;
-    private string _statusText = "Type a medicine name, add the quantity, type the money you paid back, then Save.";
+    private string _statusText = "Type a medicine name, add its quantity and a positive rate per unit, then Save. The refund is calculated from the lines.";
     private bool _isStatusError;
     private string _totalText = "Rs 0";
     private string _billCode = string.Empty;
@@ -135,12 +136,6 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _unit, value);
     }
 
-    public string RefundText
-    {
-        get => _refundText;
-        set => SetProperty(ref _refundText, value);
-    }
-
     public string CustomerName
     {
         get => _customerName;
@@ -226,6 +221,12 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _totalText, value);
     }
 
+    public string RefundTotalText
+    {
+        get => _refundTotalText;
+        private set => SetProperty(ref _refundTotalText, value);
+    }
+
     public string PendingCaption
     {
         get => _pendingCaption;
@@ -252,9 +253,14 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         if (!_listLoaded || SelectedEntry is null || !Pending.Concat(History).Contains(SelectedEntry))
         { SetStatus("Pick a current loaded entry first.", true); return; }
         var code = SelectedEntry.Code;
-        var printed = WindowsDocumentPrinter.PrintSingle(_services,
-            () => _services.ProvisionalReceipts.Build(code, _user));
-        SetStatus(WindowsDocumentPrinter.ResultMessage(printed), !printed.Ok);
+        var built = _services.ProvisionalReceipts.Build(code, _user);
+        if (!built.Ok || built.Value is null)
+        {
+            SetStatus(built.Error ?? "The receipt could not be rebuilt.", true);
+            return;
+        }
+        PrintPreviewDoor.Show(_services, built.Value, () => _services.ProvisionalReceipts.Build(code, _user));
+        SetStatus("Print preview closed.", false);
     }
 
     private void Search()
@@ -290,11 +296,24 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        if (!Qty.TryParse(QtyText, out var qty) || qty <= 0)
+        if (!Qty.TryParse(QtyText, out var qty) || !double.IsFinite(qty) || qty <= 0)
         {
-            SetStatus("The quantity must be more than zero.", true);
+            SetStatus("The quantity must be a finite number greater than zero.", true);
             return;
         }
+
+        var quoteResult = _services.Provisional.QuoteRate(SelectedProduct.Id, Unit, _user);
+        if (!quoteResult.Ok || quoteResult.Value is null)
+        {
+            SetStatus(quoteResult.Error ?? "The current rate and hard cap could not be checked.", true);
+            return;
+        }
+
+        var quote = quoteResult.Value;
+        var suggestedRate = quote.RatePaisa > 0 ? Money.Edit(quote.RatePaisa) : string.Empty;
+        var rateHint = quote.Source + (quote.MaximumRatePaisa is long ceiling
+            ? " · Maximum " + Money.Format(ceiling) + " per " + Packs.Display(Unit) + "."
+            : " · No positive Product Master / active-batch cap is configured.");
 
         var existing = Lines.FirstOrDefault(line =>
             line.ProductId == SelectedProduct.Id
@@ -302,23 +321,36 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
 
         if (existing is not null)
         {
+            if (string.IsNullOrWhiteSpace(existing.RateText) && suggestedRate.Length > 0)
+                existing.RateText = suggestedRate;
+            existing.MaximumRatePaisa = quote.MaximumRatePaisa;
+            existing.RateHint = rateHint;
             existing.Quantity += qty;
             RefreshTotal();
             SetStatus(existing.Name + " is now " + Qty.Format(existing.Quantity) + " " + existing.Unit + ".", false);
             return;
         }
 
-        Lines.Add(new PrLine
+        var line = new PrLine
         {
             ProductId = SelectedProduct.Id,
             Name = SelectedProduct.Name,
             PackLabel = SelectedProduct.PackLabel,
             Quantity = qty,
-            Unit = Unit
-        });
+            Unit = Unit,
+            RateText = suggestedRate,
+            MaximumRatePaisa = quote.MaximumRatePaisa,
+            RateHint = rateHint
+        };
+        line.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(PrLine.Quantity) or nameof(PrLine.RateText))
+                RefreshTotal();
+        };
+        Lines.Add(line);
 
         RefreshTotal();
-        SetStatus(SelectedProduct.Name + " added.", false);
+        SetStatus(SelectedProduct.Name + " added. " + quote.Source + ".", false);
     }
 
     private void RemoveLine()
@@ -348,37 +380,76 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        if (!Money.TryParse(RefundText, out var rupees) || rupees < 0)
+        var inputLines = new List<ProvisionalLineInput>(Lines.Count);
+        foreach (var line in Lines)
         {
-            SetStatus("Type the money you paid back, for example 250.", true);
-            return;
+            if (!double.IsFinite(line.Quantity) || line.Quantity <= 0)
+            {
+                SetStatus(line.Name + ": enter a finite quantity greater than zero.", true);
+                return;
+            }
+            if (!Money.TryParse(line.RateText, out var rupees) || rupees <= 0)
+            {
+                SetStatus(line.Name + ": enter a positive rate per " + Packs.Display(line.Unit) + ".", true);
+                return;
+            }
+
+            long ratePaisa;
+            try { ratePaisa = Money.ToPaisa(rupees); }
+            catch (OverflowException)
+            {
+                SetStatus(line.Name + ": the rate is too large to save safely.", true);
+                return;
+            }
+            if (ratePaisa <= 0)
+            {
+                SetStatus(line.Name + ": a rate must be at least one paisa.", true);
+                return;
+            }
+
+            var quote = _services.Provisional.QuoteRate(line.ProductId, line.Unit, _user);
+            if (!quote.Ok || quote.Value is null)
+            {
+                SetStatus(quote.Error ?? "The current rate ceiling could not be checked.", true);
+                return;
+            }
+            if (quote.Value.MaximumRatePaisa is long ceiling && ratePaisa > ceiling)
+            {
+                SetStatus(line.Name + ": rate " + Money.Format(ratePaisa) + " is above the current hard cap "
+                    + Money.Format(ceiling) + " per " + Packs.Display(line.Unit) + ".", true);
+                return;
+            }
+
+            inputLines.Add(new ProvisionalLineInput
+            {
+                ProductId = line.ProductId,
+                QtyEntered = line.Quantity,
+                RatePaisa = ratePaisa,
+                Unit = line.Unit
+            });
         }
 
         var input = new ProvisionalInput
         {
             CustomerName = CustomerName,
             Phone = Phone,
-            RefundPaisa = Money.ToPaisa(rupees),
             Reason = Reason,
             Notes = Notes,
-            Lines = Lines.Select(line => new ProvisionalLineInput
-            {
-                ProductId = line.ProductId,
-                QtyEntered = line.Quantity,
-                Unit = line.Unit
-            }).ToList()
+            Lines = inputLines
         };
 
-        var result = _services.Provisional.Create(input, _user);
+        var result = _services.Provisional.Create(input, _user, _provisionalOperationId);
 
         if (!result.Ok)
         {
+            if (result.NoCommitConfirmed) _provisionalOperationId = Guid.NewGuid().ToString("N");
             _posting.ObserveFailure(result);
             SetStatus(result.Error ?? "The no-bill return could not be saved.", true);
             return;
         }
 
         _posting.AcknowledgeCommit();
+        _provisionalOperationId = Guid.NewGuid().ToString("N");
         if (result.Value is null) throw new InvalidOperationException("Acknowledged PR has no result.");
         var saved = result.Value;
         var code = saved.Code;
@@ -390,7 +461,6 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         LookupText = string.Empty;
         Lookup.Clear();
         Lines.Clear();
-        RefundText = string.Empty;
         Notes = string.Empty;
         CustomerName = string.Empty;
         Phone = string.Empty;
@@ -561,7 +631,7 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
                 _selectedEntry = null; _selectedLookup = null; _selectedProduct = null; _selectedLine = null;
                 ClearReadState();
                 Results.Clear(); Lines.Clear();
-                SearchText = string.Empty; QtyText = string.Empty; RefundText = string.Empty;
+                SearchText = string.Empty; QtyText = string.Empty;
                 CustomerName = string.Empty; Phone = string.Empty; Notes = string.Empty;
                 Unit = "box"; Reason = ReturnService.ReasonChangedMind;
                 OnPropertyChanged(nameof(SelectedProduct)); OnPropertyChanged(nameof(SelectedLine));
@@ -695,6 +765,37 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
         TotalText = Lines.Count == 0
             ? "No items yet"
             : Lines.Count + " item(s): " + string.Join(", ", Lines.Select(line => line.Label));
+
+        if (Lines.Count == 0)
+        {
+            RefundTotalText = Money.Format(0);
+            return;
+        }
+        if (Lines.Any(line => !line.HasPositiveRate || !double.IsFinite(line.Quantity) || line.Quantity <= 0))
+        {
+            RefundTotalText = "Enter a positive rate and quantity on every line";
+            return;
+        }
+        if (Lines.Any(line => !line.IsRateWithinCap))
+        {
+            RefundTotalText = "One or more rates exceed the current hard cap";
+            return;
+        }
+        if (Lines.Any(line => !line.CanCalculateRefund))
+        {
+            RefundTotalText = "Calculated refund is too large to save safely";
+            return;
+        }
+
+        try
+        {
+            RefundTotalText = Money.Format(Lines.Aggregate(0L,
+                (total, line) => checked(total + line.EstimatedRefundPaisa)));
+        }
+        catch (OverflowException)
+        {
+            RefundTotalText = "Calculated refund is too large";
+        }
     }
 
     private void ForgetPostingTarget()
@@ -744,10 +845,13 @@ public sealed class ProvisionalViewModel : ObservableObject, IEmptyPage
     }
 }
 
-/// <summary>One line of the no-bill return being typed.</summary>
+/// <summary>One rate-bearing line of the no-bill return being typed.</summary>
 public sealed class PrLine : ObservableObject
 {
     private double _quantity;
+    private string _rateText = string.Empty;
+    private string _rateHint = string.Empty;
+    private long? _maximumRatePaisa;
 
     public int ProductId { get; set; }
 
@@ -765,9 +869,95 @@ public sealed class PrLine : ObservableObject
             if (SetProperty(ref _quantity, value))
             {
                 OnPropertyChanged(nameof(Label));
+                NotifyAmountChanged();
             }
         }
     }
 
+    public string RateText
+    {
+        get => _rateText;
+        set
+        {
+            if (SetProperty(ref _rateText, value)) NotifyAmountChanged();
+        }
+    }
+
+    public string RateHint
+    {
+        get => _rateHint;
+        set => SetProperty(ref _rateHint, value);
+    }
+
+    public long? MaximumRatePaisa
+    {
+        get => _maximumRatePaisa;
+        set
+        {
+            if (SetProperty(ref _maximumRatePaisa, value)) NotifyAmountChanged();
+        }
+    }
+
+    public bool HasPositiveRate
+    {
+        get
+        {
+            if (!Money.TryParse(RateText, out var rupees) || rupees <= 0) return false;
+            try { return Money.ToPaisa(rupees) > 0; }
+            catch (OverflowException) { return false; }
+        }
+    }
+
+    public bool IsRateWithinCap
+    {
+        get
+        {
+            if (!HasPositiveRate) return false;
+            if (MaximumRatePaisa is not long maximum) return true;
+            if (!Money.TryParse(RateText, out var rupees)) return false;
+            try { return Money.ToPaisa(rupees) <= maximum; }
+            catch (OverflowException) { return false; }
+        }
+    }
+
+    public bool CanCalculateRefund
+    {
+        get
+        {
+            if (!HasPositiveRate || !double.IsFinite(Quantity) || Quantity <= 0
+                || !Money.TryParse(RateText, out var rupees)) return false;
+            long rate;
+            try { rate = Money.ToPaisa(rupees); }
+            catch (OverflowException) { return false; }
+            var amount = rate * Quantity;
+            return double.IsFinite(amount) && amount < long.MaxValue;
+        }
+    }
+
+    public long EstimatedRefundPaisa
+    {
+        get
+        {
+            if (!CanCalculateRefund || !Money.TryParse(RateText, out var rupees)) return 0;
+            var amount = Money.ToPaisa(rupees) * Quantity;
+            return Calc.Round(amount);
+        }
+    }
+
+    public string LineRefundText => !HasPositiveRate ? "Enter rate"
+        : !double.IsFinite(Quantity) || Quantity <= 0 ? "Check qty"
+        : !IsRateWithinCap ? "Above cap"
+        : !CanCalculateRefund ? "Too large"
+        : Money.Format(EstimatedRefundPaisa);
+
     public string Label => Qty.Format(Quantity) + " " + Unit + " - " + Name;
+
+    private void NotifyAmountChanged()
+    {
+        OnPropertyChanged(nameof(HasPositiveRate));
+        OnPropertyChanged(nameof(IsRateWithinCap));
+        OnPropertyChanged(nameof(CanCalculateRefund));
+        OnPropertyChanged(nameof(EstimatedRefundPaisa));
+        OnPropertyChanged(nameof(LineRefundText));
+    }
 }

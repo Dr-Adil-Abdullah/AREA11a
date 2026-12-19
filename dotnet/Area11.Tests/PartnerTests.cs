@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -124,6 +124,21 @@ public sealed class PartnerTests
         Assert.True(created.Ok, created.Error);
         Assert.Equal(0, PayableOf(test, created.Value));
         Assert.Equal(1, Count(test, "suppliers"));
+        Assert.Equal(PartnerService.DefaultNewSupplierCreditLimitPaisa,
+            Convert.ToInt64(test.Database.Read(connection => test.Database.Scalar(connection,
+                "SELECT credit_limit_paisa FROM suppliers WHERE id=@id;", new { id = created.Value }))));
+    }
+
+    [Fact]
+    public void ExplicitZeroStillMeansNoSupplierCreditLimit()
+    {
+        using var test = new TestDatabase();
+        var created = TestData.Partners(test).CreateSupplier(TestData.Owner,
+            "Unlimited supplier", null, "Depot", creditLimitPaisa: 0);
+
+        Assert.True(created.Ok, created.Error);
+        Assert.Equal(0L, Convert.ToInt64(test.Database.Read(connection => test.Database.Scalar(connection,
+            "SELECT credit_limit_paisa FROM suppliers WHERE id=@id;", new { id = created.Value }))));
     }
 
     // ============================== the shop's own payables ==============================
@@ -132,6 +147,7 @@ public sealed class PartnerTests
     public void ASupplierPaymentLowersThePayableAndIsNumbered()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 100000);
 
         var paid = Pay(test, supplierId, 40000);
@@ -142,29 +158,42 @@ public sealed class PartnerTests
         Assert.Equal(60000, PayableOf(test, supplierId));
     }
 
+    // Part 5 (owner, 2026-12-06) REVERSED this rule on purpose: paying a supplier before the goods
+    // arrive is normal trade, and spec 9.1.3 / rule U-30 says it is ALLOWED with an alert. The old
+    // test refused it; the new one proves the payment is accepted, the money is in the book, and
+    // the slip says in words that the difference is an advance rather than a mistake.
     [Fact]
-    public void PayingMoreThanIsOwedIsRefusedRatherThanLeavingACredit()
+    public void PayingMoreThanIsOwedIsAllowedAndSaysItIsAnAdvance()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 100000);
 
-        var refused = Pay(test, supplierId, 100001);
+        var paid = Pay(test, supplierId, 100001);
 
-        Assert.False(refused.Ok);
-        Assert.Contains("refused", refused.Error!);
-        Assert.Equal(100000, PayableOf(test, supplierId));
+        Assert.True(paid.Ok, paid.Error);
+        Assert.Contains("advance", paid.Value!.AdvanceNote!);
+        // Money.Format speaks in paisa: one paisa over the payable reads "Rs 0.01", not "Rs 1".
+        // The code was right and my assertion was wrong - CI said so in the message itself.
+        Assert.Contains("Rs 0.01", paid.Value.AdvanceNote!);
+        Assert.Equal(-1, PayableOf(test, supplierId));
+        Assert.Equal(1L, Convert.ToInt64(test.Database.Scalar(test.Database.Open(),
+            "SELECT COUNT(*) FROM payments WHERE supplier_id = " + supplierId + ";")));
     }
 
     [Fact]
-    public void ASettledSupplierHasNothingToPay()
+    public void ASettledSupplierCanStillBePaidAsAnAdvance()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 0);
 
-        var refused = Pay(test, supplierId, 1000);
+        var paid = Pay(test, supplierId, 1000);
 
-        Assert.False(refused.Ok);
-        Assert.Contains("settled", refused.Error!);
+        Assert.True(paid.Ok, paid.Error);
+        Assert.NotNull(paid.Value!.AdvanceNote);
+        Assert.Contains("ahead of any goods", paid.Value.AdvanceNote!);
+        Assert.Equal(-1000, PayableOf(test, supplierId));
     }
 
     // ============================== goods back to the company ==============================
@@ -198,6 +227,7 @@ public sealed class PartnerTests
     public void ASupplierReturnWithCashBackLeavesThePayableAlone()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var productId = TestData.AddProduct(test);
         var supplierId = TestData.AddSupplier(test, openingPaisa: 500000);
         var batchId = BatchOf(test, productId);
