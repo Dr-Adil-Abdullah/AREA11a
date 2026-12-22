@@ -152,9 +152,10 @@ Arrow-navigation implementation پہلے v0.175.0 Dogwood شناخت کے تحت
 
 ---
 
-## 2026-12-22 ہینڈ آف اضافہ
+## 2026-12-22 ہینڈ آف اضافہ — تازہ repair حالت
 
 - مکمل ہینڈ آف: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)۔ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔
-- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ Doctor persistence/resume اور forward migration repair باقی؛ fresh اور earlier-065 upgrade tests لازم ہیں۔
-- **بغیر بل واپسی:** WPF per-line rates convert، مگر legacy callers/fixtures اور cash-shift preconditions reconcile باقی؛ API policy owner decision کے بعد real suite چلانا ہے۔
-- تفصیل اور ثبوت: ہینڈ آف کے حصے 2–5؛ مالک کے کھلے فیصلے ایجنٹ خود نہ کرے گا۔
+- **روکے ہوئے بل میں ڈاکٹر:** `b97fc5b…` commit/push کے ساتھ hold، resume اور recovery draft میں Doctor persistence اور append-only `067` migration موجود ہیں؛ fresh اور earlier-`065` tests لکھے گئے، runtime verification باقی ہے۔
+- **بغیر بل واپسی:** `e170bf2…` اور `fc04841…` commits پر normal callers/fixtures positive per-line rates/derived refunds پر reconcile؛ ignored legacy field برقرار، positive cash shift fixtures اور guard coverage برقرار۔
+- **اصل جانچ:** local static **176 checks OK**؛ Windows run `51161168316` پر checks/restore/Release build پاس، synthetic tests **failure**، WPF skipped۔ exact test totals اور targeted results TRX EOF کی وجہ سے دستیاب نہیں؛ مکمل green claim نہیں۔
+- تفصیل اور ثبوت: ہینڈ آف کے حصے 2–5؛ POS print read-action اور credit-limit کے مالک کے فیصلے کھلے ہیں۔ PR #6 open/draft/unmerged ہے۔

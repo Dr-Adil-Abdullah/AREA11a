@@ -123,9 +123,10 @@
 
 ---
 
-## 2026-12-22 ہینڈ آف اضافہ
+## 2026-12-22 ہینڈ آف اضافہ — تازہ repair حالت
 
 - مکمل ہینڈ آف: [docs/HANDOVER-2026-12-22.md](docs/HANDOVER-2026-12-22.md)۔ آڈٹ کی exact copy: [docs/AREA11A-READ-ONLY-AUDIT.md](docs/AREA11A-READ-ONLY-AUDIT.md)۔
-- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ final `HoldCartService` Doctor persistence/resume نہیں کرتا اور final migration `065` column omit کرتا ہے۔ نئی forward migration اور fresh/upgrade tests باقی ہیں؛ تفصیل ہینڈ آف کا حصہ 2۔
-- **بغیر بل واپسی:** WPF per-line rates convert ہو چکے، مگر legacy callers/fixtures reconcile باقی ہیں؛ API compatibility owner decision اور real test suite باقی ہے؛ حصہ 3۔
-- **مالک کے کھلے فیصلے:** Doctor policy، no-bill API، POS print read-action اور credit limit؛ ایجنٹ خود فیصلہ نہیں کرے گا۔
+- **روکے ہوئے بل میں ڈاکٹر:** code repair اور push مکمل ہیں (`b97fc5b…`)؛ hold/resume/recovery draft میں Doctor ID اور append-only `067` migration شامل ہیں۔ fresh/old-`065` tests لکھے گئے، مگر ان کا Windows runtime result ابھی تصدیق طلب ہے۔
+- **بغیر بل واپسی:** normal callers/fixtures positive per-line rates اور derived refunds پر reconcile کیے گئے (`e170bf2…`، `fc04841…`)؛ legacy `RefundPaisa` ignored compatibility field ہے۔ مثبت cash fixtures میں shift preconditions ہیں، guard کمزور نہیں ہوا۔
+- **اصل validation:** local static check **176 checks OK**؛ Windows run `51161168316` پر checks/restore/Release build پاس، synthetic tests **failure**، WPF skipped۔ exact totals/TRX artifact دستیاب نہیں (EOF)۔ کوئی green suite claim نہیں۔
+- **مالک کے کھلے فیصلے:** صرف POS print read-action اور credit-limit پالیسی؛ Doctor اور no-bill repair کا موجودہ owner-approved scope نافذ ہے۔ PR #6 open/draft/unmerged ہے، merge نہیں ہوا۔

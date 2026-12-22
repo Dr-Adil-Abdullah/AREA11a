@@ -3716,10 +3716,11 @@ restart نہیں (Spec 8.4.3)۔
 
 ---
 
-## 2026-12-22 ہینڈ آف اضافہ — مالک کے کھلے فیصلے
+## 2026-12-22 ہینڈ آف اضافہ — تازہ repair حالت
 
-> مکمل حوالگی: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)؛ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔ پرانا متن برقرار ہے، صرف یہ اضافہ کیا گیا ہے۔
+> مکمل حوالگی: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)؛ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔ پرانا تاریخی متن برقرار ہے؛ اس اضافہ میں صرف current status درج ہے۔
 
-- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ Doctor persistence/resume اور نئی forward migration باقی؛ fresh/upgrade tests لازم۔
-- **بغیر بل واپسی:** WPF per-line rates convert، مگر legacy callers/fixtures reconcile باقی؛ API compatibility owner decision کے بعد real suite۔
-- **مالک کے فیصلے:** Doctor policy، no-bill API contract، POS dedicated print read-action، اور credit-limit hard-ceiling vs owner/manager bypass۔ ایجنٹ خود یہ فیصلے نہیں کرے گا۔
+- **روکے ہوئے بل میں ڈاکٹر:** موجودہ owner-approved repair نافذ اور push ہو چکا (`b97fc5b…`)؛ Doctor hold/resume/recovery persistence اور append-only `067` migration موجود ہیں۔ fresh/old-`065` runtime tests کی تصدیق باقی ہے۔
+- **بغیر بل واپسی:** موجودہ owner-approved line-rate contract نافذ اور push ہو چکا (`e170bf2…`، `fc04841…`)؛ normal callers/fixtures positive rates/derived refunds استعمال کرتے ہیں، legacy field ignored ہے اور cash guard برقرار ہے۔
+- **اصل validation:** local static **176 checks OK**؛ Windows run `51161168316` پر build/checks پاس مگر synthetic tests **failure** اور WPF skipped۔ TRX/logs EOF کی وجہ سے مکمل نتائج دستیاب نہیں؛ کوئی green acceptance claim نہیں۔
+- **ابھی مالک کے کھلے فیصلے:** POS dedicated print read-action اور credit-limit hard-ceiling vs owner/manager bypass۔ Doctor/no-bill repair کے موجودہ scope پر agent نے خود نیا policy decision نہیں کیا۔ PR #6 open/draft/unmerged ہے۔
