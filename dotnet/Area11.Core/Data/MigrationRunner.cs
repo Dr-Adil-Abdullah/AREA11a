@@ -12,6 +12,10 @@ namespace Area11.Core.Data;
 /// </summary>
 public sealed class MigrationRunner
 {
+    // 067 is a forward repair for a schema that existed under two forms of migration 065. Keep
+    // this exception narrow: other migrations must still fail loudly instead of hiding drift.
+    private const string HeldCartDoctorRepairMigration = "067_held_cart_doctor_attribution";
+
     private readonly Database _db;
     private readonly LogService _log;
 
@@ -65,8 +69,18 @@ public sealed class MigrationRunner
                 {
                     using var command = connection.CreateCommand();
                     command.Transaction = transaction;
-                    command.CommandText = File.ReadAllText(file);
-                    command.ExecuteNonQuery();
+                    if (id == HeldCartDoctorRepairMigration
+                        && ColumnExists(connection, transaction, "held_carts", "doctor_id"))
+                    {
+                        // A database upgraded from the earlier 065 already has this column. The
+                        // new migration still gets its ledger row, but the old attribution stays.
+                        _log.Info($"Migration {id}: held_carts.doctor_id already exists; preserved.");
+                    }
+                    else
+                    {
+                        command.CommandText = File.ReadAllText(file);
+                        command.ExecuteNonQuery();
+                    }
 
                     connection.Execute(
                         "INSERT INTO _migrations(id) VALUES(@id);",
@@ -125,6 +139,13 @@ public sealed class MigrationRunner
             directory = directory.Parent;
         }
     }
+
+    private static bool ColumnExists(
+        SqliteConnection connection, SqliteTransaction transaction, string table, string column) =>
+        connection.ExecuteScalar<long>(
+            "SELECT COUNT(1) FROM pragma_table_info(@table) WHERE name = @column;",
+            new { table, column },
+            transaction) > 0;
 
     private static bool IsApplied(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
         connection.ExecuteScalar<long>(
