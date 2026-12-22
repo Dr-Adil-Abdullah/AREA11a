@@ -156,6 +156,6 @@ Arrow-navigation implementation پہلے v0.175.0 Dogwood شناخت کے تحت
 
 - مکمل ہینڈ آف: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)۔ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔
 - **روکے ہوئے بل میں ڈاکٹر:** `b97fc5b…` commit/push کے ساتھ hold، resume اور recovery draft میں Doctor persistence اور append-only `067` migration موجود ہیں؛ fresh اور earlier-`065` tests لکھے گئے، runtime verification باقی ہے۔
-- **بغیر بل واپسی:** `e170bf2…` اور `fc04841…` commits پر normal callers/fixtures positive per-line rates/derived refunds پر reconcile؛ ignored legacy field برقرار، positive cash shift fixtures اور guard coverage برقرار۔
-- **اصل جانچ:** local static **176 checks OK**؛ Windows run `51161168316` پر checks/restore/Release build پاس، synthetic tests **failure**، WPF skipped۔ exact test totals اور targeted results TRX EOF کی وجہ سے دستیاب نہیں؛ مکمل green claim نہیں۔
+- **بغیر بل واپسی:** `e170bf2…`، `fc04841…` اور `58f4fca…` commits پر normal callers/fixtures positive per-line rates/derived refunds پر reconcile؛ ignored legacy field برقرار، base-unit cap اور derived-refund fault fixture درست، positive cash shift fixtures اور guard coverage برقرار۔ default box calls مثبت helper default استعمال کرتے ہیں۔
+- **اصل جانچ:** local static **176 checks OK**؛ Windows run `51164558531` (`58f4fca…`) پر checks/restore/Release build پاس، synthetic tests **failure**، WPF skipped؛ visible failures credit-limit/Khata tests ہیں۔ exact test totals اور targeted results TRX EOF کی وجہ سے دستیاب نہیں؛ مکمل green یا targeted-pass claim نہیں۔
 - تفصیل اور ثبوت: ہینڈ آف کے حصے 2–5؛ POS print read-action اور credit-limit کے مالک کے فیصلے کھلے ہیں۔ PR #6 open/draft/unmerged ہے۔
