@@ -203,10 +203,13 @@ public sealed class ProvisionalPostingFaultTests
     }
 
     [Fact]
-    public void RefundIsCalculatedFromPositiveLineRates()
+    public void RefundIsCalculatedFromPositiveLineRates_NotTheCallerHeaderTotal()
     {
         using var f = new PrFaultFixture("create");
-        var saved = f.P.Create(f.Input(), TestData.Owner);
+        var input = f.Input();
+        // Compatibility probe only: the ignored legacy header must not override the positive lines.
+        input.RefundPaisa = 1;
+        var saved = f.P.Create(input, TestData.Owner);
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(3001L, saved.Value!.RefundPaisa);
         Assert.Equal(22, f.Number("SELECT SUM(qty_base) FROM batches;"));

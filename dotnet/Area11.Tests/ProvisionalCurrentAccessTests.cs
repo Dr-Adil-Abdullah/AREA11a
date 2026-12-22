@@ -60,7 +60,7 @@ public sealed class ProvisionalCurrentAccessTests
         };
         public Area11.Core.Utils.ServiceResult Write(string route, User? user) => route switch
         {
-            "create" => P.Create(TestData.RushReturn(Product, qty: 1, unit: "base"), user!),
+            "create" => P.Create(TestData.RushReturn(Product, qty: 1, unit: "base", ratePaisa: 30000), user!),
             "link" => P.Link(Pr.Id, Sale.Code, user!),
             "cancel" => P.Cancel(Pr.Id, "Synthetic duplicate", user!),
             _ => throw new ArgumentOutOfRangeException(nameof(route))
