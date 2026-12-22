@@ -3712,3 +3712,14 @@ restart نہیں (Spec 8.4.3)۔
 | 20 اکتوبر 2026 | **ایک لنک کا نظام (U-13)**: `HANDOFF.md` · `AGENTS.md` · `docs/PROGRESS.md` · `docs/RULES-MATRIX.md` (116 اصول) · مکمل سپیک ریپو میں · `tools/check_repo.py` · GitHub پر خودکار ونڈوز بلڈ (`.github/workflows/build.yml`) |
 
 - **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔
+
+
+---
+
+## 2026-12-22 ہینڈ آف اضافہ — مالک کے کھلے فیصلے
+
+> مکمل حوالگی: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)؛ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔ پرانا متن برقرار ہے، صرف یہ اضافہ کیا گیا ہے۔
+
+- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ Doctor persistence/resume اور نئی forward migration باقی؛ fresh/upgrade tests لازم۔
+- **بغیر بل واپسی:** WPF per-line rates convert، مگر legacy callers/fixtures reconcile باقی؛ API compatibility owner decision کے بعد real suite۔
+- **مالک کے فیصلے:** Doctor policy، no-bill API contract، POS dedicated print read-action، اور credit-limit hard-ceiling vs owner/manager bypass۔ ایجنٹ خود یہ فیصلے نہیں کرے گا۔

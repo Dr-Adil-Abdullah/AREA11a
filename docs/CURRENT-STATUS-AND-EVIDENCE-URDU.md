@@ -148,3 +148,13 @@ Arrow-navigation implementation پہلے v0.175.0 Dogwood شناخت کے تحت
 
 - **Windows CI 46805982782 (commit `26c3081`) — سبز؛ Release build + synthetic tests + WPF page smoke ✓؛ POS سرچ لے آؤٹ تین (PT-137 / D-131)؛ `check_repo.py` 157/157 (1 additive pin)؛ متوقع کل 4383 برقرار؛ عملی قبولیت کھلی۔**
 - **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔
+
+
+---
+
+## 2026-12-22 ہینڈ آف اضافہ
+
+- مکمل ہینڈ آف: [HANDOVER-2026-12-22.md](HANDOVER-2026-12-22.md)۔ آڈٹ کی exact copy: [AREA11A-READ-ONLY-AUDIT.md](AREA11A-READ-ONLY-AUDIT.md)۔
+- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ Doctor persistence/resume اور forward migration repair باقی؛ fresh اور earlier-065 upgrade tests لازم ہیں۔
+- **بغیر بل واپسی:** WPF per-line rates convert، مگر legacy callers/fixtures اور cash-shift preconditions reconcile باقی؛ API policy owner decision کے بعد real suite چلانا ہے۔
+- تفصیل اور ثبوت: ہینڈ آف کے حصے 2–5؛ مالک کے کھلے فیصلے ایجنٹ خود نہ کرے گا۔

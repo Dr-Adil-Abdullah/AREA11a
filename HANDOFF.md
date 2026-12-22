@@ -119,3 +119,13 @@
 گٹ میں صرف کمٹ شدہ کوڈ/دستاویز محفوظ ہیں؛**دکان کا ڈیٹابیس،اصل تصاویر،راز،نظرانداز لاگ اورغیرکمٹ شدہ چیٹ گٹ بیک اپ میں نہیں**۔ `/tmp` یاپرانےچیٹخلاصےکی نئی جگہ دستیابی کی ضمانت نہیں۔ اصل دکان کی بحالی الگ تصدیق طلب ہے۔ نئےایجنٹ کو صرف درست ریپو لنک+اوپرکیبرانچ دیں؛وہ یہ دروازہ پڑھے،سمجھ کی تصدیق کرےاورنیکسٹ کاانتظارکرے۔
 
 - **Windows CI 46711014159 (commit `cba0bb1`) — سبز؛ Release build + synthetic tests ✓؛ `Test synthetic databases only` قدم سبز؛ Artifact `windows-validation-results` (id 15522931867) محفوظ۔ لوگس کا بلاک EOF پر ناکام رہا اس لیے کل تعداد **ظاہر نہیں** — صرف **4383 متوقع** (2 نئے assertions: `QuietSettingsTests` fullscreen gate + `FullscreenSaveOutcomeTests` FullscreenKey) ہی لکھی جا سکتی ہے، نقل نہیں۔ چھیڑی گئی غلطیاں جو سبز ہونے سے پہلے درست ہوئیں: `PersonCardView` میں نیا `x:Name=` / duplicate `Style=` (MC3079/StaticResource) اور `DisplayName` rename۔ حصہ ۷ کی مالی حدود برقرار۔
+
+
+---
+
+## 2026-12-22 ہینڈ آف اضافہ
+
+- مکمل ہینڈ آف: [docs/HANDOVER-2026-12-22.md](docs/HANDOVER-2026-12-22.md)۔ آڈٹ کی exact copy: [docs/AREA11A-READ-ONLY-AUDIT.md](docs/AREA11A-READ-ONLY-AUDIT.md)۔
+- **روکے ہوئے بل میں ڈاکٹر:** جزوی/نامکمل؛ final `HoldCartService` Doctor persistence/resume نہیں کرتا اور final migration `065` column omit کرتا ہے۔ نئی forward migration اور fresh/upgrade tests باقی ہیں؛ تفصیل ہینڈ آف کا حصہ 2۔
+- **بغیر بل واپسی:** WPF per-line rates convert ہو چکے، مگر legacy callers/fixtures reconcile باقی ہیں؛ API compatibility owner decision اور real test suite باقی ہے؛ حصہ 3۔
+- **مالک کے کھلے فیصلے:** Doctor policy، no-bill API، POS print read-action اور credit limit؛ ایجنٹ خود فیصلہ نہیں کرے گا۔
