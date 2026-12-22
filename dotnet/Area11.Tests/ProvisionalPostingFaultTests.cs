@@ -134,10 +134,12 @@ public sealed class ProvisionalPostingFaultTests
     {
         var noBatch = stage == "newbatch"; using var f = new PrFaultFixture(route, noBatch);
         var action = "provisional_" + route;
-        var verb = stage is "batch" or "refund" || (stage == "header" && route != "create") ? "UP" + "DATE" : "IN" + "SERT";
+        var verb = stage is "batch" || (stage == "header" && route != "create") ? "UP" + "DATE" : "IN" + "SERT";
         var table = stage switch
         {
-            "batch" or "newbatch" => "batches", "movement" => "stock_movements", "item" or "refund" => "provisional_items",
+            "batch" or "newbatch" => "batches", "movement" => "stock_movements", "item" => "provisional_items",
+            // Derived refunds are written by the item INSERT, not by a later header-total UPDATE.
+            "refund" => "provisional_items WHEN NEW.refund_paisa > 0",
             "payment" => "payments", "allocation" => "provisional_return_allocations", "header" => "provisional_returns",
             "audit" => "audit_logs WHEN NEW.action='" + action + "'",
             "second" => route == "link" ? "provisional_return_allocations WHEN NEW.sale_item_id=(SELECT MAX(id) FROM sale_items)"
