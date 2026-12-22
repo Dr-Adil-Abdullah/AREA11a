@@ -285,18 +285,17 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
     public static ProvisionalReceiptService ProvisionalReceipts(TestDatabase test) =>
         new(Provisionals(test), test.Settings, test.Log);
 
-    /// <summary>One-medicine no-bill return, quantity in the unit the customer used.</summary>
+    /// <summary>One-medicine no-bill return with a positive rate per selected unit.</summary>
     public static ProvisionalInput RushReturn(
         int productId,
         double qty = 1,
         string unit = "box",
-        long refundPaisa = 60000,
+        long ratePaisa = 60000,
         string? name = "Ali Raza",
         string? phone = "0300-1234567") => new()
     {
         CustomerName = name,
         Phone = phone,
-        RefundPaisa = refundPaisa,
         Reason = "changed mind",
         Lines = new List<ProvisionalLineInput>
         {
@@ -304,7 +303,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
             {
                 ProductId = productId,
                 QtyEntered = qty,
-                RatePaisa = double.IsFinite(qty) && qty > 0 ? Calc.Round((double)refundPaisa / qty) : refundPaisa,
+                RatePaisa = ratePaisa,
                 Unit = unit
             }
         }

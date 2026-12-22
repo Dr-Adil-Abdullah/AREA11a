@@ -250,7 +250,7 @@ VALUES('INV-9002', @at, @userId, 400000, 0, 0, 0, 400000, 0, 0, 'hold', 'cash', 
         Assert.True(sale.Ok, sale.Error);
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         var snapshot = Snapshot(test);

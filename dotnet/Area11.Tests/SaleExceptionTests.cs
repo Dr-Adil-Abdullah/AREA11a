@@ -366,7 +366,6 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
         var provisional = TestData.Provisionals(test).Create(new ProvisionalInput
         {
             CustomerName = "Ali Raza",
-            RefundPaisa = sale.TotalPaisa,
             Reason = "Full return before the bill was found.",
             Lines = new List<ProvisionalLineInput>
             {
@@ -409,7 +408,6 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
         var provisional = TestData.Provisionals(test).Create(new ProvisionalInput
         {
             CustomerName = "Ali Raza",
-            RefundPaisa = sale.TotalPaisa,
             Reason = "No bill was available at the counter.",
             Lines = new List<ProvisionalLineInput>
             {

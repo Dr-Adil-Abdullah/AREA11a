@@ -22,7 +22,7 @@ public sealed class ProvisionalCurrentAccessTests
             Product = TestData.AddProduct(T, batchQty: 100);
             var sale = TestData.Sales(T).Create(TestData.Cart(Product, qty: 3), TestData.Owner); Assert.True(sale.Ok, sale.Error); Sale = sale.Value!;
             P = TestData.Provisionals(T);
-            var pr = P.Create(TestData.RushReturn(Product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner); Assert.True(pr.Ok, pr.Error); Pr = pr.Value!;
+            var pr = P.Create(TestData.RushReturn(Product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner); Assert.True(pr.Ok, pr.Error); Pr = pr.Value!;
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
         public string Snapshot() => T.Database.Read(c => string.Join("\n", new[]

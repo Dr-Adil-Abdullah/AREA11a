@@ -31,9 +31,9 @@ public sealed class ProvisionalPostingFaultTests
                 Assert.True(Post("create").Ok);
             }
         }
-        public ProvisionalInput Input(long refund = 3001) => new()
+        public ProvisionalInput Input() => new()
         {
-            CustomerName = "Synthetic PR", RefundPaisa = refund, Reason = "changed mind",
+            CustomerName = "Synthetic PR", Reason = "changed mind",
             Lines = new List<ProvisionalLineInput>
             {
                 new() { ProductId = First, QtyEntered = 1, RatePaisa = 1501, Unit = "base" },
@@ -203,10 +203,10 @@ public sealed class ProvisionalPostingFaultTests
     }
 
     [Fact]
-    public void RefundIsCalculatedFromPositiveLineRates_NotTheCallerHeaderTotal()
+    public void RefundIsCalculatedFromPositiveLineRates()
     {
         using var f = new PrFaultFixture("create");
-        var saved = f.P.Create(f.Input(0), TestData.Owner);
+        var saved = f.P.Create(f.Input(), TestData.Owner);
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(3001L, saved.Value!.RefundPaisa);
         Assert.Equal(22, f.Number("SELECT SUM(qty_base) FROM batches;"));

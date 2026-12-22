@@ -28,6 +28,7 @@ public sealed class ProvisionalTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 10);
+        TestData.EnsureDrawerOpen(test);
 
         var result = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
 
@@ -44,6 +45,7 @@ public sealed class ProvisionalTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
 
         var first = TestData.Provisionals(test).Create(TestData.RushReturn(product, qty: 1), TestData.Owner);
         var second = TestData.Provisionals(test).Create(TestData.RushReturn(product, qty: 1), TestData.Owner);
@@ -57,6 +59,7 @@ public sealed class ProvisionalTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
 
         TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
 
@@ -73,7 +76,7 @@ public sealed class ProvisionalTests
     {
         using var test = new TestDatabase();
 
-        var empty = new ProvisionalInput { RefundPaisa = 5000 };
+        var empty = new ProvisionalInput();
 
         var result = TestData.Provisionals(test).Create(empty, TestData.Owner);
 
@@ -87,7 +90,7 @@ public sealed class ProvisionalTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
 
-        var result = TestData.Provisionals(test).Create(TestData.RushReturn(product, refundPaisa: -100), TestData.Owner);
+        var result = TestData.Provisionals(test).Create(TestData.RushReturn(product, ratePaisa: -100), TestData.Owner);
 
         Assert.False(result.Ok);
         Assert.Contains("positive rate", result.Error ?? string.Empty);
@@ -266,17 +269,17 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         var service = TestData.Provisionals(test);
 
         var overOneReturn = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 201), TestData.Owner);
+            TestData.RushReturn(product, unit: "base", ratePaisa: 201), TestData.Owner);
         Assert.False(overOneReturn.Ok);
         Assert.Contains("limited to", overOneReturn.Error ?? string.Empty);
 
         Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "no-bill cap test").Ok);
         var atPerReturnLimit = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 200), TestData.Owner);
+            TestData.RushReturn(product, unit: "base", ratePaisa: 200), TestData.Owner);
         Assert.True(atPerReturnLimit.Ok, atPerReturnLimit.Error);
 
         var overDaily = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 101), TestData.Owner);
+            TestData.RushReturn(product, unit: "base", ratePaisa: 101), TestData.Owner);
         Assert.False(overDaily.Ok);
         Assert.Contains("daily no-bill refund limit", overDaily.Error ?? string.Empty);
 
@@ -297,7 +300,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         var beforeStock = StockOf(test, product);
 
         var positiveRefund = service.Create(
-            TestData.RushReturn(product, unit: "base", refundPaisa: 1), TestData.Owner);
+            TestData.RushReturn(product, unit: "base", ratePaisa: 1), TestData.Owner);
         Assert.False(positiveRefund.Ok);
         Assert.Contains("daily no-bill refund limit", positiveRefund.Error ?? string.Empty);
 
@@ -330,7 +333,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         Assert.True(sale.Ok, sale.Error);
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 2, unit: "base", refundPaisa: 60000), TestData.Owner);
+            TestData.RushReturn(product, qty: 2, unit: "base", ratePaisa: 30000), TestData.Owner);
         var afterRush = StockOf(test, product);
         Assert.Equal(10d, afterRush);   // 10 - 2 sold + the same 2 returned
 
@@ -349,6 +352,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
 
         var rush = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
 
@@ -363,6 +367,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 10);
+        TestData.EnsureDrawerOpen(test);
 
         var rush = TestData.Provisionals(test).Create(TestData.RushReturn(product, qty: 1), TestData.Owner);
 
@@ -385,6 +390,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
 
         var rush = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
         Assert.True(TestData.Provisionals(test).Cancel(rush.Value!.Id, "mistake", TestData.Owner).Ok);
@@ -402,7 +408,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         var product = TestData.AddProduct(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
 
         var cashier = TestData.Cashier(test);
 
@@ -420,7 +426,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         var product = TestData.AddProduct(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
 
         var alerts = TestData.Alerts(test);
 
@@ -448,6 +454,7 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
         var rush = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
 
         var receipt = TestData.ProvisionalReceipts(test).Build(rush.Value!.Code, TestData.Owner);
@@ -488,9 +495,9 @@ UPDATE batches SET retail_paisa = 8000 WHERE product_id = @productId AND active 
         using var test = new TestDatabase();
         var first = TestData.AddProduct(test, costPaisa: 500, retailPaisa: 5001, name: "First");
         var second = TestData.AddProduct(test, costPaisa: 700, retailPaisa: 2500, name: "Second");
+        TestData.EnsureDrawerOpen(test);
         var input = new ProvisionalInput
         {
-            RefundPaisa = 10001,
             Lines = new List<ProvisionalLineInput>
             {
                 new() { ProductId = first, QtyEntered = 1, RatePaisa = 5001, Unit = "base" },
@@ -528,6 +535,7 @@ FROM provisional_items WHERE provisional_id = @id ORDER BY id;", new { id = save
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var customer = TestData.AddCustomer(test, name: "Not a refund customer");
+        TestData.EnsureDrawerOpen(test);
         var saved = TestData.Provisionals(test).Create(TestData.RushReturn(product), TestData.Owner);
         Assert.True(saved.Ok, saved.Error);
 
@@ -608,7 +616,7 @@ UPDATE shifts SET opened_at = datetime('now','localtime','-20 seconds'),
         var product = TestData.AddProduct(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
 
         Assert.True(TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner).Ok);
 

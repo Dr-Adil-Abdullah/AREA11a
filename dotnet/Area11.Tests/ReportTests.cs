@@ -146,10 +146,11 @@ public sealed class ReportTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, costPaisa: UnitCost, retailPaisa: UnitPrice);
+        TestData.EnsureDrawerOpen(test);
         SeedSale(test, product, Clock.Today() + " 10:00:00", qty: 6);
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 3, unit: "base", refundPaisa: 24000), TestData.Owner);
+            TestData.RushReturn(product, qty: 3, unit: "base", ratePaisa: 8000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         var report = TestData.Reports(test).Build(ReportRange.Today, TestData.Owner).Value!;
@@ -178,6 +179,7 @@ public sealed class ReportTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
+        TestData.EnsureDrawerOpen(test);
         test.Database.Tx(connection =>
         {
             test.Database.Execute(connection,
@@ -189,7 +191,7 @@ public sealed class ReportTests
                 new { categoryId, productId = product });
         });
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 1000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 1000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         var report = TestData.Reports(test).Build(ReportRange.Today, TestData.Owner).Value!;
@@ -204,8 +206,9 @@ public sealed class ReportTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, costPaisa: UnitCost, retailPaisa: UnitPrice);
+        TestData.EnsureDrawerOpen(test);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 3, unit: "base", refundPaisa: 24000), TestData.Owner);
+            TestData.RushReturn(product, qty: 3, unit: "base", ratePaisa: 8000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         test.Database.Tx(connection =>
