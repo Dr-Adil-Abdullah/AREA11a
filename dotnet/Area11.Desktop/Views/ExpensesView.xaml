@@ -41,7 +41,8 @@
 
                     <!-- 1. what the shop spent -->
                     <Border Style="{StaticResource Card}" Padding="16"
-                            Visibility="{Binding CanRecord, Converter={StaticResource BoolToVis}}">
+                            Visibility="{Binding CanRecord, Converter={StaticResource BoolToVis}}"
+                            views:ArrowFieldNavigation.IsActive="{Binding CanRecord}">
                         <StackPanel>
                             <TextBlock Text="Money the shop spent" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="No stock arrives and no supplier's account moves — the money simply leaves the till."
@@ -76,7 +77,8 @@
 
                     <!-- 2. what the owner took -->
                     <Border Style="{StaticResource Card}" Padding="16" Margin="0,12,0,0"
-                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}">
+                            Visibility="{Binding IsOwner, Converter={StaticResource BoolToVis}}"
+                            views:ArrowFieldNavigation.IsActive="{Binding IsOwner}">
                         <StackPanel>
                             <TextBlock Text="Owner took money or goods" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="Cash lowers the drawer count. Goods lower the shelf at purchase cost and leave the cash alone."
@@ -169,7 +171,7 @@
                                 Command="{Binding PrintVoucherCommand}" IsEnabled="{Binding CanPrintVoucher}"
                                 ToolTip="Print the picked entry as a voucher" />
                         <Button Content="Windows / A4…" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
-                                Command="{Binding PrintWindowsCommand}" />
+                                Command="{Binding PrintWindowsCommand}" IsEnabled="{Binding CanPrintVoucher}" />
                     </StackPanel>
                     </DockPanel>
 
@@ -192,7 +194,7 @@
                             <DataGridTextColumn Header="Detail" Binding="{Binding DetailLabel, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Extra" Binding="{Binding ExtraLabel, Mode=OneWay}" Width="*" />
                             <DataGridTextColumn Header="By" Binding="{Binding WhoLabel, Mode=OneWay}" Width="110" />
-                            <DataGridTextColumn Header="Cash out" Binding="{Binding CashLabel, Mode=OneWay}" Width="110" />
+                            <DataGridTextColumn Header="Amount" Binding="{Binding CashLabel, Mode=OneWay}" Width="110" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

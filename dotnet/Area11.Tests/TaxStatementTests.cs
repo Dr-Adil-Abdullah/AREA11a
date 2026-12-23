@@ -28,7 +28,7 @@ public sealed class TaxStatementTests
         EnableTax(test, "GST", 17);
 
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var cash = MakeBill(test, product, qty: 1);
         var credit = MakeBill(test, product, qty: 2, customer: customer);
@@ -147,7 +147,7 @@ public sealed class TaxStatementTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         var older = CreditBill(test, product, customer, qty: 1);
         MoveSaleTo(test, older.SaleId, DateTime.Now.AddMonths(-1).ToString("yyyy-MM") + "-03 10:00:00");
@@ -182,7 +182,7 @@ public sealed class TaxStatementTests
     public void AMalformedMonthIsRefused()
     {
         using var test = new TestDatabase();
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         foreach (var month in new[] { "2026-13", "28-10-2026", "Oct 2026", "2026-1", " 2026-10-01 " })
         {
@@ -198,7 +198,7 @@ public sealed class TaxStatementTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, qty: 2);
 
@@ -216,7 +216,7 @@ public sealed class TaxStatementTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, costPaisa: 20000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, qty: 2);
 
@@ -236,7 +236,7 @@ public sealed class TaxStatementTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, qty: 2);
 
@@ -264,12 +264,12 @@ public sealed class TaxStatementTests
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, retailPaisa: 30000, batchQty: 100);
-        var customer = TestData.AddCustomer(test);
+        var customer = TestData.AddCreditCustomer(test);
 
         CreditBill(test, product, customer, qty: 2);
 
         var first = Ledger(test).Collect(TestData.Owner, customer, 20000, "cash", null);
-        var second = Ledger(test).Collect(TestData.Owner, customer, 10000, "card", null);
+        var second = Ledger(test).Collect(TestData.Owner, customer, 10000, "online", null, tag: OnlineLedgerService.Easypaisa);
 
         Assert.True(first.Ok, first.Error);
         Assert.True(second.Ok, second.Error);

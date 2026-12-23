@@ -16,6 +16,13 @@ public sealed class FocusGuardService
 {
     public const string GuardKey = "lockdown.focusGuard";
 
+    /// <summary>
+    /// Portion 7 (D-127): "the ordinary full screen and the focus guard, separate". When this flag
+    /// is on and the guard is off, the shop window stays maximized with the taskbar hidden and
+    /// nothing else - no away detection, no prompts, no telemetry. Off until the owner opts in.
+    /// </summary>
+    public const string FullscreenKey = "lockdown.fullscreen";
+
     private const string LastUserKey = "session.lastUser";
     private const string LastStartKey = "session.lastStart";
     private const string LastSeenKey = "session.lastSeen";

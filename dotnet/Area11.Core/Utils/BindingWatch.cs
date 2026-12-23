@@ -74,9 +74,10 @@ public static class BindingWatch
 
         // One complaint is ONE line: WPF sometimes writes a value with a line break in it, and a
         // file whose entries cannot be counted is not a log.
-        var text = message!.Replace("\r", " ", StringComparison.Ordinal)
-            .Replace("\n", " | ", StringComparison.Ordinal)
-            .Trim();
+        // Portion 9: this file is sent for support - redact the same profile paths and secret pairs.
+        var text = LogRedactor.Redact(message!.Replace("\r", " ", StringComparison.Ordinal)
+                                              .Replace("\n", " | ", StringComparison.Ordinal)
+                                              .Trim());
 
         if (text.Length > MaxMessageLength)
         {

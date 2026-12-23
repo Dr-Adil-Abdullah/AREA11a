@@ -5,7 +5,7 @@ rem  Double-click this file. It checks the folder, updates the code, builds it
 rem  and runs it. It never touches the shop database in C:\ProgramData\Area11.
 rem ============================================================================
 setlocal
-title Area11
+title bluesky v12
 cd /d "%~dp0"
 
 rem Make optional, clearly named logo shortcuts in this folder; never block startup.
@@ -15,7 +15,7 @@ if exist "tools\MAKE-LAUNCHER-ICONS.ps1" (
 
 echo.
 echo  ==========================================================
-echo    AREA11 - pharmacy POS
+echo    GREEN MANGO POS - pharmacy POS
 echo  ==========================================================
 echo.
 
@@ -29,7 +29,7 @@ echo  [1/6] Folder looks complete.
 goto :dotnetcheck
 
 :incomplete
-echo  [X]  This folder is an OLD or INCOMPLETE copy of Area11.
+echo  [X]  This folder is an OLD or INCOMPLETE copy of Green Mango POS.
 echo.
 echo       Area11.sln was not found in: %CD%
 echo.
@@ -102,20 +102,20 @@ if exist "WPFSample" (
 rem ---- 3. update from GitHub ------------------------------------------------
 if not exist ".git" (
     echo  [4/6] This copy was downloaded as a file, not cloned - skipping the update.
-    goto :build
+    goto :closeexisting
 )
 
 where git >nul 2>nul
 if errorlevel 1 (
     echo  [4/6] The git command is not available - using the code already here.
     echo        To update: GitHub Desktop -^> "Fetch origin" then "Pull origin", then run this file again.
-    goto :build
+    goto :closeexisting
 )
 
 rem  The product normally lives on "main". An Arena repair is delivered on the named working
 rem  branch until its pull request is merged, so that branch must be accepted explicitly too.
 rem  Anything else is refused: a stray branch can otherwise make an old copy look like an update.
-set "WORK_BRANCH=arena/b4b7bf7b-area11a"
+set "WORK_BRANCH=arena/b6be4952-area11a"
 set "BRANCH="
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "BRANCH=%%b"
 
@@ -143,6 +143,7 @@ if errorlevel 1 (
     echo        Could not update automatically. Continuing with the code already here.
 )
 
+:closeexisting
 rem ---- 4a. close the copy that is still open --------------------------------
 rem  Windows will not let a build replace a DLL that a running program has loaded.
 rem  On 23 Oct 2026 the owner's build stopped with MSB3027 "Failed. The file is
@@ -165,11 +166,11 @@ if not defined OPENPID (
 )
 
 echo.
-echo  [5/6] Area11 is still OPEN ^(process %OPENPID%^).
+echo  [5/6] Green Mango POS is still OPEN ^(process %OPENPID%^).
 echo        Windows cannot replace an open program's own files, so the build would
 echo        stop with "the file is locked by Area11". Nothing is wrong with the code.
 echo.
-choice /c YN /n /m "       Close the running Area11 now? [Y=yes, N=no] "
+choice /c YN /n /m "       Close the running Green Mango POS now? [Y=yes, N=no] "
 if errorlevel 2 goto :stillopen
 
 taskkill /pid %OPENPID% /f >nul 2>&1
@@ -177,14 +178,30 @@ taskkill /pid %OPENPID% /f >nul 2>&1
 rem  Windows releases the file handles a moment after the process is gone; without
 rem  this pause the build can still catch the last handle. ~2 seconds.
 ping -n 3 127.0.0.1 >nul
+set "STILLPID="
+for /f "tokens=1,2 delims=," %%a in ('tasklist /fi "pid eq %OPENPID%" /nh /fo csv 2^>nul') do (
+    if "%%~b"=="%OPENPID%" set "STILLPID=%%~b"
+)
+if defined STILLPID goto :closefailed
 echo        Closed. Building the new one.
 goto :build
+
+:closefailed
+echo.
+echo        Windows did not close Area11.exe (process %OPENPID%).
+echo        The program will not start a second copy. Close it from its own window,
+echo        or ask the Windows administrator to close it, then run this file again.
+echo.
+echo        Your shop data is safe: C:\ProgramData\Area11 is never touched.
+echo.
+pause
+exit /b 1
 
 :stillopen
 echo.
 echo        The old copy is still running, so its files cannot be replaced.
 echo.
-echo        Close the Area11 window ^(the X in the corner^), then double-click
+echo        Close the Green Mango POS window ^(the X in the corner^), then double-click
 echo        START-AREA11.bat again.
 echo.
 echo        Your shop data is safe: C:\ProgramData\Area11 is never touched.
@@ -199,7 +216,7 @@ rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it can
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v0.167.0 (Verbena)"
+set "BUILD=v11 (Green Mango)"
 
 echo        Code on this PC: %BUILD%
 
@@ -216,7 +233,11 @@ set "PROJLOG=%CD%\build-projects.txt"
 del /q "%BUILDLOG%" 2>nul
 del /q "%ERRLOG%" 2>nul
 
-dotnet build Area11.sln -v minimal > "%BUILDLOG%" 2>&1
+rem  Starting Green Mango only needs the Desktop executable and its Core dependency.
+rem  Area11.Tests has its own RUN-TESTS.cmd; building the whole solution also copies
+rem  Core files into Tests\bin, where an active testhost can hold them even though
+rem  the POS itself is closed. The Desktop project reference still builds Core.
+dotnet build "dotnet\Area11.Desktop\Area11.Desktop.csproj" -v minimal > "%BUILDLOG%" 2>&1
 if errorlevel 1 goto :buildfailed
 
 echo        BUILD OK - the program was compiled.
@@ -225,11 +246,14 @@ goto :run
 :buildfailed
 rem  Four patterns, because MSBuild writes its own errors differently from the C# and XAML
 rem  compilers ("MSBUILD : error MSB1009" has a space before the colon).
-rem  Two of MSBuild's errors are not about the code at all, and printing them as a
-rem  wall of text teaches the owner to look for a compiler fault that is not there.
-rem  MSB3027 / MSB3021 mean "a running Area11 still holds the file" (23 Oct 2026).
+rem  MSB3027 / MSB3021 are output-file locks, not C# or XAML errors. A testhost can
+rem  hold the Tests copy while Green Mango is closed, so identify it separately below.
 findstr /i /c:"MSB3027" /c:"MSB3021" "%BUILDLOG%" >nul 2>&1
-if not errorlevel 1 goto :buildlocked
+if not errorlevel 1 (
+    findstr /i /c:"testhost" "%BUILDLOG%" >nul 2>&1
+    if not errorlevel 1 goto :testhostlocked
+    goto :buildlocked
+)
 
 findstr /i /c:": error " /c:" error CS" /c:" error MC" /c:" error MSB" "%BUILDLOG%" > "%ERRLOG%" 2>nul
 
@@ -274,17 +298,36 @@ pause
 exit /b 1
 
 rem  The one failure that is not a code error, said in one plain sentence.
+:testhostlocked
+echo.
+echo  ==========================================================
+echo   A TEST PROCESS IS STILL OPEN - THIS IS NOT A CODE ERROR
+echo  ==========================================================
+echo.
+echo   Windows could not replace a test output file because testhost is still using it.
+echo.
+echo   1. Stop any active dotnet test run or Visual Studio Test Explorer session.
+echo   2. If it remains, end the matching testhost process in Task Manager.
+echo   3. Double-click START-AREA11.bat again.
+echo.
+echo   This launcher builds only the Desktop app; tests run separately with tools\RUN-TESTS.cmd.
+echo   Your shop data is safe: C:\ProgramData\Area11 is never touched.
+echo.
+echo   Full output : %BUILDLOG%
+echo.
+pause
+exit /b 1
+
 :buildlocked
 echo.
 echo  ==========================================================
-echo   THE PROGRAM IS STILL OPEN - THIS IS NOT A CODE ERROR
+echo   A BUILD FILE IS STILL IN USE - THIS IS NOT A CODE ERROR
 echo  ==========================================================
 echo.
-echo   Windows refused to replace Area11's own files because a copy of
-echo   Area11 is still running somewhere ^(often behind this window^).
+echo   Windows could not replace a build output because another process has it open.
 echo.
-echo   1. Look for the Area11 window, in the taskbar or behind this one.
-echo   2. Close it with the X in the corner - or end "Area11" in Task Manager.
+echo   1. Close Green Mango POS if it is running.
+echo   2. Close any other process using this repository's build output.
 echo   3. Double-click START-AREA11.bat again.
 echo.
 echo   Nothing is wrong with the code and nothing has to be repaired.
@@ -306,7 +349,7 @@ set "RUNMARKER=%TEMP%\area11-run-start.txt"
 echo started %DATE% %TIME%> "%RUNMARKER%"
 
 echo.
-echo  Starting Area11...
+echo  Starting Green Mango POS...
 echo.
 echo   Sign in with the user name left EMPTY and the password: area11
 echo.
@@ -324,7 +367,7 @@ if exist "%APPEXE%" (
 if errorlevel 1 goto :crashed
 
 echo.
-echo  Area11 has closed.
+echo  Green Mango POS has closed.
 pause
 exit /b 0
 

@@ -19,9 +19,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// has rows**, so nothing in this page has to keep a second flag in step with its list.
     /// </summary>
     public EmptyHint? EmptyHint => EmptyPage.When(
-        _catalog.Count == 0 || (SearchText.Trim().Length > 0 && Products.Count == 0),
+        _catalog.Count == 0 || (SearchText.Length > 0 && Products.Count == 0),
         "Counter (POS)",
-        searched: SearchText.Trim().Length > 0);
+        searched: SearchText.Length > 0);
 
     private readonly PostingAttemptGuard _newCustomerSave = new();
     private readonly AppServices _services;
@@ -44,7 +44,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _unit = "strip";
     private string _quantity = "1";
     private Customer? _selectedCustomer;
+    private string _customerSearchText = string.Empty;
+    private bool _isCustomerSearchOpen;
+    private bool _settingCustomerSearchText;
+    private bool _preservingCustomerSearchText;
     private Customer? _selectedDoctor;
+    private string _doctorSearchText = string.Empty;
+    private bool _isDoctorSearchOpen;
+    private bool _settingDoctorSearchText;
+    private bool _preservingDoctorSearchText;
     private string _redeemPointsText = string.Empty;
     private string _pointsUsedText = string.Empty;
     private bool _hasPointsUsed;
@@ -56,17 +64,27 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _billDiscountBasis = "profit";
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
-    private string _secondMethod = "online";
-    private string _secondAmountText = string.Empty;
+    private string _onlineTag = "easypaisa";
+
+    private string _onlineTxnRef = string.Empty;
+    private readonly List<SalePaymentInput> _splitPaymentEntries = new();
+    private string _splitPaymentMethod = "cash";
+    private string _splitPaymentAmountText = string.Empty;
+    private long _splitPaymentRemainingPaisa;
+    private string _splitPaymentEntryError = string.Empty;
     private bool _isAddingCustomer;
+    private bool _isAddingDoctor;
     private string _newCustomerName = string.Empty;
     private string _newCustomerPhone = string.Empty;
+    private string _newCustomerAddress = string.Empty;
 
     private string _subtotalText = "Rs 0";
+    private string _shelfReductionText = string.Empty;
     private string _discountText = "Rs 0";
     private string _totalText = "Rs 0";
     private string _changeText = "Rs 0";
     private string _cashPartText = "Rs 0";
+    private string _onlinePartText = "Rs 0";
     private string _creditPartText = "Rs 0";
     private string _statusMessage = "Ready.";
     private bool _isStatusError;
@@ -93,6 +111,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private bool _checkingCounterAccess;
     private bool _counterNeedsRequote;
     private int _restoreCustomerId;
+    private bool _restoreCustomerWasOwner;
     private int _restoreDoctorId;
     private bool _shiftClosed;
     private string _handoverNote = string.Empty;
@@ -102,6 +121,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services = services;
         _user = user;
+        // Any saved setting may carry the POS layout - re-read on every notification, so the
+        // counter re-layouts itself without a restart (the cart is never rebuilt).
+        services.SettingsSaved += OnSettingsSaved;
         NewCustomerEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Customer, saveWithParent: true);
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Sale, saveWithParent: true);
         DocEditor.LoadNew();
@@ -111,6 +133,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         AddCommand = new RelayCommand(AddToCart);
         ScanCommand = new RelayCommand(ScanBarcode);
         CloseSearchResultsCommand = new RelayCommand(() => IsSearchResultsOpen = false);
+        ClearSearchCommand = new RelayCommand(ClearSearch);
+        SelectCustomerCommand = new RelayCommand<Customer>(SelectCustomer);
+        ClearCustomerCommand = new RelayCommand(ClearCustomer);
+        CloseCustomerSearchResultsCommand = new RelayCommand(() => IsCustomerSearchOpen = false);
         ToggleCheckoutDetailsCommand = new RelayCommand(() => ShowCheckoutDetails = !ShowCheckoutDetails);
         ToggleParkedCartsCommand = new RelayCommand(() =>
         {
@@ -120,15 +146,22 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         RemoveCommand = new RelayCommand<PosCartLine>(RemoveSelected);
         ClearCommand = new RelayCommand(ClearCart);
         CompleteCommand = new RelayCommand(CompleteSale);
+        ContinuePaymentCommand = new RelayCommand(ContinuePayment, () => IsSplit || IsDirectOnline);
+        UndoSplitPaymentCommand = new RelayCommand(UndoLastSplitPayment, () => _splitPaymentEntries.Count > 0);
+        ClearSplitPaymentCommand = new RelayCommand(ClearSplitPayments);
         PrintLastCommand = new RelayCommand(PrintLast, () => _lastSaleId > 0);
         RefreshCommand = new RelayCommand(RefreshCounter);
-        RefreshAutoPrintCommand = new RelayCommand(() => LoadAutoPrintChoice(showStatus: true), () => CanReadAutoPrint);
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
         HoldCommand = new RelayCommand(HoldCart);
         SaveDraftCommand = new RelayCommand(SaveSaleDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
         RefreshHeldCommand = new RelayCommand(LoadHeldCarts);
+        OwnerKhataCommand = new RelayCommand(UseOwnerKhata);
         BeginAddCustomerCommand = new RelayCommand(BeginAddCustomer);
+        BeginAddDoctorCommand = new RelayCommand(BeginAddDoctor);
+        SelectDoctorCommand = new RelayCommand<Customer>(SelectDoctor);
+        AddDoctorFromSearchCommand = new RelayCommand(AddDoctorFromSearch, () => CanAddDoctorFromSearch);
+        ClearDoctorCommand = new RelayCommand(ClearDoctor);
         CancelAddCustomerCommand = new RelayCommand(CancelAddCustomer);
         SaveCustomerCommand = new RelayCommand(SaveNewCustomer);
         OpenShiftCommand = new RelayCommand(() => OpenShiftRequested?.Invoke());
@@ -145,21 +178,48 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>The owner's own bill questions (Portion 18). Saved with the bill, cleared after it.</summary>
     public CustomFieldsEditorViewModel DocEditor { get; }
 
+    private static readonly IReadOnlyDictionary<int, double> NoMargins = new Dictionary<int, double>();
+    public IReadOnlyDictionary<int, double> GridMargins { get; private set; } = NoMargins;
+
+    private void SetGridMargins(IReadOnlyDictionary<int, double> next)
+    {
+        if (next.Count == GridMargins.Count && next.All(pair => GridMargins.TryGetValue(pair.Key, out var value) && value == pair.Value)) return;
+        GridMargins = next;
+        OnPropertyChanged(nameof(GridMargins));
+    }
+
+    private void RefreshGridMargins() => SetGridMargins(CounterAccessAllowed && IsSearchResultsOpen
+        && Products.Count > 0 && SearchLayout == "fullscreen"
+        ? _services.Products.CounterGridMargins(_user, Products.Select(p => p.Id)) : NoMargins);
+
     public ObservableCollection<Product> Products { get; } = new();
 
     public ObservableCollection<PosCartLine> Cart { get; } = new();
 
     public ObservableCollection<Customer> Customers { get; } = new();
 
+    /// <summary>Live name/phone matches for the customer field visible on the counter.</summary>
+    public ObservableCollection<Customer> CustomerSearchMatches { get; } = new();
+
     /// <summary>The doctors a bill may name (F-44); the first row is "(no prescription)".</summary>
     public ObservableCollection<Customer> Doctors { get; } = new();
 
+    /// <summary>Live POS matches, restricted to active Doctor-category contacts.</summary>
+    public ObservableCollection<Customer> DoctorSearchMatches { get; } = new();
+
     public ObservableCollection<string> Units { get; } = new() { "unit", "strip", "box" };
 
-    public ObservableCollection<string> PaymentMethods { get; } = new() { "cash", "credit", "split" };
+    public ObservableCollection<string> PaymentMethods { get; } = new() { "cash", "online", "credit", "split" };
 
-    /// <summary>The second half of a split payment. Cash is the rest of the bill, so it is not here.</summary>
-    public ObservableCollection<string> SplitMethods { get; } = new() { "online", "card", "credit" };
+    /// <summary>Methods available for each staged part of a split payment.</summary>
+    public ObservableCollection<string> SplitPaymentMethods { get; } = new() { "cash", "online", "credit" };
+
+    /// <summary>
+    /// The wallets the counter may name when part of a bill is paid online (owner, point 5). The
+    /// shop's own tags are added to this list when the online book is read, so a new wallet the
+    /// owner starts using appears without a code change; these three are the names his examples use.
+    /// </summary>
+    public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
 
     public ObservableCollection<HeldCartRow> HeldCarts { get; } = new();
 
@@ -169,13 +229,55 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public RelayCommand ScanCommand { get; }
 
     public RelayCommand CloseSearchResultsCommand { get; }
+
+    /// <summary>The clear (×) symbol on the search box - portable for a scan gun or a mouse.</summary>
+    public RelayCommand ClearSearchCommand { get; }
     public RelayCommand ToggleCheckoutDetailsCommand { get; }
     public RelayCommand ToggleParkedCartsCommand { get; }
 
     public bool IsSearchResultsOpen
     {
         get => _isSearchResultsOpen;
-        private set => SetProperty(ref _isSearchResultsOpen, value);
+        private set { if (SetProperty(ref _isSearchResultsOpen, value) && !value) SetGridMargins(NoMargins); }
+    }
+
+    /// <summary>
+    /// How the counter search is placed: "side" (reserved side pane - the shipping default),
+    /// "dropdown" (full-width cart with a half-screen detail overlay) or "fullscreen"
+    /// (full-screen results grid over the cart). Owner-selected in Settings -> App name & icon ->
+    /// POS layout; corrupt/missing values fall back to "side".
+    /// </summary>
+    public string SearchLayout
+    {
+        get
+        {
+            var preview = _services.PosSearchLayoutOverride;
+            if (preview is "side" or "dropdown" or "fullscreen")
+            {
+                // The Settings picker is being tried right now; restart returns to the saved choice.
+                return preview;
+            }
+
+            var value = _services.Settings.GetString("pos.searchLayout");
+            return value is "dropdown" or "fullscreen" ? value : "side";
+        }
+    }
+
+    /// <summary>Internal hook for the view: the owner saved settings; re-read the layout.</summary>
+    internal event Action? SearchLayoutChanged;
+
+    private void OnSettingsSaved()
+    {
+        RefreshGridMargins();
+        SearchLayoutChanged?.Invoke();
+    }
+
+    /// <summary>Called when the view unloads; the view is recreated on every navigation.</summary>
+    internal void DetachSearchLayout()
+    {
+        SetGridMargins(NoMargins);
+        _services.SettingsSaved -= OnSettingsSaved;
+        SearchLayoutChanged = null;
     }
 
     public bool ShowCheckoutDetails
@@ -210,10 +312,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand CompleteCommand { get; }
 
+    /// <summary>Moves from online/split payment details to the final sale-review action; never posts.</summary>
+    public RelayCommand ContinuePaymentCommand { get; }
+
     public RelayCommand PrintLastCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
-    public RelayCommand RefreshAutoPrintCommand { get; }
 
     public RelayCommand<int> OpenProductPhotoCommand { get; }
 
@@ -233,6 +337,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     /// <summary>The frame listens, so this page does not need to know how the menu works.</summary>
     public event Action? OpenShiftRequested;
+
+    /// <summary>Requests keyboard focus on the explicit Complete sale button after payment review.</summary>
+    public event Action? PaymentReviewRequested;
 
     /// <summary>
     /// True while no shift is open (v0.35.0, D-92). The owner's rule: **no work happens before the
@@ -261,8 +368,25 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public bool CounterAccessAllowed => _counterAccessAllowed;
     public bool CounterAccessDenied => !_counterAccessAllowed;
 
+    /// <summary>Owner-only explicit selection of the separate owner-marked customer account.</summary>
+    public RelayCommand OwnerKhataCommand { get; }
+
+    public RelayCommand<Customer> SelectCustomerCommand { get; }
+    public RelayCommand ClearCustomerCommand { get; }
+    public RelayCommand CloseCustomerSearchResultsCommand { get; }
+    public RelayCommand UndoSplitPaymentCommand { get; }
+    public RelayCommand ClearSplitPaymentCommand { get; }
+
     /// <summary>Open the small "new customer" card under the customer box (F-11).</summary>
     public RelayCommand BeginAddCustomerCommand { get; }
+
+    public RelayCommand BeginAddDoctorCommand { get; }
+
+    public RelayCommand<Customer> SelectDoctorCommand { get; }
+
+    public RelayCommand AddDoctorFromSearchCommand { get; }
+
+    public RelayCommand ClearDoctorCommand { get; }
 
     public RelayCommand CancelAddCustomerCommand { get; }
 
@@ -342,6 +466,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (IsBlocked || _isCompletingSale) return;
         var index = Cart.IndexOf(line);
         if (index < 0) return;
+        var product = _catalog.FirstOrDefault(item => item.Id == line.ProductId);
+        // The shelf price belongs to the owner/manager; a cashier may change THIS bill's rate but
+        // must not rewrite the medicine. The reason is shown, never guessed at the counter.
+        var canSaveShelf = _user.CanManage && CurrentAllowance.EditRate;
         var editor = new LinePricingViewModel(_services.Settings.GetString("brand.appName"), line.Name + " · " + line.UnitLabel + " · Qty " + line.QuantityText,
             "Reference rate per selected unit: " + Money.Format(line.GuideRatePaisa),
             line.PricingMode, line.LineDiscountBasis, line.RateText, line.LineDiscountPercent,
@@ -357,7 +485,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return quote.Ok && quote.Value is not null
                     ? ServiceResult<SaleLinePricing>.Success(quote.Value.Lines[index])
                     : ServiceResult<SaleLinePricing>.Fail(quote.Error ?? "Cannot quote this change.");
-            });
+            }, line.SavedRatePaisa, line.Quantity,
+            line.MasterRetailPaisa,
+            canSaveShelf,
+            canSaveShelf ? null : "Only the owner or a manager can change a medicine's saved shelf price. This bill can still use the new rate.")
+        {
+            // The dialog's conversion needs the pack size to turn a per-strip rate back into a
+            // per-tablet shelf price; without it, the permanent tick is refused rather than guessed.
+            PerUnit = Packs.PerUnit(product?.BoxStrips ?? 0, product?.StripTablets ?? 0, line.Unit)
+        };
         var window = new Area11.Desktop.Views.LinePricingWindow(editor)
         {
             Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
@@ -367,6 +503,24 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         };
         window.ShowDialog();
         if (!editor.Accepted) return;
+
+        // The counter's change always lands on THIS bill. The shelf price is a separate, deliberate
+        // decision (checkbox OFF by default) and it is taken BEFORE the cart is touched, so a refused
+        // shelf save never leaves the bill half-edited.
+        if (editor.SavePermanentlyAccepted)
+        {
+            var saved = _services.Products.SetRetailPrice(_user, line.ProductId, editor.MasterPriceAfterPaisa);
+            if (!saved.Ok)
+            {
+                SetStatus("The shelf price was not saved; this bill was not changed either. " + (saved.Error ?? string.Empty), true);
+                return;
+            }
+
+            // Same value the Products page would show now: the next bill reads the new shelf price.
+            line.MasterRetailPaisa = editor.MasterPriceAfterPaisa;
+            SetStatus("Shelf price saved permanently: " + Money.Format(editor.MasterPriceAfterPaisa) + " per unit.", false);
+        }
+
         line.PricingMode = editor.Mode;
         line.LineDiscountBasis = editor.Basis;
         line.LineDiscountPercent = editor.DiscountPercent;
@@ -386,6 +540,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>True while the list below is a typo suggestion - the hint turns amber to say so.</summary>
+    /// <summary>True while the search box has text - the × symbol is shown exactly then.</summary>
+    public bool HasSearchText => SearchText.Length > 0;
+
     public bool IsSearchGuessing
     {
         get => _isSearchGuessing;
@@ -399,6 +556,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _searchText, value))
             {
+                OnPropertyChanged(nameof(HasSearchText));
                 FilterProducts();
             }
         }
@@ -444,12 +602,110 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 // Points belong to the person, so a new customer starts with an empty box - otherwise
                 // the second customer in the queue would pay with the first one's loyalty.
                 RedeemPointsText = string.Empty;
+                if (!_preservingCustomerSearchText) SetCustomerSearchText(string.Empty);
                 OnPropertyChanged(nameof(CustomerHint));
+                OnPropertyChanged(nameof(SelectedCustomerName));
+                OnPropertyChanged(nameof(CanClearCustomer));
                 OnPropertyChanged(nameof(CanRedeem));
                 OnPropertyChanged(nameof(RedeemHint));
                 Recalculate();
             }
         }
+    }
+
+    /// <summary>Type customer-name letters to filter the current customer list.</summary>
+    public string CustomerSearchText
+    {
+        get => _customerSearchText;
+        set
+        {
+            var text = value ?? string.Empty;
+            if (!SetProperty(ref _customerSearchText, text)) return;
+            if (!_settingCustomerSearchText && text.Trim().Length > 0 && SelectedCustomer is { Id: > 0 })
+            {
+                // Starting a new lookup clears the old buyer immediately; a sale cannot quietly stay
+                // attached to the previous person's khata while the cashier is searching.
+                _preservingCustomerSearchText = true;
+                SelectedCustomer = Customers.FirstOrDefault(row => row.Id == 0);
+                _preservingCustomerSearchText = false;
+            }
+            OnPropertyChanged(nameof(HasCustomerSearchText));
+            RefreshCustomerSearchResults(open: !_settingCustomerSearchText);
+        }
+    }
+
+    public bool IsCustomerSearchOpen
+    {
+        get => _isCustomerSearchOpen;
+        private set
+        {
+            if (SetProperty(ref _isCustomerSearchOpen, value))
+            {
+                OnPropertyChanged(nameof(HasNoCustomerSearchMatches));
+                OnPropertyChanged(nameof(CustomerSearchSummary));
+            }
+        }
+    }
+
+    public bool HasCustomerSearchText => CustomerSearchText.Length > 0;
+    public bool HasNoCustomerSearchMatches => IsCustomerSearchOpen && CustomerSearchMatches.Count == 0;
+    public bool CanClearCustomer => SelectedCustomer is { Id: > 0 };
+    public string SelectedCustomerName => SelectedCustomer?.Name ?? "Walk-in customer";
+    public string CustomerSearchSummary => CustomerSearchMatches.Count == 0
+        ? "No matching customer. Try another name or phone number."
+        : CustomerSearchMatches.Count == 1 ? "One matching customer." : $"{CustomerSearchMatches.Count} matching customers.";
+
+    private void SetCustomerSearchText(string value)
+    {
+        _settingCustomerSearchText = true;
+        try { CustomerSearchText = value; }
+        finally { _settingCustomerSearchText = false; }
+        IsCustomerSearchOpen = false;
+    }
+
+    private void RefreshCustomerSearchResults(bool open)
+    {
+        var term = CustomerSearchText.Trim();
+        CustomerSearchMatches.Clear();
+        if (term.Length > 0)
+        {
+            var matches = Customers
+                .Where(customer => ContainsCustomerSearchText(customer.Name, term)
+                    || ContainsCustomerSearchText(customer.Phone, term)
+                    || ContainsCustomerSearchText(customer.Phone2, term))
+                .OrderBy(customer => string.Equals(customer.Name.Trim(), term, StringComparison.OrdinalIgnoreCase) ? 0
+                    : customer.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+                .ThenBy(customer => customer.Name, StringComparer.OrdinalIgnoreCase);
+            foreach (var customer in matches) CustomerSearchMatches.Add(customer);
+        }
+
+        IsCustomerSearchOpen = open && term.Length > 0;
+        OnPropertyChanged(nameof(HasNoCustomerSearchMatches));
+        OnPropertyChanged(nameof(CustomerSearchSummary));
+    }
+
+    private static bool ContainsCustomerSearchText(string? value, string term) =>
+        !string.IsNullOrWhiteSpace(value) && value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    private void SelectCustomer(Customer? candidate)
+    {
+        var customer = candidate is null ? null : Customers.FirstOrDefault(row => row.Id == candidate.Id);
+        if (customer is null)
+        {
+            SetStatus("That customer is no longer in the current list. Refresh the counter and search again.", true);
+            return;
+        }
+
+        SelectedCustomer = customer;
+        SetCustomerSearchText(string.Empty);
+        SetStatus(customer.Id == 0 ? "Walk-in customer selected." : customer.Name + " selected for this bill.", false);
+    }
+
+    private void ClearCustomer()
+    {
+        SelectedCustomer = Customers.FirstOrDefault(row => row.Id == 0);
+        SetCustomerSearchText(string.Empty);
+        SetStatus("Walk-in customer selected; no customer khata will be used.", false);
     }
 
     /// <summary>
@@ -463,14 +719,108 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _selectedDoctor, value))
             {
+                if (!_preservingDoctorSearchText)
+                    SetDoctorSearchText(value is { Id: > 0 } && IsDoctorContact(value) ? value.Name : string.Empty);
+                OnPropertyChanged(nameof(HasSelectedDoctor));
                 OnPropertyChanged(nameof(DoctorHint));
             }
         }
     }
 
+    /// <summary>Typing here filters only saved Doctor-category contacts, with their phone and clinic visible.</summary>
+    public string DoctorSearchText
+    {
+        get => _doctorSearchText;
+        set
+        {
+            var text = value ?? string.Empty;
+            if (!SetProperty(ref _doctorSearchText, text)) return;
+            if (!_settingDoctorSearchText && SelectedDoctor is { Id: > 0 })
+            {
+                // Editing a selected name starts a new search; never keep posting the previous Doctor
+                // while the visible text points at someone else.
+                _preservingDoctorSearchText = true;
+                SelectedDoctor = Doctors.FirstOrDefault(row => row.Id == 0);
+                _preservingDoctorSearchText = false;
+            }
+            RefreshDoctorSearchResults(open: !_settingDoctorSearchText);
+        }
+    }
+
+    public bool IsDoctorSearchOpen
+    {
+        get => _isDoctorSearchOpen;
+        private set
+        {
+            if (SetProperty(ref _isDoctorSearchOpen, value))
+            {
+                OnPropertyChanged(nameof(HasNoDoctorSearchMatches));
+                OnPropertyChanged(nameof(DoctorSearchSummary));
+            }
+        }
+    }
+
+    public bool HasSelectedDoctor => SelectedDoctor is { Id: > 0 };
+
+    public bool HasNoDoctorSearchMatches => IsDoctorSearchOpen && DoctorSearchMatches.Count == 0;
+
+    public bool CanAddDoctorFromSearch => CanAddCustomer && DoctorSearchText.Trim().Length >= 2;
+
+    public bool IsDoctorPopupSearchOpen => IsAddingDoctor && NewCustomerName.Trim().Length > 0;
+
+    public bool HasNoDoctorPopupSearchMatches => IsDoctorPopupSearchOpen && DoctorSearchMatches.Count == 0;
+
+    public string DoctorSearchSummary => DoctorSearchMatches.Count == 0
+        ? "No saved Doctor matches this search."
+        : DoctorSearchMatches.Count == 1
+            ? "One possible Doctor match. Check the phone and clinic/address before adding another."
+            : DoctorSearchMatches.Count + " possible Doctor matches. Check phone and clinic/address before adding another.";
+
     public string DoctorHint => SelectedDoctor is { Id: > 0 }
-        ? "Saved on this bill: " + SelectedDoctor.Name
+        ? "Selected for this bill: " + SelectedDoctor.Name
         : "No prescription - most bills.";
+
+    private void SetDoctorSearchText(string value)
+    {
+        _settingDoctorSearchText = true;
+        try { DoctorSearchText = value; }
+        finally { _settingDoctorSearchText = false; }
+        IsDoctorSearchOpen = false;
+    }
+
+    private void RefreshDoctorSearchResults(bool open)
+    {
+        var popupSearch = IsAddingDoctor;
+        var term = (popupSearch ? NewCustomerName : DoctorSearchText).Trim();
+        DoctorSearchMatches.Clear();
+        if (term.Length > 0)
+        {
+            var matches = Doctors
+                .Where(IsDoctorContact)
+                .Where(doctor => ContainsDoctorSearchText(doctor.Name, term)
+                    || ContainsDoctorSearchText(doctor.Phone, term)
+                    || ContainsDoctorSearchText(doctor.Phone2, term)
+                    || ContainsDoctorSearchText(doctor.Address, term))
+                .OrderBy(doctor => string.Equals(doctor.Name.Trim(), term, StringComparison.OrdinalIgnoreCase) ? 0
+                    : doctor.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+                .ThenBy(doctor => doctor.Name, StringComparer.OrdinalIgnoreCase);
+            foreach (var doctor in matches) DoctorSearchMatches.Add(doctor);
+        }
+
+        IsDoctorSearchOpen = !popupSearch && open && term.Length > 0;
+        OnPropertyChanged(nameof(HasNoDoctorSearchMatches));
+        OnPropertyChanged(nameof(IsDoctorPopupSearchOpen));
+        OnPropertyChanged(nameof(HasNoDoctorPopupSearchMatches));
+        OnPropertyChanged(nameof(DoctorSearchSummary));
+        OnPropertyChanged(nameof(CanAddDoctorFromSearch));
+        AddDoctorFromSearchCommand.RaiseCanExecuteChanged();
+    }
+
+    private static bool ContainsDoctorSearchText(string? value, string term) =>
+        !string.IsNullOrWhiteSpace(value) && value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    private static bool IsDoctorContact(Customer? customer) => customer is { Id: > 0, IsOwner: false }
+        && string.Equals(customer.Category, "doctor", StringComparison.OrdinalIgnoreCase);
 
     public string DiscountPercent
     {
@@ -489,50 +839,254 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         get => _paymentMethod;
         set
         {
-            if (!SetProperty(ref _paymentMethod, value))
+            var next = string.IsNullOrWhiteSpace(value) ? "cash" : value;
+            var nextIsSplit = string.Equals(next, "split", StringComparison.OrdinalIgnoreCase);
+            var wasSplit = IsSplit;
+            var wasCash = IsCash;
+            if (wasSplit && !nextIsSplit && HasSplitPaymentWork)
             {
+                SetStatus("Undo or clear the staged split parts before changing this payment method.", true);
+                RefreshPaymentMethodSelection();
                 return;
+            }
+            if (nextIsSplit && !IsSplit && wasCash
+                && !string.IsNullOrWhiteSpace(TenderedText)
+                && !TryParsePaymentPaisa(TenderedText, out _))
+            {
+                SetStatus("Cash received must be a valid amount before changing to Split.", true);
+                RefreshPaymentMethodSelection();
+                return;
+            }
+            if (!SetProperty(ref _paymentMethod, next)) return;
+            if (wasSplit && !nextIsSplit) ResetSplitPaymentState();
+
+            if (nextIsSplit && _splitPaymentEntries.Count == 0
+                && string.IsNullOrWhiteSpace(SplitPaymentAmountText))
+            {
+                _splitPaymentMethod = "cash";
+                OnPropertyChanged(nameof(SplitPaymentMethod));
+            }
+            if (nextIsSplit && wasCash && TryParsePaymentPaisa(TenderedText, out var cashPaisa) && cashPaisa > 0)
+            {
+                _splitPaymentEntries.Add(new SalePaymentInput
+                {
+                    Method = "cash",
+                    AmountPaisa = cashPaisa
+                });
+                TenderedText = string.Empty;
+                NotifySplitPaymentsChanged();
             }
 
             OnPropertyChanged(nameof(IsCash));
             OnPropertyChanged(nameof(IsSplit));
+            OnPropertyChanged(nameof(IsDirectOnline));
             OnPropertyChanged(nameof(IsCashOrSplit));
-            if (IsSplit) ShowCheckoutDetails = true;
+            OnPropertyChanged(nameof(IsOnlinePart));
+            OnPropertyChanged(nameof(SplitCashReceivedText));
+            OnPropertyChanged(nameof(SplitPaymentPartsText));
+            OnPropertyChanged(nameof(SplitPaymentButtonText));
+            ContinuePaymentCommand.RaiseCanExecuteChanged();
+            if (IsSplit || IsDirectOnline) ShowCheckoutDetails = true;
             Recalculate();
         }
     }
 
+    private bool HasSplitPaymentWork => _splitPaymentEntries.Count > 0
+        || !string.IsNullOrWhiteSpace(SplitPaymentAmountText);
+
+    private void RefreshPaymentMethodSelection() =>
+        Application.Current?.Dispatcher.BeginInvoke(new Action(() => OnPropertyChanged(nameof(PaymentMethod))));
+
     public bool IsCash => string.Equals(PaymentMethod, "cash", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Part cash, part online / card / khata (Spec 13.3).</summary>
+    public bool IsDirectOnline => string.Equals(PaymentMethod, "online", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Part cash, part online or khata (Spec 13.3); Card is no longer a selectable tender.</summary>
     public bool IsSplit => string.Equals(PaymentMethod, "split", StringComparison.OrdinalIgnoreCase);
 
     public bool IsCashOrSplit => IsCash || IsSplit;
 
-    /// <summary>The second half of a split bill: what it is paid by, and how much of the bill it covers.</summary>
-    public string SecondMethod
+    /// <summary>The method for the next staged payment part; a method may be selected again later.</summary>
+    public string SplitPaymentMethod
     {
-        get => _secondMethod;
+        get => _splitPaymentMethod;
         set
         {
-            if (SetProperty(ref _secondMethod, value))
+            var next = string.IsNullOrWhiteSpace(value) ? "cash" : value;
+            if (!SplitPaymentMethods.Contains(next)) return;
+            if (SetProperty(ref _splitPaymentMethod, next))
             {
+                OnPropertyChanged(nameof(IsOnlinePart));
+                OnPropertyChanged(nameof(SplitPaymentAmountLabel));
+                OnPropertyChanged(nameof(SplitPaymentButtonText));
                 Recalculate();
             }
         }
     }
 
-    public string SecondAmountText
+    public string SplitPaymentAmountText
     {
-        get => _secondAmountText;
+        get => _splitPaymentAmountText;
         set
         {
-            if (SetProperty(ref _secondAmountText, value))
+            if (SetProperty(ref _splitPaymentAmountText, value)) Recalculate();
+        }
+    }
+
+    public string SplitPaymentAmountLabel => string.Equals(SplitPaymentMethod, "cash", StringComparison.OrdinalIgnoreCase)
+        ? "Cash received (Rs)"
+        : string.Equals(SplitPaymentMethod, "online", StringComparison.OrdinalIgnoreCase)
+            ? "Online amount (Rs)"
+            : "Credit amount (Rs)";
+
+    public string SplitPaymentEntryError => _splitPaymentEntryError;
+    public bool HasSplitPaymentEntryError => _splitPaymentEntryError.Length > 0;
+    public bool HasSplitPaymentEntries => _splitPaymentEntries.Count > 0;
+    public long SplitPaymentRemainingPaisa => _splitPaymentRemainingPaisa;
+    public string SplitPaymentButtonText => Cart.Count == 0
+        ? "Add items first"
+        : !HasSplitPaymentEntryError && _splitPaymentRemainingPaisa == 0
+            ? "OK — Review bill"
+            : "Next part";
+    public string SplitPaymentBalanceText => Cart.Count == 0
+        ? "Add items to see the balance."
+        : _splitPaymentRemainingPaisa > 0
+            ? "Balance remaining: " + Money.Format(_splitPaymentRemainingPaisa)
+            : HasSplitPaymentEntryError
+                ? "Correct this part before continuing."
+                : "Covered — review the bill; any cash change is shown below.";
+    public string SplitCashReceivedText => Money.Format(SplitCashTenderedPaisa(includeCurrent: true));
+    public string SplitPaymentPartsText => DescribeSplitPaymentParts(includeCurrent: true);
+
+    /// <summary>Which wallet the online part went through; only read when the part is online.</summary>
+    public string OnlineTag
+    {
+        get => _onlineTag;
+        set
+        {
+            if (SetProperty(ref _onlineTag, value))
             {
-                Recalculate();
+                SetStatus("Online part will be recorded in " + (value ?? "easypaisa") + ".", false);
             }
         }
     }
+
+    /// <summary>
+    /// The wallet's transaction id, as the cashier reads it from the wallet's message (Part 3).
+    /// Two ids go in joined ("600+400"). Typing is never refused, exactly as the owner asked - the
+    /// warning appears below the field the moment the same id is typed twice.
+    /// </summary>
+    public string OnlineTxnRef
+    {
+        get => _onlineTxnRef;
+        set
+        {
+            if (SetProperty(ref _onlineTxnRef, value))
+            {
+                OnPropertyChanged(nameof(OnlineTxnRefWarning));
+                OnPropertyChanged(nameof(HasOnlineTxnRefWarning));
+            }
+        }
+    }
+
+    /// <summary>The one warning the owner named (Part 3): the same transaction id twice.</summary>
+    public string OnlineTxnRefWarning
+    {
+        get
+        {
+            var reading = OnlineReference.Read(OnlineTxnRef);
+            return reading.HasRepeat ? OnlineReference.RepeatedMessage(reading) : string.Empty;
+        }
+    }
+
+    public bool HasOnlineTxnRefWarning => OnlineTxnRefWarning.Length > 0;
+
+    public bool IsOnlinePart =>
+        (IsSplit && string.Equals(SplitPaymentMethod, "online", StringComparison.OrdinalIgnoreCase))
+        || string.Equals(PaymentMethod, "online", StringComparison.OrdinalIgnoreCase);
+
+    private long SplitCashTenderedPaisa(bool includeCurrent)
+    {
+        var total = _splitPaymentEntries
+            .Where(entry => string.Equals(entry.Method, "cash", StringComparison.OrdinalIgnoreCase))
+            .Sum(entry => entry.AmountPaisa);
+        if (includeCurrent && IsSplit
+            && string.Equals(SplitPaymentMethod, "cash", StringComparison.OrdinalIgnoreCase)
+            && TryParsePaymentPaisa(SplitPaymentAmountText, out var current) && current > 0)
+        {
+            total += current;
+        }
+        return total;
+    }
+
+    private static bool TryParsePaymentPaisa(string? text, out long paisa)
+    {
+        paisa = 0;
+        if (!Money.TryParse(text, out var rupees) || rupees < 0 || rupees > long.MaxValue / 100m)
+            return false;
+        paisa = Money.ToPaisa(rupees);
+        return true;
+    }
+
+    private string DescribeSplitPaymentParts(bool includeCurrent)
+    {
+        var totals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["cash"] = 0,
+            ["online"] = 0,
+            ["credit"] = 0
+        };
+        foreach (var entry in _splitPaymentEntries)
+        {
+            if (totals.ContainsKey(entry.Method)) totals[entry.Method] += entry.AmountPaisa;
+        }
+        if (includeCurrent && IsSplit && TryParsePaymentPaisa(SplitPaymentAmountText, out var current) && current > 0)
+            totals[SplitPaymentMethod] += current;
+
+        var parts = new List<string>();
+        if (totals["cash"] > 0) parts.Add("Cash received " + Money.Format(totals["cash"]));
+        if (totals["online"] > 0) parts.Add("Online " + Money.Format(totals["online"]));
+        if (totals["credit"] > 0) parts.Add("Credit " + Money.Format(totals["credit"]));
+        return parts.Count == 0 ? "No payment parts entered yet." : "Entered: " + string.Join(" · ", parts);
+    }
+
+    private void UpdateSplitPaymentPreview(long remainingPaisa, string error)
+    {
+        if (_splitPaymentRemainingPaisa != remainingPaisa)
+        {
+            _splitPaymentRemainingPaisa = remainingPaisa;
+            OnPropertyChanged(nameof(SplitPaymentRemainingPaisa));
+            OnPropertyChanged(nameof(SplitPaymentBalanceText));
+            OnPropertyChanged(nameof(SplitPaymentButtonText));
+        }
+        error ??= string.Empty;
+        if (SetProperty(ref _splitPaymentEntryError, error))
+        {
+            OnPropertyChanged(nameof(SplitPaymentEntryError));
+            OnPropertyChanged(nameof(HasSplitPaymentEntryError));
+        }
+        OnPropertyChanged(nameof(SplitPaymentBalanceText));
+        OnPropertyChanged(nameof(SplitPaymentButtonText));
+        OnPropertyChanged(nameof(SplitCashReceivedText));
+        OnPropertyChanged(nameof(SplitPaymentPartsText));
+    }
+
+    private void NotifySplitPaymentsChanged()
+    {
+        OnPropertyChanged(nameof(HasSplitPaymentEntries));
+        OnPropertyChanged(nameof(SplitPaymentPartsText));
+        OnPropertyChanged(nameof(SplitCashReceivedText));
+        OnPropertyChanged(nameof(SplitPaymentButtonText));
+        UndoSplitPaymentCommand.RaiseCanExecuteChanged();
+    }
+
+    private static string NextSplitMethod(string current) =>
+        current.ToLowerInvariant() switch
+        {
+            "cash" => "online",
+            "online" => "credit",
+            _ => "cash"
+        };
 
     /// <summary>
     /// Auto or manual printing - the owner asked for this to be a setting, not a hard-coded
@@ -548,7 +1102,6 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     // Enabled state describes the available choice, not a progress notification. The synchronous
     // entry guards also block reentrant binding/property callbacks until all notifications finish.
     public bool CanEditAutoPrint => _autoPrintEdit is not null && !_autoPrintNeedsReview;
-    public bool CanReadAutoPrint => _autoPrintAttempt.Ready || (_autoPrintEdit is not null && !_autoPrintNeedsReview);
     public string AutoPrintHint => _autoPrintHint;
     public bool HasAutoPrintHint => _autoPrintHint.Length > 0;
 
@@ -567,16 +1120,18 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _autoPrintNeedsReview = _autoPrintEdit is null;
             _autoPrint = _autoPrintEdit?.GetBool("printer.autoPrint", true) ?? false;
             _autoPrintHint = _autoPrintEdit is null
-                ? "Print choice could not be read. Automatic printing is off here; check access and read the print choice again. " + loaded.Error
-                : string.Empty;
+                ? "Print choice could not be read. Automatic printing is off here; check access and press Refresh to retry. " + loaded.Error
+                : showStatus
+                    ? "Current print choice: " + (_autoPrint ? "Automatic printing is ON." : "Printing is manual (automatic printing is OFF).")
+                    : string.Empty;
             NotifyAutoPrintChoice();
             if (_autoPrintEdit is null) SetStatus(_autoPrintHint, true);
-            else if (showStatus) SetStatus("Current print choice loaded. Review it before changing it.", false);
+            else if (showStatus) SetStatus(_autoPrintHint, false);
         }
         catch (Exception exception)
         {
             _services.Log.Error("Counter print choice read/notification failed.", exception);
-            InvalidateAutoPrintChoice("Print choice could not be read. Automatic printing is off here; read the print choice again.");
+            InvalidateAutoPrintChoice("Print choice could not be read. Automatic printing is off here; press Refresh to retry.");
         }
         finally { _savingAutoPrint = false; }
     }
@@ -585,7 +1140,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         if (_savingAutoPrint || !_autoPrintAttempt.Ready) return;
         if (!CanEditAutoPrint || _autoPrintEdit is not { } form)
-        { SetStatus("Read the current print choice before changing it.", true); return; }
+        { SetStatus("Use Refresh to read the current print choice before changing it.", true); return; }
         if (wanted == _autoPrint) return;
         if (!_autoPrintAttempt.TryBegin()) return;
         _savingAutoPrint = true;
@@ -603,7 +1158,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 else
                 {
                     _autoPrintNeedsReview = true; // Definite no-commit: keep the previous displayed/runtime choice.
-                    _autoPrintHint = "Print choice was not changed here. The previous choice remains in use; read the current print choice and review before retrying. " + saved.Error;
+                    _autoPrintHint = "Print choice was not changed here. The previous choice remains in use; press Refresh to review before retrying. " + saved.Error;
                     NotifyAutoPrintChoice();
                     SetStatus(_autoPrintHint, true);
                 }
@@ -641,8 +1196,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private void NotifyAutoPrintChoice()
     {
         OnPropertyChanged(nameof(AutoPrint)); OnPropertyChanged(nameof(CanEditAutoPrint));
-        OnPropertyChanged(nameof(CanReadAutoPrint)); OnPropertyChanged(nameof(AutoPrintHint));
-        OnPropertyChanged(nameof(HasAutoPrintHint)); RefreshAutoPrintCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(AutoPrintHint)); OnPropertyChanged(nameof(HasAutoPrintHint));
     }
 
     private void InvalidateAutoPrintChoice(string message)
@@ -674,6 +1228,29 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _subtotalText, value);
     }
 
+    /// <summary>
+    /// What the cart gave away by typing rates BELOW the shelf price, e.g. "−Rs 50".
+    ///
+    /// This is deliberately kept apart from the bill's Discount cell: a typed-down rate lowers the
+    /// line's own price (it is not a bill discount, and the books must not call it one), but if the
+    /// two cells disagreed on screen the counter would look wrong - Discount 0 beside a line reading
+    /// −50. So the bill states the shelf reduction separately and honestly. Empty when nothing was
+    /// typed down, so ordinary bills look exactly as they did.
+    /// </summary>
+    public string ShelfReductionText
+    {
+        get => _shelfReductionText;
+        private set
+        {
+            if (SetProperty(ref _shelfReductionText, value))
+            {
+                OnPropertyChanged(nameof(HasShelfReduction));
+            }
+        }
+    }
+
+    public bool HasShelfReduction => !string.IsNullOrEmpty(_shelfReductionText);
+
     public string DiscountText
     {
         get => _discountText;
@@ -692,11 +1269,18 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _changeText, value);
     }
 
-    /// <summary>How much of a split bill is cash (the rest is the second method).</summary>
+    /// <summary>How much of a split bill is allocated to cash.</summary>
     public string CashPartText
     {
         get => _cashPartText;
         private set => SetProperty(ref _cashPartText, value);
+    }
+
+    /// <summary>How much of a split bill is allocated to online payment.</summary>
+    public string OnlinePartText
+    {
+        get => _onlinePartText;
+        private set => SetProperty(ref _onlinePartText, value);
     }
 
     /// <summary>How much of a split bill goes on the customer's khata.</summary>
@@ -743,20 +1327,59 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         private set => SetProperty(ref _isAddingCustomer, value);
     }
 
+    public bool IsAddingDoctor
+    {
+        get => _isAddingDoctor;
+        private set
+        {
+            if (SetProperty(ref _isAddingDoctor, value))
+            {
+                OnPropertyChanged(nameof(NewCustomerPrompt));
+                OnPropertyChanged(nameof(NewCustomerSaveLabel));
+                OnPropertyChanged(nameof(IsDoctorPopupSearchOpen));
+                OnPropertyChanged(nameof(HasNoDoctorPopupSearchMatches));
+                RefreshDoctorSearchResults(open: false);
+            }
+        }
+    }
+
+    public string NewCustomerPrompt => IsAddingDoctor
+        ? "The cart stays as it is. Search matches appear below the name. The Doctor is only prescription attribution; the buyer and loyalty points owner do not change."
+        : "The cart stays as it is. Only the customer on the bill changes.";
+
+    public string NewCustomerSaveLabel => IsAddingDoctor ? "Save doctor" : "Save customer";
+
     public string NewCustomerName
     {
         get => _newCustomerName;
-        set => SetProperty(ref _newCustomerName, value);
+        set
+        {
+            if (SetProperty(ref _newCustomerName, value ?? string.Empty) && IsAddingDoctor)
+            {
+                OnPropertyChanged(nameof(IsDoctorPopupSearchOpen));
+                OnPropertyChanged(nameof(HasNoDoctorPopupSearchMatches));
+                RefreshDoctorSearchResults(open: false);
+            }
+        }
     }
 
     public string NewCustomerPhone
     {
         get => _newCustomerPhone;
-        set => SetProperty(ref _newCustomerPhone, value);
+        set => SetProperty(ref _newCustomerPhone, value ?? string.Empty);
+    }
+
+    public string NewCustomerAddress
+    {
+        get => _newCustomerAddress;
+        set => SetProperty(ref _newCustomerAddress, value ?? string.Empty);
     }
 
     /// <summary>Only a person who may see the khata book may add a name to it.</summary>
     public bool CanAddCustomer => _services.Permissions.Can(_user, Modules.Customers);
+
+    /// <summary>Only the signed-in owner sees the explicit owner-khata action.</summary>
+    public bool IsOwner => _user.IsOwner;
 
     public string CustomerHint => SelectedCustomer is null || SelectedCustomer.Id == 0
         ? "Cash customer"
@@ -819,10 +1442,13 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         if (!EnsureCounterAccess()) return;
         LoadLookups();
+        LoadAutoPrintChoice();
     }
 
     private void LoadLookups()
     {
+        var previousOwner = SelectedCustomer is { IsOwner: true } selectedOwner ? selectedOwner : null;
+        var restoreOwnerId = previousOwner?.Id ?? (_restoreCustomerWasOwner ? _restoreCustomerId : 0);
         _lastLookupsSucceeded = false;
         var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Counter);
         _catalog.Clear();
@@ -835,7 +1461,18 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _catalog.AddRange(products.Value);
         }
 
+        RefreshUnitRules();
         LoadBarcodeMap();
+
+        // The wallets the shop has actually used, added to the three names the owner's examples
+        // use. A read-only hint list, so a new wallet appears on a till that was already open.
+        foreach (var tag in _services.Sales.KnownOnlineTags())
+        {
+            if (OnlineTags.All(name => !string.Equals(name, tag, StringComparison.OrdinalIgnoreCase)))
+            {
+                OnlineTags.Add(tag);
+            }
+        }
 
         var customers = _services.Partners.GetCustomers(actor: _user);
         Customers.Clear();
@@ -848,7 +1485,31 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             }
         }
 
-        SelectedCustomer = Customers[0];
+        var ownerLookupSucceeded = true;
+        Customer? ownerToRestore = null;
+        if (restoreOwnerId > 0)
+        {
+            var owner = _services.Partners.GetOwnerCustomer(_user);
+            if (owner.Ok && owner.Value is { } currentOwner && currentOwner.Id == restoreOwnerId)
+            {
+                ownerToRestore = currentOwner;
+            }
+            else if (previousOwner is not null && previousOwner.Id == restoreOwnerId)
+            {
+                // Keep the explicit target instead of silently switching to walk-in on a failed refresh.
+                ownerToRestore = previousOwner;
+                ownerLookupSucceeded = false;
+            }
+            else
+            {
+                ownerLookupSucceeded = false;
+            }
+
+            if (ownerToRestore is not null && Customers.All(row => row.Id != ownerToRestore.Id))
+                Customers.Add(ownerToRestore);
+        }
+
+        SelectedCustomer = ownerToRestore ?? Customers[0];
 
         // The doctors come from the same customer list - one phone book, one rate tier (Spec 17.1).
         Doctors.Clear();
@@ -869,6 +1530,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         Recalculate();
         _lastLookupsSucceeded = products.Ok && products.Value is not null
             && customers.Ok && customers.Value is not null && _lastBarcodeLoadSucceeded;
+        _lastLookupsSucceeded = _lastLookupsSucceeded && ownerLookupSucceeded;
     }
 
     /// <summary>
@@ -882,7 +1544,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         ShiftClosed = !state.Ok || !state.Value;
         _handoverNote = SessionHandover.Read(_services.Settings);
 
+        // Roman point 1, second half (answer 4A): a drawer somebody walked away from is not this
+        // person's drawer. The sentence names the door - the Shift (galla) page - so the counter is
+        // never a dead end while the owner's rule keeps the shop honest.
+        var leftOpen = _services.Shifts.OpenDrawerForAnyone();
+
         BlockedText = !state.Ok ? (state.Error ?? "Drawer state is unknown. Refresh before making a bill.")
+            : leftOpen is not null && leftOpen.Open is { } drawer && drawer.UserId != _user.Id
+            ? "The drawer was left open by " + leftOpen.OwnerName + " (" + leftOpen.ExpectedLabel +
+              " expected). Count it and take it over on the Shift (galla) page - then the bill can be made."
             : _handoverNote.Length > 0
             ? _handoverNote
             : "The drawer (galla) is closed, so no bill can be made. Count the opening cash on the Shift " +
@@ -891,12 +1561,23 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(IsBlocked));
     }
 
+    private void ClearSearch()
+    {
+        // Empty text already clears the panel through FilterProducts; the guard only avoids a
+        // redundant pass when the box is already empty.
+        if (SearchText.Length > 0)
+        {
+            SearchText = string.Empty;
+        }
+    }
+
     private void FilterProducts()
     {
-        var term = SearchText.Trim();
+        var query = PackagingPolicy.ParseCounterSearch(SearchText);
+        var term = query.Term;
         Products.Clear();
-        // Trial A: blank search must not repopulate a standing catalog or select a hidden item.
-        if (term.Length == 0)
+        // A truly empty box stays closed; a space or dot is an intentional all-products marker.
+        if (!query.IsActive)
         {
             SelectedProduct = null;
             SearchHint = string.Empty;
@@ -947,6 +1628,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Products.Add(product);
         }
 
+        RefreshGridMargins();
         if (SelectedProduct is null || !Products.Contains(SelectedProduct))
         {
             SelectedProduct = Products.FirstOrDefault();
@@ -966,7 +1648,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private void ScanBarcode()
     {
         if (!EnsureCounterAccess()) return;
-        var code = SearchText.Trim();
+        var code = PackagingPolicy.ParseCounterSearch(SearchText).Term;
 
         if (code.Length == 0)
         {
@@ -1060,9 +1742,17 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             Unit = unit,
             Quantity = quantity,
             GuideRatePaisa = guideRate,
+            // The shelf price at the moment of the add: the line's "original" for ever after.
+            // A restored parked line whose product has since left the catalogue keeps the rate the
+            // parking itself stored, so Original is never a misleading zero.
+            SavedRatePaisa = guideRate > 0 ? guideRate : savedRate,
+            // The medicine's own stored retail rate, unit multipliers excluded: the number the
+            // Products page would show, and the only one a permanent save may write.
+            MasterRetailPaisa = product?.RetailPaisa ?? 0,
             PricingMode = savedRate > 0 && mode == "normal" ? "manual" : mode,
             LineDiscountBasis = basis,
             LineDiscountPercent = percent,
+            QuantityEditor = Qty.Edit(quantity),
             RateText = Money.Edit(rate),
             RateChanged = Recalculate
         };
@@ -1118,6 +1808,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (existing is not null)
         {
             existing.Quantity += quantity;
+            existing.QuantityEditor = Qty.Edit(existing.Quantity);
             Recalculate();
         }
         else
@@ -1160,6 +1851,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         _availabilityWarningShown = false;
         Cart.Clear();
         TenderedText = string.Empty;
+        ResetSplitPaymentState();
         _appliedExtraDiscount = 0;
         ExtraDiscountEntry = "0";
         DiscountPercent = "0";
@@ -1176,6 +1868,167 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         _draftSaveNeedsVerification = false;
         _parkedCartNeedsReset = false;
         _holdOutcomeUnknown = false;
+    }
+
+    private void ContinuePayment()
+    {
+        if (IsBlocked)
+        {
+            SetStatus("The counter is blocked. Open the drawer or refresh access before reviewing this payment.", true);
+            return;
+        }
+        if (Cart.Count == 0)
+        {
+            SetStatus("The cart is empty. Add a medicine before continuing to sale review.", true);
+            return;
+        }
+
+        if (IsSplit)
+        {
+            ContinueSplitPayment();
+            return;
+        }
+
+        var paymentSummary = "full online via " + OnlineTag;
+        SetStatus($"Review payment: {paymentSummary}. Total {TotalText}. Choose Complete sale (F4) to post; Next does not save the bill.", false);
+        PaymentReviewRequested?.Invoke();
+    }
+
+    private void ContinueSplitPayment()
+    {
+        if (HasSplitPaymentEntryError)
+        {
+            SetStatus(SplitPaymentEntryError, true);
+            return;
+        }
+
+        var hasPendingAmount = TryParsePaymentPaisa(SplitPaymentAmountText, out var amountPaisa)
+            && amountPaisa > 0;
+        var method = SplitPaymentMethod;
+        if (hasPendingAmount)
+        {
+            _splitPaymentEntries.Add(new SalePaymentInput
+            {
+                Method = method,
+                AmountPaisa = amountPaisa,
+                Tag = string.Equals(method, "online", StringComparison.OrdinalIgnoreCase) ? OnlineTag : null,
+                TransactionRef = string.Equals(method, "online", StringComparison.OrdinalIgnoreCase)
+                    ? OnlineTxnRef
+                    : null
+            });
+            if (string.Equals(method, "online", StringComparison.OrdinalIgnoreCase))
+                OnlineTxnRef = string.Empty;
+            NotifySplitPaymentsChanged();
+        }
+
+        SplitPaymentAmountText = string.Empty;
+        if (_splitPaymentRemainingPaisa == 0 && !HasSplitPaymentEntryError)
+        {
+            SetStatus("Payment covered. Review the bill; Complete sale (F4) is the explicit posting action. This step did not save the sale.", false);
+            PaymentReviewRequested?.Invoke();
+            return;
+        }
+
+        var nextMethod = NextSplitMethod(method);
+        SplitPaymentMethod = nextMethod;
+        SetStatus(hasPendingAmount
+            ? $"Balance remaining: {Money.Format(_splitPaymentRemainingPaisa)}. Enter the next {nextMethod} part; nothing has been posted."
+            : $"No amount added. Balance remaining: {Money.Format(_splitPaymentRemainingPaisa)}. Choose a method and enter the next part.", false);
+    }
+
+    private void UndoLastSplitPayment()
+    {
+        if (_splitPaymentEntries.Count == 0)
+        {
+            SetStatus("There is no staged payment part to undo.", true);
+            return;
+        }
+
+        var removed = _splitPaymentEntries[^1];
+        _splitPaymentEntries.RemoveAt(_splitPaymentEntries.Count - 1);
+        NotifySplitPaymentsChanged();
+        Recalculate();
+        SetStatus("Last " + removed.Method + " part removed from this bill; nothing was posted.", false);
+    }
+
+    private void ClearSplitPayments()
+    {
+        if (!HasSplitPaymentWork)
+        {
+            SetStatus("There are no staged payment parts to clear.", false);
+            return;
+        }
+        if (MessageBox.Show("Clear all staged payment parts for this bill? The sale is not posted.",
+                "Clear split payment", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
+
+        ResetSplitPaymentState();
+        Recalculate();
+        SetStatus("Staged payment parts cleared. The bill remains open.", false);
+    }
+
+    private void ResetSplitPaymentState()
+    {
+        _splitPaymentEntries.Clear();
+        _splitPaymentAmountText = string.Empty;
+        _splitPaymentMethod = "cash";
+        _splitPaymentRemainingPaisa = 0;
+        _splitPaymentEntryError = string.Empty;
+        if (_onlineTxnRef.Length > 0)
+        {
+            _onlineTxnRef = string.Empty;
+            OnPropertyChanged(nameof(OnlineTxnRef));
+            OnPropertyChanged(nameof(OnlineTxnRefWarning));
+            OnPropertyChanged(nameof(HasOnlineTxnRefWarning));
+        }
+        OnPropertyChanged(nameof(SplitPaymentAmountText));
+        OnPropertyChanged(nameof(SplitPaymentMethod));
+        OnPropertyChanged(nameof(SplitPaymentAmountLabel));
+        OnPropertyChanged(nameof(SplitPaymentRemainingPaisa));
+        OnPropertyChanged(nameof(SplitPaymentEntryError));
+        OnPropertyChanged(nameof(HasSplitPaymentEntryError));
+        OnPropertyChanged(nameof(SplitPaymentBalanceText));
+        OnPropertyChanged(nameof(SplitPaymentButtonText));
+        NotifySplitPaymentsChanged();
+    }
+
+    private void RestoreSplitPaymentEntries(SaleInput input)
+    {
+        var rows = input.Payments ?? new List<SalePaymentInput>();
+        foreach (var entry in rows.Where(entry =>
+                     !string.Equals(entry.Method, "cash", StringComparison.OrdinalIgnoreCase)))
+        {
+            _splitPaymentEntries.Add(new SalePaymentInput
+            {
+                Method = entry.Method,
+                AmountPaisa = entry.AmountPaisa,
+                Tag = entry.Tag,
+                TransactionRef = entry.TransactionRef
+            });
+        }
+
+        var cashRows = rows
+            .Where(entry => string.Equals(entry.Method, "cash", StringComparison.OrdinalIgnoreCase))
+            .Sum(entry => entry.AmountPaisa);
+        var cashTendered = input.TenderedPaisa;
+        if (input.PaymentPlanIsExplicit)
+        {
+            // New staged drafts store cash in TenderedPaisa. The max also repairs an explicit draft
+            // from an older counter build that serialized a cash row instead.
+            cashTendered = Math.Max(cashTendered, cashRows);
+        }
+        else
+        {
+            // Legacy split drafts assumed the uncovered balance was cash. Preserve that exact plan
+            // when reopening, without applying that fallback to new staged payments.
+            var legacyQuote = _services.Sales.Quote(input, _user);
+            if (cashTendered <= 0 && legacyQuote.Ok && legacyQuote.Value is not null)
+                cashTendered = legacyQuote.Value.CashPartPaisa;
+        }
+        if (cashTendered != 0)
+            _splitPaymentEntries.Add(new SalePaymentInput { Method = "cash", AmountPaisa = cashTendered });
+
+        NotifySplitPaymentsChanged();
     }
 
     private void CompleteSale()
@@ -1223,7 +2076,22 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        if (!Money.TryParse(TenderedText, out _))
+        if (IsSplit)
+        {
+            if (HasSplitPaymentEntryError)
+            {
+                SetStatus(SplitPaymentEntryError, true);
+                return;
+            }
+            if (_splitPaymentRemainingPaisa > 0)
+            {
+                SetStatus("Payment is short by " + Money.Format(_splitPaymentRemainingPaisa)
+                    + ". Add another part before completing the sale.", true);
+                ShowCheckoutDetails = true;
+                return;
+            }
+        }
+        else if (IsCash && !Money.TryParse(TenderedText, out _))
         {
             SetStatus("Cash received must be a number.", true);
             return;
@@ -1296,7 +2164,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _availabilityWarningShown = false;
             Cart.Clear();
             TenderedText = string.Empty;
-            SecondAmountText = string.Empty;
+            ResetSplitPaymentState();
             _appliedExtraDiscount = 0;
             ExtraDiscountEntry = "0";
             DiscountPercent = "0";
@@ -1309,6 +2177,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                        (sale.DuePaisa > 0 ? $" · due {Money.Format(sale.DuePaisa)}" : string.Empty);
             PrintLastCommand.RaiseCanExecuteChanged();
             DocEditor.LoadNew();
+            // A committed bill must never leave the same customer selected for the next queue entry.
+            SelectedCustomer = Customers.FirstOrDefault(row => row.Id == 0);
             LoadLookups();
             if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully)
             {
@@ -1321,7 +2191,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 : printOk ? "Receipt sent to the printer."
                 : "Receipt could not be printed. The bill is saved; use Print last bill again.";
             var warnings = sale.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", sale.Warnings) : string.Empty;
-            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk || sale.Warnings.Count > 0);
+
+            // Part 3: a warning is a WARNING, never a red "could not". The owner's words were "only a
+            // warning", and painting the saved bill as a failure teaches the cashier to ignore the
+            // red line - which is how a real fault gets missed. A failed print stays red because it
+            // really did fail.
+            SetStatus($"SAVED. {sale.Code}.{(wasDraft ? " Its draft is posted." : string.Empty)} {printStatus}{warnings}", !printOk);
             var showSuccess = _services.Settings.GetBool("sale.successPopup", true);
             if (showSuccess && !SaleSuccessDoor.Show(_services, sale, printStatus))
                 SetStatus("SAVED. Bill was stored, but the confirmation could not open. Do not bill or collect this sale again; check bill history. " + printStatus, true);
@@ -1375,7 +2250,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             || extraEntry > long.MaxValue / 100m || decimal.Round(extraEntry, 2) != extraEntry
             || Money.ToPaisa(extraEntry) != _appliedExtraDiscount)
         {
-            SetStatus("Extra Discount entry is not applied. Open More / split and Apply it, or Remove Extra Discount, before completing, parking or saving a draft.", true);
+            SetStatus("Extra Discount entry is not applied. Open Add Doctor / More and Apply it, or Remove Extra Discount, before completing, parking or saving a draft.", true);
             ShowCheckoutDetails = true;
             return false;
         }
@@ -1421,26 +2296,42 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         SetStatus("Extra Discount removed; product prices and previous discounts unchanged.", false);
     }
 
-    private SaleInput BuildInput(bool useSpecialRate = false)
+    private SaleInput BuildInput(bool useSpecialRate = false, bool includePendingSplitPart = true)
     {
         decimal.TryParse(DiscountPercent, NumberStyles.Number, CultureInfo.InvariantCulture, out var percent);
 
         var tendered = 0L;
-        if (IsCashOrSplit && Money.TryParse(TenderedText, out var rupees) && rupees > 0)
+        var payments = new List<SalePaymentInput>();
+        if (IsSplit)
+        {
+            payments.AddRange(_splitPaymentEntries
+                .Where(entry => !string.Equals(entry.Method, "cash", StringComparison.OrdinalIgnoreCase))
+                .Select(entry => new SalePaymentInput
+                {
+                    Method = entry.Method,
+                    AmountPaisa = entry.AmountPaisa,
+                    Tag = entry.Tag,
+                    TransactionRef = entry.TransactionRef
+                }));
+            tendered = SplitCashTenderedPaisa(includeCurrent: includePendingSplitPart);
+
+            if (includePendingSplitPart && TryParsePaymentPaisa(SplitPaymentAmountText, out var partPaisa)
+                && partPaisa > 0
+                && !string.Equals(SplitPaymentMethod, "cash", StringComparison.OrdinalIgnoreCase))
+            {
+                var online = string.Equals(SplitPaymentMethod, "online", StringComparison.OrdinalIgnoreCase);
+                payments.Add(new SalePaymentInput
+                {
+                    Method = SplitPaymentMethod,
+                    AmountPaisa = partPaisa,
+                    Tag = online ? OnlineTag : null,
+                    TransactionRef = online ? OnlineTxnRef : null
+                });
+            }
+        }
+        else if (IsCash && Money.TryParse(TenderedText, out var rupees) && rupees > 0)
         {
             tendered = Money.ToPaisa(rupees);
-        }
-
-        // Split: the cashier types only the second half. Core folds the difference into cash and
-        // refuses the bill if the parts add up to more than the total (Spec 13.3.2).
-        var payments = new List<SalePaymentInput>();
-        if (IsSplit && Money.TryParse(SecondAmountText, out var secondRupees) && secondRupees > 0)
-        {
-            payments.Add(new SalePaymentInput
-            {
-                Method = SecondMethod,
-                AmountPaisa = Money.ToPaisa(secondRupees)
-            });
         }
 
         // A whole number of points, never more than the customer has; the Core caps again, so a
@@ -1462,7 +2353,10 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             DiscountBasis = BillDiscountBasis,
             UseSpecialRate = useSpecialRate,
             PaymentMethod = PaymentMethod,
+            OnlineWalletTag = IsDirectOnline ? OnlineTag : null,
+            OnlineTransactionRef = IsDirectOnline ? OnlineTxnRef : null,
             Payments = payments,
+            PaymentPlanIsExplicit = IsSplit,
             RedeemPoints = redeem,
             TenderedPaisa = tendered,
             Lines = Cart.Select(line => new SaleLineInput
@@ -1479,6 +2373,34 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         };
     }
 
+    private string ValidateSplitPaymentEntry(SaleQuote baseQuote)
+    {
+        if (_splitPaymentEntries.Any(entry => string.Equals(entry.Method, "credit", StringComparison.OrdinalIgnoreCase)
+                                               && entry.AmountPaisa > 0)
+            && SelectedCustomer is not { Id: > 0 })
+            return "Select a customer before adding a Credit part.";
+
+        if (string.IsNullOrWhiteSpace(SplitPaymentAmountText)) return string.Empty;
+        if (!Money.TryParse(SplitPaymentAmountText, out var rupees))
+            return "Enter a valid amount for this payment part.";
+        if (rupees < 0) return "A payment amount cannot be negative.";
+        if (rupees > long.MaxValue / 100m) return "This payment amount is too large.";
+        var amountPaisa = Money.ToPaisa(rupees);
+        if (amountPaisa <= 0) return string.Empty;
+
+        if (string.Equals(SplitPaymentMethod, "credit", StringComparison.OrdinalIgnoreCase)
+            && SelectedCustomer is not { Id: > 0 })
+            return "Select a customer before adding a Credit part.";
+
+        if (!string.Equals(SplitPaymentMethod, "cash", StringComparison.OrdinalIgnoreCase)
+            && amountPaisa > baseQuote.PaymentRemainingPaisa)
+        {
+            var excess = amountPaisa - baseQuote.PaymentRemainingPaisa;
+            return $"This {SplitPaymentMethod} part is over the remaining bill by {Money.Format(excess)}. Online and Credit parts cannot exceed the balance; correct the amount before continuing.";
+        }
+        return string.Empty;
+    }
+
     private void Recalculate()
     {
         if (_checkingCounterAccess) return;
@@ -1486,20 +2408,24 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         if (Cart.Count == 0)
         {
             _availabilityWarningShown = false;
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "Rs 0";
+            ShelfReductionText = string.Empty;
             DiscountText = "Rs 0";
             PreExtraTotalText = "Rs 0";
             ExtraDiscountText = "Rs 0";
             TotalText = "Rs 0";
             ChangeText = "Rs 0";
-            CashPartText = "Rs 0";
-            CreditPartText = "Rs 0";
+            CashPartText = OnlinePartText = CreditPartText = "Rs 0";
             PointsUsedText = string.Empty;
             HasPointsUsed = false;
+            UpdateSplitPaymentPreview(0, string.Empty);
+            OnPropertyChanged(nameof(SplitCashReceivedText));
+            OnPropertyChanged(nameof(SplitPaymentPartsText));
             return;
         }
 
-        var input = BuildInput();
+        var input = BuildInput(includePendingSplitPart: !IsSplit);
         var availability = _services.Sales.CounterWarnings(input, _user);
         if (availability.Ok && availability.Value is { Count: > 0 } warnings
             && !_availabilityWarningShown)
@@ -1513,18 +2439,65 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var quote = _services.Sales.Quote(input, _user);
         if (!quote.Ok || quote.Value is null)
         {
+            if (IsSplit) UpdateSplitPaymentPreview(0, quote.Error ?? "The payment parts could not be checked.");
+            else UpdateSplitPaymentPreview(0, string.Empty);
+            foreach (var row in Cart) row.MaskLineAmounts();
             SubtotalText = "—";
+            ShelfReductionText = string.Empty;
             DiscountText = "—";
             PreExtraTotalText = "—";
             ExtraDiscountText = Money.Format(_appliedExtraDiscount);
             TotalText = "—";
             ChangeText = "—";
-            CashPartText = CreditPartText = "—";
+            CashPartText = OnlinePartText = CreditPartText = "—";
             PointsUsedText = string.Empty;
             HasPointsUsed = false;
             SetStatus(quote.Error ?? "The total could not be calculated.", true);
             return;
         }
+
+        if (IsSplit)
+        {
+            var entryError = ValidateSplitPaymentEntry(quote.Value);
+            var hasPendingAmount = TryParsePaymentPaisa(SplitPaymentAmountText, out var pendingPaisa)
+                && pendingPaisa > 0;
+            if (entryError.Length == 0 && hasPendingAmount)
+            {
+                var stagedQuote = _services.Sales.Quote(BuildInput(), _user);
+                if (stagedQuote.Ok && stagedQuote.Value is not null)
+                {
+                    quote = stagedQuote;
+                }
+                else
+                {
+                    entryError = stagedQuote.Error ?? "This payment part could not be checked.";
+                }
+            }
+            UpdateSplitPaymentPreview(quote.Value.PaymentRemainingPaisa, entryError);
+        }
+        else
+        {
+            UpdateSplitPaymentPreview(0, string.Empty);
+        }
+
+        var shelfReduction = 0L;
+        for (var i = 0; i < Cart.Count && i < quote.Value.Lines.Count; i++)
+        {
+            var priced = quote.Value.Lines[i];
+            var line = Cart[i];
+
+            // Original comes from the SHELF price the line was added at, never from the typed rate:
+            // Rs 300 saved, typed down to 250, must read Original 300 · Discount 50 · 16.7% · Final 250.
+            // Final is the quote's own line total, so a line that was split over two batches cannot
+            // make the four cells disagree with the bill.
+            var original = LineMoneyDisplay.OriginalPaisa(line.Quantity, line.SavedRatePaisa);
+            line.SetLineAmounts(original, priced.NetPaisa);
+
+            // The honest bridge between Original and Final, summed for the bill below.
+            shelfReduction += line.FinalPaisa < original ? original - line.FinalPaisa : 0;
+        }
+
+        ShelfReductionText = shelfReduction == 0 ? string.Empty : "−" + Money.Format(shelfReduction);
 
         SubtotalText = Money.Format(quote.Value.SubtotalPaisa);
         DiscountText = Money.Format(quote.Value.DiscountPaisa);
@@ -1538,6 +2511,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             : string.Empty;
         ChangeText = Money.Format(quote.Value.ChangePaisa);
         CashPartText = Money.Format(quote.Value.CashPartPaisa);
+        OnlinePartText = Money.Format(quote.Value.OnlinePartPaisa);
         CreditPartText = Money.Format(quote.Value.CreditPartPaisa);
     }
 
@@ -1654,34 +2628,52 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
 
         var input = opened.Value;
+        var draftCustomer = input.CustomerId is > 0
+            ? ResolveCounterCustomer(input.CustomerId.Value)
+            : null;
+        if (input.CustomerId is > 0 && draftCustomer is null)
+        {
+            SetStatus("The draft's customer is no longer available. Nothing was posted; refresh or review the saved draft before completing it.", true);
+            return;
+        }
+        var draftDoctor = input.DoctorId is > 0
+            ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
+            : null;
+        if (input.DoctorId is > 0 && draftDoctor is null)
+        {
+            SetStatus("The draft's prescription Doctor is no longer available. Nothing was posted; refresh the Doctor list or review the saved draft before completing it.", true);
+            return;
+        }
+
         _openDraftId = draftId;
         _openDraftVersion = opened.EditVersion;
         _savedDraftNotes = input.Notes;
         _draftReconstructionFailed = true;
         try
         {
-            SelectedCustomer = input.CustomerId is > 0
-                ? Customers.FirstOrDefault(customer => customer.Id == input.CustomerId)
-                : null;
-            SelectedDoctor = input.DoctorId is > 0
-                ? Doctors.FirstOrDefault(doctor => doctor.Id == input.DoctorId)
-                : null;
+            SelectedCustomer = draftCustomer;
+            SelectedDoctor = draftDoctor;
             _appliedExtraDiscount = input.ExtraDiscountPaisa;
             ExtraDiscountEntry = Money.Edit(_appliedExtraDiscount);
             RestoreBillBasis(input.DiscountBasis);
             DiscountPercent = input.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            ResetSplitPaymentState();
+            TenderedText = string.Empty;
             PaymentMethod = string.IsNullOrWhiteSpace(input.PaymentMethod) ? "cash" : input.PaymentMethod;
-            TenderedText = input.TenderedPaisa > 0 ? Money.Edit(input.TenderedPaisa) : string.Empty;
-            var split = input.Payments.FirstOrDefault();
-            if (split is not null)
+            var split = input.Payments.FirstOrDefault(part =>
+                string.Equals(part.Method, "online", StringComparison.OrdinalIgnoreCase));
+            if (IsSplit) RestoreSplitPaymentEntries(input);
+            else TenderedText = input.TenderedPaisa > 0 ? Money.Edit(input.TenderedPaisa) : string.Empty;
+            var savedOnlineTag = IsDirectOnline
+                ? input.OnlineWalletTag
+                : split?.Tag;
+            if (!string.IsNullOrWhiteSpace(savedOnlineTag)
+                && OnlineTags.All(tag => !string.Equals(tag, savedOnlineTag, StringComparison.OrdinalIgnoreCase)))
             {
-                SecondMethod = split.Method;
-                SecondAmountText = split.AmountPaisa > 0 ? Money.Edit(split.AmountPaisa) : string.Empty;
+                OnlineTags.Add(savedOnlineTag.Trim().ToLowerInvariant());
             }
-            else
-            {
-                SecondAmountText = string.Empty;
-            }
+            OnlineTag = string.IsNullOrWhiteSpace(savedOnlineTag) ? "easypaisa" : savedOnlineTag.Trim().ToLowerInvariant();
+            OnlineTxnRef = IsDirectOnline ? input.OnlineTransactionRef ?? string.Empty : string.Empty;
             RedeemPointsText = input.RedeemPoints > 0
                 ? input.RedeemPoints.ToString(CultureInfo.InvariantCulture)
                 : string.Empty;
@@ -1761,7 +2753,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             _availabilityWarningShown = false;
             Cart.Clear();
             TenderedText = string.Empty;
-            SecondAmountText = string.Empty;
+            ResetSplitPaymentState();
             _appliedExtraDiscount = 0;
             ExtraDiscountEntry = "0";
             DiscountPercent = "0";
@@ -1790,6 +2782,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     {
         _services.CheckInteractiveSession();
         if (!EnsureCounterAccess()) return;
+        RefreshGridMargins();
         OnPropertyChanged(nameof(CanEditRates));
         OnPropertyChanged(nameof(MaxDiscountPercent));
         OnPropertyChanged(nameof(CanAddCustomer));
@@ -1816,6 +2809,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 if (_counterAccessAllowed)
                 {
                     _restoreCustomerId = SelectedCustomer?.Id ?? 0;
+                    _restoreCustomerWasOwner = SelectedCustomer?.IsOwner == true;
                     _restoreDoctorId = SelectedDoctor?.Id ?? 0;
                 }
                 _counterAccessAllowed = false;
@@ -1842,6 +2836,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                     SetStatus("Counter access returned, but fresh data could not load. Outputs remain hidden; refresh and review before saving.", true);
                     return false;
                 }
+                _restoreCustomerId = 0;
+                _restoreCustomerWasOwner = false;
+                _restoreDoctorId = 0;
                 _counterNeedsRequote = true;
                 SetStatus("Counter access returned. Lists were read afresh;review retained lines,customer and extra answers before saving.", false);
             }
@@ -1868,7 +2865,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         HeldCarts.Clear(); _heldLoadSucceeded = false; _lastLookupsSucceeded = false;
         SelectedProduct = null; SelectedCustomer = null; SelectedDoctor = null;
         SearchText = string.Empty; SearchHint = string.Empty; IsSearchResultsOpen = false;
-        IsAddingCustomer = false; NewCustomerName = NewCustomerPhone = string.Empty;
+        IsAddingCustomer = false; IsAddingDoctor = false; NewCustomerName = NewCustomerPhone = NewCustomerAddress = string.Empty;
+        DoctorSearchText = string.Empty; DoctorSearchMatches.Clear(); IsDoctorSearchOpen = false;
         DocEditor.Load(0); NewCustomerEditor.Load(0);
         LastBill = string.Empty; _lastSaleId = 0;
         MaskCounterTotals();
@@ -1876,8 +2874,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private void MaskCounterTotals()
     {
+        foreach (var row in Cart) row.MaskLineAmounts();
         SubtotalText = DiscountText = TotalText = ChangeText = "—";
-        PreExtraTotalText = ExtraDiscountText = CashPartText = CreditPartText = "—";
+        PreExtraTotalText = ExtraDiscountText = CashPartText = OnlinePartText = CreditPartText = "—";
         PointsUsedText = string.Empty; HasPointsUsed = false;
     }
 
@@ -1949,6 +2948,25 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (_openDraftId <= 0) throw new InvalidOperationException("Resumed cart has no recovery draft.");
             OnPropertyChanged(nameof(HasOpenDraft));
+            var parkedCustomer = cart.CustomerId is int customerId
+                ? ResolveCounterCustomer(customerId)
+                : null;
+            if (cart.CustomerId is > 0 && parkedCustomer is null)
+            {
+                LoadHeldCarts();
+                SetStatus("The parked customer's account could not be verified for this operator. Its recovery draft remains saved; nothing was posted. Clear only the counter, then reopen the draft with the authorized account.", true);
+                return;
+            }
+            var parkedDoctor = cart.DoctorId is > 0
+                ? Doctors.FirstOrDefault(doctor => doctor.Id == cart.DoctorId)
+                : null;
+            if (cart.DoctorId is > 0 && parkedDoctor is null)
+            {
+                LoadHeldCarts();
+                SetStatus("The parked prescription Doctor is no longer available. Its recovery draft remains saved; refresh the Doctor list before posting.", true);
+                return;
+            }
+            SelectedDoctor = parkedDoctor;
             foreach (var line in cart.Lines)
             {
                 // The parked cart already stores integer-paisa custom rates; do not silently replace
@@ -1962,13 +2980,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             RestoreBillBasis(cart.DiscountBasis);
             DiscountPercent = cart.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
 
-            // A parked customer may have been switched off since. Fall back to the walk-in line rather
-            // than binding the bill to somebody the shop no longer serves.
             var walkIn = Customers.Count > 0 ? Customers[0] : null;
-            var parkedCustomer = cart.CustomerId is int customerId
-                ? Customers.FirstOrDefault(person => person.Id == customerId)
-                : null;
-
             SelectedCustomer = parkedCustomer ?? walkIn;
 
             Recalculate();
@@ -2003,7 +3015,99 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         SetStatus($"{row.Code} thrown away - nothing was sold.", false);
     }
 
-    private void BeginAddCustomer()
+    private void UseOwnerKhata()
+    {
+        if (_isCompletingSale || !EnsureCounterAccess()) return;
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can select the owner's khata.", true);
+            return;
+        }
+        if (!_lastLookupsSucceeded)
+        {
+            SetStatus("The counter lists could not be verified. Refresh before selecting an account.", true);
+            return;
+        }
+
+        var result = _services.Partners.EnsureOwnerCustomer(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "The owner's khata could not be selected. Verify before retrying.", true);
+            return;
+        }
+
+        var existing = Customers.FirstOrDefault(row => row.Id == result.Value.Id);
+        if (existing is not null) Customers.Remove(existing);
+        Customers.Add(result.Value);
+        SelectedCustomer = result.Value;
+        SetStatus("Owner's khata selected. This bill uses the normal customer ledger, not VIP pricing.", false);
+    }
+
+    /// <summary>Resolve an ordinary picker row, or explicitly load the hidden owner row for its owner.</summary>
+    private Customer? ResolveCounterCustomer(int customerId)
+    {
+        var customer = Customers.FirstOrDefault(row => row.Id == customerId);
+        if (customer is not null) return customer;
+        if (!_user.IsOwner) return null;
+
+        var owner = _services.Partners.GetOwnerCustomer(_user);
+        if (!owner.Ok || owner.Value is null || owner.Value.Id != customerId) return null;
+        Customers.Add(owner.Value);
+        return owner.Value;
+    }
+
+    private void BeginAddCustomer() => BeginAddNewPartner(isDoctor: false);
+
+    private void BeginAddDoctor() => BeginAddNewPartner(isDoctor: true);
+
+    private void AddDoctorFromSearch()
+    {
+        var name = DoctorSearchText.Trim();
+        if (name.Length < 2)
+        {
+            SetStatus("Type at least two letters in the Doctor search before adding a new Doctor.", true);
+            return;
+        }
+        BeginAddNewPartner(isDoctor: true, presetName: name);
+    }
+
+    private void SelectDoctor(Customer? candidate)
+    {
+        if (candidate is null || !IsDoctorContact(candidate))
+        {
+            SetStatus("Choose a saved contact whose category is Doctor.", true);
+            return;
+        }
+
+        var doctor = Doctors.FirstOrDefault(row => row.Id == candidate.Id && IsDoctorContact(row));
+        if (doctor is null)
+        {
+            SetStatus("That Doctor is no longer in the current list. Refresh the counter before selecting it.", true);
+            return;
+        }
+
+        if (IsAddingDoctor)
+        {
+            IsAddingCustomer = false;
+            IsAddingDoctor = false;
+            NewCustomerName = NewCustomerPhone = NewCustomerAddress = string.Empty;
+            NewCustomerEditor.LoadNew();
+        }
+
+        SelectedDoctor = doctor;
+        IsDoctorSearchOpen = false;
+        SetStatus("Selected " + doctor.Name + " for prescription attribution. The buyer and buyer-loyalty account stay separate.", false);
+    }
+
+    private void ClearDoctor()
+    {
+        SelectedDoctor = Doctors.FirstOrDefault(row => row.Id == 0);
+        DoctorSearchText = string.Empty;
+        IsDoctorSearchOpen = false;
+        SetStatus("No Doctor selected; this bill has no prescription attribution.", false);
+    }
+
+    private void BeginAddNewPartner(bool isDoctor, string? presetName = null)
     {
         if (!EnsureCounterAccess()) return;
         if (!_newCustomerSave.Ready)
@@ -2013,24 +3117,90 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
         if (!CanAddCustomer)
         {
-            SetStatus("You are not allowed to add customers.", true);
+            SetStatus("You are not allowed to add customers or Doctors.", true);
             return;
         }
 
         NewCustomerEditor.LoadNew();
-        NewCustomerName = string.Empty;
+        NewCustomerName = isDoctor ? (presetName ?? string.Empty) : string.Empty;
         NewCustomerPhone = string.Empty;
+        NewCustomerAddress = string.Empty;
+        IsAddingDoctor = isDoctor;
+        IsDoctorSearchOpen = false;
         ShowCheckoutDetails = true;
         IsAddingCustomer = true;
 
-        SetStatus("Type the customer's name (and phone, if they give it) and press Save customer.", false);
+        SetStatus(isDoctor
+            ? "Check the matching Doctors shown below the name. Add the Name, Phone and Clinic / Address; the buyer and loyalty points stay unchanged."
+            : "Type the customer's name (and phone, if they give it) and press Save customer.", false);
     }
 
     private void CancelAddCustomer()
     {
+        var cancelledDoctor = IsAddingDoctor;
         IsAddingCustomer = false;
-        SetStatus(_newCustomerSave.Ready ? "No customer was added - the cart was not touched."
+        IsAddingDoctor = false;
+        if (cancelledDoctor && DoctorSearchText.Trim().Length > 0)
+            RefreshDoctorSearchResults(open: true);
+        SetStatus(_newCustomerSave.Ready ? "No customer or Doctor was added - the cart was not touched."
             : "The previous customer save needs verification. Cancel did not undo it; the cart was not cleared.", !_newCustomerSave.Ready);
+    }
+
+    private static Customer? FindPossibleDuplicateDoctor(IEnumerable<Customer> doctors,
+        string name, string? phone, string? address) =>
+        doctors.FirstOrDefault(doctor => IsPossibleDoctorDuplicate(doctor, name, phone, address));
+
+    private static bool IsPossibleDoctorDuplicate(Customer doctor, string name, string? phone, string? address)
+    {
+        if (!IsDoctorContact(doctor)
+            || !string.Equals(DoctorIdentityText(doctor.Name), DoctorIdentityText(name), StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var phoneKey = DoctorIdentityText(phone);
+        var addressKey = DoctorIdentityText(address);
+        if (phoneKey.Length > 0)
+            return string.Equals(phoneKey, DoctorIdentityText(doctor.Phone), StringComparison.OrdinalIgnoreCase);
+        if (addressKey.Length > 0)
+            return string.Equals(addressKey, DoctorIdentityText(doctor.Address), StringComparison.OrdinalIgnoreCase);
+        return true;
+    }
+
+    private static string DoctorIdentityText(string? value) =>
+        string.Join(" ", (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private bool RefreshAndSelectPossibleDuplicateDoctor(string name, string? phone, string? address)
+    {
+        var lookup = _services.Partners.GetCustomers(actor: _user);
+        if (!lookup.Ok || lookup.Value is null) return false;
+        var source = FindPossibleDuplicateDoctor(lookup.Value, name, phone, address);
+        if (source is null) return false;
+
+        var customerRow = Customers.FirstOrDefault(person => person.Id == source.Id);
+        if (customerRow is null)
+        {
+            customerRow = source;
+            Customers.Add(customerRow);
+        }
+        var doctorRow = Doctors.FirstOrDefault(person => person.Id == source.Id && IsDoctorContact(person));
+        if (doctorRow is null)
+        {
+            // If this counter held a stale non-Doctor version of the row, keep the buyer collection
+            // intact and use the freshly verified Doctor record for prescription attribution.
+            doctorRow = IsDoctorContact(customerRow) ? customerRow : source;
+            Doctors.Add(doctorRow);
+        }
+
+        if (IsAddingDoctor)
+        {
+            IsAddingCustomer = false;
+            IsAddingDoctor = false;
+            NewCustomerName = NewCustomerPhone = NewCustomerAddress = string.Empty;
+            NewCustomerEditor.LoadNew();
+        }
+        SelectedDoctor = doctorRow;
+        IsDoctorSearchOpen = false;
+        SetStatus("A matching Doctor already exists and has been selected. No duplicate record was created.", false);
+        return true;
     }
 
     private void SaveNewCustomer()
@@ -2046,6 +3216,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             SetStatus("Extra fields could not be loaded. Reopen the new customer form.", true);
             return;
         }
+
+        var name = NewCustomerName.Trim();
+        var isDoctor = IsAddingDoctor;
+        var phone = NewCustomerPhone;
+        var address = isDoctor ? NewCustomerAddress : null;
+        var previousBuyerId = SelectedCustomer?.Id ?? 0;
         if (!_newCustomerSave.TryBegin())
         {
             SetStatus("Verify the previous customer creation before reopening Counter. Do not add it again.", true);
@@ -2053,27 +3229,82 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
         try
         {
-            var name = NewCustomerName.Trim();
-            var saved = _services.Partners.CreateCustomer(_user, NewCustomerName, NewCustomerPhone, "normal", NewCustomerEditor.AnswerValues(), NewCustomerEditor.StagedPhotoForSave());
+            if (isDoctor && FindPossibleDuplicateDoctor(Doctors, name, phone, address) is { } duplicate)
+            {
+                SelectDoctor(duplicate);
+                _newCustomerSave.CancelBeforeWrite();
+                SetStatus("A matching Doctor is already listed and has been selected. If this is another Doctor with the same name, enter a distinct phone, or a distinct clinic/address when no phone is available.", false);
+                return;
+            }
+
+            var saved = _services.Partners.CreateCustomer(_user, name, phone,
+                isDoctor ? "doctor" : "normal", NewCustomerEditor.AnswerValues(), NewCustomerEditor.StagedPhotoForSave(),
+                address: address);
             if (!saved.Ok)
             {
                 _newCustomerSave.ObserveFailure(saved);
-                SetStatus(saved.Error ?? "The customer save outcome is unconfirmed. Verify before retrying.", true);
+                if (isDoctor && saved.NoCommitConfirmed
+                    && RefreshAndSelectPossibleDuplicateDoctor(name, phone, address)) return;
+                SetStatus(saved.Error ?? "The customer/Doctor save outcome is unconfirmed. Verify before retrying.", true);
                 return;
             }
             _newCustomerSave.AcknowledgeCommit();
             IsAddingCustomer = false;
-            NewCustomerName = NewCustomerPhone = string.Empty;
+            IsAddingDoctor = false;
+            NewCustomerName = NewCustomerPhone = NewCustomerAddress = string.Empty;
             NewCustomerEditor.LoadNew();
-            // Existing lookup refresh changes pickers,not the cart or its posting identity.
-            LoadLookups();
-            SelectedCustomer = Customers.FirstOrDefault(person => person.Id == saved.Value);
-            if (!_lastLookupsSucceeded || SelectedCustomer?.Id != saved.Value || !NewCustomerEditor.LoadedSuccessfully)
+            int? selectedId;
+            var buyerRestored = !isDoctor || SelectedCustomer?.Id == previousBuyerId;
+            if (isDoctor)
             {
-                SetStatus("SAVED. Customer #" + saved.Value + " was created, but could not be selected. Verify the list and select the correct customer; do not add it again. The cart was not cleared.", true);
+                // Do not call LoadLookups here: it resets the selected buyer and clears the typed
+                // redemption amount. A Doctor is only prescription attribution, so refresh just the
+                // customer book and append the new Doctor without changing the cart's checkout state.
+                var customerLookup = _services.Partners.GetCustomers(actor: _user);
+                var doctor = customerLookup.Ok && customerLookup.Value is not null
+                    ? customerLookup.Value.FirstOrDefault(person => person.Id == saved.Value
+                        && string.Equals(person.Category, "doctor", StringComparison.OrdinalIgnoreCase))
+                    : null;
+                if (doctor is not null)
+                {
+                    var customerRow = Customers.FirstOrDefault(person => person.Id == doctor.Id);
+                    if (customerRow is null)
+                    {
+                        customerRow = doctor;
+                        Customers.Add(customerRow);
+                    }
+
+                    var doctorRow = Doctors.FirstOrDefault(person => person.Id == doctor.Id);
+                    if (doctorRow is null)
+                    {
+                        doctorRow = customerRow;
+                        Doctors.Add(doctorRow);
+                    }
+                    SelectedDoctor = doctorRow;
+                }
+                selectedId = SelectedDoctor?.Id;
+                buyerRestored = SelectedCustomer?.Id == previousBuyerId;
+            }
+            else
+            {
+                LoadLookups();
+                SelectedCustomer = Customers.FirstOrDefault(person => person.Id == saved.Value);
+                selectedId = SelectedCustomer?.Id;
+            }
+
+            var selectionSucceeded = isDoctor
+                ? selectedId == saved.Value && buyerRestored
+                : _lastLookupsSucceeded && selectedId == saved.Value;
+            if (!selectionSucceeded || !NewCustomerEditor.LoadedSuccessfully)
+            {
+                SetStatus(isDoctor
+                    ? "SAVED. Doctor #" + saved.Value + " was created, but the Doctor picker or add form could not be confirmed. Verify the Doctor list; do not add it again. The buyer, points and cart were not changed."
+                    : "SAVED. Customer #" + saved.Value + " was created, but could not be selected. Verify the list and select the correct customer; do not add it again. The cart was not cleared.", true);
                 return;
             }
-            SetStatus("Added " + name + " - the khata starts at zero. Pick them on a credit bill.", false);
+            SetStatus(isDoctor
+                ? "Added " + name + " as a Doctor and selected for prescription only. Buyer, loyalty points and cart remain unchanged."
+                : "Added " + name + " - the khata starts at zero. Pick them on a credit bill.", false);
             _newCustomerSave.CompleteReset();
         }
         catch (Exception exception)
@@ -2091,13 +3322,254 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         StatusMessage = message;
         IsStatusError = isError;
     }
+
+    /// <summary>D-125: the managed unit row owns the counter step. Unknown/missing units keep the 0.25 default.</summary>
+    private readonly Dictionary<string, (bool WholeOnly, double Step)> _unitRules = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string NormalizeUnitKey(string? value) =>
+        string.Join(" ", (value ?? string.Empty).Trim()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .ToLowerInvariant();
+
+    private void RefreshUnitRules()
+    {
+        _unitRules.Clear();
+        // The counter reads its rules from the managed list; if the read fails, the counter keeps the
+        // documented defaults (0.25, fractions allowed) and every stock/sale guard still applies.
+        var result = _services.Products.GetUnits(activeOnly: false);
+        if (result.Ok && result.Value is not null)
+        {
+            foreach (var unit in result.Value)
+            {
+                _unitRules[NormalizeUnitKey(unit.Name)] = (unit.WholeOnly, unit.QtyStep);
+            }
+        }
+    }
+
+    private bool IsWholeBaseUnit(Product? product)
+        => product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule) && rule.WholeOnly;
+
+    private double StepFor(PosCartLine line, Product? product)
+    {
+        var selected = NormalizeUnitKey(line.Unit);
+        if (selected is "box" or "strip")
+        {
+            return 1d; // packs always move as whole packs
+        }
+
+        if (product is not null && _unitRules.TryGetValue(NormalizeUnitKey(product.BaseUnit), out var rule))
+        {
+            return QuantityStep.Effective(rule.Step, rule.WholeOnly);
+        }
+
+        return QuantityStep.DefaultStep;
+    }
+
+    private double DemandBase(Product product, PosCartLine line, double quantity)
+        => quantity * product.QuantityPerSelectedUnit(line.Unit);
+
+    private double OthersDemandBase(Product product, PosCartLine line)
+        => Cart.Where(other => !ReferenceEquals(other, line) && other.ProductId == line.ProductId)
+            .Sum(other => DemandBase(product, other, other.Quantity));
+
+    private bool TryAcceptQuantity(PosCartLine line, Product product, double quantity, double othersBase, out string error)
+    {
+        error = string.Empty;
+        if (!double.IsFinite(quantity) || quantity <= 0d)
+        {
+            error = $"{product.Name}: the quantity must be a number above zero.";
+            return false;
+        }
+
+        if (quantity > QuantityStep.MaxQuantity)
+        {
+            error = $"{product.Name}: that quantity is far above any pharmacy stock.";
+            return false;
+        }
+
+        var demand = DemandBase(product, line, quantity);
+        if (IsWholeBaseUnit(product) && !QuantityStep.IsWholeNumber(demand))
+        {
+            error = $"{product.Name}: only whole {Packs.Display(product.BaseUnit)} quantities are allowed for this unit.";
+            return false;
+        }
+
+        if (!QuantityStep.WithinStock(othersBase + demand, product.StockBase))
+        {
+            var perUnit = product.QuantityPerSelectedUnit(line.Unit);
+            var room = Math.Max(0d, (product.StockBase - othersBase) / Math.Max(1d, perUnit));
+            error = $"{product.Name}: not enough stock. What is left for this line: {Qty.Edit(room)} {Packs.Display(line.Unit)}.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Commits the typed quantity (Enter / lost focus / before a step button). Never silently zeroes a line.</summary>
+    private bool CommitLineQuantity(PosCartLine line, bool interactive, out bool removedLine)
+    {
+        removedLine = false;
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        var evaluated = QuantityStep.Evaluate(line.QuantityEditor);
+        switch (evaluated.Status)
+        {
+            case QuantityEditStatus.Ok:
+                if (!TryAcceptQuantity(line, product, evaluated.Value, othersBase, out var error))
+                {
+                    SetStatus(error, true);
+                    if (!interactive)
+                    {
+                        line.QuantityEditor = Qty.Edit(line.Quantity);
+                    }
+
+                    return false;
+                }
+
+                line.Quantity = evaluated.Value;
+                line.QuantityEditor = Qty.Edit(evaluated.Value);
+                Recalculate();
+                return true;
+            case QuantityEditStatus.Zero:
+                if (!interactive)
+                {
+                    line.QuantityEditor = Qty.Edit(line.Quantity);
+                    SetStatus($"{line.Name}: a typed 0 never removes a row by itself — press Enter and confirm, or press − to step down.", true);
+                    return false;
+                }
+
+                if (MessageBox.Show($"This sets the quantity to zero. Remove {line.Name} from the cart?",
+                        "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                {
+                    RemoveSelected(line);
+                    removedLine = true;
+                    SetStatus($"{line.Name} removed from the cart.", false);
+                    return true;
+                }
+
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                return false;
+            case QuantityEditStatus.Empty:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: type a quantity first. An empty box never becomes zero.", true);
+                return false;
+            case QuantityEditStatus.TooLarge:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: that quantity is far above any pharmacy stock.", true);
+                return false;
+            default:
+                line.QuantityEditor = Qty.Edit(line.Quantity);
+                SetStatus($"{line.Name}: enter a decimal like 0.75 or 2. A negative quantity is not allowed.", true);
+                return false;
+        }
+    }
+
+    /// <summary>One press of + or −: the line steps by the managed unit's step, never by an arbitrary amount.</summary>
+    private bool StepLine(PosCartLine? line, int direction)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked)
+        {
+            SetStatus("The counter is not ready right now.", true);
+            return false;
+        }
+
+        if (line is null || !Cart.Contains(line))
+        {
+            SetStatus("Select a cart row to change its quantity.", true);
+            return false;
+        }
+
+        var product = _catalog.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            SetStatus($"{line.Name}: the product is no longer on the counter list; refresh before changing quantities.", true);
+            return false;
+        }
+
+        // A dirty editor is committed (or refused) before the button moves anything.
+        var typed = (line.QuantityEditor ?? string.Empty).Trim();
+        if (!string.Equals(typed, Qty.Edit(line.Quantity), StringComparison.Ordinal))
+        {
+            if (!CommitLineQuantity(line, interactive: true, out _))
+            {
+                return false;
+            }
+
+            if (!Cart.Contains(line))
+            {
+                return true; // the typed zero was confirmed as a removal
+            }
+        }
+
+        var step = StepFor(line, product);
+        var next = QuantityStep.Advance(line.Quantity, step, direction);
+        if (next <= 0d)
+        {
+            if (MessageBox.Show($"This reaches zero. Remove {line.Name} from the cart?",
+                    "Quantity 0", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            {
+                RemoveSelected(line);
+                SetStatus($"{line.Name} removed from the cart.", false);
+            }
+
+            return true;
+        }
+
+        var othersBase = OthersDemandBase(product, line);
+        if (!TryAcceptQuantity(line, product, next, othersBase, out var error))
+        {
+            SetStatus(error, true);
+            line.QuantityEditor = Qty.Edit(line.Quantity);
+            return false;
+        }
+
+        line.Quantity = next;
+        line.QuantityEditor = Qty.Edit(next);
+        Recalculate();
+        return true;
+    }
+
+    /// <summary>Enter / lost focus: commit the typed quantity. An empty or invalid box never becomes a quantity.</summary>
+    public bool CommitLineQuantityFromEditor(PosCartLine? line, bool interactive)
+    {
+        if (_isCompletingSale || !EnsureCounterAccess() || IsBlocked) return false;
+        if (line is null || !Cart.Contains(line)) return false;
+        return CommitLineQuantity(line, interactive, out _);
+    }
+
+    /// <summary>Escape: put the committed quantity back on screen.</summary>
+    public void RevertLineQuantityEditor(PosCartLine? line)
+    {
+        if (line is null) return;
+        line.QuantityEditor = Qty.Edit(line.Quantity);
+    }
+
+    /// <summary>+ press on a cart row.</summary>
+    public bool IncreaseLineQuantity(PosCartLine? line) => StepLine(line, +1);
+
+    /// <summary>− press on a cart row.</summary>
+    public bool DecreaseLineQuantity(PosCartLine? line) => StepLine(line, -1);
+
+
 }
 
 /// <summary>One cart line. Quantities are double because the schema stores REAL.</summary>
 public sealed class PosCartLine : ObservableObject
 {
     private double _quantity;
+    private string _quantityEditor = "1";
     private string _rateText = "0";
+    private string _grossText = "—";
+    private string _discountText = "—";
+    private string _discountPercentText = "—";
+    private string _netText = "—";
 
     public int ProductId { get; init; }
 
@@ -2107,6 +3579,24 @@ public sealed class PosCartLine : ObservableObject
 
     /// <summary>Ordinary retail in paisa, used only to distinguish untouched and custom rates.</summary>
     public long GuideRatePaisa { get; init; }
+
+    /// <summary>
+    /// The medicine's **own saved selling rate** for this line's unit at the moment the line was
+    /// added (before any counter edit). This is the reference the owner means by "original price":
+    /// a 5 g item saved at Rs 300 and typed down to Rs 250 must still show 300 as the original -
+    /// never 500, and never a number that moves with the edit. It is a copy, so changing the rate
+    /// later cannot rewrite it.
+    /// </summary>
+    public long SavedRatePaisa { get; init; }
+
+    /// <summary>
+    /// The product's own **master** retail rate in paisa, as stored on the products row (one base
+    /// unit). This is what "save this price permanently" would change, and what the counter reads
+    /// to warn when the item's saved rate is already lower than the typed one. Kept separately
+    /// from <see cref="SavedRatePaisa"/> because the guide rate is per the selected unit/loyalty
+    /// tier while the master price is one number per medicine.
+    /// </summary>
+    public long MasterRetailPaisa { get; set; }
 
     /// <summary>Editable rupees per selected unit; SaleService converts and verifies the final rate.</summary>
     public string RateText
@@ -2142,9 +3632,62 @@ public sealed class PosCartLine : ObservableObject
         }
     }
 
+    /// <summary>Inline editor text; committing is owned by the view-model, never by the binding.</summary>
+    public string QuantityEditor
+    {
+        get => _quantityEditor;
+        set => SetProperty(ref _quantityEditor, value);
+    }
+
     public string QuantityText => Qty.Format(Quantity);
 
+    /// <summary>
+    /// **Original Rs**: Qty × the medicine's saved rate - what the shelf price says the line is
+    /// worth before the counter touches anything. A typed-down rate lowers Final, never this.
+    /// </summary>
+    public string GrossText { get => _grossText; private set => SetProperty(ref _grossText, value); }
+
+    /// <summary>
+    /// **Discount Rs**: original − final. It therefore combines a typed-down rate and this line's
+    /// own discount, which is exactly the money taken off the shelf price on this line.
+    /// </summary>
+    public string DiscountText { get => _discountText; private set => SetProperty(ref _discountText, value); }
+
+    /// <summary>**Discount %**: that same amount as a percentage of Original Rs.</summary>
+    public string DiscountPercentText { get => _discountPercentText; private set => SetProperty(ref _discountPercentText, value); }
+
+    /// <summary>**Final Rs**: what this line actually costs the customer (after its own discount, before bill-level extras).</summary>
+    public string NetText { get => _netText; private set => SetProperty(ref _netText, value); }
+
+    /// <summary>The final amount of this line in paisa, exactly as the quote stated it.</summary>
+    public long FinalPaisa { get; private set; }
+
     public string UnitLabel => Packs.Display(Unit);
+
+    /// <summary>
+    /// Fills the four money cells from ONE pair of integers - the shelf value and the line's real
+    /// total - so the four numbers can never disagree with each other or with the subtotal.
+    /// </summary>
+    public void SetLineAmounts(long originalPaisa, long finalPaisa)
+    {
+        // All three derive from one pair of integers, in Core, where the tests can see them.
+        var (original, discount, percent) = LineMoneyDisplay.Texts(originalPaisa, finalPaisa);
+        GrossText = original;
+        DiscountText = discount;
+        DiscountPercentText = percent;
+        NetText = Money.Format(finalPaisa);
+        FinalPaisa = finalPaisa;
+    }
+
+    /// <summary>Access loss / quote failure: the money cells show dashes, never stale numbers.</summary>
+    public void MaskLineAmounts()
+    {
+        GrossText = "—";
+        DiscountText = "—";
+        DiscountPercentText = "—";
+        NetText = "—";
+        FinalPaisa = 0;
+    }
 }
 
 /// <summary>

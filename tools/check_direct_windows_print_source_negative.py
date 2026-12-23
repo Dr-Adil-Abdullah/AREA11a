@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explicit Windows print actions and post-dialog current-reader contracts. NOT UI/printer execution."""
+"""Explicit Windows print actions, page-preview-first and post-dialog current-reader contracts. NOT UI/printer execution."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +42,16 @@ def contract(s):
         action = body(s[name], method)
         assert CALLS[name] in action, name + ' pinned post-dialog reader'
         assert not any(token in action for token in ('.Printer.Print(', '.Save(', '.Create(', '.Collect(', '.Apply(', '.Handover(')), name + ' no raw fallback/posting'
-        assert 'WindowsDocumentPrinter.ResultMessage(printed)' in action, name + ' no physical delivery claim'
+        if name == 'SaleHistory':
+            # The return reprint keeps the reprint-audit after the actual print; the owner's 11-route
+            # preview-first list (2026-12-02) deliberately does not include it.
+            assert 'WindowsDocumentPrinter.ResultMessage(printed)' in action, name + ' no physical delivery claim'
+        else:
+            assert 'Print preview closed.' in action, name + ' preview first, page then prints from the preview'
+            assert 'WindowsDocumentPrinter.PrintSingle' not in action, name + ' no direct-to-driver bypass'
+            if name not in ('Reports', 'ProductHistory'):
+                assert 'PrintPreviewDoor.Show(_services, built.Value,' in action, name + ' preview door is the only path'
+                assert 'Print preview closed.' in action and 'SetStatus(' in action, name + ' page status never claims a submission'
     for name, tokens in {
         'StockTake': ('CountPageBlocked()', 'RequireReviewedSession()', 'var sessionId = session.Id;', 'var differencesOnly = DifferencesOnly;', '_postingInProgress = true;', 'finally { _postingInProgress = false; }'),
         'Purchases': ('if (_saveInProgress)', 'var purchaseId = _lastPurchaseId;'),
@@ -58,7 +67,8 @@ def contract(s):
         action = body(s[name], 'PrintReturnWindows' if name == 'SaleHistory' else 'PrintWindows')
         assert all(token in action for token in tokens), name + ' guard/identity/read-only state'
     external = s['external']
-    assert external.count('WindowsDocumentPrinter.PrintSingle(services, () =>') == 2, 'period/read INSIDE printer callback'
+    assert 'WindowsDocumentPrinter.PrintSingle' not in external, 'port 9 (ج): external A4 routes are page-preview-first'
+    assert external.count('PrintPreviewDoor.Show(services, built.Value, Rebuild);') == 2, 'preview door, fresh rebuild per click, both external outputs'
     assert external.count('ExternalDocumentDoor.ChoosePeriod()') == 2 and external.count('if (period is null)') == 2, 'fresh period/cancel both external outputs'
     assert 'services.ExternalDocuments.Sales(user, period)' in external and 'services.ExternalDocuments.Product(user, productId, period)' in external, 'only approved allowlisted projection'
     assert not any(token in external for token in ('services.Reports.', 'services.ProductHistory.', '.BuildCsv(', '.Statement(')), 'no internal external-output bypass'
@@ -91,6 +101,9 @@ def main():
         ('ReportsXaml', 'Command="{Binding PrintWindowsCommand}"', 'Command="{Binding PrintCommand}"'),
         ('external', 'ExternalDocumentDoor.ChoosePeriod()', 'null'),
         ('external', 'services.ExternalDocuments.Product(user, productId, period)', 'services.ProductHistory.Load(user, productId)'),
+        ('external', 'PrintPreviewDoor.Show(services, built.Value, Rebuild);', ''),
+        ('Purchases', 'Print preview closed.', 'Submitted to the selected queue.'),
+        ('Customers', 'PrintPreviewDoor.Show(_services, built.Value,', 'WindowsDocumentPrinter.PrintSingle(_services,'),
         ('printer', 'var fresh = rebuild();', 'var fresh = cached;'),
         ('reader', 'SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.Reorder);', ''),
         ('reader', '!double.IsFinite(line.Quantity)', 'false'),

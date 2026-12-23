@@ -71,6 +71,17 @@ public sealed class ImportTests
         Assert.Contains("Expiry", rows[0]);
     }
 
+    [Fact]
+    public void PartnerAndPlaceCsvTemplates_DeclareThePortableColumns()
+    {
+        Assert.Equal(ImportService.CustomerColumns,
+            CsvReader.Parse(ImportService.Template("Customers"))[0].ToArray());
+        Assert.Equal(ImportService.SupplierColumns,
+            CsvReader.Parse(ImportService.Template("Suppliers"))[0].ToArray());
+        Assert.Equal(ImportService.PlaceColumns,
+            CsvReader.Parse(ImportService.Template("Places"))[0].ToArray());
+    }
+
     // ============================ product import ============================
 
     [Fact]
@@ -364,6 +375,103 @@ public sealed class ImportTests
     }
 
     [Fact]
+    public void PartnerAndPlacesCsv_RoundTripContactsAndResolveLinksOnlyByExternalId()
+    {
+        using var source = new TestDatabase();
+        using var destination = new TestDatabase();
+
+        var places = new PlaceService(source.Database, source.Audit, source.Log);
+        var area = places.Ensure(TestData.Owner, PlaceKind.Customer, "Satellite Town").Value!;
+        var city = places.Ensure(TestData.Owner, PlaceKind.Supplier, "Lahore").Value!;
+        var customerId = TestData.AddCustomer(source, name: "Portable Customer");
+        var supplierId = TestData.AddSupplier(source, name: "Portable Supplier");
+        source.Database.Tx(connection =>
+        {
+            source.Database.Execute(connection, @"
+UPDATE customers SET phone2 = @phone2, address = @address, place_id = @placeId WHERE id = @id;",
+                new { id = customerId, phone2 = "0321-7654321", address = "House 7, Street 2\nGujranwala", placeId = area.Id });
+            source.Database.Execute(connection, @"
+UPDATE suppliers SET address = @address, place_id = @placeId WHERE id = @id;",
+                new { id = supplierId, address = "Warehouse 4, Lahore", placeId = city.Id });
+        });
+
+        var sourceImports = Imports(source);
+        var targetImports = Imports(destination);
+        var placesCsv = sourceImports.ExportPlaces(TestData.Owner);
+        var customersCsv = sourceImports.ExportCustomers(TestData.Owner);
+        var suppliersCsv = sourceImports.ExportSuppliers(TestData.Owner);
+        Assert.True(placesCsv.Ok, placesCsv.Error);
+        Assert.True(customersCsv.Ok, customersCsv.Error);
+        Assert.True(suppliersCsv.Ok, suppliersCsv.Error);
+        Assert.Contains("External ID,Name,Type", placesCsv.Value);
+        Assert.Contains("Phone 2", customersCsv.Value);
+        Assert.Contains("Address", customersCsv.Value);
+        Assert.Contains("Place External ID", customersCsv.Value);
+        Assert.Contains("Address", suppliersCsv.Value);
+        Assert.Contains("Place External ID", suppliersCsv.Value);
+
+        var placesPreview = targetImports.PreviewPlaces(TestData.Owner, placesCsv.Value!);
+        Assert.True(placesPreview.CanApply, placesPreview.SummaryText);
+        Assert.Equal(1, placesPreview.ReadyCount);
+        Assert.Equal(5, placesPreview.SkippedCount); // the five starter cities already have the same portable IDs
+        Assert.True(targetImports.ApplyPlaces(TestData.Owner, placesPreview).Ok);
+
+        // A place's readable name in the link column is not a match, even when that name is in the Catalog.
+        var nameInsteadOfId = targetImports.PreviewCustomers(TestData.Owner,
+            "Name,Phone,Phone 2,Address,Place External ID,Category,Opening udhaar,Credit limit\r\n" +
+            "Name-only customer,0300-7770001,,Flat 2,Satellite Town,normal,0,0\r\n");
+        Assert.False(nameInsteadOfId.CanApply);
+        Assert.Contains(nameInsteadOfId.Rows, row => row.IsError && row.Message.Contains("External ID"));
+        var supplierNameInsteadOfId = targetImports.PreviewSuppliers(TestData.Owner,
+            "Name,Phone,Agency,Address,Place External ID,Opening payable\r\n" +
+            "Name-only supplier,042-7770001,Depot,Main Road,Lahore,0\r\n");
+        Assert.False(supplierNameInsteadOfId.CanApply);
+        Assert.Contains(supplierNameInsteadOfId.Rows, row => row.IsError && row.Message.Contains("External ID"));
+
+        var customerPreview = targetImports.PreviewCustomers(TestData.Owner, customersCsv.Value!);
+        Assert.True(customerPreview.CanApply, customerPreview.SummaryText);
+        Assert.True(targetImports.ApplyCustomers(TestData.Owner, customerPreview).Ok);
+        var supplierPreview = targetImports.PreviewSuppliers(TestData.Owner, suppliersCsv.Value!);
+        Assert.True(supplierPreview.CanApply, supplierPreview.SummaryText);
+        Assert.True(targetImports.ApplySuppliers(TestData.Owner, supplierPreview).Ok);
+
+        Assert.Equal("0321-7654321", Scalar(destination,
+            "SELECT phone2 FROM customers WHERE name = 'Portable Customer';")?.ToString());
+        Assert.Equal("House 7, Street 2\nGujranwala", Scalar(destination,
+            "SELECT address FROM customers WHERE name = 'Portable Customer';")?.ToString());
+        Assert.Equal("Warehouse 4, Lahore", Scalar(destination,
+            "SELECT address FROM suppliers WHERE name = 'Portable Supplier';")?.ToString());
+        var customerPlaceId = Convert.ToInt32(Scalar(destination,
+            "SELECT place_id FROM customers WHERE name = 'Portable Customer';"));
+        var supplierPlaceId = Convert.ToInt32(Scalar(destination,
+            "SELECT place_id FROM suppliers WHERE name = 'Portable Supplier';"));
+        Assert.Equal(area.ExternalId, Scalar(destination,
+            "SELECT external_id FROM places WHERE id = " + customerPlaceId + ";")?.ToString());
+        Assert.Equal(city.ExternalId, Scalar(destination,
+            "SELECT external_id FROM places WHERE id = " + supplierPlaceId + ";")?.ToString());
+    }
+
+    [Fact]
+    public void PartnerCsvApply_RechecksThePlaceExternalIdAfterPreview()
+    {
+        using var test = new TestDatabase();
+        var area = new PlaceService(test.Database, test.Audit, test.Log)
+            .Ensure(TestData.Owner, PlaceKind.Customer, "Model Town").Value!;
+        var imports = Imports(test);
+        var preview = imports.PreviewCustomers(TestData.Owner,
+            "Name,Phone,Phone 2,Address,Place External ID,Category,Opening udhaar,Credit limit\r\n" +
+            "Stale Link Customer,0300-5550001,,House 1," + area.ExternalId + ",normal,0,0\r\n");
+        Assert.True(preview.CanApply, preview.SummaryText);
+        Assert.True(new PlaceService(test.Database, test.Audit, test.Log)
+            .SetActive(TestData.Owner, area.Id, false).Ok);
+
+        var applied = imports.ApplyCustomers(TestData.Owner, preview);
+        Assert.False(applied.Ok);
+        Assert.Contains("no longer resolves", applied.Error);
+        Assert.Equal(0L, Count(test, "customers"));
+    }
+
+    [Fact]
     public void SupplierPhonePolicyIsCheckedBeforeAndAfterPreview()
     {
         using var test = new TestDatabase();
@@ -403,12 +511,16 @@ public sealed class ImportTests
     public void ASupplier_KeepsHisOpeningPayable()
     {
         using var test = new TestDatabase();
+        var existingSupplier = TestData.AddSupplier(test, name: "Existing limit stays");
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE suppliers SET credit_limit_paisa=765432 WHERE id=@id;", new { id = existingSupplier }));
 
         var imports = Imports(test);
 
         var preview = imports.PreviewSuppliers(TestData.Owner, "Name,Phone,Agency,Opening payable\r\nGSK,042-111,GSK Pakistan,25000\r\n");
 
         Assert.True(preview.CanApply, preview.SummaryText);
+        Assert.Contains("Rs 10,000", preview.Rows.Single(row => row.IsReady).Detail);
 
         var imported = imports.ApplySuppliers(TestData.Owner, preview);
         Assert.True(imported.Ok, imported.Error);
@@ -417,6 +529,10 @@ public sealed class ImportTests
             "SELECT opening_balance_paisa FROM suppliers WHERE name = 'GSK';")));
         Assert.Equal(2500000L, Convert.ToInt64(Scalar(test,
             "SELECT balance_paisa FROM suppliers WHERE name = 'GSK';")));
+        Assert.Equal(PartnerService.DefaultNewSupplierCreditLimitPaisa, Convert.ToInt64(Scalar(test,
+            "SELECT credit_limit_paisa FROM suppliers WHERE name = 'GSK';")));
+        Assert.Equal(765432L, Convert.ToInt64(Scalar(test,
+            "SELECT credit_limit_paisa FROM suppliers WHERE id = " + existingSupplier + ";")));
     }
 
     // ============================== price change ==============================

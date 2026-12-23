@@ -64,8 +64,8 @@ internal static class ExternalDocumentDoor
         var data = supplier ? services.ExternalDocuments.Supplier(user, id, period) : services.ExternalDocuments.Customer(user, id, period);
         if (!data.Ok || data.Value is null) return (false, data.Error ?? "The account could not be prepared.");
         var document = services.ExternalDocuments.AccountPaper(data.Value);
-        return WhatsAppFlow.Send(services, data.Value.Phone, document.PlainText, document.Title,
-            document.Lines.Select(line => line.Text), "statement-" + data.Value.Name + ".pdf");
+        return WhatsAppFlow.Send(services, data.Value.Phone, document.PlainText,
+            document);
     }
 
     public static (bool Ok, string Message) Sales(AppServices services, User user, bool share)
@@ -75,8 +75,8 @@ internal static class ExternalDocumentDoor
         var data = services.ExternalDocuments.Sales(user, period);
         if (!data.Ok || data.Value is null) return (false, data.Error ?? "The sales summary could not be prepared.");
         var document = services.ExternalDocuments.SalesPaper(data.Value);
-        if (share) return WhatsAppFlow.Send(services, null, document.PlainText, document.Title,
-            document.Lines.Select(line => line.Text), "sales-summary.pdf");
+        if (share) return WhatsAppFlow.Send(services, null, document.PlainText,
+            document);
         var result = services.Printer.Print(document);
         return (result.Ok, result.Ok ? "External sales summary sent to the printer." : result.Error ?? "The printer did not answer.");
     }
@@ -88,8 +88,8 @@ internal static class ExternalDocumentDoor
         var data = services.ExternalDocuments.Product(user, id, period);
         if (!data.Ok || data.Value is null) return (false, data.Error ?? "The medicine history could not be prepared.");
         var document = services.ExternalDocuments.ProductPaper(data.Value);
-        if (share) return WhatsAppFlow.Send(services, null, document.PlainText, document.Title,
-            document.Lines.Select(line => line.Text), "history-" + data.Value.Name + ".pdf");
+        if (share) return WhatsAppFlow.Send(services, null, document.PlainText,
+            document);
         var result = services.Printer.Print(document);
         return (result.Ok, result.Ok ? "Selected-period history sent to the printer." : result.Error ?? "The printer did not answer.");
     }

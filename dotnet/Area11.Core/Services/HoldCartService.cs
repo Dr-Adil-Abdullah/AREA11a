@@ -76,15 +76,16 @@ public sealed class HoldCartService
                 var stamp = Clock.Now();
 
                 _db.Execute(connection, @"
-INSERT INTO held_carts(code, created_at, updated_at, user_id, customer_id, discount_percent,
+INSERT INTO held_carts(code, created_at, updated_at, user_id, customer_id, doctor_id, discount_percent,
                        note, total_paisa, items_count, status, discount_basis, extra_discount_paisa)
-VALUES(@code, @at, @at, @userId, @customerId, @discount, @note, @total, @count, 'held', @basis, @extra);",
+VALUES(@code, @at, @at, @userId, @customerId, @doctorId, @discount, @note, @total, @count, 'held', @basis, @extra);",
                     new
                     {
                         code = number,
                         at = stamp,
                         userId = reader.Id,
                         customerId = input.CustomerId is > 0 ? input.CustomerId.Value : (int?)null,
+                        doctorId = input.DoctorId is > 0 ? input.DoctorId.Value : (int?)null,
                         discount = (double)input.DiscountPercent,
                         note = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
                         total = quote.Value.TotalPaisa,
@@ -183,7 +184,7 @@ ORDER BY h.created_at DESC, h.id DESC;");
             {
                 var reader = RequireReader(connection, user);
                 var row = _db.QuerySingle<CartRow>(connection, @"
-SELECT id, code, customer_id, discount_percent, discount_basis, extra_discount_paisa, status, note
+SELECT id, code, customer_id AS customerId, doctor_id AS doctorId, discount_percent, discount_basis, extra_discount_paisa, status, note
 FROM held_carts WHERE id = @id;", new { id = cartId });
 
                 if (row is null)
@@ -202,7 +203,8 @@ FROM held_cart_items WHERE cart_id = @id ORDER BY position, id;", new { id = car
 
                 var recoveryInput = new SaleInput
                 {
-                    CustomerId = row.CustomerId, DiscountPercent = (decimal)row.DiscountPercent,
+                    CustomerId = row.CustomerId, DoctorId = row.DoctorId,
+                    DiscountPercent = (decimal)row.DiscountPercent,
                     DiscountBasis = row.DiscountBasis, ExtraDiscountPaisa = row.ExtraDiscountPaisa, Notes = row.Note,
                     Lines = lines.Select(line => new SaleLineInput
                     {
@@ -237,6 +239,7 @@ VALUES(@key, 'sale', @payload, 'draft', @byId, @by, @at, @at);",
                     Notes = row.Note,
                     Code = row.Code,
                     CustomerId = row.CustomerId,
+                    DoctorId = row.DoctorId,
                     DiscountPercent = (decimal)row.DiscountPercent,
                     DiscountBasis = row.DiscountBasis,
                     ExtraDiscountPaisa = row.ExtraDiscountPaisa,
@@ -328,6 +331,8 @@ VALUES(@key, 'sale', @payload, 'draft', @byId, @by, @at, @at);",
         public string Code { get; set; } = string.Empty;
 
         public int? CustomerId { get; set; }
+
+        public int? DoctorId { get; set; }
 
         public double DiscountPercent { get; set; }
         public string? DiscountBasis { get; set; }

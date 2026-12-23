@@ -106,7 +106,21 @@ public sealed class ProvisionalReceiptService
 
         foreach (var line in lines)
         {
-            Add("- " + line);
+            // ReadLines puts the item details first and the product name after the final " - ".
+            // On a 58 mm slip the details can consume all 32 columns and cut the medicine name off.
+            // Keep the authorized payload unchanged; put the name and details on separate lines.
+            var clean = line ?? string.Empty;
+            var separator = clean.LastIndexOf(" - ", StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                Add("- " + clean);
+                continue;
+            }
+
+            var details = clean[..separator];
+            var productName = clean[(separator + 3)..];
+            Add("- " + productName);
+            Add("  " + details);
         }
 
         document.Lines.Add(ReceiptLine.Sep(width));

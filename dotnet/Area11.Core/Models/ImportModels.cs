@@ -80,6 +80,8 @@ public sealed class ImportPreview
 
     public List<SupplierImport> Suppliers { get; init; } = new();
 
+    public List<PlaceImport> Places { get; init; } = new();
+
     /// <summary>Columns the file has, after normalising - shown when a required one is missing.</summary>
     public List<string> Headings { get; init; } = new();
 
@@ -166,6 +168,18 @@ public sealed class CustomerImport
 
     public string? Phone { get; set; }
 
+    public string? Phone2 { get; set; }
+
+    public string? Address { get; set; }
+
+    /// <summary>Optional link; resolved only by the exact Place External ID, never by a place name.</summary>
+    public string? PlaceExternalId { get; set; }
+
+    /// <summary>Resolved during preview and revalidated inside the import transaction.</summary>
+    public int? PlaceId { get; set; }
+
+    public string? PlaceName { get; set; }
+
     /// <summary>normal | vip | doctor (anything else becomes normal, and the preview says so).</summary>
     public string Category { get; set; } = "normal";
 
@@ -183,7 +197,27 @@ public sealed class SupplierImport
 
     public string? Agency { get; set; }
 
+    public string? Address { get; set; }
+
+    /// <summary>Optional link; resolved only by the exact Place External ID, never by a city name.</summary>
+    public string? PlaceExternalId { get; set; }
+
+    /// <summary>Resolved during preview and revalidated inside the import transaction.</summary>
+    public int? PlaceId { get; set; }
+
+    public string? PlaceName { get; set; }
+
     public long OpeningPaisa { get; set; }
+}
+
+/// <summary>One reusable customer-area or supplier-city catalog entry.</summary>
+public sealed class PlaceImport
+{
+    public string ExternalId { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Type { get; set; } = "any";
 }
 
 /// <summary>What was actually written, in one sentence the owner can check against the file.</summary>

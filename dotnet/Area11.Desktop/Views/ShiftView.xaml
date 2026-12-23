@@ -1,4 +1,4 @@
-<UserControl x:Class="Area11.Desktop.Views.ShiftView"
+﻿<UserControl x:Class="Area11.Desktop.Views.ShiftView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="money.shift"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -17,6 +17,8 @@
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 
+            <Button DockPanel.Dock="Right" Content="Wallets…" Command="{Binding WalletsCommand}" Margin="8,0"
+                    Visibility="{Binding CanOpenWallets, Converter={StaticResource BoolToVis}}" Style="{StaticResource GhostButton}" />
             <Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
                     Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}" />
         </DockPanel>
@@ -44,6 +46,32 @@
                                        Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
                             <TextBlock Text="Count the cash in the drawer and close it below; then open your own with the float you are starting from. Until then no bill can be made."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Roman point 1, second half (answers 4A/6A): the drawer somebody walked away
+                         from. The banner names the person and the money; the takeover button appears
+                         only for a Cash holder, and the service refuses it without the evidence row. -->
+                    <Border Style="{StaticResource Card}" Padding="16"
+                            Visibility="{Binding HasLeftOpenDrawer, Converter={StaticResource BoolToVis}}"
+                            Background="{StaticResource DangerSoftBrush}" BorderBrush="{StaticResource DangerBrush}">
+                        <StackPanel>
+                            <TextBlock Text="A drawer was walked away from" Style="{StaticResource SectionTitle}"
+                                       Foreground="{StaticResource DangerBrush}" />
+                            <TextBlock Text="{Binding LeftOpenText}" TextWrapping="Wrap" FontSize="12.5"
+                                       Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+                            <TextBlock Text="Count what is really in it and take it over. The difference stays on the leaving person's shift, and your own drawer opens with what you counted."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                            <StackPanel Visibility="{Binding CanTakeOver, Converter={StaticResource BoolToVis}}"
+                                        Margin="0,8,0,0">
+                                <TextBlock Text="Cash you counted" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding TakeoverCountText, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Write the count. If the drawer is empty write 0 - an empty box is not a count." />
+                                <Button Content="Take over the drawer" Style="{StaticResource PrimaryButton}"
+                                        HorizontalAlignment="Left" MinWidth="190" Margin="0,8,0,0"
+                                        Command="{Binding TakeOverCommand}" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

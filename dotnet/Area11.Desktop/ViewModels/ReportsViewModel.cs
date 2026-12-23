@@ -245,7 +245,7 @@ public sealed class ReportsViewModel : ObservableObject, IEmptyPage
     {
         var printed = WindowsExternalDocumentDoor.Sales(_services, _user);
         IsStatusError = !printed.Ok;
-        StatusText = WindowsDocumentPrinter.ResultMessage(printed);
+        StatusText = printed.Ok ? "Print preview closed." : printed.Error ?? "Windows printing did not finish.";
     }
 
     private void Select(ReportRange range)

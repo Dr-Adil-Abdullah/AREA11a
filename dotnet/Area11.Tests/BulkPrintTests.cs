@@ -227,6 +227,7 @@ public sealed class BulkPrintTests
     public void TheExpenseVoucherShowsWhatTheMoneyWasFor()
     {
         using var test = new TestDatabase();
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "bulk-print expense").Ok);
         var saved = TestData.CashOut(test).AddExpense(TestData.Owner, new ExpenseInput
         {
             Category = "rent",
@@ -303,6 +304,7 @@ public sealed class BulkPrintTests
 
     private static PurchaseResult Purchase(TestDatabase test)
     {
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "bulk-print purchase").Ok);
         var created = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(test),

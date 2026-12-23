@@ -51,6 +51,7 @@ public sealed class PhotoGalleryViewModel : ObservableObject
         Subtitle = PhotoEntity.LabelFor(Entity) + " · " + PhotoItem.CountLabel(0);
 
         AddCommand = new RelayCommand(Add);
+        AddManyCommand = new RelayCommand(AddMany);
         TakePhotoCommand = new RelayCommand(TakePhoto);
         HideCommand = new RelayCommand(Hide);
         SetCoverCommand = new RelayCommand(SetCover);
@@ -83,6 +84,12 @@ public sealed class PhotoGalleryViewModel : ObservableObject
     public string Title { get => _title; private set => SetProperty(ref _title, value); }
 
     public RelayCommand AddCommand { get; }
+
+    /// <summary>
+    /// Point G: one picker, several pictures. The owner's habit with a phone is to select five
+    /// and press once; the few that fit are kept and the rest are counted out loud.
+    /// </summary>
+    public RelayCommand AddManyCommand { get; }
 
     public RelayCommand TakePhotoCommand { get; }
 
@@ -390,6 +397,105 @@ public sealed class PhotoGalleryViewModel : ObservableObject
         }
 
         AddFile(dialog.FileName);
+    }
+
+    /// <summary>
+    /// Point G: the multi-picture door. One picker, many files; Core decides how many fit
+    /// (<see cref="MultiPhotoAdd"/>), this method only collects the choice and reports the result.
+    ///
+    /// It deliberately reuses the SAME latch as the single add (<c>_addNeedsVerification</c>): a
+    /// multi-add is a sequence of adds, so an unconfirmed outcome anywhere must block both doors
+    /// until the owner verifies - not only the door that was pressed.
+    /// </summary>
+    private void AddMany()
+    {
+        if (!CanBeginAdd() || !RefreshAccess()) return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose photos (hold Ctrl or Shift to pick several)",
+            Filter = "Pictures (*.jpg;*.jpeg;*.png;*.bmp;*.gif)|*.jpg;*.jpeg;*.png;*.bmp;*.gif|All files (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = true
+        };
+
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (Directory.Exists(pictures))
+        {
+            dialog.InitialDirectory = pictures;
+        }
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var chosen = dialog.FileNames.Where(path => !string.IsNullOrWhiteSpace(path)).ToList();
+
+        if (chosen.Count == 0)
+        {
+            return;
+        }
+
+        AddFiles(chosen);
+    }
+
+    /// <summary>
+    /// Adds several files, in the order they were chosen, and says exactly what happened. Also the
+    /// door a test could drive without a window: the file dialog is the only part above this.
+    /// </summary>
+    public void AddFiles(IReadOnlyList<string> paths)
+    {
+        if (paths is null || paths.Count == 0)
+        {
+            return;
+        }
+
+        if (!CanBeginAdd() || !RefreshAccess()) return;
+
+        _addNeedsVerification = true; // before the first service call: a throw is not permission to retry
+
+        var plan = MultiPhotoAdd.Run(
+            paths,
+            PhotoService.LimitFor(Entity),
+            path => _services.Photos.Add(_user, Entity, EntityId, path));
+
+        if (!plan.AnySaved)
+        {
+            // Nothing reached the record. If every refusal was a plain "no commit" answer the latch
+            // can be released, exactly like the single add does - the outcome IS known.
+            _addNeedsVerification = false;
+            Load();
+            SetStatus(plan.Summary(PhotoEntity.LabelFor(Entity))
+                      + (plan.Details().Length > 0 ? "  " + plan.Details() : string.Empty), true);
+            return;
+        }
+
+        Load();
+
+        if (!_lastLoadSucceeded)
+        {
+            SetStatus("SAVED. The photo(s) were stored, but the gallery could not refresh. Do not add again; verify before reopening.", true);
+            return;
+        }
+
+        var firstSaved = plan.Slots.First(slot => slot.Saved).PhotoId;
+        Selected = Photos.FirstOrDefault(photo => photo.Item.Id == firstSaved) ?? Selected;
+
+        if (!CanEdit || Selected?.Item.Id != firstSaved || !HasPreview)
+        {
+            SetStatus("SAVED. The photo(s) were added, but the preview could not be verified. Do not add again; verify before reopening.", true);
+            return;
+        }
+
+        var message = plan.Summary(PhotoEntity.LabelFor(Entity));
+        if (plan.RefusedCount > 0 && plan.Details().Length > 0)
+        {
+            message += "  " + plan.Details();
+        }
+
+        SetStatus(message, plan.RefusedCount > 0);
+        _addNeedsVerification = false; // acknowledged add AND completed gallery/preview refresh
     }
 
     private bool CanBeginAdd()

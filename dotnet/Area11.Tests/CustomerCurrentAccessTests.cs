@@ -1,4 +1,4 @@
-using Area11.Core.Models;
+﻿using Area11.Core.Models;
 using Area11.Core.Services;
 using Xunit;
 
@@ -107,7 +107,9 @@ public sealed class CustomerCurrentAccessTests
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); Grant(t, u, Modules.Profit);
         Assert.True(t.Settings.Set(MasterFoundationSettings.ProfitShowMargins, false, TestData.Owner).Ok);
-        var ledger = TestData.Ledger(t); Assert.True(ledger.Collect(u, c, 10000, "online", null).Ok);
+        // Part 5: an online collection is a wallet arrival, so the wallet must be named (one door).
+        var ledger = TestData.Ledger(t);
+        Assert.True(ledger.Collect(u, c, 10000, "online", null, tag: OnlineLedgerService.Easypaisa).Ok);
         Assert.True(ledger.Statement(u, c).Ok); Assert.True(ledger.BuildBulkStatements(u, new[] { c }).Ok);
         Assert.False(ledger.Page(u, c).Value!.Summary.ProfitKnown);
     }
@@ -116,18 +118,41 @@ public sealed class CustomerCurrentAccessTests
     public void EveryExistingCollectionMethodStillWorks()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var ledger = TestData.Ledger(t);
-        foreach (var method in CustomerLedgerService.CollectionMethods) Assert.True(ledger.Collect(u, c, 10000, method, null).Ok);
+        // Part 5: every method still works - and the online one now names its wallet, because an online
+        // collection is written in the online book as well. Cash and card keep the old call shape.
+        foreach (var method in CustomerLedgerService.CollectionMethods)
+        {
+            var wallet = method == "online" ? OnlineLedgerService.Easypaisa : null;
+            var collected = ledger.Collect(u, c, 10000, method, null, tag: wallet);
+            Assert.True(collected.Ok, collected.Error);
+        }
         Assert.Equal(70000L, ledger.Page(u, c).Value!.ExpectedPaisa); Assert.True(ledger.Page(u, c).Value!.BooksMatch);
     }
 
     [Fact]
-    public void OverpaymentAndInvalidCollectionInputsWriteNothing()
+    public void InvalidCollectionInputsWriteNothing_AndOverpaymentIsAnAdvance()
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
-        foreach (var amount in new long[] { 0, -1, 100001 }) Assert.False(ledger.Collect(TestData.Owner, c, amount, "cash", null).Ok);
+
+        // Part 5 (owner, 2026-12-06): the customer MAY pay more than he owes - the extra is his own
+        // money with us. 100001 was one of the refusals here and is now the ALLOWED case, so it moved
+        // to its own assertions below. Zero and negative are still refused, and so is 'credit'.
+        foreach (var amount in new long[] { 0, -1 }) Assert.False(ledger.Collect(TestData.Owner, c, amount, "cash", null).Ok);
         Assert.False(ledger.Collect(TestData.Owner, c, 100, "credit", null).Ok);
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.Equal(100000L, ledger.Page(TestData.Owner, c).Value!.StoredPaisa);
-        Assert.True(ledger.Collect(TestData.Owner, c, 100000, "card", null).Ok); Assert.True(ledger.Page(TestData.Owner, c).Value!.BooksMatch);
+
+        var advance = ledger.Collect(TestData.Owner, c, 100001, "cash", null);
+        Assert.True(advance.Ok, advance.Error);
+        Assert.NotNull(advance.Value!.AdvanceNote);
+        Assert.Equal(-1L, advance.Value.NewBalancePaisa);
+        Assert.True(ledger.Page(TestData.Owner, c).Value!.BooksMatch);
+
+        // A khata that is ALREADY negative is not an advance - it is paying a credit with a credit.
+        // That stays refused, and says why.
+        var more = ledger.Collect(TestData.Owner, c, 5000, "cash", null);
+        Assert.False(more.Ok);
+        Assert.Contains("advance", more.Error!);
+        Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
     }
 
     [Fact]
@@ -174,7 +199,14 @@ public sealed class CustomerCurrentAccessTests
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
         Assert.False(ledger.Collect(TestData.Owner, int.MaxValue, 100, "cash", null).Ok);
         Execute(t, "UPDATE customers SET active=0 WHERE id=" + c); Assert.False(ledger.Collect(TestData.Owner, c, 100, "cash", null).Ok);
-        Execute(t, "UPDATE customers SET active=1,balance_paisa=0 WHERE id=" + c); Assert.False(ledger.Collect(TestData.Owner, c, 100, "cash", null).Ok);
+        // Part 5 (owner, 2026-12-06): a SETTLED customer is no longer refused - the money is kept as
+        // his advance. The test's first two refusals (missing, inactive) are untouched, and the settled
+        // case asserts the new truth instead of deleting the line.
+        Execute(t, "UPDATE customers SET active=1,balance_paisa=0 WHERE id=" + c);
+        var settled = ledger.Collect(TestData.Owner, c, 100, "cash", null);
+        Assert.True(settled.Ok, settled.Error);
+        Assert.Equal(-100L, settled.Value!.NewBalancePaisa);
+        Assert.NotNull(settled.Value.AdvanceNote);
     }
 
     [Fact]

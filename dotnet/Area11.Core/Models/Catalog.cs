@@ -1,3 +1,5 @@
+using Area11.Core.Utils;
+
 namespace Area11.Core.Models;
 
 public sealed class Category
@@ -45,6 +47,9 @@ public sealed class Unit
     /// <summary>Whole stock quantities are required for this unit; the flag survives a rename.</summary>
     public bool WholeOnly { get; set; }
 
+    /// <summary>Counter + / − step for this unit (D-125). Default 0.25; the owner sets it per unit.</summary>
+    public double QtyStep { get; set; } = 0.25;
+
     public int SortOrder { get; set; }
 
     /// <summary>Current products using this as their stock-count base unit.</summary>
@@ -57,7 +62,7 @@ public sealed class Unit
 
     public string ActiveLabel => Active ? "Active" : "Put away";
 
-    public string QuantityLabel => WholeOnly ? "Whole units" : "Fractions allowed";
+    public string QuantityLabel => (WholeOnly ? "Whole units" : "Fractions allowed") + " · step " + Qty.Format(QtyStep);
 
     public string CatalogLabel => Active ? Name : Name + " (put away)";
 
@@ -106,6 +111,12 @@ public sealed class Customer
 
     public string? Phone { get; set; }
 
+    /// <summary>Optional second contact number; NULL for customers saved before migration 059.</summary>
+    public string? Phone2 { get; set; }
+
+    /// <summary>A separate mailing/street address; never inferred from notes or the customer's area.</summary>
+    public string? Address { get; set; }
+
     public string? Category { get; set; }
 
     public long CreditLimitPaisa { get; set; }
@@ -117,6 +128,22 @@ public sealed class Customer
     public string? Photo { get; set; }
 
     public bool Active { get; set; } = true;
+
+    /// <summary>The owner's customer account mark (migration 050); this is not a VIP price tier.</summary>
+    public bool IsOwner { get; set; }
+
+    /// <summary>
+    /// The customer's area (owner's point D, 2026-12-03). 0 when nothing is set - which is the
+    /// honest value for every customer saved before the list existed.
+    /// </summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>
+    /// The owner's own note about this customer (point G, 2026-12-03): typed on the new-customer
+    /// card, now visible on the correction card as well. NULL is a real value - "no note" - and is
+    /// never turned into an empty string on the way in or out.
+    /// </summary>
+    public string? Notes { get; set; }
 
     public override string ToString() => Name;
 }
@@ -135,7 +162,26 @@ public sealed class Supplier
 
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// The company's street address (point G, 2026-12-03). The column existed since the first
+    /// migration and the CSV import could fill it, but no screen ever showed it - so a typo the
+    /// import brought in could not be corrected. NULL means "not written", not "empty".
+    /// </summary>
+    public string? Address { get; set; }
+
     public bool Active { get; set; } = true;
+
+    /// <summary>
+    /// The city this supplier delivers from (owner's point E, 2026-12-03), from the shared place
+    /// list. 0 when nothing is set - never a guess.
+    /// </summary>
+    public int PlaceId { get; set; }
+
+    /// <summary>
+    /// The owner's ceiling on this company's payable. 0 = no limit, the same meaning it has on a
+    /// customer; it warns, it never refuses a delivery.
+    /// </summary>
+    public long CreditLimitPaisa { get; set; }
 
     public override string ToString() => Name;
 }

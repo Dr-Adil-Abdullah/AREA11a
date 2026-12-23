@@ -20,7 +20,7 @@ public sealed class ProvisionalReconciliationTests
         Assert.True(sale.Ok, sale.Error);
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         var stockBefore = StockOf(test, product);
@@ -82,7 +82,7 @@ FROM provisional_return_allocations;");
         var returned = TestData.AddProduct(test, name: "Different medicine");
         var sale = TestData.Sales(test).Create(TestData.Cart(sold), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(returned, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(returned, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
 
         var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner);
 
@@ -99,7 +99,7 @@ FROM provisional_return_allocations;");
         var product = TestData.AddProduct(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 2, unit: "base", refundPaisa: 60000), TestData.Owner);
+            TestData.RushReturn(product, qty: 2, unit: "base", ratePaisa: 30000), TestData.Owner);
 
         var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner);
 
@@ -121,7 +121,7 @@ FROM provisional_return_allocations;");
         Assert.Equal(2, sale.Value!.SaleItemIds.Count);
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 4, unit: "base", refundPaisa: 120000), TestData.Owner);
+            TestData.RushReturn(product, qty: 4, unit: "base", ratePaisa: 30000), TestData.Owner);
         var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value.Code, TestData.Owner);
         Assert.True(linked.Ok, linked.Error);
 
@@ -162,7 +162,7 @@ FROM provisional_return_allocations ORDER BY sale_item_id;");
         foreach (var number in new[] { 1, 2 })
         {
             var rush = TestData.Provisionals(test).Create(
-                TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+                TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
             Assert.True(rush.Ok, rush.Error);
             var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner);
             Assert.True(linked.Ok, $"PR {number}: {linked.Error}");
@@ -191,8 +191,15 @@ FROM provisional_return_allocations ORDER BY sale_item_id;");
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var sale = TestData.Sales(test).Create(TestData.Cart(product, qty: 2), TestData.Owner);
+        // The current catalog/active-batch cap is higher than this older bill's saved rate, so the
+        // PR can still demonstrate an over/under refund against the original line value.
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, "UPDATE products SET retail_paisa = 60000 WHERE id = @id;", new { id = product });
+            test.Database.Execute(connection, "UPDATE batches SET retail_paisa = 60000 WHERE product_id = @id AND active = 1;", new { id = product });
+        });
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: provisionalRefund), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: provisionalRefund), TestData.Owner);
 
         var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner);
 
@@ -231,9 +238,16 @@ FROM provisional_return_allocations ORDER BY sale_item_id;");
         cart.Lines.Add(new SaleLineInput { ProductId = second, Unit = "base", Quantity = 1 });
         var sale = TestData.Sales(test).Create(cart, TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
+        // The sale line stays at Rs 300; raise the current retail/MRP ceiling so this fixture can
+        // verify that linking records (but never re-pays) a deliberately excessive cash PR.
+        test.Database.Tx(connection =>
+        {
+            test.Database.Execute(connection, "UPDATE products SET retail_paisa = 90000 WHERE id = @id;", new { id = first });
+            test.Database.Execute(connection, "UPDATE batches SET retail_paisa = 90000 WHERE product_id = @id AND active = 1;", new { id = first });
+        });
 
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(first, qty: 1, unit: "base", refundPaisa: 90000), TestData.Owner);
+            TestData.RushReturn(first, qty: 1, unit: "base", ratePaisa: 90000), TestData.Owner);
         var linked = TestData.Provisionals(test).Link(rush.Value!.Id, sale.Value!.Code, TestData.Owner);
         Assert.True(linked.Ok, linked.Error);
         Assert.Equal(2, linked.Warnings.Count);
@@ -262,7 +276,7 @@ FROM provisional_return_allocations ORDER BY sale_item_id;");
         var sale = TestData.Sales(test).Create(TestData.Cart(product, qty: 2), TestData.Owner);
         var other = TestData.Sales(test).Create(TestData.Cart(product), TestData.Owner);
         var rush = TestData.Provisionals(test).Create(
-            TestData.RushReturn(product, qty: 1, unit: "base", refundPaisa: 30000), TestData.Owner);
+            TestData.RushReturn(product, qty: 1, unit: "base", ratePaisa: 30000), TestData.Owner);
         Assert.True(rush.Ok, rush.Error);
 
         // This is the exact Cedar/Cypress shape: linked header, no allocations, NULL expected value.

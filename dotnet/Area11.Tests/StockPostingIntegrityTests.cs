@@ -139,9 +139,22 @@ public sealed class StockPostingIntegrityTests
 
     [Theory]
     [InlineData("cash")] [InlineData("card")] [InlineData("online")]
-    public void DeliveryPaymentMethodAndCashGoodsBackMatchSupplierBooksAndDrawer(string method)
+    public void DeliveryPaymentMethodAndCashGoodsBackMatchBooksWhileCardIsRefused(string method)
     {
-        using var f = new StockPostingFixture(); var delivery = TestData.Purchases(f.T).Create(f.Delivery(method), TestData.Owner);
+        using var f = new StockPostingFixture(); var input = f.Delivery(method);
+        if (method == "online") { input.WalletTag = OnlineLedgerService.Bank; TestData.FundWallet(f.T, input.PaidPaisa); }
+        if (method == "card")
+        {
+            var before = f.Snapshot();
+            var refused = TestData.Purchases(f.T).Create(input, TestData.Owner);
+            Assert.False(refused.Ok);
+            Assert.True(refused.NoCommitConfirmed);
+            Assert.Contains("Card is no longer accepted", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(before, f.Snapshot());
+            f.Reconcile(0, 0, 0);
+            return;
+        }
+        var delivery = TestData.Purchases(f.T).Create(input, TestData.Owner);
         Assert.True(delivery.Ok, delivery.Error); f.Reconcile(36000, 40, method == "cash" ? 4000 : 0);
         var returned = f.Ledger.Return(TestData.Owner, f.GoodsBack(true)); Assert.True(returned.Ok, returned.Error);
         f.Reconcile(36000, 30, method == "cash" ? 4000 : 0, 10000);

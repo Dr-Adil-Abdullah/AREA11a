@@ -26,10 +26,11 @@ public sealed class PurchaseReadVisibilityTests
     {
         var product = TestData.AddProduct(t, costPaisa: cost, batchQty: 0, name: "Boundary medicine");
         var paid = cost == 0 ? 0 : Math.Min(10000L, cost * 3);
+        TestData.FundWallet(t, paid);
         var purchase = TestData.Purchases(t).Create(new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t, name: "Boundary depot"), SupplierInvoiceNo = "PAPER-9",
-            PaidPaisa = paid, PaidMethod = "online",
+            PaidPaisa = paid, PaidMethod = "online", WalletTag = OnlineLedgerService.Bank,
             Lines = new List<PurchaseLineInput> { new() { ProductId = product, Unit = "base", Quantity = 3,
                 CostPaisa = cost, RetailPaisa = 30000, BatchNo = "P9", Expiry = "2027-06" } }
         }, TestData.Owner);

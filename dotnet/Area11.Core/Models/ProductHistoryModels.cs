@@ -18,6 +18,7 @@ public sealed class ProductPurchaseRow
 
     public long LineTotalPaisa { get; set; }
 
+    /// <summary>False when the cost policy denies display - the labels render "hidden", never a number.</summary>
     public bool CostKnown { get; set; }
 
     public string DateLabel => Date.Length >= 10 ? Date[..10] : Date;
@@ -49,6 +50,9 @@ public sealed class ProductSaleRow
     /// <summary>Line total minus quantity times the cost snapshot - the approved definition.</summary>
     public long ProfitPaisa { get; set; }
 
+    /// <summary>False when the profit policy denies display - the label renders "hidden", never a number.</summary>
+    public bool ProfitKnown { get; set; } = true;
+
     public string DateLabel => Date.Length >= 10 ? Date[..10] : Date;
 
     public string BuyerLabel => string.IsNullOrWhiteSpace(BuyerName) ? "walk-in" : BuyerName;
@@ -59,7 +63,7 @@ public sealed class ProductSaleRow
 
     public string TotalLabel => Money.Format(LineTotalPaisa);
 
-    public string ProfitLabel => Money.Format(ProfitPaisa);
+    public string ProfitLabel => ProfitKnown ? Money.Format(ProfitPaisa) : "hidden";
 }
 
 /// <summary>Everything ever bought and sold of one medicine, oldest first, with honest totals.</summary>

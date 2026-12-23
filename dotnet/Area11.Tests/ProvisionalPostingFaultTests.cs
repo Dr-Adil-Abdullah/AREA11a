@@ -19,7 +19,7 @@ public sealed class ProvisionalPostingFaultTests
         public PrFaultFixture(string route, bool noBatch = false)
         {
             Assert.True(TestData.Shifts(T).Open(TestData.Owner, 100000, "Synthetic PR drawer").Ok);
-            First = TestData.AddProduct(T, costPaisa: 1000, retailPaisa: 1500, batchQty: 10, name: "Synthetic PR A");
+            First = TestData.AddProduct(T, costPaisa: 1000, retailPaisa: 1600, batchQty: 10, name: "Synthetic PR A");
             Second = TestData.AddProduct(T, costPaisa: 1000, retailPaisa: 1500, batchQty: 10, name: "Synthetic PR B");
             P = TestData.Provisionals(T);
             if (noBatch) Execute("DELETE FROM batches;");
@@ -31,13 +31,13 @@ public sealed class ProvisionalPostingFaultTests
                 Assert.True(Post("create").Ok);
             }
         }
-        public ProvisionalInput Input(long refund = 3001) => new()
+        public ProvisionalInput Input() => new()
         {
-            CustomerName = "Synthetic PR", RefundPaisa = refund, Reason = "changed mind",
+            CustomerName = "Synthetic PR", Reason = "changed mind",
             Lines = new List<ProvisionalLineInput>
             {
-                new() { ProductId = First, QtyEntered = 1, Unit = "base" },
-                new() { ProductId = Second, QtyEntered = 1, Unit = "base" }
+                new() { ProductId = First, QtyEntered = 1, RatePaisa = 1501, Unit = "base" },
+                new() { ProductId = Second, QtyEntered = 1, RatePaisa = 1500, Unit = "base" }
             }
         };
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
@@ -134,10 +134,12 @@ public sealed class ProvisionalPostingFaultTests
     {
         var noBatch = stage == "newbatch"; using var f = new PrFaultFixture(route, noBatch);
         var action = "provisional_" + route;
-        var verb = stage is "batch" or "refund" || (stage == "header" && route != "create") ? "UP" + "DATE" : "IN" + "SERT";
+        var verb = stage is "batch" || (stage == "header" && route != "create") ? "UP" + "DATE" : "IN" + "SERT";
         var table = stage switch
         {
-            "batch" or "newbatch" => "batches", "movement" => "stock_movements", "item" or "refund" => "provisional_items",
+            "batch" or "newbatch" => "batches", "movement" => "stock_movements", "item" => "provisional_items",
+            // Derived refunds are written by the item INSERT, not by a later header-total UPDATE.
+            "refund" => "provisional_items WHEN NEW.refund_paisa > 0",
             "payment" => "payments", "allocation" => "provisional_return_allocations", "header" => "provisional_returns",
             "audit" => "audit_logs WHEN NEW.action='" + action + "'",
             "second" => route == "link" ? "provisional_return_allocations WHEN NEW.sale_item_id=(SELECT MAX(id) FROM sale_items)"
@@ -203,11 +205,60 @@ public sealed class ProvisionalPostingFaultTests
     }
 
     [Fact]
+    public void RefundIsCalculatedFromPositiveLineRates_NotTheCallerHeaderTotal()
+    {
+        using var f = new PrFaultFixture("create");
+        var input = f.Input();
+        // Compatibility probe only: the ignored legacy header must not override the positive lines.
+        input.RefundPaisa = 1;
+        var saved = f.P.Create(input, TestData.Owner);
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal(3001L, saved.Value!.RefundPaisa);
+        Assert.Equal(22, f.Number("SELECT SUM(qty_base) FROM batches;"));
+        Assert.Equal(1, f.Number("SELECT COUNT(*) FROM payments;"));
+        Assert.Equal(-3001, f.Number("SELECT SUM(amount_paisa) FROM payments;"));
+        Assert.Equal(3001, f.Number("SELECT SUM(refund_paisa) FROM provisional_items;"));
+        var shift = TestData.Shifts(f.T).Page(TestData.Owner);
+        Assert.True(shift.Ok, shift.Error);
+        Assert.Equal(96999, shift.Value!.Current!.ExpectedPaisa);
+    }
+
+    [Fact]
     public void ZeroRefundStillAddsGoodsButNoCashPaymentOrDrawerOutflow()
     {
-        using var f = new PrFaultFixture("create"); var saved = f.P.Create(f.Input(0), TestData.Owner); Assert.True(saved.Ok, saved.Error);
-        Assert.NotEmpty(saved.Value!.Warnings); Assert.Equal(22, f.Number("SELECT SUM(qty_base) FROM batches;"));
-        Assert.Equal(0, f.Number("SELECT COUNT(*) FROM payments;")); Assert.Equal(0, f.Number("SELECT SUM(refund_paisa) FROM provisional_items;"));
-        var shift = TestData.Shifts(f.T).Page(TestData.Owner); Assert.True(shift.Ok, shift.Error); Assert.Equal(100000, shift.Value!.Current!.ExpectedPaisa);
+        using var f = new PrFaultFixture("create");
+        var quantityBefore = f.T.Database.Read(connection => f.T.Database.QuerySingle<double>(connection,
+            "SELECT SUM(qty_base) FROM batches WHERE product_id = @productId;", new { productId = f.First }));
+        var drawerBefore = TestData.Shifts(f.T).Page(TestData.Owner);
+        Assert.True(drawerBefore.Ok, drawerBefore.Error);
+        var currentBefore = drawerBefore.Value!.Current!;
+        var expectedBefore = currentBefore.ExpectedPaisa;
+        var refundsBefore = currentBefore.CashRefundsPaisa;
+
+        var saved = f.P.Create(new ProvisionalInput
+        {
+            CustomerName = "Synthetic zero-refund return",
+            Lines = new List<ProvisionalLineInput>
+            {
+                new() { ProductId = f.First, QtyEntered = 0.25d, RatePaisa = 1, Unit = "base" }
+            }
+        }, TestData.Owner);
+
+        Assert.True(saved.Ok, saved.Error);
+        var savedValue = saved.Value!;
+        Assert.Equal(0L, savedValue.RefundPaisa);
+        Assert.Contains(savedValue.Warnings, warning => warning.Contains("zero paisa"));
+        Assert.Equal(quantityBefore + 0.25d, f.T.Database.Read(connection =>
+            f.T.Database.QuerySingle<double>(connection,
+                "SELECT SUM(qty_base) FROM batches WHERE product_id = @productId;", new { productId = f.First })));
+        Assert.Equal(0L, f.Number("SELECT COUNT(*) FROM payments;"));
+        Assert.Equal(0L, f.T.Database.Read(connection => f.T.Database.QuerySingle<long>(connection,
+            "SELECT COUNT(*) FROM payments WHERE provisional_return_id = @id;", new { id = savedValue.Id })));
+        var drawerAfter = TestData.Shifts(f.T).Page(TestData.Owner);
+        Assert.True(drawerAfter.Ok, drawerAfter.Error);
+        var currentAfter = drawerAfter.Value!.Current!;
+        Assert.Equal(expectedBefore, currentAfter.ExpectedPaisa);
+        Assert.Equal(refundsBefore, currentAfter.CashRefundsPaisa);
+        Assert.Equal(0L, currentAfter.CashRefundsPaisa);
     }
 }

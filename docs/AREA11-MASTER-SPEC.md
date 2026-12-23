@@ -64,7 +64,7 @@
 
 2.2.3 Currency: Pakistani Rupee (PKR), stored as integer paisa. Dates and times: local time, Asia/Karachi.
 
-2.2.4 Payments at the counter: cash and credit (udhaar) first `[Q-16]`; online/card exist as optional payment methods that can be switched on in Settings.
+2.2.4 Payments at the counter: cash and credit (udhaar) first `[Q-16]`. The current POS offers cash, online, credit and split; new Card tenders are refused, while historical Card records remain readable.
 
 2.2.5 Hardware: thermal receipt printers (58 mm and 80 mm, model unknown) `[Q-10]`; USB barcode scanner (acts like a keyboard) `[R-09]`; shop PC/laptop (Windows preferred), Android tablet/phone later.
 
@@ -78,7 +78,7 @@
 
 2.3.1 **Owner** — unlimited rights, real total profit and loss, user management, black-box audit log, alert dismissal, stock-take apply, backup/restore, bulk data update, cloud sync.
 
-2.3.2 **Manager** — changes item prices, sets credit limits, clears pending bills, views operational reports, manages purchases/suppliers/stock write-offs. (Spec: net profit and the secret audit are hidden from the manager — see open point 35.4.)
+2.3.2 **Manager** — changes item prices, clears pending bills, views operational reports, manages purchases/suppliers/stock write-offs; changing a customer credit limit additionally requires the separate `customers.creditlimit` grant (manager rank alone is not enough). (Spec: net profit and the secret audit are hidden from the manager — see open point 35.4.)
 
 2.3.3 **Cashier** — only creates bills, holds carts, gives discount within the allowed limit, handles customers and returns in a restricted way.
 
@@ -363,7 +363,7 @@ Full permission matrix: Section 7.4.
 | 3.10.13 **[Q-13]** | Login | **Staff = PIN code; Owner = password** |
 | 3.10.14 **[Q-14]** | Network | Shop **LAN** only |
 | 3.10.15 **[Q-15]** | Shops/counters | **One shop, two counters + owner's mobile** (viewing from home) |
-| 3.10.16 **[Q-16]** | Customer payments | **Cash + credit** — online/card later |
+| 3.10.16 **[Q-16]** | Customer payments | **Cash + credit** was the initial choice; current POS also offers online and split. New Card tenders are refused. |
 | 3.10.17 **[Q-17]** | Devices at one time | **Two counters + owner's mobile** |
 | 3.10.18 **[Q-18]** | Roles first | **Only Owner first** — then Manager/Cashier added (later implemented fully) |
 | 3.10.19 **[Q-19]** | Old data | **Import from Excel** (SheetJS) |
@@ -545,7 +545,7 @@ Full permission matrix: Section 7.4.
 
 5.3.9 **customers** — name, phone, category (normal / vip / doctor), credit limit, balance, loyalty points, notes, photo, custom fields.
 
-5.3.10 **sales** + lines — code `INV-nnnn`, customer, cashier, date, subtotal, discount, round-off, tax, total, paid, due, `tendered_paisa`, `change_paisa`, payment method (cash / credit / online / card / split / …), status (paid / partial / due / returned / void), lines (product, batch, unit, qty, unit price, line total, cost).
+5.3.10 **sales** + lines — code `INV-nnnn`, customer, cashier, date, subtotal, discount, round-off, tax, total, paid, due, `tendered_paisa`, `change_paisa`, payment method (cash / credit / online / split; historical Card records remain readable), status (paid / partial / due / returned / void), lines (product, batch, unit, qty, unit price, line total, cost).
 
 5.3.11 **payments** — sale/purchase/supplier/customer link, method, signed amount, note, date; includes `loyalty` method rows (negative) and cash-sale rows, customer collections, supplier payments, refunds.
 
@@ -657,12 +657,12 @@ Full permission matrix: Section 7.4.
 
 ### 6.9 Payments and credit
 
-| Key | Meaning |
+| Setting or rule | Meaning |
 |---|---|
-| `payment.methods` (array: cash / credit / online / card) | Which methods are offered (default cash + credit `[Q-16]`) |
-| `payment.default` | Method pre-selected at the counter |
-| `credit.blockOverLimit` | When ON, a credit sale over the customer's limit **cannot be made** (instead of only a warning) |
-| `credit.managerCanOverride` | Manager may exceed the limit (owner always may) |
+| Current POS payment choices | Cash, online, credit and split; Card is refused for new postings. Historical Card rows remain readable. |
+| Customer credit limit | A hard posting rule for every role: existing customer balance + this bill's unpaid credit part must not exceed the limit. `0` is a hard zero ceiling, not “no limit”; cash/online amounts are not added to the unpaid part. |
+| Supplier credit limit | A hard posting rule for every role: existing payable + the new purchase's unpaid part cannot exceed a positive limit; refusal leaves stock/payable unchanged. Increase Paid now with cash or online (wallet required); fully paid deliveries are allowed, with a warning when existing payable is already at/above the limit. `0` means no supplier credit ceiling. |
+| Customer/supplier advances | Independent Settings switches and per-transaction caps apply only to the excess after settling what is already owed. Both default to enabled with a Rs 5,000 cap; disabling one rule or setting its cap to Rs 0 refuses positive excess for that account type. |
 
 ### 6.10 Security
 
@@ -740,7 +740,7 @@ Full permission matrix: Section 7.4.
 | Counter billing, hold cart, customers at counter | ✔ | ✔ | ✔ |
 | Discount limit | unlimited | 20 % (setting) | 5 % (setting) |
 | Sell below purchase cost | ✘ | ✘ | ✘ (`discount.blockBelowCost`) |
-| Credit sale over the customer's limit | always allowed | allowed if `credit.managerCanOverride` | blocked when `credit.blockOverLimit` (cash bills still go through) |
+| New unpaid credit would put the customer balance over its limit | blocked | blocked | blocked (cash/online are not added to the unpaid part; `0` is a hard zero ceiling) |
 | Sales history (search, view) | ✔ | ✔ | ✔ |
 | Return (against original bill) | ✔ | ✔ | ✔ (restock rule: open point 35.1) |
 | Create a no-bill (rush) return `PR-` | ✔ | ✔ | ✔ |
@@ -766,7 +766,7 @@ Full permission matrix: Section 7.4.
 | Settings → Staff (PIN management) | ✔ | ✘ | ✘ |
 | Real total profit & loss, user passwords ◇ | ✔ | Spec: hidden from manager | ✘ |
 
-7.4.1 Manager powers named by the specification `[Spec §12.1.2]`: change item price, set credit limit, clear pending bills, view operational reports; net profit and the secret audit are hidden from him.
+7.4.1 Manager powers named by the specification `[Spec §12.1.2]`: change item price, clear pending bills, view operational reports; changing a customer credit limit also requires the separate `customers.creditlimit` grant (manager rank alone is not enough). Net profit and the secret audit are hidden from him.
 
 7.4.2 Cashier powers named by the specification `[Spec §12.1.3]`: only make bills, hold cart, discount within the fixed limit.
 
@@ -836,7 +836,7 @@ Full permission matrix: Section 7.4.
 
 9.1.2 **Supplier ledger page**: every purchase bill, every payment and every return in one place; the **pay supplier** button is on the same screen.
 
-9.1.3 Paying more than is owed is **allowed** (rule U-30: only an alert). The message reads, e.g.: "This supplier had no outstanding balance, yet Rs 2000 was paid — this is an **advance (credit)**." It is also written into the black box with `overpaid: true`.
+9.1.3 Paying more than is owed may create a supplier **advance (credit)** only when supplier advances are enabled and the excess on this single payment is within the separate supplier-advance cap. The default is enabled, capped at Rs 5,000 per transaction; disabled or cap `0` refuses any positive excess. The cap applies after settling the payable, and an accepted advance is explained to the user and recorded in the black box with `overpaid: true`.
 
 9.1.4 **What was bought and at what rate** is visible per supplier and per purchase bill `[Spec §10.2.2]`.
 
@@ -854,7 +854,7 @@ Full permission matrix: Section 7.4.
 
 9.2.6 A printable purchase receipt exists (`receipt/[id]?type=purchase`).
 
-9.2.7 Only owner/manager can create purchases.
+9.2.7 Only owner/manager can create purchases. A positive supplier credit limit is a hard ceiling for every role: if the new unpaid part would make the existing payable exceed the limit, posting is refused without changing stock or accounts. Increase Paid now using cash or online; online payment requires a wallet. New Card tenders are refused. Fully paid deliveries remain allowed, and supplier limit `0` means no credit ceiling. Reaching (or already being above) a positive limit without adding credit is allowed but explicitly warned.
 
 ### 9.3 Supplier returns `SR-nnnn` `[Spec §10.2.3, §15.2.1]`
 
@@ -1022,7 +1022,7 @@ Full permission matrix: Section 7.4.
 
 ### 13.1 Methods
 
-13.1.1 Cash, credit (udhaar), online, card — enabled per `payment.methods`; default cash + credit; the pre-selected one is `payment.default`.
+13.1.1 Current POS methods are cash, credit (udhaar), online and split; cash is pre-selected. New Card tenders are refused; historical Card records remain readable.
 
 ### 13.2 Cash tendered and change
 
@@ -1036,13 +1036,13 @@ Full permission matrix: Section 7.4.
 
 ### 13.4 Credit (udhaar) and hard limit `[Spec §10.1.2]`
 
-13.4.1 Each customer may have a **credit limit**. At the counter the cashier sees the old balance + this bill = new total.
+13.4.1 Each customer may have a **credit limit**. At the counter the cashier sees the old balance + this bill's unpaid credit part = new total; cash and online portions are not added to the khata.
 
-13.4.2 With `credit.blockOverLimit` ON, a credit sale over the limit is **refused**; otherwise only a warning. Manager may exceed it if `credit.managerCanOverride`; owner always may. Cash bills are never blocked.
+13.4.2 A customer credit limit is a **hard ceiling for every role**, including the owner; no setting or permission bypasses it. A sale is refused when the existing balance plus this bill's unpaid credit part would exceed the limit. Cash and online portions are not added to that unpaid part. `0` is a hard zero ceiling (no positive khata), not “no limit”; an account already above its limit cannot use a cash-only bill to bypass the check. Legacy `credit.blockOverLimit` and `credit.managerCanOverride` values are ignored.
 
 ### 13.5 Receiving customer payments
 
-13.5.1 A customer's payment lowers the balance and adds cash into the drawer (shift). Full history per customer: every bill, payment and return; searchable by phone. A receipt for collections and a printable monthly customer statement are not built yet (33.4).
+13.5.1 A customer's payment lowers the balance and adds cash into the drawer (shift). If it exceeds the amount owed, only the excess is a customer advance; it is allowed only when customer advances are enabled and the excess is within that transaction's independent cap (default Rs 5,000). An account already in advance cannot be collected against again; a later bill may set the advance off. Full history per customer: every bill, payment and return; searchable by phone. A receipt for collections and a printable monthly customer statement are not built yet (33.4).
 
 ### 13.6 Loyalty `[Spec §10.1.4] [Q-06]`
 
@@ -1190,7 +1190,7 @@ Full permission matrix: Section 7.4.
 
 ### 16.5 Alert sources (registry)
 
-16.5.1 Negative stock per product; pending / linked no-bill returns (`PR-…`); items in quarantine (`Q-…`); overpayment to a supplier (informational, recorded in the black box). Each has a stable alert key used by the dismissal table.
+16.5.1 Negative stock per product; pending / linked no-bill returns (`PR-…`); items in quarantine (`Q-…`); accepted supplier advances (informational, recorded in the black box and subject to the separate per-transaction cap). Each has a stable alert key used by the dismissal table.
 
 16.5.2 During a stock-take apply, a historical negative book quantity is corrected to the finite, non-negative physical count with an audited adjustment. Counting zero is valid; leaving a row uncounted does not silently zero it.
 
@@ -1202,7 +1202,7 @@ Full permission matrix: Section 7.4.
 
 17.1 **Fields**: name, phone, category (**Normal / VIP / Doctor** — drives the rate tier), credit limit, balance (khata), loyalty points/stars, notes, **photo (file or camera)**, custom fields (e.g. CNIC). Name and phone may be required or optional by custom-field style setting `[Spec §2.2.3]`.
 
-17.2 **Hard credit limit** `[Spec §10.1.2]`: when the limit is reached credit bills are blocked if `credit.blockOverLimit` is ON (13.4). The cashier sees "old credit + this bill = total".
+17.2 **Hard credit limit** `[Spec §10.1.2]`: every limit, including `0`, is a hard ceiling for every role (13.4). The counter checks "old balance + this bill's unpaid credit part"; cash and online portions are not added to the unpaid part. `0` means the resulting khata balance cannot be positive, not unrestricted credit.
 
 17.3 **Customer page (click a customer `[U-17]`)**: photo, khata, **every bill, every payment, every return** in full history; searchable by phone; edit inline; collect a payment (reduces udhaar, adds cash to the drawer).
 
@@ -1229,6 +1229,8 @@ Full permission matrix: Section 7.4.
 18.1.3 **Close** by entering the **counted cash**; the system stores expected, counted and the **difference (short/excess)** in a shift history list `[Spec §14.1.3]`.
 
 18.1.4 **No shift open** → a small amber reminder on the counter.
+
+18.1.5 Cash expenses, cash owner drawings and cash Doctor-bonus payouts are deliberate exceptions: they may be saved without an active, taken-over shift, with a warning and `shift_excluded=1`, so they are not counted in a later drawer. Sales, customer cash collections, cash-paid purchases, supplier cash payments/refunds, bill/no-bill cash refunds and Safe cash movements still require an open shift.
 
 ### 18.2 Shift handover `[Spec §14.1.2]` (stage-32)
 
@@ -1607,7 +1609,7 @@ create table if not exists public.area11_sync (
 
 31.16 **Backup**: zip (≈360 KB in test) contains database + photos; restore switches without restart.
 
-31.17 **Supplier overpayment**: payment when nothing is owed → payment accepted, alert "paid in advance", black-box row `overpaid: true`.
+31.17 **Supplier advance**: a payment above the current payable is accepted only when the supplier-advance rule is enabled and the excess is within its per-transaction cap; accepted advance payments are identified to the user and recorded in the black box with `overpaid: true`.
 
 31.18 **Price examples**: full-retail discount cost 200 / retail 300 / 10 % → Rs 270; with the below-cost lock, a requested discount that crosses cost is capped at cost and warned, while a custom/special line rate already below batch cost is refused; round-off 545 → 540 and 556 → 550; 545 with cost 543 → 545; 545 with cost 500 → 540. VIP/Doctor rate applies only after explicit Yes; No keeps retail. Custom rates are Owner/Manager only.
 

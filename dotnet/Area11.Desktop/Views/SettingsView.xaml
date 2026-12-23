@@ -56,9 +56,72 @@
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
+
+            <!-- ============================ APPEARANCE (PT-132 / D-126) ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: customise the Brand/Accent colour used by buttons, links and selected rows. Pick a colour or enter a six-digit #RRGGBB value; the preview updates live. Press Save below to keep it, or Reset to Default to preview the shipped colour. Supporting shades are derived automatically; success, warning and error colours remain semantic. Bright colours are darkened only when needed to keep white button text readable."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AppearanceSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,4" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBox Text="{Binding AccentHexText, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding CanChangeAppearance}" Width="120"
+                                             ToolTip="Enter a six-digit hexadecimal colour, for example #0B5D3B."
+                                             AutomationProperties.Name="Brand accent hex colour" />
+                                    <Button Content="Pick colour..." Command="{Binding PickAccentColorCommand}"
+                                            IsEnabled="{Binding CanChangeAppearance}" Style="{StaticResource GhostButton}"
+                                            Margin="8,0,0,0" />
+                                    <Button Content="Reset to Default" Command="{Binding ResetAccentColorCommand}"
+                                            IsEnabled="{Binding CanChangeAppearance}" Style="{StaticResource GhostButton}"
+                                            Margin="8,0,0,0" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Border Width="42" Height="24" CornerRadius="4" Margin="0,0,10,0"
+                                            Background="{Binding AccentPreviewBrush}"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1" />
+                                    <TextBlock Text="{Binding AccentPreviewText}" Style="{StaticResource FieldHint}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="The preview applies to this and every open page. Receipts remain on white paper."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- ============================ POS LAYOUT ============================ -->
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="POS layout" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="Owner only: where the counter search shows medicines. The cart is the same cart in all three - only the search placement changes. Changing the choice applies at once; press Save to keep it. The stock, rate and formula always stay visible, in every layout."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding PosLayoutChoices}"
+                                          SelectedItem="{Binding SelectedPosLayout, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangePosSearchLayout}"
+                                          HorizontalAlignment="Left" MinWidth="330" Margin="0,8,0,0"
+                                          AutomationProperties.Name="POS layout">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Detail, StringFormat='  —  {0}'}"
+                                                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding PosLayoutSummary}" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                                <TextBlock Text="Dashboard layout" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
+                                <TextBlock Text="Same shop figures in all three layouts. Press Save to keep your choice."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding DashboardLayoutChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Key"
+                                          SelectedValue="{Binding SelectedDashboardLayout, Mode=TwoWay}" IsEnabled="{Binding CanChangeAppearance}"
+                                          HorizontalAlignment="Left" MinWidth="240" Margin="0,8,0,0" AutomationProperties.Name="Dashboard layout" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+
             <TabItem guide:GuideContext.Topic="system.settings.shop" Header="Shop">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -69,6 +132,12 @@
                                 <TextBlock Text="Choose the thumbnail size in Counter and the Products list. Open a photo to see its gallery."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                 <ComboBox ItemsSource="{Binding ProductPhotoSizes}" SelectedItem="{Binding ProductPhotoSize, Mode=TwoWay}"
+                                          HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
+
+                                <TextBlock Text="Medicine list" Style="{StaticResource SectionTitle}" Margin="0,14,0,0" />
+                                <TextBlock Text="Owner: the stock page can open as the full table or as boxes. A box shows the photo, stock, rack and the three prices; double-click or right-click it for the whole detail (batches, expiry, supplier, margin). The table keeps every column either way."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding StockViews}" SelectedItem="{Binding StockView, Mode=TwoWay}"
                                           HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>
@@ -172,6 +241,12 @@
                                 <TextBlock Text="When ticked, Area11 tries to bring the signed-in screen back after you switch programs; × asks for an authorized password or PIN on the shop and sign-in windows. The shop screen stays maximized without a minimize box and asks Windows to hide the taskbar. Away episodes and unclean exits are best-effort black-box records, not guaranteed evidence. This is not a Windows security lock."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <TextBlock Text="Area11 checks the saved screen-lock switch at window events and about every 5 seconds while idle. A read problem shows a warning and keeps the last verified choice; before the first verification it uses ON. It does not change the saved switch or your unsaved Settings form."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+                                <CheckBox Content="Full screen (kiosk) - not the screen lock"
+                                          IsChecked="{Binding FullscreenEnabled, Mode=TwoWay}"
+                                          Margin="0,12,0,0" />
+                                <TextBlock Text="When ticked, the shop window stays maximized and the taskbar stays hidden - and nothing else: no away detection, no prompts. It does not imply the screen lock, and the screen lock does not imply it. Tick both for a locked kiosk. The full screen takes effect when the shop window opens and at once when Settings saves."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
@@ -297,11 +372,25 @@
                                 <TextBlock Text="profit = discount from gross profit; retail = discount from the selling total. Staff limits are per person in Staff &amp; permissions; save that panel separately. An allowed Counter override lasts one bill only."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
-                                <CheckBox Content="Stop a bill that crosses the customer's khata limit"
-                                          IsChecked="{Binding BlockOverLimit, Mode=TwoWay}"
-                                          Margin="0,14,0,0" />
-                                <TextBlock Text="Applies to cashiers. The owner and managers can always cross it; a customer with no limit set is never stopped."
+                                <TextBlock Text="Customer credit limits — always enforced" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+                                <TextBlock Text="Every role is blocked from adding a new unpaid amount above the customer's limit. Cash and online payments are not blocked. A limit of Rs 0 means no new credit; it is not unlimited. Existing balances are not changed."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                                <TextBlock Text="Account advances" Style="{StaticResource FieldLabel}" Margin="0,12,0,0" />
+                                <TextBlock Text="Each cap applies to the extra amount on one transaction, after settling what is already owed. The customer and supplier rules are independent."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <CheckBox Content="Allow customer advances" IsChecked="{Binding CustomerAdvancesEnabled, Mode=TwoWay}" Margin="0,8,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="18,4,0,0">
+                                    <TextBlock Text="Maximum extra per collection (Rs)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding CustomerAdvanceCapText, UpdateSourceTrigger=PropertyChanged}" Width="110" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <CheckBox Content="Allow supplier advances" IsChecked="{Binding SupplierAdvancesEnabled, Mode=TwoWay}" Margin="0,10,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="18,4,0,0">
+                                    <TextBlock Text="Maximum extra per supplier payment (Rs)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding SupplierAdvanceCapText, UpdateSourceTrigger=PropertyChanged}" Width="110" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <TextBlock Text="Both advances default to allowed with a Rs 5,000 per-transaction cap. Switch either type off to refuse any new excess; a cap of Rs 0 also permits no excess."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>
 
@@ -431,6 +520,38 @@
                                 </StackPanel>
                                 <TextBlock Text="Example: 180 and 90 means a batch 120 days from expiry is on the alert board, and the supplier must receive it before it is 90 days from expiry."
                                            Style="{StaticResource FieldHint}" />
+
+                                <Separator Margin="0,14,0,10" />
+                                <TextBlock Text="Returns and no-bill refunds" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="These limits are stored in rupees and checked by the posting services, not just by this screen."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                                <TextBlock Text="Original-bill return window (days)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding ReturnWindowDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                         Width="110" HorizontalAlignment="Left" />
+                                <TextBlock Text="0 means no age limit. Otherwise, an original-bill return is refused once the sale is older than this many days."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <StackPanel Width="220">
+                                        <TextBlock Text="No-bill refund per return (Rs)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding ProvisionalMaxPerReturnText, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="130" HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                    <StackPanel Width="260" Margin="8,0,0,0">
+                                        <TextBlock Text="No-bill refunds per cashier per day (Rs)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding ProvisionalDailyLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="130" HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Text="0 disables positive no-bill cash refunds. The per-return amount and the cashier's total for today are both checked; a zero-refund PR remains possible."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+
+                                <TextBlock Text="Repeat phone warning window (days)" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                                <TextBox Text="{Binding ProvisionalRepeatDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                         Width="110" HorizontalAlignment="Left" />
+                                <TextBlock Text="0 turns off the warning. Otherwise, another no-bill return for the same phone during this window adds a warning; it does not create another payment or block by itself."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 
@@ -553,7 +674,7 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
                                     <TextBlock Text="{Binding SelectedUserCaption}" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Page grants and financial visibility are separate. Only the owner changes grants. Financial visibility can also be disabled for the owner."
+                                    <TextBlock Text="Page grants, sale-control authority and financial visibility are separate. Only the owner changes grants; Manager rank never grants Sale Supervisor authority. Financial visibility can also be disabled for the owner."
                                                Style="{StaticResource FieldHint}" />
 
                                     <ItemsControl ItemsSource="{Binding PagePermissions}" Margin="0,10,0,0">
@@ -585,7 +706,7 @@
                                             BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,14,0,0">
                                         <StackPanel>
                                             <TextBlock Text="Sensitive financial &amp; ledger permissions" Style="{StaticResource SectionTitle}" />
-                                            <TextBlock Text="Profit and Purchase Cost stay separate. Both need the main switch ON and a relevant page grant. Ledger access is a page/workflow grant, not a cost override."
+                                            <TextBlock Text="Profit and Purchase Cost stay separate. Both need the main switch ON and a relevant page grant. Ledger access is a page/workflow grant, not a cost override. Sale Supervisor is a separate per-person grant, never a Manager-rank default."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                             <TextBlock Text="Hover for a summary. Double-click a checkbox/label or choose Details for scope and live staff assignments. Single-click changes a tick after the Windows double-click interval; Space changes it normally."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,4" />
@@ -610,6 +731,39 @@
                                             </ItemsControl>
                                             <TextBlock Text="Rollout is not complete: supplier accounts, other outputs and stale objects still need review; encrypted password backup is next, not implemented. Details lists current limits; this panel does not certify all-route cost secrecy."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Owner, point 8: online-money ticks get their own heading. Each one moves
+                                         money, reveals a number or hands over a file, so the hover text says exactly
+                                         what a tick allows before the tick is made. -->
+                                    <Border Background="{StaticResource BrandSoftBrush}" BorderBrush="{StaticResource BrandBrush}"
+                                            BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Online money" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock Text="Settling a money difference, revealing a whole number, downloading the black box, and moving a credit limit. The owner always may; anybody else needs the tick. Rank never hands these out."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Hover a tick for the full rule. Details shows who currently holds it. Nothing here changes an existing tick or grants a page by itself."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                            <ItemsControl ItemsSource="{Binding OnlineMoneyPermissions}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,5,0,5">
+                                                            <Button DockPanel.Dock="Right" Content="Details…" Click="PermissionDetailsClick"
+                                                                    Style="{StaticResource GhostButton}" Padding="8,3" Margin="8,0,0,0"
+                                                                    ToolTip="Read scope and current assignments without changing the checkbox." />
+                                                            <CheckBox Content="{Binding Label}"
+                                                                      IsChecked="{Binding Allowed, Mode=TwoWay}"
+                                                                      IsEnabled="{Binding CanEdit}"
+                                                                      PreviewMouseLeftButtonDown="PermissionMouseDown"
+                                                                      PreviewMouseLeftButtonUp="PermissionMouseUp"
+                                                                      ToolTipService.ShowOnDisabled="True">
+                                                                <CheckBox.ToolTip><ToolTip><TextBlock Text="{Binding Summary}" MaxWidth="360" TextWrapping="Wrap" /></ToolTip></CheckBox.ToolTip>
+                                                            </CheckBox>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Border>
 
