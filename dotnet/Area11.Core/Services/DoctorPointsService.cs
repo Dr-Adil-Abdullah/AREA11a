@@ -205,7 +205,7 @@ WHERE b.id = @bonusId;", new { bonusId });
 
                 var balance = Convert.ToInt64(_db.Scalar(connection,
                     "SELECT COALESCE(SUM(points_centi), 0) FROM doctor_points_ledger WHERE doctor_id = @doctorId;",
-                    new { bonus.DoctorId }) ?? 0L);
+                    new { doctorId = bonus.DoctorId }) ?? 0L);
                 if (balance < PointsPerBonusCenti)
                     throw new ValidationException("Only " + Points(balance) + " Doctor points are currently available; 500.00 are needed for payout. The approved bonus is unchanged and can be paid when returns are offset by future points.");
 
