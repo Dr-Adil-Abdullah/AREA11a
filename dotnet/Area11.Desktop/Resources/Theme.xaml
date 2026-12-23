@@ -10,10 +10,10 @@
     <!-- Brand colour = the release default (see BuildInfo.BrandHex). The owner may choose one custom
          accent in Settings → Appearance (picker or #RRGGBB, saved as appearance.accentHex). Supporting
          shades are derived with readable white-text contrast; semantic status colours stay independent. -->
-    <SolidColorBrush x:Key="BrandBrush" Color="#0B5D3B" />
-    <SolidColorBrush x:Key="BrandDarkBrush" Color="#073F29" />
-    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#073F29" />
-    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E7F2EB" />
+    <SolidColorBrush x:Key="BrandBrush" Color="#111827" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="#000000" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#000000" />
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E5E7EB" />
     <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SidebarBrush" Color="#0F172A" />
@@ -34,8 +34,8 @@
     <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="GhostHoverBrush" Color="#F8FAFC" />
     <SolidColorBrush x:Key="ScrimBrush" Color="#B3FFFFFF" />
-    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E7F2EB" />
-    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#073F29" />
+    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E5E7EB" />
+    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#000000" />
 
     <!-- ============ Application section labels (E-12/S-05) ============ -->
     <!-- LabelResources replaces these strings from the validated settings catalog. DynamicResource

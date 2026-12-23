@@ -1,14 +1,14 @@
-# Installing Green Mango POS on the shop PC (F-47, D-19)
+# Installing Black Window POS on the shop PC (F-47, D-19)
 
 > **Phase 5 added the single-file path (recommended):** `tools\MAKE-SETUP.cmd` builds one
-> `dist\GreenMangoPOS-Setup-v11.exe` (double-click, permission question, installed) - see the Urdu guide
+> `dist\BlackWindowPOS-Setup-v13.exe` (double-click, permission question, installed) - see the Urdu guide
 > `docs/INSTALL-URDU.md`. This page documents the older zip-plus-script path, which stays as the
 > backup; both install the same program to the same folders and never touch the shop's data.
 
-> **اردو خلاصہ:** `tools\MAKE-INSTALLER.cmd` بلڈ کمپیوٹر پر ایک بار چلائیں۔ جو فولڈر `dist\GreenMangoPOS-setup`
+> **اردو خلاصہ:** `tools\MAKE-INSTALLER.cmd` بلڈ کمپیوٹر پر ایک بار چلائیں۔ جو فولڈر `dist\BlackWindowPOS-setup`
 > بنتا ہے وہ USB پر دکان کے کمپیوٹر پر لے جائیں اور اُس میں `INSTALL-AREA11.cmd` پر ڈبل کلک کریں۔ ونڈوز
 > اجازت مانگے گی — **Yes** دبائیں۔ پروگرام `C:\Program Files\Area11` میں جاتا ہے، ڈیسک ٹاپ اور سٹارٹ مینو
-> میں آئیکن بنتا ہے، اور "Add or remove programs" میں Green Mango POS لکھا آتا ہے (اَن انسٹال سمیت)۔
+> میں آئیکن بنتا ہے، اور "Add or remove programs" میں Black Window POS لکھا آتا ہے (اَن انسٹال سمیت)۔
 > **دکان کا ڈیٹا `C:\ProgramData\Area11` میں رہتا ہے اور کبھی نہیں مٹایا جاتا** — نہ اپ ڈیٹ پر، نہ اَن انسٹال پر۔
 > اپ ڈیٹ کا طریقہ یہی ہے: نیا انسٹالر بنا کر وہی فائل دوبارہ چلائیں۔
 
@@ -41,8 +41,8 @@ The build PC is the one with Visual Studio / the .NET SDK - the machine the code
 
    | Path | What it is |
    |---|---|
-   | `dist\GreenMangoPOS-setup\` | the folder to copy on a USB stick |
-   | `dist\GreenMangoPOS-setup.zip` | the same folder as one file (if Windows could zip it) |
+   | `dist\BlackWindowPOS-setup\` | the folder to copy on a USB stick |
+   | `dist\BlackWindowPOS-setup.zip` | the same folder as one file (if Windows could zip it) |
 
    Inside that folder: `INSTALL-AREA11.cmd`, `UNINSTALL-AREA11.cmd`, `install\` (the two scripts),
    `Area11\` (the program), `SHARE-AREA11.cmd` (for the second counter) and `docs\INSTALL.md` (this page).
@@ -53,10 +53,10 @@ The build PC is the one with Visual Studio / the .NET SDK - the machine the code
 
 ## On the shop PC
 
-1. Copy `dist\GreenMangoPOS-setup` (or the zip) to the shop PC. If it is the zip, right-click → **Extract All**.
+1. Copy `dist\BlackWindowPOS-setup` (or the zip) to the shop PC. If it is the zip, right-click → **Extract All**.
 2. Open the folder and double-click **`INSTALL-AREA11.cmd`**.
 3. Windows asks for permission → **Yes**.
-4. Read the report it prints, then Green Mango POS opens by itself.
+4. Read the report it prints, then Black Window POS opens by itself.
 
 **What the report says.** Every line is one of four words:
 
@@ -73,7 +73,7 @@ The three things that can stop an install, and nothing else:
 |---|---|
 | Windows older than 10 build 17763 (1809) | install Windows updates, or use a newer PC |
 | less than about 600 MB free | free some space, run the installer again |
-| no program to copy and no .NET SDK | run `MAKE-INSTALLER.cmd` on the build PC and copy `dist\GreenMangoPOS-setup` |
+| no program to copy and no .NET SDK | run `MAKE-INSTALLER.cmd` on the build PC and copy `dist\BlackWindowPOS-setup` |
 
 **What the installer does by itself** (the `does` lines):
 
@@ -197,7 +197,7 @@ Exit code `0` = go, `2` = a line says STOP, `3` = the report could not be writte
 |---|---|---|
 | Windows says *"Do you want to allow this app to make changes?"* | normal - the installer writes to Program Files | press **Yes** |
 | nothing happens after **Yes** | the new window opened behind this one | look at the taskbar; the installer window is there |
-| `install\install.ps1 is missing` | the folder was copied partially, or only the `.cmd` was taken | copy the **whole** `GreenMangoPOS-setup` folder again |
+| `install\install.ps1 is missing` | the folder was copied partially, or only the `.cmd` was taken | copy the **whole** `BlackWindowPOS-setup` folder again |
 | `The report says STOP ...` | a STOP line is printed above | read that line; it names the fix |
 | `Area11 is open` | a till window is still running | close Area11, run the installer again |
 | `The copy failed (robocopy code N)` | a file in `C:\Program Files\Area11` is open | close Explorer windows on that folder and try again |

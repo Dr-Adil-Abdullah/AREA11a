@@ -1033,11 +1033,11 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
             case "appearance.theme":
                 // Retained as a compatibility setting for shops that previously chose Light or Dark.
                 return AppThemes.IsKnownKey(TextValue(value))
-                    ? null : "Choose one of the available appearances (Green Mango, Marigold, Neem or Neel; Light or Dark).";
+                    ? null : "Choose one of the available appearances (Black Window, Marigold, Neem or Neel; Light or Dark).";
 
             case AppThemes.AccentKey:
                 return AppThemes.TryNormalizeAccent(TextValue(value), out _)
-                    ? null : "Enter a six-digit hex accent such as #0B5D3B.";
+                    ? null : "Enter a six-digit hex accent such as #111827.";
 
             case "appearance.iconFileName":
                 var iconName = TextValue(value);
@@ -1347,9 +1347,9 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Medium and large are deliberately bounded so product grids remain usable.
         Text("appearance.productPhotoSize", "medium");
         Text("appearance.iconFileName", string.Empty);
-        // The owner-chosen appearance. Green Mango Light is the current release default; older
+        // The owner-chosen appearance. Black Window Light is the current release default; older
         // White Rose/Black Rose/Jasmine/Flora/Lagoon/Sodalite/Poppy/Dogwood keys remain readable without a read-side rewrite.
-        Text("appearance.theme", "green-mango-light");
+        Text("appearance.theme", "black-window-light");
         Text(AppThemes.AccentKey, AppThemes.DefaultAccentHex);
         // Counter search placement (owner, 2026-12-02): "side" keeps the approved reserved side pane
         // (the shipping default). The two top-search choices are owner-selected at runtime and are

@@ -6,7 +6,7 @@ namespace Area11.Core.Utils;
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
 /// The old eight preset keys remain readable so existing shops retain their Light/Dark surfaces;
-/// Settings now exposes only one custom Brand/Accent colour. Green Mango Light stays the release
+/// Settings now exposes only one custom Brand/Accent colour. Black Window Light stays the release
 /// default, and old palette names resolve without a database rewrite. Receipts/PDF and the guide's
 /// own theme are deliberately outside the custom accent.
 ///
@@ -37,8 +37,8 @@ public static class AppThemes
 
     public const string DefaultAccentHex = BuildInfo.BrandHex;
 
-    /// <summary>The shipped default: this release's Green Mango palette in Light mode.</summary>
-    public const string DefaultKey = "green-mango-light";
+    /// <summary>The shipped default: this release's Black Window palette in Light mode.</summary>
+    public const string DefaultKey = "black-window-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent) => new(
@@ -68,8 +68,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent GreenMango = new(
-        "green-mango", "Green Mango", "#0B5D3B", "#073F29", "#E7F2EB", "#A7D9B4", "#193426");
+    private static readonly AppThemeAccent BlackWindow = new(
+        "black-window", "Black Window", "#111827", "#000000", "#E5E7EB", "#F3F4F6", "#111827");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -77,8 +77,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("green-mango-light", "green-mango", "Green Mango — Light", "Light", Light(GreenMango)),
-        new("green-mango-dark", "green-mango", "Green Mango — Dark", "Dark", Dark(GreenMango)),
+        new("black-window-light", "black-window", "Black Window — Light", "Light", Light(BlackWindow)),
+        new("black-window-dark", "black-window", "Black Window — Dark", "Dark", Dark(BlackWindow)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -114,8 +114,14 @@ public static class AppThemes
         var normalised = value.ToLowerInvariant();
         // Previous shipped defaults remain readable, preserving Light/Dark while showing the
         // current release palette. Reads are intentionally in-memory only; no settings row is rewritten.
-        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("green-mango-light")!;
-        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("green-mango-dark")!;
+        // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
+        // The current key is black-window-light; the previous key below remains readable without a DB rewrite.
+        if (normalised is "green-mango-light") return Find("black-window-light")!;
+        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("black-window-light")!;
+        // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
+        // The current key is black-window-dark; the previous key below remains readable without a DB rewrite.
+        if (normalised is "green-mango-dark") return Find("black-window-dark")!;
+        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("black-window-dark")!;
 
         var found = Find(normalised);
         if (found is not null)
@@ -123,7 +129,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Green Mango Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Black Window Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 

@@ -1,12 +1,12 @@
 @echo off
 rem ============================================================================
-rem  Green Mango POS - run the tests (double-click this file)
+rem  Black Window POS - run the tests (double-click this file)
 rem  Expected: "Passed! - Failed: 0" - every test green.
 rem  The banner below prints the version it is about to test and the number of
 rem  cases that version has, both read from the code. A tree that was not pulled
 rem  says so at once, instead of looking like a fault in the shop.
 rem ============================================================================
-title Green Mango POS - tests
+title Black Window POS - tests
 cd /d "%~dp0.."
 
 rem How many cases this build should run. tools\check_repo.py fails if this number
@@ -18,7 +18,7 @@ rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it can
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v11 (Green Mango)"
+set "BUILD=v13 (Black Window)"
 set "COMMIT=unavailable"
 where git >nul 2>nul
 if not errorlevel 1 (
@@ -27,7 +27,7 @@ if not errorlevel 1 (
 
 echo.
 echo  ==========================================================
-echo    GREEN MANGO POS - running the tests
+echo    BLACK WINDOW POS - running the tests
 echo  ==========================================================
 echo.
 echo    Build under test : %BUILD%
