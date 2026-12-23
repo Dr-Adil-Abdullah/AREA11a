@@ -130,7 +130,8 @@ jobs:
         run: |
           $code = 999
           if (Test-Path TestResults/test-exit-code.txt) { $code = [int](Get-Content TestResults/test-exit-code.txt -Raw) }
-          $lines = @("Commit: $env:GITHUB_SHA", "Requested source ref: $env:TARGET_SOURCE_REF", "Requested filter: $env:TARGET_TEST_FILTER")
+          $actualCommit = (git rev-parse HEAD).Trim()
+          $lines = @("Actual checkout: $actualCommit", "Workflow event: $env:GITHUB_SHA", "Requested source ref: $env:TARGET_SOURCE_REF", "Requested filter: $env:TARGET_TEST_FILTER")
           $trx = Get-ChildItem TestResults -Filter '*.trx' -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($null -eq $trx) {
             $lines += 'TRX unavailable; no pass/fail count is claimed.'
