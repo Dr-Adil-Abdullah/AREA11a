@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 30
     env:
       PYTHONUTF8: '1'
+      TARGET_TEST_FILTER: ${{ inputs.test_filter }}
+      TARGET_SOURCE_REF: ${{ inputs.source_ref }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +53,7 @@ jobs:
           Write-Host "Commit under test: $commit"
           Write-Host "GitHub event SHA: $env:GITHUB_SHA"
           Write-Host "Branch under test: $env:GITHUB_REF_NAME"
-          $expected = if ($env:INPUT_SOURCE_REF) { (git rev-parse $env:INPUT_SOURCE_REF).Trim() } else { $env:GITHUB_SHA }
+          $expected = if ($env:TARGET_SOURCE_REF) { (git rev-parse $env:TARGET_SOURCE_REF).Trim() } else { $env:GITHUB_SHA }
           if ($commit -ne $expected) {
             throw "Checked-out commit does not match the requested source ref."
           }
@@ -107,7 +109,9 @@ jobs:
       - name: Test synthetic databases only
         shell: pwsh
         run: |
-          $filter = $env:INPUT_TEST_FILTER
+          $filter = $env:TARGET_TEST_FILTER
+          Write-Host "Requested source ref: $env:TARGET_SOURCE_REF"
+          Write-Host "Requested test filter: $filter"
           $arguments = @("test", "dotnet/Area11.Tests/Area11.Tests.csproj", "--no-build", "-c", "Release", "--logger", "trx;LogFileName=area11.trx", "--results-directory", "TestResults")
           if ($filter) { $arguments += @("--filter", $filter) }
           dotnet @arguments 2>&1 | Tee-Object -Variable report
@@ -117,6 +121,41 @@ jobs:
             if ($code -ne 0) { Write-Host "::error::$message" }
             else { Write-Host "::notice::$message" }
           }
+          New-Item -ItemType Directory -Force TestResults | Out-Null
+          Set-Content -Path TestResults/test-exit-code.txt -Value $code -NoNewline
+          exit $code
+      - name: Publish targeted TRX evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $code = 999
+          if (Test-Path TestResults/test-exit-code.txt) { $code = [int](Get-Content TestResults/test-exit-code.txt -Raw) }
+          $lines = @("Commit: $env:GITHUB_SHA", "Requested source ref: $env:TARGET_SOURCE_REF", "Requested filter: $env:TARGET_TEST_FILTER")
+          $trx = Get-ChildItem TestResults -Filter '*.trx' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $trx) {
+            $lines += 'TRX unavailable; no pass/fail count is claimed.'
+          } else {
+            try {
+              [xml]$doc = Get-Content -LiteralPath $trx.FullName -Raw
+              $counters = $doc.TestRun.ResultSummary.Counters
+              $results = @($doc.TestRun.Results.UnitTestResult)
+              $failed = @($results | Where-Object { $_.outcome -eq 'Failed' })
+              $lines += "TRX counters: total=$($counters.total); executed=$($counters.executed); passed=$($counters.passed); failed=$($counters.failed); skipped=$($counters.skipped)"
+              $lines += "Failed UnitTestResult rows: $($failed.Count)"
+              foreach ($result in $failed) {
+                $message = [string]$result.Output.ErrorInfo.Message
+                $message = ($message -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -First 3) -join ' | '
+                if ($message.Length -gt 1200) { $message = $message.Substring(0, 1200) + '...' }
+                $lines += "FAIL: $($result.testName) :: $message"
+              }
+            } catch {
+              $lines += "TRX parse failed: $($_.Exception.Message)"
+            }
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $message = ($lines -join ' | ').Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          $level = if ($code -eq 0) { 'notice' } else { 'error' }
+          Write-Host "::$level title=Targeted_TRX_evidence::$message"
           exit $code
       - name: WPF page renderer smoke (no printer, dialog or shop database)
         shell: pwsh
