@@ -31,7 +31,7 @@ public static class InstallService
     public const string AppName = "Area11";
 
     /// <summary>What Add/Remove Programs shows.</summary>
-    public const string DisplayName = "Green Mango POS - pharmacy POS";
+    public const string DisplayName = "Black Window POS - pharmacy POS";
 
     public const string Publisher = "Area11";
 
@@ -68,11 +68,11 @@ public static class InstallService
     /// <summary>Added when the PC has no printer at all, so a receipt is still possible (Z-07).</summary>
     public const string PdfPrinterName = "Microsoft Print to PDF";
 
-    public const string DesktopShortcutName = "Green Mango POS";
+    public const string DesktopShortcutName = "Black Window POS";
 
-    public const string StartMenuShortcutName = "Green Mango POS";
+    public const string StartMenuShortcutName = "Black Window POS";
 
-    public const string UninstallShortcutName = "Uninstall Green Mango POS";
+    public const string UninstallShortcutName = "Uninstall Black Window POS";
 
     /// <summary>The version Add/Remove Programs shows: the same number as the sign-in screen.</summary>
     public static string Version => BuildInfo.Version;
@@ -104,11 +104,11 @@ public static class InstallService
             Shortcuts = new List<InstallShortcut>
             {
                 new(DesktopShortcutName, facts.DesktopFolder, exe, string.Empty,
-                    "Green Mango POS - pharmacy POS"),
+                    "Black Window POS - pharmacy POS"),
                 new(StartMenuShortcutName, facts.StartMenuFolder, exe, string.Empty,
-                    "Green Mango POS - pharmacy POS"),
+                    "Black Window POS - pharmacy POS"),
                 new(UninstallShortcutName, facts.StartMenuFolder, uninstaller, string.Empty,
-                    "Remove Green Mango POS from this PC. The shop data in " + dataFolder + " stays.")
+                    "Remove Black Window POS from this PC. The shop data in " + dataFolder + " stays.")
             }
         };
     }

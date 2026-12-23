@@ -1,6 +1,6 @@
 # Version 10 POS — White Rose source and Windows build handoff
 
-> Historical release/package record. The current source candidate is [Version 11 — Green Mango POS](VERSION-11-POS-SEARCH-URDU.md); the Dropbox Version 10 archive remains unchanged and does not contain Version 11 Counter-search changes.
+> Historical release/package record. The current source identity is **v13 (Black Window)**; the Dropbox Version 10 archive remains unchanged and is historical.
 
 ## Release identity
 

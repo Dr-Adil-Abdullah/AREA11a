@@ -1,12 +1,12 @@
-# موجودہ حالت اور اصل ثبوت — Green Mango POS Version 11
+# موجودہ حالت اور اصل ثبوت — v13 (Black Window)
 
-## موجودہ مقامی release candidate — ۳۰ نومبر ۲۰۲۶
+## موجودہ release identity — ۲۳ دسمبر ۲۰۲۶
 
-موجودہ active branch `arena/5ed934d6-area11a` پر **Version 11 POS — Green Mango** ہے: visible wordmark `Green Mango POS`، label `POS Version 11 — Green Mango`، brand `#0B5D3B` (white contrast **7.95:1**)، dark `#073F29` اور soft `#E7F2EB`۔ نیا POS search رویہ: بالکل خالی box بند؛ ایک space یا `.` سے تمام active medicines موجودہ catalog order میں؛ dot ساتھ رکھ کر آگے حروف/ہندسے لکھیں تو dot کے بعد والا term عام فلٹر؛ barcode Enter بھی marker ہٹا کر lookup کرتا ہے۔
+موجودہ branch `main` پر **v13 (Black Window)** ہے: visible wordmark `Black Window POS`، label `POS Version 13 — Black Window`، brand `#111827` (white contrast **17.74:1**)، dark `#000000` اور soft `#E5E7EB`۔ یہ صرف identity/change ہے؛ Area11 executable، installation اور `C:\ProgramData\Area11` paths اور business logic نہیں بدلے۔
 
-Theme default Green Mango Light ہے؛ سابقہ White Rose سمیت پرانی appearance keys اسی Light/Dark mode کو موجودہ Green Mango پر memory میں map کرتی ہیں، settings row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر صارف کا custom alias نہیں بدلا جاتا۔ Area11 executable، installation اور shop-data paths اپنی جگہ ہیں۔
+Theme default Black Window Light ہے؛ سابقہ appearance keys read-side compatibility کے طور پر اسی mode میں موجودہ palette پر map ہوتی ہیں، DB row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر owner کا custom alias برقرار رہتا ہے۔
 
-Source/static نتائج، اور Windows CI کی حد [Version 11 POS search handoff](VERSION-11-POS-SEARCH-URDU.md) میں ہیں۔ Commit `a2d4ba3` پر Windows Actions میں repository checks/restore/Release build کامیاب ہوئے (**0 errors / 49 warnings**)، مگر دونوں xUnit runs cash-shift precondition والے غیر متعلق test fixtures پر ناکام ہوئے؛ WPF page-renderer smoke skip ہوا۔ یہ green suite یا مکمل Windows acceptance نہیں۔ اس Linux workspace میں local `dotnet`, PowerShell اور Inno Setup نہیں؛ installer compilation، WPF/manual visual acceptance اور install/upgrade/uninstall/shop-PC testing ابھی نہیں ہوئی۔ Dropbox کا Version 10 ZIP تاریخی ہے اور Version 11 search کو شامل نہیں کرتا؛ Version 11 archive/installer ابھی تیار یا اپلوڈ نہیں ہوا۔
+v13 Windows CI [51245495804](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51245495804) میں repository checks، restore اور Release build پاس ہوئے؛ xUnit نے unchanged permission/fixture tests میں ناکامی دکھائی (`SaleExceptionTests.OldShiftVoidRequiresSupervisorPermissionInRequestAndOwnerApproval` اور `TransactionPermissionTests.DelegatedCustomerCollectionStillPostsExactlyOnePayment`) اور WPF smoke skip ہوا۔ installer build یا shop-PC/runtime acceptance نہیں چلائی گئی؛ green suite claim نہیں۔ نیچے کے پرانے release candidates، branch نام اور CI نتائج **تاریخی ریکارڈ** ہیں، موجودہ v13 identity یا نئی validation نہیں۔
 
 ## Version 10 source-package handoff — تاریخی ریکارڈ، ۳۰ نومبر ۲۰۲۶
 

@@ -5,7 +5,7 @@ rem  Double-click this file. It checks the folder, updates the code, builds it
 rem  and runs it. It never touches the shop database in C:\ProgramData\Area11.
 rem ============================================================================
 setlocal
-title bluesky v12
+title Area11 v13 (Black Window)
 cd /d "%~dp0"
 
 rem Make optional, clearly named logo shortcuts in this folder; never block startup.
@@ -15,7 +15,7 @@ if exist "tools\MAKE-LAUNCHER-ICONS.ps1" (
 
 echo.
 echo  ==========================================================
-echo    GREEN MANGO POS - pharmacy POS
+echo    BLACK WINDOW POS - pharmacy POS
 echo  ==========================================================
 echo.
 
@@ -29,7 +29,7 @@ echo  [1/6] Folder looks complete.
 goto :dotnetcheck
 
 :incomplete
-echo  [X]  This folder is an OLD or INCOMPLETE copy of Green Mango POS.
+echo  [X]  This folder is an OLD or INCOMPLETE copy of Black Window POS.
 echo.
 echo       Area11.sln was not found in: %CD%
 echo.
@@ -112,21 +112,20 @@ if errorlevel 1 (
     goto :closeexisting
 )
 
-rem  The product normally lives on "main". An Arena repair is delivered on the named working
-rem  branch until its pull request is merged, so that branch must be accepted explicitly too.
-rem  Anything else is refused: a stray branch can otherwise make an old copy look like an update.
-set "WORK_BRANCH=arena/b6be4952-area11a"
+rem  This release's product and WORK_BRANCH are "main". Anything else is refused:
+rem  a stray branch can otherwise make an old copy look like an update.
+set "WORK_BRANCH=main"
 set "BRANCH="
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "BRANCH=%%b"
 
 if not "%BRANCH%"=="main" if not "%BRANCH%"=="%WORK_BRANCH%" (
     echo.
     echo  [X]  This folder is on "%BRANCH%", which is not an approved code branch.
-    echo       Use "main" after the repair is merged, or "%WORK_BRANCH%" for this round.
+    echo       Use "main" for this release.
     echo.
     echo       Fix it in one step:
-    echo         GitHub Desktop - click "Current Branch" at the top, pick the branch
-    echo                          you were given, then "Fetch origin" and "Pull origin".
+    echo         GitHub Desktop - click "Current Branch" at the top, pick "main",
+    echo                          then "Fetch origin" and "Pull origin".
     echo         Visual Studio  - the branch list is in the bottom right corner.
     echo         VS Code        - click the branch name in the bottom left corner.
     echo.
@@ -166,11 +165,11 @@ if not defined OPENPID (
 )
 
 echo.
-echo  [5/6] Green Mango POS is still OPEN ^(process %OPENPID%^).
+echo  [5/6] Black Window POS is still OPEN ^(process %OPENPID%^).
 echo        Windows cannot replace an open program's own files, so the build would
 echo        stop with "the file is locked by Area11". Nothing is wrong with the code.
 echo.
-choice /c YN /n /m "       Close the running Green Mango POS now? [Y=yes, N=no] "
+choice /c YN /n /m "       Close the running Black Window POS now? [Y=yes, N=no] "
 if errorlevel 2 goto :stillopen
 
 taskkill /pid %OPENPID% /f >nul 2>&1
@@ -201,7 +200,7 @@ exit /b 1
 echo.
 echo        The old copy is still running, so its files cannot be replaced.
 echo.
-echo        Close the Green Mango POS window ^(the X in the corner^), then double-click
+echo        Close the Black Window POS window ^(the X in the corner^), then double-click
 echo        START-AREA11.bat again.
 echo.
 echo        Your shop data is safe: C:\ProgramData\Area11 is never touched.
@@ -216,7 +215,7 @@ rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it can
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v11 (Green Mango)"
+set "BUILD=v13 (Black Window)"
 
 echo        Code on this PC: %BUILD%
 
@@ -233,7 +232,7 @@ set "PROJLOG=%CD%\build-projects.txt"
 del /q "%BUILDLOG%" 2>nul
 del /q "%ERRLOG%" 2>nul
 
-rem  Starting Green Mango only needs the Desktop executable and its Core dependency.
+rem  Starting Black Window only needs the Desktop executable and its Core dependency.
 rem  Area11.Tests has its own RUN-TESTS.cmd; building the whole solution also copies
 rem  Core files into Tests\bin, where an active testhost can hold them even though
 rem  the POS itself is closed. The Desktop project reference still builds Core.
@@ -247,7 +246,7 @@ goto :run
 rem  Four patterns, because MSBuild writes its own errors differently from the C# and XAML
 rem  compilers ("MSBUILD : error MSB1009" has a space before the colon).
 rem  MSB3027 / MSB3021 are output-file locks, not C# or XAML errors. A testhost can
-rem  hold the Tests copy while Green Mango is closed, so identify it separately below.
+rem  hold the Tests copy while Black Window is closed, so identify it separately below.
 findstr /i /c:"MSB3027" /c:"MSB3021" "%BUILDLOG%" >nul 2>&1
 if not errorlevel 1 (
     findstr /i /c:"testhost" "%BUILDLOG%" >nul 2>&1
@@ -326,7 +325,7 @@ echo  ==========================================================
 echo.
 echo   Windows could not replace a build output because another process has it open.
 echo.
-echo   1. Close Green Mango POS if it is running.
+echo   1. Close Black Window POS if it is running.
 echo   2. Close any other process using this repository's build output.
 echo   3. Double-click START-AREA11.bat again.
 echo.
@@ -349,7 +348,7 @@ set "RUNMARKER=%TEMP%\area11-run-start.txt"
 echo started %DATE% %TIME%> "%RUNMARKER%"
 
 echo.
-echo  Starting Green Mango POS...
+echo  Starting Black Window POS...
 echo.
 echo   Sign in with the user name left EMPTY and the password: area11
 echo.
@@ -367,7 +366,7 @@ if exist "%APPEXE%" (
 if errorlevel 1 goto :crashed
 
 echo.
-echo  Green Mango POS has closed.
+echo  Black Window POS has closed.
 pause
 exit /b 0
 

@@ -1,5 +1,7 @@
 # AREA11a read-only audit
 
+> **Historical audit snapshot.** The release identities and branch comparisons below are old history, not the current identity. Current identity: **v13 (Black Window)**.
+
 **Scope.** Compare current `main` (`2e1146bc08ee36ca56d60ab1b4114cc7e2934b16`, PR #5 merge) with the later `arena/5ed934d6-area11a` head (`73c31cf1712444d18b107a32f46f65c5a35377a3`) and inspect the intervening branch/merge history for possible loss or incomplete integration.
 
 **Bottom line.** This later line contains substantial, mostly additive work, but it is **not a clean drop-in replacement for main**. Two priority areas deserve correction or an explicit decision before reuse:
@@ -20,7 +22,7 @@
 | Main tree fact | `main` and its PR #5 second parent `2d0f3950…` have the same tree (`e92285c7…`): the merge tree equals the PR branch tree. |
 | 5ed tree fact | `73c31cf1` differs from main in 501 paths: +59,233 / −2,667 changed lines. Additions do not prove preservation. |
 | Other heads | `b4b7bf7b` (`a914549`), `efb1b3cc` (`3a24b20`), and older `092`, `603`, `a8a` lines are much older/incomplete relative to main; they are not substitutes for the 5ed line. |
-| Release identities | main: `0.167.0 Verbena`; 5ed: `11 Green Mango`; `b4`: `0.166.0 Begonia`; `efb`: `12 White Egg`; older heads: `0.47.0 Moss`, `0.42.0 Kyanite`, `0.35.2 Tarragon`. |
+| Release identities | main: `0.167.0 Verbena`; 5ed: previous release (see old-history list); `b4`: `0.166.0 Begonia`; `efb`: unmerged previous release (see old-history list); older heads: `0.47.0 Moss`, `0.42.0 Kyanite`, `0.35.2 Tarragon`. |
 
 Important topology: the later 5ed line and main diverge from `2d0f3950…`; `73c31cf1` is **265 commits ahead and one behind** main by commit reachability. Its PR was merged before its later work. PR #4 was an empty merge. Later merges include `0a021460`, `b9d2ba71`, and `43f853e9`.
 

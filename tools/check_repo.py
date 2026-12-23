@@ -128,7 +128,7 @@ def check_running_app() -> None:
     use. He sent four error lines that all said the same thing, and no compiler message can be
     fixed because there was no compiler fault.
 
-    A later launch also found `testhost` holding the Tests output copy while Green Mango was
+    A later launch also found `testhost` holding the Tests output copy while Black Window was
     closed. START-AREA11.bat now builds only the Desktop project (Core remains a project reference;
     tests have their separate RUN-TESTS.cmd) and identifies a testhost lock separately. The normal
     Area11 guard still asks before closing the app, and the failure path recognizes MSB3027/MSB3021.
@@ -211,7 +211,7 @@ def check_running_app() -> None:
              "collide with a testhost holding Area11.Tests/bin files")
 
     if 'findstr /i /c:"testhost"' not in script.lower() or ":testhostlocked" not in script.lower():
-        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Green Mango process")
+        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Black Window process")
 
     REPORT.append(f"Launcher: builds the Desktop app without touching test outputs, closes '{process}' "
                   f"(matches the project's AssemblyName), and explains MSB3027 / MSB3021 locks")

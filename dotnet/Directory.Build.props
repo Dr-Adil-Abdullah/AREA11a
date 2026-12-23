@@ -5,11 +5,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Product>Green Mango POS</Product>
+    <Product>Black Window POS</Product>
     <Company>Area11</Company>
     <!-- Must equal BuildInfo.Version: Windows shows this number in the exe's properties and the
          installer writes it into Add/Remove Programs. `tools/check_repo.py` fails if they differ. -->
-    <Version>11</Version>
+    <Version>13</Version>
+    <AssemblyVersion>13.0.0.0</AssemblyVersion>
+    <FileVersion>13.0.0.0</FileVersion>
     <NeutralLanguage>en</NeutralLanguage>
     <!-- Zero-warning quality gate (Spec 4.5.1). Kept as warning-as-info during the first
          compile on the shop PC; the gate is switched on once the solution builds clean. -->
