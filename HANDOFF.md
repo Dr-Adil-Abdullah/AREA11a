@@ -2,7 +2,7 @@
 
 ## v14 (Open Window) / current Stage A checkpoint — 2026-12-18
 
-Current branch is `arena/b6be4952-area11a`. V14 Open Window identity, light-blue theme, icon and launcher branch approval are implemented. Stage A static checks passed (176 checks, real C# grammar, rules matrix, XML and diff checks). Windows CI [51498987442](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51498987442) passed repository checks, restore and Release build (0 errors; 65 warnings), but two unchanged RecoveryTests failed and WPF smoke was skipped; no green suite or owner-PC acceptance is claimed. **Purchase B–G has not started and awaits the owner's next instruction.** Full requirements, actual results and owner-PC steps: [docs/HANDOVER-2026-12-18.md](docs/HANDOVER-2026-12-18.md). Do not restart completed Stage A work or treat historical V13 results as current validation.
+Current branch is `arena/b6be4952-area11a`. V14 Open Window identity, light-blue theme, icon and launcher branch approval are implemented. Stage A static checks passed (176 checks, real C# grammar, rules matrix, XML and diff checks). Windows CI [51500757923](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51500757923) for `f347822` passed repository checks, restore and Release build (0 errors; 65 warnings), but synthetic tests failed and WPF smoke was skipped; earlier run [51498987442](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51498987442) also failed. Full annotations and limitations: [docs/HANDOVER-2026-12-18.md](docs/HANDOVER-2026-12-18.md). No green suite or owner-PC acceptance is claimed. **Purchase B–G has not started and awaits the owner's next instruction.** Do not restart completed Stage A work or treat historical V13 results as current validation.
 
 ---
 
