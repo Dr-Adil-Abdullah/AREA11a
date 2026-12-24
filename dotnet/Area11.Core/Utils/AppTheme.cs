@@ -37,6 +37,10 @@ public static class AppThemes
 
     public const string DefaultAccentHex = BuildInfo.BrandHex;
 
+    // The previous release shipped this accent. Read it as the current default in memory;
+    // the saved settings row is deliberately not rewritten, and other custom accents remain unchanged.
+    private const string LegacyOpenWindowAccentHex = "#0369A1";
+
     /// <summary>The shipped default: this release's Open Window white/pink palette in Light mode.</summary>
     public const string DefaultKey = "open-window-light";
 
@@ -159,7 +163,11 @@ public static class AppThemes
         var value = (raw ?? string.Empty).Trim().Trim('"').Trim();
         if (value.Length == 0 || string.Equals(value, "null", StringComparison.OrdinalIgnoreCase))
             return DefaultAccentHex;
-        if (TryNormalizeAccent(value, out var hex)) return hex;
+        if (TryNormalizeAccent(value, out var hex))
+        {
+            return string.Equals(hex, LegacyOpenWindowAccentHex, StringComparison.OrdinalIgnoreCase)
+                ? DefaultAccentHex : hex;
+        }
 
         warning = "The saved Brand/Accent colour is invalid; the default is shown until the owner saves a valid #RRGGBB colour.";
         return DefaultAccentHex;

@@ -314,6 +314,23 @@ public sealed class AppThemeTests
     }
 
     [Fact]
+    public void LegacyShippedAccentReadsAsPinkWithoutRewritingTheRow()
+    {
+        using var test = new TestDatabase();
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE settings SET value='\"#0369A1\"' WHERE key=@key;", new { key = AppThemes.AccentKey }));
+        test.Settings.Reload();
+
+        var accent = AppThemes.NormalizeAccent(test.Settings.GetString(AppThemes.AccentKey), out var warning);
+
+        Assert.Equal(AppThemes.DefaultAccentHex, accent);
+        Assert.Null(warning);
+        Assert.Equal("#0369A1", test.Settings.GetString(AppThemes.AccentKey));
+        Assert.Equal("#FF8800", AppThemes.NormalizeAccent("#ff8800", out var customWarning));
+        Assert.Null(customWarning);
+    }
+
+    [Fact]
     public void ACorruptAccentReadsAsDefaultWithoutRewritingTheRow()
     {
         using var test = new TestDatabase();
