@@ -75,7 +75,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,4">
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PayableText}"
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PayableLabel}"
                                                    FontWeight="SemiBold" Margin="6,0,0,0" />
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" />

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -27,8 +27,8 @@ namespace Area11.Core.Services;
 ///
 /// **Why each rule is exact and not an estimate:** a check that cries wolf is worse than no check,
 /// so no rule compares two definitions that merely usually agree. Each one is an identity the
-/// program guarantees: lines → total, header → total, paid + due → total, money rows → paid,
-/// khata ≥ 0. Anything the program deliberately leaves open (a supplier's credit note may stand in
+/// program guarantees: lines + line discounts → subtotal, header → total,
+/// paid + due − advance → total, money rows → paid, khata ≥ 0. Anything the program deliberately leaves open (a supplier's credit note may stand in
 /// the shop's favour, a shelf may go minus and warn) is **not** a rule here.
 /// </summary>
 public sealed class BookCheckService
@@ -255,7 +255,7 @@ LIMIT 201;"));
             checkedRows, findings);
     }
 
-    /// <summary>Rule 6: the lines of a purchase add up to its subtotal.</summary>
+    /// <summary>Rule 6: net purchase lines plus their allocated discounts add up to the subtotal.</summary>
     private BookCheckRule PurchaseLines(SqliteConnection connection)
     {
         var checkedRows = Convert.ToInt32(_db.Scalar(connection,
@@ -266,11 +266,11 @@ LIMIT 201;"));
         // first shop that opens a file written by the original program.
         var findings = ToFindings(_db.Query<CheckRow>(connection, @"
 SELECT p.code AS Code, p.subtotal_paisa AS ExpectedPaisa,
-       IFNULL(SUM(pi.line_total_paisa), 0) AS FoundPaisa
+       IFNULL(SUM(pi.line_total_paisa + IFNULL(pi.discount_paisa, 0)), 0) AS FoundPaisa
 FROM purchases p
 LEFT JOIN purchase_items pi ON pi.purchase_id = p.id
 GROUP BY p.id, p.code, p.subtotal_paisa
-HAVING IFNULL(SUM(pi.line_total_paisa), 0) <> p.subtotal_paisa
+HAVING IFNULL(SUM(pi.line_total_paisa + IFNULL(pi.discount_paisa, 0)), 0) <> p.subtotal_paisa
 ORDER BY p.id
 LIMIT 201;"));
 
@@ -290,7 +290,7 @@ SELECT p.code AS Code, (p.subtotal_paisa - p.discount_paisa) AS ExpectedPaisa,
        p.total_paisa AS FoundPaisa
 FROM purchases p
 WHERE p.total_paisa <> p.subtotal_paisa - p.discount_paisa
-   OR p.subtotal_paisa < 0 OR p.discount_paisa < 0
+   OR p.subtotal_paisa < 0 OR p.discount_paisa < 0 OR p.discount_paisa > p.subtotal_paisa
 ORDER BY p.id
 LIMIT 201;"));
 
@@ -299,7 +299,7 @@ LIMIT 201;"));
             checkedRows, findings);
     }
 
-    /// <summary>Rule 8: a purchase's paid plus due equals its total.</summary>
+    /// <summary>Rule 8: paid, due and advance reconcile to the purchase total.</summary>
     private BookCheckRule PurchasePaidAndDue(SqliteConnection connection)
     {
         var checkedRows = Convert.ToInt32(_db.Scalar(connection,
@@ -307,15 +307,17 @@ LIMIT 201;"));
 
         var findings = ToFindings(_db.Query<CheckRow>(connection, @"
 SELECT p.code AS Code, p.total_paisa AS ExpectedPaisa,
-       (p.paid_paisa + p.due_paisa) AS FoundPaisa
+       (p.paid_paisa + p.due_paisa - p.advance_paisa) AS FoundPaisa
 FROM purchases p
-WHERE p.paid_paisa + p.due_paisa <> p.total_paisa
-   OR p.paid_paisa < 0 OR p.due_paisa < 0
+WHERE p.paid_paisa + p.due_paisa - p.advance_paisa <> p.total_paisa
+   OR p.paid_paisa < 0 OR p.due_paisa < 0 OR p.advance_paisa < 0
+   OR p.advance_paisa <> CASE WHEN p.paid_paisa > p.total_paisa
+                              THEN p.paid_paisa - p.total_paisa ELSE 0 END
 ORDER BY p.id
 LIMIT 201;"));
 
         return Rule("A purchase is either paid or owed to the supplier",
-            "Paid plus due is the supplier bill; the difference is the payable shown on the Suppliers page.",
+            "Paid plus due minus advance is the supplier bill; any excess payment remains a visible supplier advance.",
             checkedRows, findings);
     }
 

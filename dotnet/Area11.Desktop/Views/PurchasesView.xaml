@@ -86,6 +86,36 @@
                     <views:CustomFieldsEditorView DataContext="{Binding NewSupplierEditor}" />
                 </StackPanel>
             </Expander>
+            <Expander Header="Supplier bill details" Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Supplier bill number" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding SupplierInvoiceNo, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Blank is allowed. The same supplier cannot reuse a non-empty bill number." />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Supplier bill date" Style="{StaticResource FieldLabel}" />
+                            <DatePicker SelectedDate="{Binding SupplierInvoiceDate, Mode=TwoWay}"
+                                        ToolTip="Blank uses the posting date. The date is kept on the purchase and its ledger entries." />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Discount (Rs)" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding DiscountText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Allocated across charged lines so later profit uses the discounted cost." />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="Blank bill numbers are allowed. A discount cannot be negative or larger than the gross subtotal."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Expander>
             </StackPanel>
         </Border>
 
@@ -256,8 +286,10 @@
 
                     <StackPanel Grid.Row="2" Margin="0,10,0,0">
                         <TextBlock Text="PURCHASE TOTAL" Style="{StaticResource MetricLabel}" />
-                        <TextBlock Text="{Binding TotalText}" FontSize="24" FontWeight="Bold"
+                        <TextBlock Text="{Binding NetTotalText}" FontSize="24" FontWeight="Bold"
                                    Foreground="{StaticResource BrandBrush}" />
+                        <TextBlock Text="{Binding PaymentPreviewText}" Style="{StaticResource FieldHint}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0" />
 
                         <TextBlock Text="Paid now (Rs)" Style="{StaticResource FieldLabel}" />
                         <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanPrepare}" />

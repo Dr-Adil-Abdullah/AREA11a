@@ -915,7 +915,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         if (Suppliers.Count == 0)
         {
-            SetStatus(OnlyOwing ? "Every supplier is settled." : "No supplier matches that search.", false);
+            SetStatus(OnlyOwing ? "No supplier has money to pay." : "No supplier matches that search.", false);
         }
 
         LoadExpired();
@@ -971,7 +971,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Movements.Add(line);
         }
 
-        PayableText = Money.Format(data.StoredPaisa);
+        PayableText = data.Summary.PayableText;
         BooksMatch = data.BooksMatch;
         BooksLabel = data.BooksLabel;
     }

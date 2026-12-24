@@ -16,7 +16,7 @@ public sealed class SupplierSummary
     /// <summary>The existing supplier address column, displayed separately from the city/place link.</summary>
     public string? Address { get; set; }
 
-    /// <summary>+ = the shop owes the supplier. Minus = the supplier owes the shop (a credit).</summary>
+    /// <summary>+ = the shop owes the supplier. Minus = the supplier owes the shop (an advance).</summary>
     public long PayablePaisa { get; set; }
 
     public long OpeningPaisa { get; set; }
@@ -37,7 +37,9 @@ public sealed class SupplierSummary
 
     public string? LastPurchaseDate { get; set; }
 
-    public string PayableText => Money.Format(PayablePaisa);
+    public string PayableText => PayablePaisa < 0
+        ? Money.Format(-PayablePaisa) + " advance"
+        : Money.Format(PayablePaisa);
 
     public string PurchasesText => Money.Format(PurchasesPaisa);
 
@@ -58,7 +60,7 @@ public sealed class SupplierSummary
             }
 
             return PayablePaisa < 0
-                ? Money.Format(-PayablePaisa) + " with the supplier (credit)"
+                ? Money.Format(-PayablePaisa) + " owed by the supplier (advance)"
                 : "settled";
         }
     }

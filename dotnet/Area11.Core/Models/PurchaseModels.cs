@@ -50,6 +50,12 @@ public sealed class PurchaseInput
 
     public string? SupplierInvoiceNo { get; set; }
 
+    /// <summary>The date printed on the supplier's bill. Null keeps the legacy posting-date behavior.</summary>
+    public DateTime? SupplierInvoiceDate { get; set; }
+
+    /// <summary>Supplier bill discount in paisa. It is allocated across the charged lines on save.</summary>
+    public long DiscountPaisa { get; set; }
+
     public List<PurchaseLineInput> Lines { get; set; } = new();
 
     public long PaidPaisa { get; set; }
@@ -79,7 +85,21 @@ public sealed class PurchaseResult
 
     public string Code { get; init; } = string.Empty;
 
+    public long SubtotalPaisa { get; init; }
+
+    public long DiscountPaisa { get; init; }
+
     public long TotalPaisa { get; init; }
+
+    public long PaidPaisa { get; init; }
+
+    public long DuePaisa { get; init; }
+
+    /// <summary>Money paid above this bill. The supplier account shows any resulting advance separately.</summary>
+    public long AdvancePaisa { get; init; }
+
+    /// <summary>The supplier's resulting advance balance (negative payable), if any.</summary>
+    public long SupplierAdvancePaisa { get; init; }
 
     public bool CostKnown { get; set; }
 
@@ -104,6 +124,9 @@ public sealed class PurchaseInvoiceLine
     public string? ExpiryDate { get; set; }
 
     public long LineTotalPaisa { get; set; }
+
+    /// <summary>The supplier discount assigned to this line; gross value is line total plus this amount.</summary>
+    public long DiscountPaisa { get; set; }
 
     public bool IsSample { get; set; }
 

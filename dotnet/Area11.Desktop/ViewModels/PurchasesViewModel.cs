@@ -46,6 +46,9 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _costText = string.Empty;
     private string _retailText = string.Empty;
     private bool _isSample;
+    private string _supplierInvoiceNo = string.Empty;
+    private DateTime? _supplierInvoiceDate = DateTime.Today;
+    private string _discountText = string.Empty;
     private string _paidText = string.Empty;
     private string _paidMethod = "cash";
     private string? _walletTag;
@@ -190,7 +193,11 @@ public sealed class PurchasesViewModel : ObservableObject
     public Supplier? SelectedSupplier
     {
         get => _selectedSupplier;
-        set => SetProperty(ref _selectedSupplier, value);
+        set
+        {
+            if (SetProperty(ref _selectedSupplier, value))
+                OnPropertyChanged(nameof(PaymentPreviewText));
+        }
     }
 
     public string NewSupplierName
@@ -464,10 +471,40 @@ public sealed class PurchasesViewModel : ObservableObject
         set => SetProperty(ref _isSample, value);
     }
 
+    public string SupplierInvoiceNo
+    {
+        get => _supplierInvoiceNo;
+        set => SetProperty(ref _supplierInvoiceNo, value);
+    }
+
+    public DateTime? SupplierInvoiceDate
+    {
+        get => _supplierInvoiceDate;
+        set => SetProperty(ref _supplierInvoiceDate, value);
+    }
+
+    public string DiscountText
+    {
+        get => CanPrepare ? _discountText : string.Empty;
+        set
+        {
+            if (CanPrepare && SetProperty(ref _discountText, value))
+            {
+                OnPropertyChanged(nameof(TotalText));
+                OnPropertyChanged(nameof(NetTotalText));
+                OnPropertyChanged(nameof(PaymentPreviewText));
+            }
+        }
+    }
+
     public string PaidText
     {
         get => CanPrepare ? _paidText : string.Empty;
-        set { if (CanPrepare) SetProperty(ref _paidText, value); }
+        set
+        {
+            if (CanPrepare && SetProperty(ref _paidText, value))
+                OnPropertyChanged(nameof(PaymentPreviewText));
+        }
     }
 
     /// <summary>How the "paid now" money leaves the shop - the same three ways the Suppliers page pays with.</summary>
@@ -512,6 +549,76 @@ public sealed class PurchasesViewModel : ObservableObject
     public string TotalText => CanPrepare
         ? Money.Format(Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa)) : "hidden";
 
+    /// <summary>The gross total less the entered discount; invalid input is named, never silently clamped.</summary>
+    public string NetTotalText
+    {
+        get
+        {
+            if (!CanPrepare) return "hidden";
+            try
+            {
+                var subtotal = Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa);
+                if (!Money.TryParse(DiscountText, out var discount)
+                    || discount < 0 || discount > subtotal / 100m)
+                    return "Check discount";
+                return Money.Format(subtotal - Money.ToPaisa(discount));
+            }
+            catch (OverflowException)
+            {
+                return "Check discount";
+            }
+        }
+    }
+
+    /// <summary>
+    /// A read-only preview of the two different things an overpayment can do: pay above this bill,
+    /// or leave money with the supplier after an older payable is settled. It is masked with the
+    /// rest of the unsaved cost-bearing entry and never changes the values being edited.
+    /// </summary>
+    public string PaymentPreviewText
+    {
+        get
+        {
+            if (!CanPrepare) return "hidden";
+            if (!TryPaymentPreview(out var due, out var billAdvance, out var supplierAdvance))
+                return "Check amounts";
+
+            var parts = new List<string> { "Due " + Money.Format(due) };
+            if (billAdvance > 0) parts.Add("Paid above this bill " + Money.Format(billAdvance));
+            if (supplierAdvance > 0) parts.Add("Supplier advance after saving " + Money.Format(supplierAdvance));
+            if (billAdvance == 0 && supplierAdvance == 0) parts.Add("No supplier advance");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private bool TryPaymentPreview(out long due, out long billAdvance, out long supplierAdvance)
+    {
+        due = billAdvance = supplierAdvance = 0;
+        if (!Money.TryParse(PaidText, out var paid) || !Money.TryParse(DiscountText, out var discount)
+            || paid < 0 || discount < 0) return false;
+
+        try
+        {
+            var subtotal = Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa);
+            var discountPaisa = Money.ToPaisa(discount);
+            var paidPaisa = Money.ToPaisa(paid);
+            if (discountPaisa > subtotal) return false;
+            var total = subtotal - discountPaisa;
+            due = Math.Max(0, total - paidPaisa);
+            billAdvance = Math.Max(0, paidPaisa - total);
+            if (SelectedSupplier is not null)
+            {
+                var balance = (decimal)SelectedSupplier.BalancePaisa + total - paidPaisa;
+                supplierAdvance = balance < 0 ? (long)Math.Min(long.MaxValue, -balance) : 0;
+            }
+            return true;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Next-interaction/nominal timer mask. Keep unsaved amounts privately; never replace with0.</summary>
     public bool RefreshEntryAccess()
     {
@@ -525,8 +632,11 @@ public sealed class PurchasesViewModel : ObservableObject
         OnPropertyChanged(nameof(EntryAccessMessage));
         OnPropertyChanged(nameof(IsOnlinePayment));
         OnPropertyChanged(nameof(CostText));
+        OnPropertyChanged(nameof(DiscountText));
         OnPropertyChanged(nameof(PaidText));
         OnPropertyChanged(nameof(TotalText));
+        OnPropertyChanged(nameof(NetTotalText));
+        OnPropertyChanged(nameof(PaymentPreviewText));
         if (!access.Ok) SetStatus(access.Error ?? _entryAccessMessage, true);
         else if (!wasAllowed) SetStatus("Purchase preparation is available. Review any unsaved work before saving.", false);
         return access.Ok;
@@ -744,6 +854,8 @@ public sealed class PurchasesViewModel : ObservableObject
         Quantity = "1";
         IsSample = false;
         OnPropertyChanged(nameof(TotalText));
+        OnPropertyChanged(nameof(NetTotalText));
+        OnPropertyChanged(nameof(PaymentPreviewText));
         SetStatus("Line added.", false);
     }
 
@@ -756,6 +868,8 @@ public sealed class PurchasesViewModel : ObservableObject
 
         Lines.RemoveAt(Lines.Count - 1);
         OnPropertyChanged(nameof(TotalText));
+        OnPropertyChanged(nameof(NetTotalText));
+        OnPropertyChanged(nameof(PaymentPreviewText));
     }
 
     private void Save()
@@ -783,10 +897,18 @@ public sealed class PurchasesViewModel : ObservableObject
                 SetStatus("Paid amount must be a number.", true);
                 return;
             }
+            if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
+            {
+                SetStatus("Supplier discount must be a non-negative number.", true);
+                return;
+            }
 
             var input = new PurchaseInput
             {
                 SupplierId = SelectedSupplier.Id,
+                SupplierInvoiceNo = SupplierInvoiceNo,
+                SupplierInvoiceDate = SupplierInvoiceDate,
+                DiscountPaisa = Money.ToPaisa(discount),
                 PaidPaisa = Money.ToPaisa(paid),
                 PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
                 CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
@@ -838,6 +960,9 @@ public sealed class PurchasesViewModel : ObservableObject
                 Lines.Clear();
                 _rateDrafts.Clear();
                 SelectedProduct = null;
+                SupplierInvoiceNo = string.Empty;
+                SupplierInvoiceDate = DateTime.Today;
+                DiscountText = string.Empty;
                 PaidText = string.Empty;
                 PaidMethod = "cash";
                 _lastPurchaseId = purchase.PurchaseId;
@@ -845,6 +970,8 @@ public sealed class PurchasesViewModel : ObservableObject
                 OnPropertyChanged(nameof(HasOpenDraft));
                 OnPropertyChanged(nameof(CanSendLastOnWhatsApp));
                 OnPropertyChanged(nameof(TotalText));
+                OnPropertyChanged(nameof(NetTotalText));
+                OnPropertyChanged(nameof(PaymentPreviewText));
                 DocEditor.LoadNew();
                 LoadLookups();
                 if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())
@@ -932,10 +1059,18 @@ public sealed class PurchasesViewModel : ObservableObject
             SetStatus("Paid amount must be a number.", true);
             return;
         }
+        if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
+        {
+            SetStatus("Supplier discount must be a non-negative number.", true);
+            return;
+        }
 
         var input = new PurchaseInput
         {
             SupplierId = SelectedSupplier?.Id ?? 0,
+            SupplierInvoiceNo = SupplierInvoiceNo,
+            SupplierInvoiceDate = SupplierInvoiceDate,
+            DiscountPaisa = Money.ToPaisa(discount),
             PaidPaisa = Money.ToPaisa(paid),
             PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
             CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
@@ -1029,6 +1164,9 @@ public sealed class PurchasesViewModel : ObservableObject
             SelectedSupplier = input.SupplierId > 0
                 ? Suppliers.FirstOrDefault(supplier => supplier.Id == input.SupplierId)
                 : null;
+            SupplierInvoiceNo = input.SupplierInvoiceNo ?? string.Empty;
+            SupplierInvoiceDate = input.SupplierInvoiceDate;
+            DiscountText = input.DiscountPaisa > 0 ? Money.Edit(input.DiscountPaisa) : string.Empty;
             PaidText = input.PaidPaisa > 0 ? Money.Edit(input.PaidPaisa) : string.Empty;
             // An old draft has no method stored; it was written when everything was cash.
             var draftMethod = (input.PaidMethod ?? "cash").Trim().ToLowerInvariant();
@@ -1068,6 +1206,8 @@ public sealed class PurchasesViewModel : ObservableObject
             OnPropertyChanged(nameof(HasOpenDraft));
             DocEditor.SetAnswers(input.CustomAnswers);
             OnPropertyChanged(nameof(TotalText));
+            OnPropertyChanged(nameof(NetTotalText));
+            OnPropertyChanged(nameof(PaymentPreviewText));
             SetStatus(SelectedSupplier is null
                 ? "Draft opened - choose a supplier, review the lines, then save."
                 : skipped == 0

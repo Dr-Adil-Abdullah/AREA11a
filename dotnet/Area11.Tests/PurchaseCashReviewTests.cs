@@ -42,7 +42,7 @@ public sealed class PurchaseCashReviewTests
     }
 
     [Fact]
-    public void ReviewCapsOverpaymentAtTheActualBillAndIgnoresFreeGoods()
+    public void ReviewKeepsOverpaymentAndNamesTheAdvanceAndCashShortage()
     {
         using var t = new TestDatabase();
         var delivery = Delivery(t, 900000, "cash");
@@ -53,7 +53,9 @@ public sealed class PurchaseCashReviewTests
         Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
         var check = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
         Assert.True(check.Ok, check.Error);
-        Assert.Empty(check.Warnings);
+        Assert.Contains(check.Warnings, warning => warning.Contains("advance", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(check.Warnings, warning => warning.Contains("drawer has", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(check.Warnings, warning => warning.Contains("clamped", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

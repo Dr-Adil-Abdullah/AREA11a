@@ -66,16 +66,22 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public void PayingMoreThanTheBillIsClampedToTheBill()
+    public void PayingMoreThanTheBillKeepsTheAdvanceVisible()
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
         var supplierId = TestData.AddSupplier(test);
 
-        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000, paid: 999999);
+        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000, paid: 12000);
 
         Assert.True(purchase.Ok, purchase.Error);
-        Assert.Equal(0, PayableOf(test, supplierId));
+        Assert.Equal(10000, purchase.Value!.TotalPaisa);
+        Assert.Equal(12000, purchase.Value.PaidPaisa);
+        Assert.Equal(0, purchase.Value.DuePaisa);
+        Assert.Equal(2000, purchase.Value.AdvancePaisa);
+        Assert.Equal(2000, purchase.Value.SupplierAdvancePaisa);
+        Assert.Equal(-2000, PayableOf(test, supplierId));
+        Assert.Contains(purchase.Value.Warnings, warning => warning.Contains("advance", StringComparison.OrdinalIgnoreCase));
     }
 
     // ============================== how the supplier was paid ==============================
@@ -453,7 +459,8 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         var input = new PurchaseInput
         {
             SupplierId = supplierId,
-            SupplierInvoiceNo = "SUP-77",
+            // Each delivery is a distinct paper bill; tests that need a duplicate use the dedicated C fixtures.
+            SupplierInvoiceNo = "SUP-" + Guid.NewGuid().ToString("N"),
             PaidPaisa = paid,
             PaidMethod = paidMethod, WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
             Lines = new List<PurchaseLineInput>

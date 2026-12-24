@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -16,8 +16,8 @@ namespace Area11.Core.Services;
 ///
 /// Three money movements exist, and only three:
 ///   • a purchase (`purchases.total_paisa`) raises the payable;
-///   • money paid to the supplier (`payments` with a supplier and no purchase) lowers it, and paying
-///     more than is owed is **refused** - never a negative payable through a payment;
+///   • money paid to the supplier (`payments` with a supplier and no purchase) lowers it; paying
+///     more than is owed is kept as a visible **advance** when the independent advance policy allows it;
 ///   • a supplier return lowers it by a **credit note**, or leaves it alone when the supplier handed
 ///     the cash back instead (`supplier_returns.settled = 1`).
 ///
@@ -87,7 +87,7 @@ WHERE s.active = 1
   AND (@term = '' OR s.name LIKE @like OR IFNULL(s.agency, '') LIKE @like
        OR IFNULL(s.phone, '') LIKE @like OR IFNULL(s.address, '') LIKE @like
        OR IFNULL(pl.name, '') LIKE @like)
-  AND (@onlyOwing = 0 OR s.balance_paisa <> 0)
+  AND (@onlyOwing = 0 OR s.balance_paisa > 0)
 ORDER BY s.balance_paisa DESC, s.name COLLATE NOCASE;",
                 new { term, like = "%" + term + "%", onlyOwing = onlyOwing ? 1 : 0 });
 
@@ -357,10 +357,10 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
                 var payingACredit = supplier.PayablePaisa < 0;
                 var advanceNote = paidAhead
                     ? supplier.Name + " is being paid " + Money.Format(amountPaisa - supplier.PayablePaisa)
-                      + " ahead of any goods - this is an advance (credit), not a mistake."
+                      + " ahead of any goods - this is an advance, not a mistake."
                     : payingACredit
                         ? supplier.Name + " already owes the shop " + Money.Format(-supplier.PayablePaisa)
-                          + "; this payment adds " + Money.Format(amountPaisa) + " to that credit."
+                          + "; this payment adds " + Money.Format(amountPaisa) + " to that advance."
                         : null;
 
                 var cashShiftId = cleanMethod == "cash"
@@ -566,13 +566,21 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note, @shiftId);",
             {
                 summary.Lines.Add(new ReceiptLine(ReceiptService.Fit(row.Name, width), ReceiptAlign.Left, bold: true));
                 summary.Lines.Add(new ReceiptLine(ReceiptService.TwoColumns(
-                    (row.Phone ?? string.Empty).Trim(), Money.Format(row.PayablePaisa), width)));
+                    (row.Phone ?? string.Empty).Trim(), row.PayableLabel, width)));
             }
 
             summary.Lines.Add(ReceiptLine.Sep(width));
+            var payable = summaries.Where(row => row.PayablePaisa > 0).Sum(row => row.PayablePaisa);
+            var advances = summaries.Where(row => row.PayablePaisa < 0).Sum(row => -row.PayablePaisa);
             summary.Lines.Add(new ReceiptLine(
-                ReceiptService.TwoColumns("TOTAL OWED", Money.Format(summaries.Sum(row => row.PayablePaisa)), width),
+                ReceiptService.TwoColumns("TOTAL OWED", Money.Format(payable), width),
                 ReceiptAlign.Left, bold: true));
+            if (advances > 0)
+            {
+                summary.Lines.Add(new ReceiptLine(
+                    ReceiptService.TwoColumns("SUPPLIER ADVANCES", Money.Format(advances), width),
+                    ReceiptAlign.Left, bold: true));
+            }
 
             return ServiceResult<BulkPrintJob>.Success(new BulkPrintJob
             {
@@ -635,7 +643,15 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note, @shiftId);",
         }
 
         document.Lines.Add(ReceiptLine.Sep(width));
-        Pair("TOTAL PAYABLE", Money.Fixed(data.StoredPaisa), bold: true);
+        if (data.StoredPaisa < 0)
+        {
+            Pair("SUPPLIER ADVANCE", Money.Fixed(-data.StoredPaisa), bold: true);
+            Add("The supplier owes the shop this advance; it is not an amount to pay.");
+        }
+        else
+        {
+            Pair("TOTAL PAYABLE", Money.Fixed(data.StoredPaisa), bold: true);
+        }
         Pair("Purchases", Money.Fixed(data.Summary.PurchasesPaisa));
         Pair("Paid", Money.Fixed(data.Summary.PaidPaisa));
         Pair("Credit notes", Money.Fixed(data.Summary.CreditedPaisa));
