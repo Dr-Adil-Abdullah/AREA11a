@@ -173,6 +173,9 @@ public sealed class SaleIdentityTests
             customerId = input.CustomerId,
             doctorId = input.DoctorId,
             paymentMethod = input.PaymentMethod,
+            paymentPlanIsExplicit = input.PaymentPlanIsExplicit,
+            onlineWalletTag = input.OnlineWalletTag,
+            onlineTransactionRef = input.OnlineTransactionRef,
             discountBasis = input.DiscountBasis,
             discountPercent = input.DiscountPercent,
             extraDiscountPaisa = input.ExtraDiscountPaisa,
@@ -191,7 +194,9 @@ public sealed class SaleIdentityTests
             payments = (input.Payments ?? new List<SalePaymentInput>()).Select(part => new
             {
                 part.Method,
-                part.AmountPaisa
+                part.AmountPaisa,
+                part.Tag,
+                part.TransactionRef
             })
         }, Json.WriterOptions);
 
