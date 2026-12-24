@@ -10,17 +10,17 @@
     <!-- Brand colour = the release default (see BuildInfo.BrandHex). The owner may choose one custom
          accent in Settings → Appearance (picker or #RRGGBB, saved as appearance.accentHex). Supporting
          shades are derived with readable white-text contrast; semantic status colours stay independent. -->
-    <SolidColorBrush x:Key="BrandBrush" Color="#111827" />
-    <SolidColorBrush x:Key="BrandDarkBrush" Color="#000000" />
-    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#000000" />
-    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E5E7EB" />
-    <SolidColorBrush x:Key="CanvasBrush" Color="#F3F5F7" />
+    <SolidColorBrush x:Key="BrandBrush" Color="#0369A1" />
+    <SolidColorBrush x:Key="BrandDarkBrush" Color="#075985" />
+    <SolidColorBrush x:Key="BrandEmphasisBrush" Color="#075985" />
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#E0F2FE" />
+    <SolidColorBrush x:Key="CanvasBrush" Color="#F5F9FF" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SidebarBrush" Color="#0F172A" />
     <SolidColorBrush x:Key="SidebarItemBrush" Color="#1E293B" />
     <SolidColorBrush x:Key="TextBrush" Color="#111827" />
-    <SolidColorBrush x:Key="MutedBrush" Color="#5F6873" />
-    <SolidColorBrush x:Key="LineBrush" Color="#E5E7EB" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#475569" />
+    <SolidColorBrush x:Key="LineBrush" Color="#DBEAFE" />
     <SolidColorBrush x:Key="DangerBrush" Color="#B91C1C" />
     <SolidColorBrush x:Key="DangerSoftBrush" Color="#FEF2F2" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#047857" />
@@ -28,14 +28,14 @@
     <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
     <SolidColorBrush x:Key="WarningSoftBrush" Color="#FFFBEB" />
     <!-- Theme plumbing for controls that used to hard-code their colours. -->
-    <SolidColorBrush x:Key="GridHeaderBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="GridHeaderBrush" Color="#EFF6FF" />
     <SolidColorBrush x:Key="GridHeaderTextBrush" Color="#111827" />
-    <SolidColorBrush x:Key="GridHoverBrush" Color="#EDF0F4" />
+    <SolidColorBrush x:Key="GridHoverBrush" Color="#E0F2FE" />
     <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="GhostHoverBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="GhostHoverBrush" Color="#F0F7FF" />
     <SolidColorBrush x:Key="ScrimBrush" Color="#B3FFFFFF" />
-    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E5E7EB" />
-    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#000000" />
+    <SolidColorBrush x:Key="SelectedRowBrush" Color="#E0F2FE" />
+    <SolidColorBrush x:Key="SelectedRowTextBrush" Color="#075985" />
 
     <!-- ============ Application section labels (E-12/S-05) ============ -->
     <!-- LabelResources replaces these strings from the validated settings catalog. DynamicResource

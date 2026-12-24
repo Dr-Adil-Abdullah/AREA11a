@@ -128,7 +128,7 @@ def check_running_app() -> None:
     use. He sent four error lines that all said the same thing, and no compiler message can be
     fixed because there was no compiler fault.
 
-    A later launch also found `testhost` holding the Tests output copy while Black Window was
+    A later launch also found `testhost` holding the Tests output copy while Open Window was
     closed. START-AREA11.bat now builds only the Desktop project (Core remains a project reference;
     tests have their separate RUN-TESTS.cmd) and identifies a testhost lock separately. The normal
     Area11 guard still asks before closing the app, and the failure path recognizes MSB3027/MSB3021.
@@ -211,7 +211,7 @@ def check_running_app() -> None:
              "collide with a testhost holding Area11.Tests/bin files")
 
     if 'findstr /i /c:"testhost"' not in script.lower() or ":testhostlocked" not in script.lower():
-        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Black Window process")
+        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Open Window process")
 
     REPORT.append(f"Launcher: builds the Desktop app without touching test outputs, closes '{process}' "
                   f"(matches the project's AssemblyName), and explains MSB3027 / MSB3021 locks")
@@ -10191,7 +10191,7 @@ def check_native_field_outcomes():
     REPORT.append('P5.1 native preference:checked loaded-baseline prepare before risk modal/recheck at write,observed exact row and UI invalidation;21 C# cases UNRUN;not WPF/provider/whole Settings proof')
 
 
-def check_windows_v1361_regressions() -> None:
+def check_windows_v1461_regressions() -> None:
     """Owner's two real failures: legal risk fixture and global-clock test isolation;not execution."""
     tests = DOTNET / 'Area11.Tests'
     collection = (tests / 'TimeCollection.cs').read_text()
@@ -13950,7 +13950,7 @@ def main() -> int:
     check_staff_create_outcomes()
     check_native_field_outcomes()
     check_product_update_tx_build_contract()
-    check_windows_v1361_regressions()
+    check_windows_v1461_regressions()
     check_custom_definition_update_outcomes()
     check_custom_definition_active_outcomes()
     check_custom_definition_add_outcomes()

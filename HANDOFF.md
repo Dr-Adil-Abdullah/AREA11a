@@ -1,6 +1,12 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## v13 (Black Window) / Area11 handoff (۲۳ دسمبر ۲۰۲۶)
+## v14 (Open Window) / current Stage A checkpoint — 2026-12-18
+
+Current branch is `arena/b6be4952-area11a`. V14 Open Window identity, light-blue theme, icon and launcher branch approval are implemented. Stage A static checks passed (176 checks, real C# grammar, rules matrix, XML and diff checks); local .NET is unavailable and Windows CI is pending at this checkpoint. The next stage is **B — Purchase rates**, followed by C–G in the owner-fixed order. Full requirements, actual results and owner-PC steps: [docs/HANDOVER-2026-12-18.md](docs/HANDOVER-2026-12-18.md). Do not restart completed Stage A work or treat historical V13 results as current validation.
+
+---
+
+## Historical v13 (Black Window) / Area11 handoff (۲۳ دسمبر ۲۰۲۶)
 
 موجودہ branch `main` پر **v13 (Black Window)** ہے: `POS Version 13 — Black Window`, visible wordmark `Black Window POS`, brand `#111827` (white contrast **17.74:1**), dark `#000000`, soft `#E5E7EB`. یہ صرف identity/change ہے؛ Area11 executable، installation/data paths، screens اور business logic نہیں بدلے۔
 

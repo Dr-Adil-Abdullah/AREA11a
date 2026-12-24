@@ -6,7 +6,7 @@ namespace Area11.Core.Utils;
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
 /// The old eight preset keys remain readable so existing shops retain their Light/Dark surfaces;
-/// Settings now exposes only one custom Brand/Accent colour. Black Window Light stays the release
+/// Settings now exposes only one custom Brand/Accent colour. Open Window Light stays the release
 /// default, and old palette names resolve without a database rewrite. Receipts/PDF and the guide's
 /// own theme are deliberately outside the custom accent.
 ///
@@ -37,19 +37,23 @@ public static class AppThemes
 
     public const string DefaultAccentHex = BuildInfo.BrandHex;
 
-    /// <summary>The shipped default: this release's Black Window palette in Light mode.</summary>
-    public const string DefaultKey = "black-window-light";
+    /// <summary>The shipped default: this release's Open Window white/light-blue palette in Light mode.</summary>
+    public const string DefaultKey = "open-window-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
-    private static AppThemeColors Light(AppThemeAccent accent) => new(
-        Canvas: "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
-        Text: "#111827", Muted: "#5F6873", Line: "#E5E7EB",
-        Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandDark, BrandSoft: accent.SoftLight,
-        Field: "#FFFFFF", GridHeader: "#F8FAFC", GridHeaderText: "#111827", GridHover: "#EDF0F4",
-        Danger: "#B91C1C", DangerSoft: "#FEF2F2", Success: "#047857", SuccessSoft: "#ECFDF5",
-        Warning: "#B45309", WarningSoft: "#FFFBEB",
-        GhostHover: "#F8FAFC", Scrim: "#B3FFFFFF",
-        SelectedRow: accent.SoftLight, SelectedRowText: accent.BrandDark);
+    private static AppThemeColors Light(AppThemeAccent accent)
+    {
+        var openWindow = accent.PaletteId == "open-window";
+        return new(
+            Canvas: openWindow ? "#F5F9FF" : "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
+            Text: "#111827", Muted: openWindow ? "#475569" : "#5F6873", Line: openWindow ? "#DBEAFE" : "#E5E7EB",
+            Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandDark, BrandSoft: accent.SoftLight,
+            Field: "#FFFFFF", GridHeader: openWindow ? "#EFF6FF" : "#F8FAFC", GridHeaderText: "#111827", GridHover: openWindow ? "#E0F2FE" : "#EDF0F4",
+            Danger: "#B91C1C", DangerSoft: "#FEF2F2", Success: "#047857", SuccessSoft: "#ECFDF5",
+            Warning: "#B45309", WarningSoft: "#FFFBEB",
+            GhostHover: openWindow ? "#F0F7FF" : "#F8FAFC", Scrim: "#B3FFFFFF",
+            SelectedRow: accent.SoftLight, SelectedRowText: accent.BrandDark);
+    }
 
     // Shared dark neutrals. The sidebar stays a fixed dark rail in both modes.
     private static AppThemeColors Dark(AppThemeAccent accent) => new(
@@ -68,8 +72,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent BlackWindow = new(
-        "black-window", "Black Window", "#111827", "#000000", "#E5E7EB", "#F3F4F6", "#111827");
+    private static readonly AppThemeAccent OpenWindow = new(
+        "open-window", "Open Window", "#0369A1", "#075985", "#E0F2FE", "#7DD3FC", "#082F49");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -77,8 +81,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("black-window-light", "black-window", "Black Window — Light", "Light", Light(BlackWindow)),
-        new("black-window-dark", "black-window", "Black Window — Dark", "Dark", Dark(BlackWindow)),
+        new("open-window-light", "open-window", "Open Window — Light", "Light", Light(OpenWindow)),
+        new("open-window-dark", "open-window", "Open Window — Dark", "Dark", Dark(OpenWindow)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -115,13 +119,13 @@ public static class AppThemes
         // Previous shipped defaults remain readable, preserving Light/Dark while showing the
         // current release palette. Reads are intentionally in-memory only; no settings row is rewritten.
         // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
-        // The current key is black-window-light; the previous key below remains readable without a DB rewrite.
-        if (normalised is "green-mango-light") return Find("black-window-light")!;
-        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("black-window-light")!;
+        // The current key is open-window-light; previous keys below remain readable without a DB rewrite.
+        if (normalised is "black-window-light" or "green-mango-light") return Find("open-window-light")!;
+        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("open-window-light")!;
         // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
-        // The current key is black-window-dark; the previous key below remains readable without a DB rewrite.
-        if (normalised is "green-mango-dark") return Find("black-window-dark")!;
-        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("black-window-dark")!;
+        // The current key is open-window-dark; previous keys below remain readable without a DB rewrite.
+        if (normalised is "black-window-dark" or "green-mango-dark") return Find("open-window-dark")!;
+        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("open-window-dark")!;
 
         var found = Find(normalised);
         if (found is not null)
@@ -129,7 +133,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Black Window Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Open Window Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 
@@ -169,6 +173,8 @@ public static class AppThemes
     public static AppThemeVariant WithAccent(AppThemeVariant variant, string? accentHex)
     {
         var requested = TryNormalizeAccent(accentHex, out var parsed) ? parsed : DefaultAccentHex;
+        // A preset selected with its own shipped accent must keep that palette exactly.
+        if (string.Equals(requested, variant.Colors.Brand, StringComparison.OrdinalIgnoreCase)) return variant;
         var brand = DarkenForWhiteContrast(requested);
         var brandDark = Scale(brand, 0.82d);
         var softLight = Mix("#FFFFFF", brand, 0.10d);

@@ -67,7 +67,7 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                     <TextBox Text="{Binding AccentHexText, UpdateSourceTrigger=PropertyChanged}"
                                              IsEnabled="{Binding CanChangeAppearance}" Width="120"
-                                             ToolTip="Enter a six-digit hexadecimal colour, for example #111827."
+                                             ToolTip="Enter a six-digit hexadecimal colour, for example #0369A1."
                                              AutomationProperties.Name="Brand accent hex colour" />
                                     <Button Content="Pick colour..." Command="{Binding PickAccentColorCommand}"
                                             IsEnabled="{Binding CanChangeAppearance}" Style="{StaticResource GhostButton}"
