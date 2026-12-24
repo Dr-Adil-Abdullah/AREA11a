@@ -102,6 +102,38 @@ jobs:
             if ($code -ne 0) { Write-Host "::error::$message" }
             else { Write-Host "::notice::$message" }
           }
+          if ($code -ne 0) {
+            # Publish every failed TRX result in bounded chunks. The console tail alone can hide failures.
+            $details = New-Object System.Text.StringBuilder
+            $trx = Get-ChildItem TestResults -Filter '*.trx' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $trx) {
+              [void]$details.AppendLine('TRX unavailable; no failed-test count is claimed.')
+            }
+            else {
+              try {
+                [xml]$doc = Get-Content -LiteralPath $trx.FullName -Raw
+                $counters = $doc.TestRun.ResultSummary.Counters
+                [void]$details.AppendLine("TRX counters: total=$($counters.total); executed=$($counters.executed); passed=$($counters.passed); failed=$($counters.failed); skipped=$($counters.skipped)")
+                $failed = @($doc.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' })
+                [void]$details.AppendLine("Failed UnitTestResult rows: $($failed.Count)")
+                foreach ($result in $failed) {
+                  $errorMessage = [string]$result.Output.ErrorInfo.Message
+                  $errorMessage = ($errorMessage -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -First 3) -join ' | '
+                  if ($errorMessage.Length -gt 1200) { $errorMessage = $errorMessage.Substring(0, 1200) + '...' }
+                  [void]$details.AppendLine("FAIL: $($result.testName) :: $errorMessage")
+                }
+              }
+              catch {
+                [void]$details.AppendLine("TRX parse failed: $($_.Exception.Message)")
+              }
+            }
+            $text = $details.ToString()
+            for ($offset = 0; $offset -lt $text.Length; $offset += 8000) {
+              $chunk = $text.Substring($offset, [Math]::Min(8000, $text.Length - $offset))
+              $message = $chunk.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error title=Synthetic_TRX_failures::$message"
+            }
+          }
           exit $code
       - name: WPF page renderer smoke (no printer, dialog or shop database)
         shell: pwsh
