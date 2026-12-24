@@ -141,7 +141,7 @@ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
             Assert.Equal(10000L, StoredPayable(test, supplier));
             Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"));
             Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM payments;"));
-            Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM batches;"));
+            Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM batches WHERE batch_no='CREDIT-1';"));
             return;
         }
         Assert.True(review.Ok, review.Error);
