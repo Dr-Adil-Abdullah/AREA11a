@@ -55,7 +55,8 @@ public sealed class PurchaseCashReviewTests
         Assert.True(check.Ok, check.Error);
         Assert.Contains(check.Warnings, warning => warning.Contains("advance", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(check.Warnings, warning => warning.Contains("drawer has", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(check.Warnings, warning => warning.Contains("clamped", StringComparison.OrdinalIgnoreCase));
+        // “Nothing was clamped” is a truthful warning, not evidence of clamping.
+        Assert.DoesNotContain(check.Warnings, warning => warning.Contains("clamped to", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

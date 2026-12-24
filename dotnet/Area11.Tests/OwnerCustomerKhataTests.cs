@@ -68,6 +68,9 @@ public sealed class OwnerCustomerKhataTests
         using var test = new TestDatabase();
         var owner = TestData.Partners(test).EnsureOwnerCustomer(TestData.Owner);
         Assert.True(owner.Ok, owner.Error);
+        // This case concerns retail pricing and ledger reads, not the separate hard-zero limit rule.
+        Execute(test, "UPDATE customers SET credit_limit_paisa=@limit WHERE id=@id;",
+            new { id = owner.Value!.Id, limit = 1_000_000L });
         var productId = TestData.AddProduct(test, retailPaisa: 30000);
         Execute(test, "UPDATE products SET vip_paisa=25000 WHERE id=@id;", new { id = productId });
         // Simulate a legacy/stale category: the separate mark remains authoritative for pricing.
