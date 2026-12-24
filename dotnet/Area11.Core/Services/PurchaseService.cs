@@ -130,6 +130,52 @@ public sealed class PurchaseService
         }
     }
 
+    /// <summary>
+    /// Read-only Purchase B autofill: the newest genuine purchase line for a product. Samples,
+    /// inactive batches, and void/voided purchase headers are not genuine rate evidence. The
+    /// additive purchase-status migration preserves every existing delivery as paid.
+    /// </summary>
+    public ServiceResult<PurchaseRateSuggestion?> GetLatestRates(User? user, int productId)
+    {
+        try
+        {
+            PurchaseRateSuggestion? answer = _db.Snapshot<PurchaseRateSuggestion?>(connection =>
+            {
+                RequireEntryReader(connection, user);
+                var latest = _db.QuerySingle<PurchaseRateLine>(connection, @"
+SELECT i.purchase_id AS purchaseId, p.code AS code,
+       i.cost_paisa AS costPaisa, i.retail_paisa AS retailPaisa
+FROM purchase_items i
+JOIN purchases p ON p.id = i.purchase_id
+JOIN batches b ON b.id = i.batch_id
+WHERE i.product_id = @productId
+  AND i.qty_base > 0
+  AND b.is_sample = 0
+  AND b.active = 1
+  AND COALESCE(LOWER(TRIM(p.status)), '') NOT IN ('void', 'voided')
+ORDER BY p.date DESC, p.id DESC, i.id DESC
+LIMIT 1;", new { productId });
+                return latest is null
+                    ? null
+                    : new PurchaseRateSuggestion
+                    {
+                        ProductId = productId,
+                        PurchaseId = latest.PurchaseId,
+                        Code = latest.Code,
+                        CostPaisa = latest.CostPaisa,
+                        RetailPaisa = latest.RetailPaisa
+                    };
+            });
+            return ServiceResult<PurchaseRateSuggestion?>.Success(answer);
+        }
+        catch (ValidationException exception) { return ServiceResult<PurchaseRateSuggestion?>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The latest purchase rates could not be read.", exception);
+            return ServiceResult<PurchaseRateSuggestion?>.Fail("The latest purchase rates could not be read. Refresh and try again.");
+        }
+    }
+
     private SupplierCreditRow ReadSupplier(SqliteConnection connection, int supplierId) =>
         _db.QuerySingle<SupplierCreditRow>(connection, @"
 SELECT id, name, IFNULL(balance_paisa, 0) AS balancePaisa,
@@ -493,12 +539,8 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
             totalPaisa += lineTotal;
             totalUnits += qtyBase;
 
-            if (retailPaisa > 0)
-            {
-                _db.Execute(connection,
-                    "UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;",
-                    new { retail = retailPaisa, at = stamp, id = product.Id });
-            }
+            // Purchase B: the line and its batch keep this delivery's own per-piece retail.
+            // Product master is a default for a new entry, never a side effect of posting a bill.
         }
 
         var paid = Math.Clamp(input.PaidPaisa, 0, totalPaisa);
@@ -600,6 +642,14 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         public string Name { get; set; } = string.Empty;
         public long BalancePaisa { get; set; }
         public long CreditLimitPaisa { get; set; }
+    }
+
+    private sealed class PurchaseRateLine
+    {
+        public int PurchaseId { get; set; }
+        public string Code { get; set; } = string.Empty;
+        public long CostPaisa { get; set; }
+        public long RetailPaisa { get; set; }
     }
 
     private sealed class PurchaseInvoiceHeader

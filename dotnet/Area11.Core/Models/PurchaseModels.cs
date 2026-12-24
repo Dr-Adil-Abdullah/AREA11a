@@ -6,6 +6,7 @@ public sealed class PurchaseLineInput
 {
     public int ProductId { get; set; }
 
+    /// <summary>Legacy payloads default to box; the Purchase B screen explicitly sends unit (pieces/goli).</summary>
     public string Unit { get; set; } = "box";
 
     public double Quantity { get; set; }
@@ -15,12 +16,28 @@ public sealed class PurchaseLineInput
     /// <summary>"2027-06" or "2027-06-30".</summary>
     public string? Expiry { get; set; }
 
+    /// <summary>Cost per base piece/goli (paisa); box/strip quantities still convert to base pieces.</summary>
     public long CostPaisa { get; set; }
 
+    /// <summary>Retail per base piece/goli (paisa), retained on this batch and purchase line.</summary>
     public long RetailPaisa { get; set; }
 
     /// <summary>Free / bonus line: enters stock at cost 0, never added to the bill.</summary>
     public bool IsSample { get; set; }
+}
+
+/// <summary>A read-only rate suggestion from the latest genuine purchase line for a product.</summary>
+public sealed class PurchaseRateSuggestion
+{
+    public int ProductId { get; init; }
+
+    public int PurchaseId { get; init; }
+
+    public string Code { get; init; } = string.Empty;
+
+    public long CostPaisa { get; init; }
+
+    public long RetailPaisa { get; init; }
 }
 
 public sealed class PurchaseInput

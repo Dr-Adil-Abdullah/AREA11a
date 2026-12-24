@@ -135,8 +135,9 @@
                                 <ComboBox ItemsSource="{Binding Units}" SelectedItem="{Binding Unit, Mode=TwoWay}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="Quantity" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Quantity (pieces/goli)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Enter the number of loose pieces/goli. Box and strip quantities in old drafts remain readable without being reinterpreted." />
                             </StackPanel>
                         </Grid>
 
@@ -194,14 +195,18 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Cost (Rs)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding CostText, Mode=OneWay}" IsReadOnly="True" />
+                                <TextBlock Text="Cost per piece/goli (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding CostText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Editable per-piece purchase cost. Latest genuine purchase autofills only an untouched cell; your manual edit is kept." />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="Retail (Rs)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding RetailText, Mode=OneWay}" IsReadOnly="True" />
+                                <TextBlock Text="Retail per piece/goli (Rs)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding RetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Editable per-piece retail. This rate stays on the new batch; Product master is only a default and is not auto-updated." />
                             </StackPanel>
                         </Grid>
+                        <TextBlock Text="New lines use pieces/goli. Rates above are per piece/goli; Product master is only a default for a new purchase and is never auto-updated."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
 
                         <CheckBox Content="Sample / bonus line (stock in, cost 0)"
                                   IsChecked="{Binding IsSample}" Margin="0,10,0,0" />

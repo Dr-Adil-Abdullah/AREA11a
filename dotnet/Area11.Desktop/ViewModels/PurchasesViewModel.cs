@@ -18,6 +18,8 @@ public sealed class PurchasesViewModel : ObservableObject
     private readonly AppServices _services;
     private readonly User _user;
     private readonly List<Product> _catalog = new();
+    private readonly Dictionary<int, PurchaseRateDraft> _rateDrafts = new();
+    private bool _loadingRates;
     private bool _entryAllowed;
     private bool _saveInProgress;
     private bool _draftSaveNeedsVerification;
@@ -35,7 +37,7 @@ public sealed class PurchasesViewModel : ObservableObject
     private Place? _newSupplierPlace;
     private string _productSearch = string.Empty;
     private Product? _selectedProduct;
-    private string _unit = "box";
+    private string _unit = "unit";
     private string _quantity = "1";
     private string _batchNo = string.Empty;
     private string _expiry = string.Empty;
@@ -91,7 +93,8 @@ public sealed class PurchasesViewModel : ObservableObject
 
     public ObservableCollection<PurchaseLineRow> Lines { get; } = new();
 
-    public ObservableCollection<string> Units { get; } = new() { "box", "strip", "unit" };
+    // New entry is pieces/goli. Old draft lines retain their stored box/strip token when opened.
+    public ObservableCollection<string> Units { get; } = new() { "unit" };
 
     public RelayCommand PrintWindowsCommand { get; }
 
@@ -225,22 +228,53 @@ public sealed class PurchasesViewModel : ObservableObject
         get => _selectedProduct;
         set
         {
-            if (SetProperty(ref _selectedProduct, value) && value is not null)
+            // A refresh can replace Product objects with the same id. It is not a new selection and
+            // must not turn an autofill back into a manual edit (or erase one already typed).
+            if (value is not null && _selectedProduct?.Id == value.Id)
             {
-                if (!RefreshEntryAccess()) return;
-                // A failed new selection must never inherit the previous medicine's price.
-                CostText = string.Empty;
-                RetailText = string.Empty;
-                var fresh = _services.Products.Get(_user, value.Id, purpose: ProductReadPurpose.Purchase);
-                if (!fresh.Ok || fresh.Value is null)
-                {
-                    RefreshEntryAccess();
-                    SetStatus(fresh.Error ?? "The current product could not be prepared.", true);
-                    return;
-                }
-                CostText = Money.Edit(fresh.Value.CostPaisa);
-                RetailText = Money.Edit(fresh.Value.RetailPaisa);
+                SetProperty(ref _selectedProduct, value);
+                return;
             }
+
+            SaveRateDraft();
+            if (!SetProperty(ref _selectedProduct, value)) return;
+            if (value is null)
+            {
+                SetRateFields(string.Empty, string.Empty);
+                return;
+            }
+            if (!RefreshEntryAccess()) return;
+
+            Unit = "unit";
+            if (_rateDrafts.TryGetValue(value.Id, out var savedDraft))
+            {
+                ApplyRateDraft(savedDraft);
+                return;
+            }
+
+            // Never leave the previous medicine's rate visible if this selection cannot be read.
+            SetRateFields(string.Empty, string.Empty);
+
+            var fresh = _services.Products.Get(_user, value.Id, purpose: ProductReadPurpose.Purchase);
+            if (!fresh.Ok || fresh.Value is null)
+            {
+                RefreshEntryAccess();
+                SetStatus(fresh.Error ?? "The current product could not be prepared.", true);
+                return;
+            }
+
+            var latest = _services.Purchases.GetLatestRates(_user, value.Id);
+            if (!latest.Ok)
+            {
+                // The product master is still an explicit default for a new purchase. Do not hide
+                // the failed history read or mistake the master for a genuine purchase rate.
+                SetStatus("Latest purchase rates could not be read; the Product master default is shown. " +
+                          (latest.Error ?? "Refresh before relying on an autofill."), true);
+            }
+
+            var rate = latest.Ok ? latest.Value : null;
+            SetRateFields(Money.Edit(rate?.CostPaisa ?? fresh.Value.CostPaisa),
+                Money.Edit(rate?.RetailPaisa ?? fresh.Value.RetailPaisa));
         }
     }
 
@@ -370,13 +404,58 @@ public sealed class PurchasesViewModel : ObservableObject
     public string CostText
     {
         get => CanPrepare ? _costText : string.Empty;
-        set { if (CanPrepare) SetProperty(ref _costText, value); }
+        set
+        {
+            if (!CanPrepare) return;
+            if (SetProperty(ref _costText, value) && !_loadingRates) MarkRateEdited();
+        }
     }
 
     public string RetailText
     {
         get => _retailText;
-        set => SetProperty(ref _retailText, value);
+        set
+        {
+            if (SetProperty(ref _retailText, value) && !_loadingRates) MarkRateEdited();
+        }
+    }
+
+    private sealed class PurchaseRateDraft
+    {
+        public string Cost { get; set; } = string.Empty;
+        public string Retail { get; set; } = string.Empty;
+    }
+
+    private void MarkRateEdited()
+    {
+        if (_selectedProduct is null) return;
+        if (!_rateDrafts.TryGetValue(_selectedProduct.Id, out var draft))
+        {
+            draft = new PurchaseRateDraft();
+            _rateDrafts.Add(_selectedProduct.Id, draft);
+        }
+        draft.Cost = _costText;
+        draft.Retail = _retailText;
+    }
+
+    private void SaveRateDraft()
+    {
+        if (_selectedProduct is null || !_rateDrafts.TryGetValue(_selectedProduct.Id, out var draft)) return;
+        draft.Cost = _costText;
+        draft.Retail = _retailText;
+    }
+
+    private void ApplyRateDraft(PurchaseRateDraft draft) => SetRateFields(draft.Cost, draft.Retail);
+
+    private void SetRateFields(string cost, string retail)
+    {
+        _loadingRates = true;
+        try
+        {
+            CostText = cost;
+            RetailText = retail;
+        }
+        finally { _loadingRates = false; }
     }
 
     public bool IsSample
@@ -638,13 +717,17 @@ public sealed class PurchasesViewModel : ObservableObject
             SetStatus(currentProduct.Error ?? "The current product could not be prepared.", true);
             return;
         }
-        var unitsPerSelected = currentProduct.Value.QuantityPerSelectedUnit(Unit);
+        // Add line is always the new pieces/goli entry, even if an old view-model state still has
+        // a legacy box/strip token. Open draft lines use their own stored unit instead.
+        const string entryUnit = "unit";
+        Unit = entryUnit;
+        var unitsPerSelected = currentProduct.Value.QuantityPerSelectedUnit(entryUnit);
 
         Lines.Add(new PurchaseLineRow
         {
             ProductId = SelectedProduct.Id,
             ProductName = SelectedProduct.Name,
-            Unit = Unit,
+            Unit = entryUnit,
             Quantity = quantity,
             QtyBase = quantity * unitsPerSelected,
             BatchNo = BatchNo.Trim(),
@@ -741,13 +824,22 @@ public sealed class PurchasesViewModel : ObservableObject
             _openDraftVersion = null;
             _lastPurchaseId = 0;
             _lastPurchaseCode = string.Empty;
+            if (purchase is null)
+            {
+                // The draft was consumed to prevent a duplicate, but no valid receipt came back.
+                // Keep the visible work and rate drafts for verification instead of erasing them.
+                SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
+                return;
+            }
             try
             {
                 // Never leave the committed delivery available to resubmit after printer failure.
+                // Only an acknowledged save with a valid result clears manual rate drafts.
                 Lines.Clear();
+                _rateDrafts.Clear();
+                SelectedProduct = null;
                 PaidText = string.Empty;
                 PaidMethod = "cash";
-                if (purchase is null) throw new InvalidOperationException("Acknowledged purchase has no result document.");
                 _lastPurchaseId = purchase.PurchaseId;
                 _lastPurchaseCode = purchase.Code;
                 OnPropertyChanged(nameof(HasOpenDraft));
