@@ -1,6 +1,6 @@
 # AREA11a read-only audit
 
-> **Historical audit snapshot.** The release identities and branch comparisons below are old history, not the current identity. Current identity: **v14 (Open Window)**.
+> **Historical audit snapshot.** The release identities and branch comparisons below are old history, not the current identity. Current identity: **v15 (Chai Naan)**.
 
 **Scope.** Compare current `main` (`2e1146bc08ee36ca56d60ab1b4114cc7e2934b16`, PR #5 merge) with the later `arena/5ed934d6-area11a` head (`73c31cf1712444d18b107a32f46f65c5a35377a3`) and inspect the intervening branch/merge history for possible loss or incomplete integration.
 

@@ -1,6 +1,6 @@
 # Historical prior-release Counter search handoff
 
-> **Historical release handoff; not current identity.** The current identity is **v14 (Open Window)**. The release-specific notes below are retained only as history.
+> **Historical release handoff; not current identity.** The current identity is **v15 (Chai Naan)**. The release-specific notes below are retained only as history.
 
 ## Historical source identity (old history)
 

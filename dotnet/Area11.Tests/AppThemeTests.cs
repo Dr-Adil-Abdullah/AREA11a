@@ -31,20 +31,20 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void DefaultIsOpenWindowLightWithTheReleaseBrandHexAndWordmark()
+    public void DefaultIsChaiNaanLightWithTheReleaseBrandHexAndWordmark()
     {
-        Assert.Equal("open-window-light", AppThemes.DefaultKey);
+        Assert.Equal("chai-naan-light", AppThemes.DefaultKey);
         Assert.Equal(AppThemes.DefaultKey, AppThemes.Default.Key);
-        Assert.Equal("#BE185D", AppThemes.Default.Colors.Brand);
-        Assert.Equal("#BE185D", BuildInfo.BrandHex);
-        Assert.Equal(6.04d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
-        Assert.Equal("#9D174D", AppThemes.Default.Colors.BrandDark);
-        Assert.Equal("#FCE7F3", AppThemes.Default.Colors.BrandSoft);
-        Assert.Equal("Open Window POS", BuildInfo.WindowTitle);
-        Assert.Equal("Open Window POS - Dashboard", BuildInfo.DashboardAutomationName);
-        Assert.Equal("POS Version 14 — Open Window", BuildInfo.Label);
-        Assert.Equal("POS Version 14 — Open Window (2026-12-18)", BuildInfo.FullLabel);
-        Assert.Equal("14", BuildInfo.Version);
+        Assert.Equal("#9A3412", AppThemes.Default.Colors.Brand);
+        Assert.Equal("#9A3412", BuildInfo.BrandHex);
+        Assert.Equal(7.31d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
+        Assert.Equal("#7C2D12", AppThemes.Default.Colors.BrandDark);
+        Assert.Equal("#FFEDD5", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("Chai Naan POS", BuildInfo.WindowTitle);
+        Assert.Equal("Chai Naan POS - Dashboard", BuildInfo.DashboardAutomationName);
+        Assert.Equal("POS Version 15 — Chai Naan", BuildInfo.Label);
+        Assert.Equal("POS Version 15 — Chai Naan (2026-12-18)", BuildInfo.FullLabel);
+        Assert.Equal("15", BuildInfo.Version);
         Assert.Equal(AppThemes.Default, AppThemes.WithAccent(AppThemes.Default, AppThemes.DefaultAccentHex));
     }
 
@@ -56,12 +56,13 @@ public sealed class AppThemeTests
     [InlineData("Black Rose POS")]
     [InlineData("White Rose POS")]
     [InlineData("Black Window POS")]
-    public void OldShippedAppNameResolvesToOpenWindowWithoutChangingCustomAliases(string? savedName)
+    public void OldShippedAppNameResolvesToChaiNaanWithoutChangingCustomAliases(string? savedName)
     {
-        Assert.Equal("Open Window POS", BuildInfo.ResolveAppDisplayName(savedName));
-        Assert.Equal("Open Window POS", BuildInfo.ResolveAppDisplayName("Jasmine POS"));
+        Assert.Equal("Chai Naan POS", BuildInfo.ResolveAppDisplayName(savedName));
+        Assert.Equal("Chai Naan POS", BuildInfo.ResolveAppDisplayName("Jasmine POS"));
         // OLD-HISTORY shipped-name compatibility case; not a current identity assertion.
-        Assert.Equal("Open Window POS", BuildInfo.ResolveAppDisplayName("Green Mango POS"));
+        Assert.Equal("Chai Naan POS", BuildInfo.ResolveAppDisplayName("Green Mango POS"));
+        Assert.Equal("Chai Naan POS", BuildInfo.ResolveAppDisplayName("Open Window POS"));
         Assert.Equal("My Pharmacy", BuildInfo.ResolveAppDisplayName(" My Pharmacy "));
     }
 
@@ -97,45 +98,49 @@ public sealed class AppThemeTests
         Assert.Equal("neem-dark", AppThemes.Normalize("neem-dark", out var c).Key);
         Assert.Null(c);
         // OLD-HISTORY compatibility cases: previous saved keys remain readable without a rewrite.
-        Assert.Equal("open-window-light", AppThemes.Normalize("black-window-light", out var legacyBlackWindowLight).Key);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("black-window-dark", out var legacyBlackWindowDark).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("black-window-light", out var legacyBlackWindowLight).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("black-window-dark", out var legacyBlackWindowDark).Key);
         Assert.Null(legacyBlackWindowLight);
         Assert.Null(legacyBlackWindowDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("green-mango-light", out var legacyPreviousLight).Key);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("green-mango-dark", out var legacyPreviousDark).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("green-mango-light", out var legacyPreviousLight).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("green-mango-dark", out var legacyPreviousDark).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("open-window-light", out var legacyOpenWindowLight).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("open-window-dark", out var legacyOpenWindowDark).Key);
+        Assert.Null(legacyOpenWindowLight);
+        Assert.Null(legacyOpenWindowDark);
         Assert.Null(legacyPreviousLight);
         Assert.Null(legacyPreviousDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("black-rose-light", out var legacyBlackRoseLight).Key);
-        Assert.Equal("open-window-light", AppThemes.Normalize("white-rose-light", out var legacyWhiteRoseLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("black-rose-light", out var legacyBlackRoseLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("white-rose-light", out var legacyWhiteRoseLight).Key);
         Assert.Null(legacyWhiteRoseLight);
         Assert.Null(legacyBlackRoseLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("black-rose-dark", out var legacyBlackRoseDark).Key);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("white-rose-dark", out var legacyWhiteRoseDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("black-rose-dark", out var legacyBlackRoseDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("white-rose-dark", out var legacyWhiteRoseDark).Key);
         Assert.Null(legacyWhiteRoseDark);
         Assert.Null(legacyBlackRoseDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("jasmine-light", out var legacyJasmineLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("jasmine-light", out var legacyJasmineLight).Key);
         Assert.Null(legacyJasmineLight);
-        Assert.Equal("open-window-light", AppThemes.Normalize("lagoon-light", out var legacyLagoonLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("lagoon-light", out var legacyLagoonLight).Key);
         Assert.Null(legacyLagoonLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("jasmine-dark", out var legacyJasmineDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("jasmine-dark", out var legacyJasmineDark).Key);
         Assert.Null(legacyJasmineDark);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("lagoon-dark", out var legacyLagoonDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("lagoon-dark", out var legacyLagoonDark).Key);
         Assert.Null(legacyLagoonDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("poppy-light", out var legacyPoppyLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("poppy-light", out var legacyPoppyLight).Key);
         Assert.Null(legacyPoppyLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("poppy-dark", out var legacyPoppyDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("poppy-dark", out var legacyPoppyDark).Key);
         Assert.Null(legacyPoppyDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("dogwood-light", out var legacyDogwoodLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("dogwood-light", out var legacyDogwoodLight).Key);
         Assert.Null(legacyDogwoodLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("dogwood-dark", out var legacyDogwoodDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("dogwood-dark", out var legacyDogwoodDark).Key);
         Assert.Null(legacyDogwoodDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("sodalite-light", out var legacySodaliteLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("sodalite-light", out var legacySodaliteLight).Key);
         Assert.Null(legacySodaliteLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("sodalite-dark", out var legacySodaliteDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("sodalite-dark", out var legacySodaliteDark).Key);
         Assert.Null(legacySodaliteDark);
-        Assert.Equal("open-window-light", AppThemes.Normalize("flora-light", out var legacyFloraLight).Key);
+        Assert.Equal("chai-naan-light", AppThemes.Normalize("flora-light", out var legacyFloraLight).Key);
         Assert.Null(legacyFloraLight);
-        Assert.Equal("open-window-dark", AppThemes.Normalize("flora-dark", out var legacyFloraDark).Key);
+        Assert.Equal("chai-naan-dark", AppThemes.Normalize("flora-dark", out var legacyFloraDark).Key);
         Assert.Null(legacyFloraDark);
     }
 
@@ -174,7 +179,7 @@ public sealed class AppThemeTests
     [Fact]
     public void CustomAccentDerivesContrastSafeShadesWithoutChangingSemanticOrNeutralColours()
     {
-        foreach (var key in new[] { "open-window-light", "open-window-dark" })
+        foreach (var key in new[] { "chai-naan-light", "chai-naan-dark" })
         {
             var original = AppThemes.Find(key)!;
             var custom = AppThemes.WithAccent(original, "#FFFF00");
@@ -209,11 +214,11 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void SettingsDefaultsKnowAppearanceThemeAsOpenWindowLight()
+    public void SettingsDefaultsKnowAppearanceThemeAsChaiNaanLight()
     {
         using var test = new TestDatabase();
         Assert.Contains("appearance.theme", SettingsService.KnownKeys);
-        Assert.Equal("open-window-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("chai-naan-light", test.Settings.GetString("appearance.theme"));
         Assert.Contains(AppThemes.AccentKey, SettingsService.KnownKeys);
         Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
@@ -225,16 +230,16 @@ public sealed class AppThemeTests
         Assert.True(test.Settings.Set("appearance.theme", "neel-dark", Owner).Ok);
         test.Settings.Reload();
         Assert.Equal("neel-dark", test.Settings.GetString("appearance.theme"));
-        Assert.True(test.Settings.Set("appearance.theme", "open-window-light", Owner).Ok);
+        Assert.True(test.Settings.Set("appearance.theme", "chai-naan-light", Owner).Ok);
         test.Settings.Reload();
-        Assert.Equal("open-window-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("chai-naan-light", test.Settings.GetString("appearance.theme"));
 
-        // A shipped White Rose dark choice is presented as Open Window Dark, but reading it never rewrites the DB.
+        // A shipped White Rose dark choice is presented as Chai Naan Dark, but reading it never rewrites the DB.
         test.Database.Tx(connection => test.Database.Execute(connection,
             "UPDATE settings SET value='\"white-rose-dark\"' WHERE key='appearance.theme';"));
         test.Settings.Reload();
         var legacy = AppThemes.Normalize(test.Settings.GetString("appearance.theme"), out var warning);
-        Assert.Equal("open-window-dark", legacy.Key);
+        Assert.Equal("chai-naan-dark", legacy.Key);
         Assert.Null(warning);
         Assert.Equal("white-rose-dark", test.Settings.GetString("appearance.theme"));
     }
@@ -261,7 +266,7 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "neem-light", TestData.Cashier(test)).Ok);
         Assert.False(test.Settings.Set(AppThemes.AccentKey, "#2255AA", manager).Ok);
         Assert.False(test.Settings.Set(AppThemes.AccentKey, "#2255AA", TestData.Cashier(test)).Ok);
-        Assert.Equal("open-window-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("chai-naan-light", test.Settings.GetString("appearance.theme"));
         Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
@@ -273,7 +278,7 @@ public sealed class AppThemeTests
         Assert.False(test.Settings.Set("appearance.theme", "MARIGOLD-DARK ", Owner).Ok);
         Assert.False(test.Settings.Set("appearance.theme", "popy-light", Owner).Ok);
         Assert.False(test.Settings.Set(AppThemes.AccentKey, "#12GG00", Owner).Ok);
-        Assert.Equal("open-window-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("chai-naan-light", test.Settings.GetString("appearance.theme"));
         Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
@@ -283,7 +288,7 @@ public sealed class AppThemeTests
         using var test = new TestDatabase();
         Assert.False(test.Settings.SetUiOnly("appearance.theme", "neem-dark").Ok);
         Assert.False(test.Settings.SetUiOnly(AppThemes.AccentKey, "#2255AA").Ok);
-        Assert.Equal("open-window-light", test.Settings.GetString("appearance.theme"));
+        Assert.Equal("chai-naan-light", test.Settings.GetString("appearance.theme"));
         Assert.Equal(AppThemes.DefaultAccentHex, test.Settings.GetString(AppThemes.AccentKey));
     }
 
@@ -314,18 +319,22 @@ public sealed class AppThemeTests
     }
 
     [Fact]
-    public void LegacyShippedAccentReadsAsPinkWithoutRewritingTheRow()
+    public void LegacyShippedAccentsReadAsWarmChaiWithoutRewritingTheRow()
     {
         using var test = new TestDatabase();
-        test.Database.Tx(connection => test.Database.Execute(connection,
-            "UPDATE settings SET value='\"#0369A1\"' WHERE key=@key;", new { key = AppThemes.AccentKey }));
-        test.Settings.Reload();
+        foreach (var legacyHex in new[] { "#0369A1", "#BE185D" })
+        {
+            test.Database.Tx(connection => test.Database.Execute(connection,
+                "UPDATE settings SET value=@value WHERE key=@key;",
+                new { value = "\"" + legacyHex + "\"", key = AppThemes.AccentKey }));
+            test.Settings.Reload();
 
-        var accent = AppThemes.NormalizeAccent(test.Settings.GetString(AppThemes.AccentKey), out var warning);
+            var accent = AppThemes.NormalizeAccent(test.Settings.GetString(AppThemes.AccentKey), out var warning);
 
-        Assert.Equal(AppThemes.DefaultAccentHex, accent);
-        Assert.Null(warning);
-        Assert.Equal("#0369A1", test.Settings.GetString(AppThemes.AccentKey));
+            Assert.Equal(AppThemes.DefaultAccentHex, accent);
+            Assert.Null(warning);
+            Assert.Equal(legacyHex, test.Settings.GetString(AppThemes.AccentKey));
+        }
         Assert.Equal("#FF8800", AppThemes.NormalizeAccent("#ff8800", out var customWarning));
         Assert.Null(customWarning);
     }

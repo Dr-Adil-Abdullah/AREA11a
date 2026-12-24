@@ -1,6 +1,6 @@
 # Version 9 POS — source and Windows build handoff
 
-> Historical handoff retained for reference. Later releases superseded this archive. The current source identity is **v14 (Open Window)**. This file is not a current package or release handoff; do not distribute Version 9 as the fix for the downloaded-folder startup issue.
+> Historical handoff retained for reference. Later releases superseded this archive. The current source identity is **v15 (Chai Naan)**. This file is not a current package or release handoff; do not distribute Version 9 as the fix for the downloaded-folder startup issue.
 
 ## What this package is
 

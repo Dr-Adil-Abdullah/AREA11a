@@ -6,7 +6,7 @@ namespace Area11.Core.Utils;
 /// D-126 / حصہ ۶ — the ONE safe way to pick the application appearance.
 ///
 /// The old eight preset keys remain readable so existing shops retain their Light/Dark surfaces;
-/// Settings now exposes only one custom Brand/Accent colour. Open Window Light stays the release
+/// Settings now exposes only one custom Brand/Accent colour. Chai Naan Light stays the release
 /// default, and old palette names resolve without a database rewrite. Receipts/PDF and the guide's
 /// own theme are deliberately outside the custom accent.
 ///
@@ -37,25 +37,26 @@ public static class AppThemes
 
     public const string DefaultAccentHex = BuildInfo.BrandHex;
 
-    // The previous release shipped this accent. Read it as the current default in memory;
-    // the saved settings row is deliberately not rewritten, and other custom accents remain unchanged.
-    private const string LegacyOpenWindowAccentHex = "#0369A1";
+    // Earlier shipped accents read as the current default in memory. Saved rows are deliberately
+    // not rewritten, and other custom accents remain unchanged.
+    private const string LegacyPinkWindowAccentHex = "#BE185D";
+    private const string LegacyBlueWindowAccentHex = "#0369A1";
 
-    /// <summary>The shipped default: this release's Open Window white/pink palette in Light mode.</summary>
-    public const string DefaultKey = "open-window-light";
+    /// <summary>The shipped default: this release's Chai Naan warm-chai palette in Light mode.</summary>
+    public const string DefaultKey = "chai-naan-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
     private static AppThemeColors Light(AppThemeAccent accent)
     {
-        var openWindow = accent.PaletteId == "open-window";
+        var chaiNaan = accent.PaletteId == "chai-naan";
         return new(
-            Canvas: openWindow ? "#FFF5F9" : "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
-            Text: "#111827", Muted: openWindow ? "#475569" : "#5F6873", Line: openWindow ? "#FBCFE8" : "#E5E7EB",
+            Canvas: chaiNaan ? "#FFF7ED" : "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
+            Text: "#111827", Muted: chaiNaan ? "#475569" : "#5F6873", Line: chaiNaan ? "#FED7AA" : "#E5E7EB",
             Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandDark, BrandSoft: accent.SoftLight,
-            Field: "#FFFFFF", GridHeader: openWindow ? "#FDF2F8" : "#F8FAFC", GridHeaderText: "#111827", GridHover: openWindow ? "#FCE7F3" : "#EDF0F4",
+            Field: "#FFFFFF", GridHeader: chaiNaan ? "#FFFBEB" : "#F8FAFC", GridHeaderText: "#111827", GridHover: chaiNaan ? "#FFEDD5" : "#EDF0F4",
             Danger: "#B91C1C", DangerSoft: "#FEF2F2", Success: "#047857", SuccessSoft: "#ECFDF5",
             Warning: "#B45309", WarningSoft: "#FFFBEB",
-            GhostHover: openWindow ? "#FFF1F7" : "#F8FAFC", Scrim: "#B3FFFFFF",
+            GhostHover: chaiNaan ? "#FEF3C7" : "#F8FAFC", Scrim: "#B3FFFFFF",
             SelectedRow: accent.SoftLight, SelectedRowText: accent.BrandDark);
     }
 
@@ -76,8 +77,8 @@ public static class AppThemes
 
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
-    private static readonly AppThemeAccent OpenWindow = new(
-        "open-window", "Open Window", "#BE185D", "#9D174D", "#FCE7F3", "#F9A8D4", "#500724");
+    private static readonly AppThemeAccent ChaiNaan = new(
+        "chai-naan", "Chai Naan", "#9A3412", "#7C2D12", "#FFEDD5", "#FDBA74", "#431407");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -85,8 +86,8 @@ public static class AppThemes
 
     private static readonly AppThemeVariant[] Registry =
     {
-        new("open-window-light", "open-window", "Open Window — Light", "Light", Light(OpenWindow)),
-        new("open-window-dark", "open-window", "Open Window — Dark", "Dark", Dark(OpenWindow)),
+        new("chai-naan-light", "chai-naan", "Chai Naan — Light", "Light", Light(ChaiNaan)),
+        new("chai-naan-dark", "chai-naan", "Chai Naan — Dark", "Dark", Dark(ChaiNaan)),
         new("marigold-light", "marigold", "Marigold — Light", "Light", Light(Marigold)),
         new("marigold-dark", "marigold", "Marigold — Dark", "Dark", Dark(Marigold)),
         new("neem-light", "neem", "Neem — Light", "Light", Light(Neem)),
@@ -123,13 +124,13 @@ public static class AppThemes
         // Previous shipped defaults remain readable, preserving Light/Dark while showing the
         // current release palette. Reads are intentionally in-memory only; no settings row is rewritten.
         // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
-        // The current key is open-window-light; previous keys below remain readable without a DB rewrite.
-        if (normalised is "black-window-light" or "green-mango-light") return Find("open-window-light")!;
-        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("open-window-light")!;
+        // The current key is chai-naan-light; previous keys below remain readable without a DB rewrite.
+        if (normalised is "open-window-light" or "black-window-light" or "green-mango-light") return Find("chai-naan-light")!;
+        if (normalised is "white-rose-light" or "black-rose-light" or "jasmine-light" or "flora-light" or "lagoon-light" or "poppy-light" or "dogwood-light" or "sodalite-light") return Find("chai-naan-light")!;
         // OLD-HISTORY compatibility list (read-only saved keys; not current identity).
-        // The current key is open-window-dark; previous keys below remain readable without a DB rewrite.
-        if (normalised is "black-window-dark" or "green-mango-dark") return Find("open-window-dark")!;
-        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("open-window-dark")!;
+        // The current key is chai-naan-dark; previous keys below remain readable without a DB rewrite.
+        if (normalised is "open-window-dark" or "black-window-dark" or "green-mango-dark") return Find("chai-naan-dark")!;
+        if (normalised is "white-rose-dark" or "black-rose-dark" or "jasmine-dark" or "flora-dark" or "lagoon-dark" or "poppy-dark" or "dogwood-dark" or "sodalite-dark") return Find("chai-naan-dark")!;
 
         var found = Find(normalised);
         if (found is not null)
@@ -137,7 +138,7 @@ public static class AppThemes
             return found;
         }
 
-        warning = "The saved appearance value is not one of the available themes; the default (Open Window Light) is shown until the owner saves a theme in Settings.";
+        warning = "The saved appearance value is not one of the available themes; the default (Chai Naan Light) is shown until the owner saves a theme in Settings.";
         return Default;
     }
 
@@ -165,7 +166,8 @@ public static class AppThemes
             return DefaultAccentHex;
         if (TryNormalizeAccent(value, out var hex))
         {
-            return string.Equals(hex, LegacyOpenWindowAccentHex, StringComparison.OrdinalIgnoreCase)
+            return (string.Equals(hex, LegacyPinkWindowAccentHex, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(hex, LegacyBlueWindowAccentHex, StringComparison.OrdinalIgnoreCase))
                 ? DefaultAccentHex : hex;
         }
 
@@ -181,9 +183,9 @@ public static class AppThemes
     public static AppThemeVariant WithAccent(AppThemeVariant variant, string? accentHex)
     {
         var requested = TryNormalizeAccent(accentHex, out var parsed) ? parsed : DefaultAccentHex;
-        // Open Window has authored pink support shades; keep them when its own accent is selected.
+        // Chai Naan has authored warm-chai support shades; keep them when its own accent is selected.
         // Other presets retain the existing custom-accent derivation behaviour.
-        if (variant.PaletteId == "open-window"
+        if (variant.PaletteId == "chai-naan"
             && string.Equals(requested, variant.Colors.Brand, StringComparison.OrdinalIgnoreCase)) return variant;
         var brand = DarkenForWhiteContrast(requested);
         var brandDark = Scale(brand, 0.82d);

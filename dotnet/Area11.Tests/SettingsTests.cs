@@ -48,7 +48,7 @@ public sealed class SettingsTests
     public void AppNameRequiresOwnerAndOneToFortyLetters()
     {
         using var test = new TestDatabase();
-        Assert.Equal("Open Window POS", test.Settings.GetString("brand.appName"));
+        Assert.Equal("Chai Naan POS", test.Settings.GetString("brand.appName"));
         Assert.False(test.Settings.Set("brand.appName", "MediCare", TestData.Cashier(test)).Ok);
         Assert.False(test.Settings.Set("brand.appName", "   ", Owner).Ok);
         Assert.False(test.Settings.Set("brand.appName", new string('A', 41), Owner).Ok);

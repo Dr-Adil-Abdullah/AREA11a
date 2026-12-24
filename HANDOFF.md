@@ -1,8 +1,10 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## v14 (Open Window) / current Stage A checkpoint — 2026-12-18
+## v15 (Chai Naan) / current identity-only checkpoint — 2026-12-18
 
-Current branch is `arena/b6be4952-area11a`. V14 Open Window identity, pink theme, icon and launcher branch approval are implemented. Stage A static checks passed (176 checks, real C# grammar, rules matrix, XML and diff checks). Windows CI [51500757923](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51500757923) for `f347822` passed repository checks, restore and Release build (0 errors; 65 warnings), but synthetic tests failed and WPF smoke was skipped; earlier run [51498987442](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51498987442) also failed. Full annotations and limitations: [docs/HANDOVER-2026-12-18.md](docs/HANDOVER-2026-12-18.md). The pink follow-up has no new Windows CI or owner-PC acceptance; the CI results above are for the earlier blue commit `f347822`. No green suite or owner-PC acceptance is claimed. **Purchase B is implemented in source: editable per-piece cost/retail, latest genuine-purchase autofill with samples/voided purchases excluded and manual edits retained, per-batch rates, and no Product-master auto-update. Purchase B static checks pass and the CI Release build passed; full xUnit/WPF and owner-PC acceptance remain pending. C–G remain unauthorized.** Do not restart completed Stage A work or treat historical V13 results as current validation.
+Current branch is `arena/b6be4952-area11a`. V15 Chai Naan identity, warm-chai theme, regenerated icon, launcher/installer/report banners, and appearance/shortcut compatibility are implemented on top of the pushed B/C source. Area11 executable/install/data paths, shop data, and business logic are unchanged.
+
+V15 static validation actually run: `tools/check_repo.py` **PASS — 176 checks** (624 C# grammar files; 7,074 calls / 15,514 member references; 2,525 XAML bindings / 0 problems; 69 migrations / 80 tables; 3,052 prepared SQL statements / 0 invalid; **4,851 cases in 233 files**); `tools/build_rules_matrix.py --check` **PASS**; `git diff --check` **PASS**. This is static evidence only, not an xUnit result. Local `dotnet` is unavailable, so no local build/xUnit/WPF, installer, green-suite, or owner-PC acceptance is claimed for v15. **D–G remain unauthorized.** Do not restart completed B/C work or treat historical v13/v14 results as current validation.
 
 ---
 
