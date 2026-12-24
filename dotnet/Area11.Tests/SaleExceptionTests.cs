@@ -577,7 +577,7 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
         var manager = TestData.AddUser(test, "manager");
         Grant(test, manager, Modules.SalesVoidRequest);
         Grant(test, manager, Modules.SalesSupervisor);
-        Grant(test, TestData.Owner, Modules.SalesVoidApproveCross);
+        // Owner approval is already implicit; direct owner permission grants are rejected.
         var service = Exceptions(test);
         var dispute = service.RaiseDispute(TestData.Owner, sale.SaleId, "duplicate_bill", "Owner found duplicate bill evidence.");
         Assert.True(dispute.Ok, dispute.Error);
