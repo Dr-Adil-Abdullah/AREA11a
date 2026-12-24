@@ -1,6 +1,6 @@
 # Open Window POS — مکمل فیچر ٹک لسٹ (پرنٹ کرنے کے لیے)
 
-**ورژن:** v14 (Open Window `#0369A1`) · **تاریخ:** 2026-12-18
+**ورژن:** v14 (Open Window `#BE185D`) · **تاریخ:** 2026-12-18
 
 > یہ فائل **خودکار** بنتی ہے: `python3 tools/make_checklist.py`۔ ہاتھ سے نہ بدلیں۔
 > اصلی فیصلہ `docs/PROGRESS.md` کے بورڈ میں ہوتا ہے، اور `tools/check_repo.py` اُس سے میل

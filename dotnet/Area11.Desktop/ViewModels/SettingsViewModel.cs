@@ -299,8 +299,8 @@ public sealed class SettingsViewModel : ObservableObject
             if (!CanChangeAppearance) return;
             if (!AppThemes.TryNormalizeAccent(value, out var normalized))
             {
-                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #0369A1.";
-                SetStatus("Enter a valid six-digit hex colour, for example #0369A1.", true);
+                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #BE185D.";
+                SetStatus("Enter a valid six-digit hex colour, for example #BE185D.", true);
                 return;
             }
             if (!string.Equals(_accentHexText, normalized, StringComparison.Ordinal))
@@ -312,7 +312,7 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    private string _accentPreviewText = "Live preview: #0369A1";
+    private string _accentPreviewText = "Live preview: #BE185D";
     public string AccentPreviewText
     {
         get => _accentPreviewText;
@@ -1539,7 +1539,7 @@ public sealed class SettingsViewModel : ObservableObject
         {
             if (!AppThemes.TryNormalizeAccent(AccentHexText, out var normalizedAccent))
             {
-                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #0369A1.", true);
+                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #BE185D.", true);
                 return;
             }
             accentToSave = normalizedAccent;

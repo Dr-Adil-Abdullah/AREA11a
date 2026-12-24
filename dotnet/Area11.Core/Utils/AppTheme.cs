@@ -37,7 +37,7 @@ public static class AppThemes
 
     public const string DefaultAccentHex = BuildInfo.BrandHex;
 
-    /// <summary>The shipped default: this release's Open Window white/light-blue palette in Light mode.</summary>
+    /// <summary>The shipped default: this release's Open Window white/pink palette in Light mode.</summary>
     public const string DefaultKey = "open-window-light";
 
     // Shared light neutrals (every palette; WCAG AA ≥ 4.5 for all documented pairs).
@@ -45,13 +45,13 @@ public static class AppThemes
     {
         var openWindow = accent.PaletteId == "open-window";
         return new(
-            Canvas: openWindow ? "#F5F9FF" : "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
-            Text: "#111827", Muted: openWindow ? "#475569" : "#5F6873", Line: openWindow ? "#DBEAFE" : "#E5E7EB",
+            Canvas: openWindow ? "#FFF5F9" : "#F3F5F7", Surface: "#FFFFFF", Sidebar: "#0F172A", SidebarItem: "#1E293B",
+            Text: "#111827", Muted: openWindow ? "#475569" : "#5F6873", Line: openWindow ? "#FBCFE8" : "#E5E7EB",
             Brand: accent.Brand, BrandDark: accent.BrandDark, BrandEmphasis: accent.BrandDark, BrandSoft: accent.SoftLight,
-            Field: "#FFFFFF", GridHeader: openWindow ? "#EFF6FF" : "#F8FAFC", GridHeaderText: "#111827", GridHover: openWindow ? "#E0F2FE" : "#EDF0F4",
+            Field: "#FFFFFF", GridHeader: openWindow ? "#FDF2F8" : "#F8FAFC", GridHeaderText: "#111827", GridHover: openWindow ? "#FCE7F3" : "#EDF0F4",
             Danger: "#B91C1C", DangerSoft: "#FEF2F2", Success: "#047857", SuccessSoft: "#ECFDF5",
             Warning: "#B45309", WarningSoft: "#FFFBEB",
-            GhostHover: openWindow ? "#F0F7FF" : "#F8FAFC", Scrim: "#B3FFFFFF",
+            GhostHover: openWindow ? "#FFF1F7" : "#F8FAFC", Scrim: "#B3FFFFFF",
             SelectedRow: accent.SoftLight, SelectedRowText: accent.BrandDark);
     }
 
@@ -73,7 +73,7 @@ public static class AppThemes
     private static readonly AppThemeAccent Marigold = new(
         "marigold", "Marigold", "#B45309", "#92400E", "#FBF0DF", "#FCD34D", "#33240E");
     private static readonly AppThemeAccent OpenWindow = new(
-        "open-window", "Open Window", "#0369A1", "#075985", "#E0F2FE", "#7DD3FC", "#082F49");
+        "open-window", "Open Window", "#BE185D", "#9D174D", "#FCE7F3", "#F9A8D4", "#500724");
     private static readonly AppThemeAccent Neem = new(
         "neem", "Neem", "#047857", "#065F46", "#E9F6EF", "#6EE7B7", "#122E24");
     private static readonly AppThemeAccent Neel = new(
@@ -173,7 +173,7 @@ public static class AppThemes
     public static AppThemeVariant WithAccent(AppThemeVariant variant, string? accentHex)
     {
         var requested = TryNormalizeAccent(accentHex, out var parsed) ? parsed : DefaultAccentHex;
-        // Open Window has authored light-blue support shades; keep them when its own accent is selected.
+        // Open Window has authored pink support shades; keep them when its own accent is selected.
         // Other presets retain the existing custom-accent derivation behaviour.
         if (variant.PaletteId == "open-window"
             && string.Equals(requested, variant.Colors.Brand, StringComparison.OrdinalIgnoreCase)) return variant;

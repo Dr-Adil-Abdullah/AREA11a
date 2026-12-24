@@ -22,14 +22,14 @@ public static class BuildInfo
     /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
     public const string CodeName = "Open Window";
 
-    /// <summary>The light-blue brand shade; white button text remains readable.</summary>
-    public const string BrandHex = "#0369A1";
+    /// <summary>The readable pink brand shade; white button text remains readable.</summary>
+    public const string BrandHex = "#BE185D";
 
     /// <summary>Hover / pressed shade of the same colour.</summary>
-    public const string BrandDarkHex = "#075985";
+    public const string BrandDarkHex = "#9D174D";
 
     /// <summary>Very light neutral tint used for stripes and badges.</summary>
-    public const string BrandSoftHex = "#E0F2FE";
+    public const string BrandSoftHex = "#FCE7F3";
 
     public const string ReleasedOn = "2026-12-18";
 

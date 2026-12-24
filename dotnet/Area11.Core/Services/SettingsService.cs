@@ -1037,7 +1037,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 
             case AppThemes.AccentKey:
                 return AppThemes.TryNormalizeAccent(TextValue(value), out _)
-                    ? null : "Enter a six-digit hex accent such as #0369A1.";
+                    ? null : "Enter a six-digit hex accent such as #BE185D.";
 
             case "appearance.iconFileName":
                 var iconName = TextValue(value);

@@ -35,11 +35,11 @@ public sealed class AppThemeTests
     {
         Assert.Equal("open-window-light", AppThemes.DefaultKey);
         Assert.Equal(AppThemes.DefaultKey, AppThemes.Default.Key);
-        Assert.Equal("#0369A1", AppThemes.Default.Colors.Brand);
-        Assert.Equal("#0369A1", BuildInfo.BrandHex);
-        Assert.Equal(5.93d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
-        Assert.Equal("#075985", AppThemes.Default.Colors.BrandDark);
-        Assert.Equal("#E0F2FE", AppThemes.Default.Colors.BrandSoft);
+        Assert.Equal("#BE185D", AppThemes.Default.Colors.Brand);
+        Assert.Equal("#BE185D", BuildInfo.BrandHex);
+        Assert.Equal(6.04d, AppThemes.ContrastRatio("#FFFFFF", BuildInfo.BrandHex), 2);
+        Assert.Equal("#9D174D", AppThemes.Default.Colors.BrandDark);
+        Assert.Equal("#FCE7F3", AppThemes.Default.Colors.BrandSoft);
         Assert.Equal("Open Window POS", BuildInfo.WindowTitle);
         Assert.Equal("Open Window POS - Dashboard", BuildInfo.DashboardAutomationName);
         Assert.Equal("POS Version 14 — Open Window", BuildInfo.Label);
