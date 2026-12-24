@@ -67,6 +67,9 @@ ShowLanguageDialog=no
 ; Remove branded shortcuts from earlier shipped names during upgrade and uninstall.
 ; OLD-HISTORY shortcut cleanup list: previous shipped names are not current identities.
 [InstallDelete]
+Type: files; Name: "{autodesktop}\Black Window POS.lnk"
+Type: files; Name: "{autoprograms}\Black Window POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Black Window POS.lnk"
 Type: files; Name: "{autodesktop}\Jasmine POS.lnk"
 Type: files; Name: "{autoprograms}\Jasmine POS.lnk"
 Type: files; Name: "{autoprograms}\Uninstall Jasmine POS.lnk"
@@ -81,6 +84,9 @@ Type: files; Name: "{autoprograms}\Green Mango POS.lnk"
 Type: files; Name: "{autoprograms}\Uninstall Green Mango POS.lnk"
 
 [UninstallDelete]
+Type: files; Name: "{autodesktop}\Black Window POS.lnk"
+Type: files; Name: "{autoprograms}\Black Window POS.lnk"
+Type: files; Name: "{autoprograms}\Uninstall Black Window POS.lnk"
 Type: files; Name: "{autodesktop}\Jasmine POS.lnk"
 Type: files; Name: "{autoprograms}\Jasmine POS.lnk"
 Type: files; Name: "{autoprograms}\Uninstall Jasmine POS.lnk"

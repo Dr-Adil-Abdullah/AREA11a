@@ -1,12 +1,12 @@
-# موجودہ حالت اور اصل ثبوت — v13 (Black Window)
+# موجودہ حالت اور اصل ثبوت — v14 (Open Window)
 
-## موجودہ release identity — ۲۳ دسمبر ۲۰۲۶
+## موجودہ release candidate — 2026-12-18 (as-of date)
 
-موجودہ branch `main` پر **v13 (Black Window)** ہے: visible wordmark `Black Window POS`، label `POS Version 13 — Black Window`، brand `#111827` (white contrast **17.74:1**)، dark `#000000` اور soft `#E5E7EB`۔ یہ صرف identity/change ہے؛ Area11 executable، installation اور `C:\ProgramData\Area11` paths اور business logic نہیں بدلے۔
+موجودہ branch `arena/b6be4952-area11a` پر **v14 (Open Window)** candidate ہے: visible wordmark `Open Window POS`، label `POS Version 14 — Open Window`، brand `#0369A1` (white contrast **5.93:1**)، dark `#075985` اور soft `#E0F2FE`۔ Stage A میں Area11 executable، installation اور `C:\ProgramData\Area11` paths، shop data اور business logic نہیں بدلے۔
 
-Theme default Black Window Light ہے؛ سابقہ appearance keys read-side compatibility کے طور پر اسی mode میں موجودہ palette پر map ہوتی ہیں، DB row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر owner کا custom alias برقرار رہتا ہے۔
+Theme default Open Window Light ہے؛ سابقہ Black Window اور دیگر appearance keys read-side compatibility کے طور پر اسی mode میں موجودہ palette پر map ہوتی ہیں، DB row نہیں لکھی جاتی۔ پرانے shipped `brand.appName` کو نئی product wordmark میں resolve کیا جاتا ہے، مگر owner کا custom alias برقرار رہتا ہے۔
 
-v13 Windows CI [51245495804](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51245495804) میں repository checks، restore اور Release build پاس ہوئے؛ xUnit نے unchanged permission/fixture tests میں ناکامی دکھائی (`SaleExceptionTests.OldShiftVoidRequiresSupervisorPermissionInRequestAndOwnerApproval` اور `TransactionPermissionTests.DelegatedCustomerCollectionStillPostsExactlyOnePayment`) اور WPF smoke skip ہوا۔ installer build یا shop-PC/runtime acceptance نہیں چلائی گئی؛ green suite claim نہیں۔ نیچے کے پرانے release candidates، branch نام اور CI نتائج **تاریخی ریکارڈ** ہیں، موجودہ v13 identity یا نئی validation نہیں۔
+v14 Windows CI [51498987442](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51498987442) میں repository checks، restore اور Release build پاس ہوئے (0 errors؛ 65 warnings)؛ xUnit نے دو unchanged RecoveryTests (`AReturnReducesItsOwnBill_NotWhateverBillHappensToBeOldest` اور `AReturnThatReducedTheKhata_CountsAsMoneyReceived`) میں ناکامی دکھائی اور WPF smoke skip ہوا۔ installer build یا shop-PC/runtime acceptance نہیں چلائی گئی؛ green suite claim نہیں۔ نیچے کے پرانے release candidates، branch نام اور CI نتائج **تاریخی ریکارڈ** ہیں، موجودہ v14 candidate یا نئی validation نہیں۔
 
 ## Version 10 source-package handoff — تاریخی ریکارڈ، ۳۰ نومبر ۲۰۲۶
 

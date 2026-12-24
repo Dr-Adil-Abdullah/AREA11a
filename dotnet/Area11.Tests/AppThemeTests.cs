@@ -45,6 +45,7 @@ public sealed class AppThemeTests
         Assert.Equal("POS Version 14 — Open Window", BuildInfo.Label);
         Assert.Equal("POS Version 14 — Open Window (2026-12-18)", BuildInfo.FullLabel);
         Assert.Equal("14", BuildInfo.Version);
+        Assert.Equal(AppThemes.Default, AppThemes.WithAccent(AppThemes.Default, AppThemes.DefaultAccentHex));
     }
 
     [Theory]

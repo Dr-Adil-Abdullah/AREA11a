@@ -1,6 +1,6 @@
 # Version 10 POS — White Rose source and Windows build handoff
 
-> Historical release/package record. The current source identity is **v13 (Black Window)**; the Dropbox Version 10 archive remains unchanged and is historical.
+> Historical release/package record. The current source identity is **v14 (Open Window)**; the Dropbox Version 10 archive remains unchanged and is historical.
 
 ## Release identity
 

@@ -2917,6 +2917,7 @@ def check_installer() -> None:
     service = (DOTNET / "Area11.Core/Services/InstallService.cs").read_text(encoding="utf-8")
     install = (ROOT / "tools/install/install.ps1").read_text(encoding="utf-8")
     uninstall = (ROOT / "tools/install/uninstall.ps1").read_text(encoding="utf-8")
+    inno = (ROOT / "tools/install/Area11.iss").read_text(encoding="utf-8")
     program = (DOTNET / "Area11.Desktop/Program.cs").read_text(encoding="utf-8")
 
     def constant(name: str) -> str:
@@ -2952,6 +2953,23 @@ def check_installer() -> None:
     for required in ("$env:ProgramFiles", "$env:ProgramData", "/grant", "robocopy"):
         if required not in install:
             fail(f"tools/install/install.ps1 no longer contains {required}")
+
+    # V13's public shortcuts must not survive an upgrade to the V14 name. Check all three installer
+    # implementations, including Inno's separate install/uninstall cleanup sections.
+    legacy_shortcuts = (
+        "Black Window POS.lnk",
+        "Uninstall Black Window POS.lnk",
+    )
+    for where, script in (("PowerShell installer", install), ("PowerShell uninstaller", uninstall)):
+        for shortcut in legacy_shortcuts:
+            if shortcut not in script:
+                fail(f"{where} does not clean up the legacy {shortcut}")
+    for section, next_section in (("[InstallDelete]", "[UninstallDelete]"),
+                                  ("[UninstallDelete]", "[Languages]")):
+        body = inno.split(section, 1)[-1].split(next_section, 1)[0] if section in inno and next_section in inno else ""
+        for shortcut in legacy_shortcuts:
+            if shortcut not in body:
+                fail(f"Area11.iss {section} does not clean up the legacy {shortcut}")
 
     # The uninstaller must never delete the shop. One line of `Remove-Item` on the data folder would
     # destroy every bill the shop ever made, so it is refused here rather than trusted.
@@ -10191,7 +10209,7 @@ def check_native_field_outcomes():
     REPORT.append('P5.1 native preference:checked loaded-baseline prepare before risk modal/recheck at write,observed exact row and UI invalidation;21 C# cases UNRUN;not WPF/provider/whole Settings proof')
 
 
-def check_windows_v1461_regressions() -> None:
+def check_windows_v1361_regressions() -> None:
     """Owner's two real failures: legal risk fixture and global-clock test isolation;not execution."""
     tests = DOTNET / 'Area11.Tests'
     collection = (tests / 'TimeCollection.cs').read_text()
@@ -13950,7 +13968,7 @@ def main() -> int:
     check_staff_create_outcomes()
     check_native_field_outcomes()
     check_product_update_tx_build_contract()
-    check_windows_v1461_regressions()
+    check_windows_v1361_regressions()
     check_custom_definition_update_outcomes()
     check_custom_definition_active_outcomes()
     check_custom_definition_add_outcomes()

@@ -173,8 +173,10 @@ public static class AppThemes
     public static AppThemeVariant WithAccent(AppThemeVariant variant, string? accentHex)
     {
         var requested = TryNormalizeAccent(accentHex, out var parsed) ? parsed : DefaultAccentHex;
-        // A preset selected with its own shipped accent must keep that palette exactly.
-        if (string.Equals(requested, variant.Colors.Brand, StringComparison.OrdinalIgnoreCase)) return variant;
+        // Open Window has authored light-blue support shades; keep them when its own accent is selected.
+        // Other presets retain the existing custom-accent derivation behaviour.
+        if (variant.PaletteId == "open-window"
+            && string.Equals(requested, variant.Colors.Brand, StringComparison.OrdinalIgnoreCase)) return variant;
         var brand = DarkenForWhiteContrast(requested);
         var brandDark = Scale(brand, 0.82d);
         var softLight = Mix("#FFFFFF", brand, 0.10d);
