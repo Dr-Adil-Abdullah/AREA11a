@@ -161,7 +161,8 @@ public sealed class CounterPostingIntegrityTests
         var sale = f.Post(method);
         var cash = method == "cash" ? 40000L : method == "split" ? 10000L : 0L;
         var due = method == "credit" ? 40000L : method == "split" ? 30000L : 0L;
-        f.Reconcile(due, 180, 44, cash);
+        // D-57 earns points only from money received; a fully credit bill earns none.
+        f.Reconcile(due, 180, method == "credit" ? 40 : 44, cash);
         var returned = TestData.Returns(f.T).Create(f.Back(sale), TestData.Owner); Assert.True(returned.Ok, returned.Error);
         f.Reconcile(0, 200, 40, cash, 40000 - due); // Card/online refunds retain existing cash-refund policy.
     }
