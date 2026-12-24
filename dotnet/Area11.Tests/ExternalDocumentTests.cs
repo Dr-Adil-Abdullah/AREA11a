@@ -45,6 +45,8 @@ public sealed class ExternalDocumentTests
         new(t.Database, t.Audit, new NumberingService(t.Settings), t.Settings, TestData.Permissions(t), t.Log);
     private static PurchaseResult Purchase(TestDatabase t, int supplier, int product, int day, long paid = 0)
     {
+        // This helper uses the default cash tender whenever money is paid now.
+        if (paid > 0) TestData.EnsureDrawerOpen(t);
         var result = TestData.Purchases(t).Create(new PurchaseInput
         {
             SupplierId = supplier, PaidPaisa = paid, Lines = new List<PurchaseLineInput>
@@ -213,6 +215,7 @@ public sealed class ExternalDocumentTests
         using var t = new TestDatabase(); var id = TestData.AddSupplier(t); var product = TestData.AddProduct(t, batchQty: 0);
         Purchase(t, id, product, -5);
         var batch = t.Database.Read(c => t.Database.QuerySingle<int>(c, "SELECT id FROM batches WHERE product_id=@product ORDER BY id DESC LIMIT 1;", new { product }));
+        if (cash) TestData.EnsureDrawerOpen(t);
         var result = Suppliers(t).Return(TestData.Owner, new SupplierReturnInput
         {
             SupplierId = id, CashReceived = cash,
