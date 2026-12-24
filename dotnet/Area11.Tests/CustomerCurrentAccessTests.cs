@@ -119,21 +119,23 @@ public sealed class CustomerCurrentAccessTests
     public void EveryExistingCollectionMethodStillWorks()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var ledger = TestData.Ledger(t);
-        // Part 5: every method still works - and the online one now names its wallet, because an online
-        // collection is written in the online book as well. Cash and card keep the old call shape.
+        TestData.EnsureDrawerOpen(t);
+        // Part 5: every current method still works - and the online one names its wallet, because an
+        // online collection is written in the online book as well.
         foreach (var method in CustomerLedgerService.CollectionMethods)
         {
             var wallet = method == "online" ? OnlineLedgerService.Easypaisa : null;
             var collected = ledger.Collect(u, c, 10000, method, null, tag: wallet);
             Assert.True(collected.Ok, collected.Error);
         }
-        Assert.Equal(70000L, ledger.Page(u, c).Value!.ExpectedPaisa); Assert.True(ledger.Page(u, c).Value!.BooksMatch);
+        Assert.Equal(80000L, ledger.Page(u, c).Value!.ExpectedPaisa); Assert.True(ledger.Page(u, c).Value!.BooksMatch);
     }
 
     [Fact]
     public void InvalidCollectionInputsWriteNothing_AndOverpaymentIsAnAdvance()
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
+        TestData.EnsureDrawerOpen(t);
 
         // Part 5 (owner, 2026-12-06): the customer MAY pay more than he owes - the extra is his own
         // money with us. 100001 was one of the refusals here and is now the ALLOWED case, so it moved
