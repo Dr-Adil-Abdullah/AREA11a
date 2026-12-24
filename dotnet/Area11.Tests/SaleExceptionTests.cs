@@ -479,8 +479,10 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
         var returns = TestData.Returns(test);
         Assert.False(returns.Lines(sale.SaleId, TestData.Owner).Ok);
         Assert.False(returns.Quote(TestData.Return(sale, 1), TestData.Owner).Ok);
-        var collection = TestData.Ledger(test).Collect(TestData.Owner, customerId, sale.TotalPaisa,
-            "online", "Collect old disputed bill", tag: OnlineLedgerService.Easypaisa);
+        // Oldest-first allocation must span the earlier undisputed bill before it can reach
+        // the disputed one; a single-bill amount would settle only the older bill.
+        var collection = TestData.Ledger(test).Collect(TestData.Owner, customerId, originalBalance,
+            "online", "Collect through old disputed bill", tag: OnlineLedgerService.Easypaisa);
         Assert.False(collection.Ok);
         Assert.Equal(originalBalance, CustomerBalance(test, customerId));
 
