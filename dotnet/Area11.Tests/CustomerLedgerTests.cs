@@ -178,7 +178,9 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
         var collected = Ledger(test).Collect(TestData.Owner, customer, 40000, "cash", null);
         Assert.True(collected.Ok, collected.Error);                 // 50000 left
 
-        var ret = TestData.Returns(test).Create(TestData.Return(bill, 1), TestData.Owner);
+        var returnInput = TestData.Return(bill, 1);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var ret = TestData.Returns(test).Create(returnInput, TestData.Owner);
         Assert.True(ret.Ok, ret.Error);
         Assert.Equal(30000L, ret.Value!.CreditReducedPaisa);        // a credit bill refunds the khata, not the drawer
 
@@ -205,7 +207,9 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
         var collected = Ledger(test).Collect(TestData.Owner, customer, 50000, "cash", null);
         Assert.True(collected.Ok, collected.Error);                 // 10000 left
 
-        var ret = TestData.Returns(test).Create(TestData.Return(bill, 2), TestData.Owner);
+        var returnInput = TestData.Return(bill, 2);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var ret = TestData.Returns(test).Create(returnInput, TestData.Owner);
         Assert.True(ret.Ok, ret.Error);
         Assert.Equal(60000L, ret.Value!.RefundPaisa);
         Assert.Equal(10000L, ret.Value.CreditReducedPaisa);
