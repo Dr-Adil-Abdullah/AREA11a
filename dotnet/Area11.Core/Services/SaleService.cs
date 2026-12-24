@@ -165,9 +165,7 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
                     + "or collect it in full.");
             }
 
-            var change = input.TenderedPaisa > split.CashPartPaisa
-                ? input.TenderedPaisa - split.CashPartPaisa
-                : 0L;
+            var change = split.ChangePaisa(input.TenderedPaisa, input.PaymentPlanIsExplicit);
 
             var canSeeCost = CostPolicy.CanSee(_permissions, _settings, user);
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, _settings, user);
@@ -581,7 +579,7 @@ ORDER BY l.id DESC LIMIT 1;");
                 $"of the bill ({Money.Format(plan.CashPartPaisa)}).");
         }
 
-        var change = plan.ChangePaisa(input.TenderedPaisa);
+        var change = plan.ChangePaisa(input.TenderedPaisa, input.PaymentPlanIsExplicit);
         var status = plan.Status;
 
         if (due > 0 && customer is not null)
@@ -821,7 +819,10 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note, @shiftId);",
             TotalPaisa = computed.TotalPaisa,
             PaidPaisa = paid,
             // Report the committed payment plan, never a later quote of an already-cleared cart.
-            CashReceivedPaisa = plan.CashPartPaisa > 0
+            // An explicit staged split treats TenderedPaisa as physical cash even when Online or
+            // Credit covers the bill and the whole tender is returned as change. Legacy direct
+            // Online/Credit input does not use that field as cash.
+            CashReceivedPaisa = plan.CashPartPaisa > 0 || input.PaymentPlanIsExplicit
                 ? Math.Max(input.TenderedPaisa, plan.CashPartPaisa) : 0,
             CashReceivedAssumed = plan.CashPartPaisa > 0 && input.TenderedPaisa <= 0,
             DuePaisa = due,
@@ -1603,8 +1604,9 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
 
         public bool IsCredit => CreditPartPaisa > 0;
 
-        public long ChangePaisa(long tendered) =>
-            tendered > CashPartPaisa ? tendered - CashPartPaisa : 0;
+        public long ChangePaisa(long tendered, bool explicitStagedPlan) =>
+            (CashPartPaisa > 0 || explicitStagedPlan) && tendered > CashPartPaisa
+                ? tendered - CashPartPaisa : 0;
     }
 
     private static string NormalizeMethod(string? method)

@@ -115,8 +115,10 @@ public sealed class SplitPaymentTests
 
         using var strict = new TestDatabase();
         var strictProduct = TestData.AddProduct(strict);
-        var incomplete = Split(strictProduct, ("card", 10000));
-        incomplete.PaymentMethod = "card";
+        // Card is removed from new payment flows, so use Online to reach the shortfall rule
+        // instead of being refused earlier for the removed tender.
+        var incomplete = Split(strictProduct, ("online", 10000));
+        incomplete.PaymentMethod = "online";
         var refused = TestData.Sales(strict).Create(incomplete, TestData.Owner);
         Assert.False(refused.Ok);
         Assert.Contains("no cash was assumed", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
