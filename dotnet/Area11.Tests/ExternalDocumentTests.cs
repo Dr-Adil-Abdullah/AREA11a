@@ -63,7 +63,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void CustomerHasThreeDisjointSectionsAndOnlySelectedGoodsDetails()
     {
-        using var t = new TestDatabase(); var customer = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var customer = TestData.AddCreditCustomer(t);
         t.Database.Tx(c => t.Database.Execute(c, "UPDATE customers SET opening_balance_paisa=50000,balance_paisa=50000 WHERE id=@customer;", new { customer }));
         Bill(t, customer, "before-only-secret-name", 2, -6);
         var center = Bill(t, customer, "selected-medicine", 3, -5);
@@ -93,7 +93,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void DayBoundaryIncludesMidnightAndLastSecondButNotAdjacentDays()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t);
         var before = Bill(t, id, "previous", 1, -6); DateRow(t, "sales", before.SaleId, -6, "23:59:59");
         var first = Bill(t, id, "first", 1, -5); DateRow(t, "sales", first.SaleId, -5, "00:00:00");
         var last = Bill(t, id, "last", 1, -3); DateRow(t, "sales", last.SaleId, -3, "23:59:59");
@@ -106,7 +106,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void LaterReductionIsSignedAndNotTheCurrentCumulativeBalance()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t);
         Bill(t, id, "before", 3, -6); Bill(t, id, "middle", 1, -4); Collect(t, id, 10000, -1);
         var data = Documents(t).Customer(TestData.Owner, id, Period()).Value!;
         Assert.Equal(60000L, data.PreviousBalancePaisa); Assert.Equal(20000L, data.SelectedChangePaisa); Assert.Equal(-10000L, data.SubsequentChangePaisa);
@@ -139,7 +139,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void CustomerReturnReplayRetainsTheExistingZeroClamp()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
         // Legacy/corrupt history fixture: return credit exceeds debt. Readers must preserve the
         // existing replay clamp, not change stored history or claim the refund amount is debt change.
         var ret = TestData.Returns(t).Create(TestData.Return(bill, 1), TestData.Owner);
@@ -153,7 +153,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void EmptySelectedPeriodStillHasOnlyTheTwoAllowedOutsideScalars()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t);
         Bill(t, id, "before", 1, -7); Bill(t, id, "after", 1, -1);
         var data = Documents(t).Customer(TestData.Owner, id, Period()).Value!;
         Assert.Empty(data.Entries); Assert.Equal(20000L, data.PreviousBalancePaisa); Assert.Equal(20000L, data.SubsequentChangePaisa);
@@ -163,7 +163,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void FutureEntriesDoNotEnterSelectedOrAfterTodaySections()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t);
         Bill(t, id, "future-only-name", 1, 1);
         var result = Documents(t).Customer(TestData.Owner, id, Period());
         Assert.True(result.Ok, result.Error); Assert.Empty(result.Value!.Entries);
@@ -175,7 +175,7 @@ public sealed class ExternalDocumentTests
     {
         using var t = new TestDatabase(); var service = Documents(t);
         Assert.False(service.Customer(TestData.Owner, 999999, Period()).Ok);
-        var id = TestData.AddCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
+        var id = TestData.AddCreditCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
         t.Database.Tx(c => t.Database.Execute(c, "UPDATE sales SET date='bad-date' WHERE id=@id;", new { id = bill.SaleId }));
         var result = service.Customer(TestData.Owner, id, Period()); Assert.False(result.Ok); Assert.Null(result.Value);
     }
@@ -183,7 +183,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void AnotherCustomerCannotAppearInTheSelectedAccount()
     {
-        using var t = new TestDatabase(); var first = TestData.AddCustomer(t); var second = TestData.AddCustomer(t, "Other");
+        using var t = new TestDatabase(); var first = TestData.AddCreditCustomer(t); var second = TestData.AddCreditCustomer(t, "Other");
         Bill(t, first, "first goods", 1, -4); Bill(t, second, "other-only-secret", 9, -4);
         var data = Documents(t).Customer(TestData.Owner, first, Period()).Value!;
         Assert.Equal(20000L, data.BillsPaisa); Assert.Single(data.Entries);
@@ -279,7 +279,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void SalesSummaryContainsSelectedAmountsAndNoInternalReportObjectEvenForOwner()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t);
         Bill(t, id, "before", 2, -7); Bill(t, id, "middle", 1, -4); Bill(t, id, "after", 3, -1);
         var result = Documents(t).Sales(TestData.Owner, Period()); Assert.True(result.Ok, result.Error);
         Assert.Equal(1, result.Value!.Bills); Assert.Equal(20000L, result.Value.SalesPaisa); NoSensitiveFields(result.Value);
@@ -299,7 +299,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void ProductExternalDataAndCsvHaveNoHiddenColumnEvenForFullyAllowedOwner()
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
         var product = t.Database.Read(c => t.Database.QuerySingle<int>(c, "SELECT product_id FROM sale_items WHERE sale_id=@id;", new { id = bill.SaleId }));
         var service = Documents(t); var result = service.Product(TestData.Owner, product, Period(), csv: true); Assert.True(result.Ok, result.Error);
         NoSensitiveFields(result.Value!); Assert.Single(result.Value!.Entries);
@@ -355,7 +355,7 @@ public sealed class ExternalDocumentTests
     [Fact]
     public void BulkSummaryContainsOnlyTheThreeAllowedPeriodAmountsPerAccount()
     {
-        using var t = new TestDatabase(); var a = TestData.AddCustomer(t, "First"); var b = TestData.AddCustomer(t, "Second");
+        using var t = new TestDatabase(); var a = TestData.AddCreditCustomer(t, "First"); var b = TestData.AddCreditCustomer(t, "Second");
         Bill(t, a, "one", 1, -4); Bill(t, b, "two", 2, -4);
         var service = Documents(t);
         var job = service.AccountBatchPaper(new[] { service.Customer(TestData.Owner, a, Period()).Value!, service.Customer(TestData.Owner, b, Period()).Value! });
@@ -368,7 +368,7 @@ public sealed class ExternalDocumentTests
     [InlineData(80)]
     public void NarrowAndWidePaperWrapAllSelectedNamesWithoutTruncatingThem(int width)
     {
-        using var t = new TestDatabase(); var id = TestData.AddCustomer(t); var name = new string('Z', 140);
+        using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t); var name = new string('Z', 140);
         Bill(t, id, name, 1, -4); Assert.True(t.Settings.Set("printer.width", width, TestData.Owner).Ok);
         var service = Documents(t); var doc = service.AccountPaper(service.Customer(TestData.Owner, id, Period()).Value!);
         Assert.Equal(width == 80 ? 48 : 32, doc.Width); Assert.All(doc.Lines, line => Assert.True(line.Text.Length <= doc.Width));
