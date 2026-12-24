@@ -203,7 +203,7 @@ public sealed class SaleExceptionTests
         RotateOpenShift(test);
         var manager = TestData.AddUser(test, "manager");
         Grant(test, manager, Modules.SalesVoidRequest);
-        Grant(test, TestData.Owner, Modules.SalesVoidApproveCross);
+        // The owner already has every permission; direct owner permission grants are rejected.
         var service = Exceptions(test);
 
         var roleOnlyRequest = service.RequestVoid(manager, sale.SaleId, "mistake", "Manager title alone is not Supervisor permission.");
