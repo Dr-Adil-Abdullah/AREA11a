@@ -28,6 +28,7 @@ public sealed class SupplierLedgerTests
     private static PurchaseResult Buy(
         TestDatabase test, int supplierId, int productId, double boxes = 2, long paidPaisa = 0)
     {
+        if (paidPaisa > 0) TestData.EnsureDrawerOpen(test);
         var purchase = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplierId,
@@ -144,6 +145,7 @@ UPDATE suppliers SET address = 'Warehouse 12, Industrial Road', place_id = @plac
         var product = TestData.AddProduct(test, batchQty: 0);
         var supplier = TestData.AddSupplier(test);
 
+        TestData.EnsureDrawerOpen(test);
         Buy(test, supplier, product);
 
         var paid = Ledger(test).Pay(TestData.Owner, supplier, 300000, "cash", "part payment");
@@ -170,6 +172,7 @@ WHERE supplier_id = @id AND purchase_id IS NULL AND amount_paisa = 300000;", new
         var product = TestData.AddProduct(test, batchQty: 0);
         var supplier = TestData.AddSupplier(test);
 
+        TestData.EnsureDrawerOpen(test);
         Buy(test, supplier, product);   // Rs 8,000 owed
 
         // Part 5 (owner, 2026-12-06): paying 9,000 against 8,000 is allowed and the extra is an
@@ -192,6 +195,7 @@ WHERE supplier_id = @id AND purchase_id IS NULL AND amount_paisa = 300000;", new
     {
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test);
+        TestData.EnsureDrawerOpen(test);
 
         var paid = Ledger(test).Pay(TestData.Owner, supplier, 10000, "cash", null);
 
@@ -357,6 +361,7 @@ SELECT qty_base FROM stock_movements WHERE ref_code = 'SR-0001' ORDER BY id DESC
 
         Buy(test, supplier, product);
         var batch = NewestBatch(test, product);
+        TestData.EnsureDrawerOpen(test);
 
         var result = Ledger(test).Return(TestData.Owner, new SupplierReturnInput
         {
