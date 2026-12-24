@@ -93,6 +93,7 @@ public sealed class PurchaseWalletTests
     public void NonWalletPurchaseDoesNotNeedAWalletAndCardIsRefused(string method, long paid)
     {
         using var t = new TestDatabase(); var input = Delivery(t, paid); input.PaidMethod = method; input.WalletTag = null;
+        if (method == "cash") TestData.EnsureDrawerOpen(t);
         var saved = TestData.Purchases(t).Create(input, TestData.Owner);
         if (method == "card")
         {
