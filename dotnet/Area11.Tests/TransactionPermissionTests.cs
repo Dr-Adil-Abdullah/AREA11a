@@ -312,6 +312,7 @@ public sealed class TransactionPermissionTests
     {
         using var t = new TestDatabase(); var u = TestData.Cashier(t); var customer = TestData.AddCustomer(t);
         Execute(t, "UPDATE customers SET opening_balance_paisa=10000,balance_paisa=10000 WHERE id=" + customer);
+        TestData.EnsureDrawerOpen(t);
         var before = Number(t, "SELECT COUNT(*) FROM payments;");
         var result = TestData.Ledger(t).Collect(u, customer, 1000, "cash", "Synthetic transaction boundary");
         Assert.True(result.Ok, result.Error);
@@ -324,6 +325,7 @@ public sealed class TransactionPermissionTests
     {
         using var t = new TestDatabase(); var u = TestData.Cashier(t); var customer = TestData.AddCustomer(t);
         Execute(t, "UPDATE customers SET opening_balance_paisa=10000,balance_paisa=10000 WHERE id=" + customer);
+        TestData.EnsureDrawerOpen(t);
         Assert.True(TestData.Permissions(t).Set(TestData.Owner, u.Id, Modules.Customers, false).Ok);
         var payments = Number(t, "SELECT COUNT(*) FROM payments;"); var audits = Number(t, "SELECT COUNT(*) FROM audit_logs;");
         Assert.False(TestData.Ledger(t).Collect(u, customer, 1000, "cash", "Synthetic denied collection").Ok);

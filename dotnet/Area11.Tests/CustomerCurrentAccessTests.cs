@@ -97,6 +97,7 @@ public sealed class CustomerCurrentAccessTests
     public void CollectionDoesNotRequireCostOrProfitAndReconciles()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var ledger = TestData.Ledger(t);
+        TestData.EnsureDrawerOpen(t);
         var collected = ledger.Collect(u, c, 25000, "cash", "Synthetic collection"); Assert.True(collected.Ok, collected.Error);
         Assert.Equal(75000L, collected.Value!.NewBalancePaisa); Assert.True(ledger.Page(u, c).Value!.BooksMatch);
         Assert.True(ledger.PaymentReceipt(u, collected.Value.PaymentId).Ok); Assert.False(ledger.CheckAccess(u).Value);
@@ -158,7 +159,9 @@ public sealed class CustomerCurrentAccessTests
     [Fact]
     public void AuditFailureRollsBackCollectionAndBalanceWithSafeError()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var before = Number(t, "SELECT COUNT(*) FROM audit_logs;");
+        using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t);
+        var before = Number(t, "SELECT COUNT(*) FROM audit_logs;");
         Execute(t, "CREATE TRIGGER synthetic_collection_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'sensitive-collection-fault'); END;");
         var result = TestData.Ledger(t).Collect(u, c, 10000, "cash", null); Assert.False(result.Ok);
         Assert.DoesNotContain("sensitive-collection-fault", result.Error!); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;"));
@@ -169,6 +172,7 @@ public sealed class CustomerCurrentAccessTests
     public void RevocationAfterReadBlocksCollectionAndReprint()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t); var ledger = TestData.Ledger(t);
+        TestData.EnsureDrawerOpen(t);
         var collected = ledger.Collect(u, c, 10000, "cash", null); Assert.True(collected.Ok, collected.Error); Assert.True(ledger.Page(u, c).Ok);
         Grant(t, u, Modules.Customers, false); Assert.False(ledger.Collect(u, c, 10000, "cash", null).Ok);
         Assert.False(ledger.PaymentReceipt(u, collected.Value!.PaymentId).Ok); Assert.Equal(90000L, Number(t, "SELECT balance_paisa FROM customers WHERE id=" + c));
@@ -178,6 +182,7 @@ public sealed class CustomerCurrentAccessTests
     public void CollectionAuditAndReceiptUseCurrentStoredReaderName()
     {
         using var t = new TestDatabase(); var u = Staff(t); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t);
         Execute(t, "UPDATE users SET name='Fresh Actor' WHERE id=" + u.Id);
         var ledger = TestData.Ledger(t); var collected = ledger.Collect(u, c, 10000, "cash", null); Assert.True(collected.Ok, collected.Error);
         using var connection = t.Database.Open(); Assert.Equal("Fresh Actor", t.Database.QuerySingle<string>(connection, "SELECT user_name FROM audit_logs WHERE action='customer_collect' ORDER BY id DESC LIMIT 1;"));
@@ -197,6 +202,7 @@ public sealed class CustomerCurrentAccessTests
     public void MissingInactiveAndSettledCustomerCannotReceiveCollection()
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
+        TestData.EnsureDrawerOpen(t);
         Assert.False(ledger.Collect(TestData.Owner, int.MaxValue, 100, "cash", null).Ok);
         Execute(t, "UPDATE customers SET active=0 WHERE id=" + c); Assert.False(ledger.Collect(TestData.Owner, c, 100, "cash", null).Ok);
         // Part 5 (owner, 2026-12-06): a SETTLED customer is no longer refused - the money is kept as
