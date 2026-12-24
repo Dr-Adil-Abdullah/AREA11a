@@ -160,6 +160,7 @@ public sealed class RecoveryTests
             SaleId = saleId,
             Reason = "changed mind",
             Restock = true,
+            ConfirmCustomerKhataOffset = true,
             Lines = new List<ReturnLineInput>
             {
                 new() { SaleItemId = FirstItemId(test, saleId), QtyBase = 1 }
@@ -446,6 +447,7 @@ public sealed class RecoveryTests
         {
             SaleId = newer,
             Restock = true,
+            ConfirmCustomerKhataOffset = true,
             Lines = new List<ReturnLineInput>
             {
                 new() { SaleItemId = FirstItemId(test, newer), QtyBase = 1 }

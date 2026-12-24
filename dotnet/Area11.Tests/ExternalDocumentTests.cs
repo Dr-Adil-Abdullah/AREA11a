@@ -69,7 +69,9 @@ public sealed class ExternalDocumentTests
         t.Database.Tx(c => t.Database.Execute(c, "UPDATE customers SET opening_balance_paisa=50000,balance_paisa=50000 WHERE id=@customer;", new { customer }));
         Bill(t, customer, "before-only-secret-name", 2, -6);
         var center = Bill(t, customer, "selected-medicine", 3, -5);
-        var returned = TestData.Returns(t).Create(TestData.Return(center, 1), TestData.Owner);
+        var returnInput = TestData.Return(center, 1);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var returned = TestData.Returns(t).Create(returnInput, TestData.Owner);
         Assert.True(returned.Ok, returned.Error); DateRow(t, "sale_returns", returned.Value!.ReturnId, -4);
         Collect(t, customer, 10000, -3);
         Bill(t, customer, "after-only-secret-name", 1, -2); Collect(t, customer, 5000, -1);
@@ -144,7 +146,9 @@ public sealed class ExternalDocumentTests
         using var t = new TestDatabase(); var id = TestData.AddCreditCustomer(t); var bill = Bill(t, id, "goods", 1, -4);
         // Legacy/corrupt history fixture: return credit exceeds debt. Readers must preserve the
         // existing replay clamp, not change stored history or claim the refund amount is debt change.
-        var ret = TestData.Returns(t).Create(TestData.Return(bill, 1), TestData.Owner);
+        var returnInput = TestData.Return(bill, 1);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var ret = TestData.Returns(t).Create(returnInput, TestData.Owner);
         Assert.True(ret.Ok, ret.Error); DateRow(t, "sale_returns", ret.Value!.ReturnId, -3);
         t.Database.Tx(c => t.Database.Execute(c, "UPDATE sale_returns SET credit_reduced_paisa=50000 WHERE id=@id;", new { id = ret.Value.ReturnId }));
         var data = Documents(t).Customer(TestData.Owner, id, Period()).Value!;
