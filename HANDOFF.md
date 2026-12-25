@@ -20,6 +20,16 @@ Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATIO
 
 Commit `0134f47` integrated explicit payment plans in POS and purchases. Historical Windows CI [51726784023](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51726784023) at `75a41a9` reported Release build, **4,881/4,881 synthetic tests passed**, and WPF renderer smoke passed. This is historical CI evidence, not a new local test run; physical shop UI and real-database acceptance remain **not tested**.
 
+### C3 مرحلہ 1 — Return split planner (v16)
+
+✅ **Core planner کا محدود source حصہ مکمل:** `ReturnPaymentPlanModels` اور `ReturnPaymentPlanValidator` میں Cash/Online/Credit/Goods split parts، صرف Credit کا خود بھرنا، Online Wallet کی لازمی شرط، ایک split میں ایک Wallet، اور short/over split کی refusal شامل ہیں۔ 17 نئے written cases ہیں؛ inventory **4898**۔ عددوں والی مثال: Cash Rs 2,000 + Goods Rs 2,000 + Credit Rs 1,000 = return Rs 5,000۔
+
+⏳ **Running/remaining:** Returns screen اور transactional service سے اس planner کو جوڑنا، manager return-split Settings/Permission، credit-limit paths اور دیگر پانچ C3 اسکرینوں کے write paths باقی ہیں۔ کوئی migration، financial/stock write یا real-data change نہیں ہوا۔
+
+❌ **اگلا بڑا مرحلہ شروع نہیں:** Supplier payment, Customer collection, No-bill return, Supplier return اور Doctor payment؛ C0.01 code، Money Flow، C4 اور real-data کام کے لیے الگ owner permission درکار ہے۔ Q6 کے موجودہ الفاظ برقرار ہیں۔
+
+Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی internal stage پر برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا؛ `dotnet`/xUnit، Windows/WPF، physical-shop اور real-database validation **UNRUN** ہے۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md)۔
+
 ### C3/C4 اور پیمنٹ rules
 
 [docs/OWNER-PAYMENT-RULES.md](docs/OWNER-PAYMENT-RULES.md) — owner کے پیسوں والے سارے فیصلے، C3 outline اور C4 تعریف یہاں محفوظ ہیں۔
@@ -33,7 +43,7 @@ Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل دکان کا �
 ---
 
 
-## v15 (Chai Naan) / current identity-only checkpoint — 2026-12-18
+## v15 (Chai Naan) / previous identity-only checkpoint — 2026-12-18
 
 Current branch is `arena/b6be4952-area11a`. V15 Chai Naan identity, warm-chai theme, regenerated icon, launcher/installer/report banners, and appearance/shortcut compatibility are implemented on top of the pushed B/C source. Area11 executable/install/data paths, shop data, and business logic are unchanged.
 

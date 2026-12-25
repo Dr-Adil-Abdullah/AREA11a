@@ -42,9 +42,9 @@ public sealed class AppThemeTests
         Assert.Equal("#FFEDD5", AppThemes.Default.Colors.BrandSoft);
         Assert.Equal("Chai Naan POS", BuildInfo.WindowTitle);
         Assert.Equal("Chai Naan POS - Dashboard", BuildInfo.DashboardAutomationName);
-        Assert.Equal("POS Version 15 — Chai Naan", BuildInfo.Label);
-        Assert.Equal("POS Version 15 — Chai Naan (2026-12-18)", BuildInfo.FullLabel);
-        Assert.Equal("15", BuildInfo.Version);
+        Assert.Equal("POS Version 16 — Chai Naan", BuildInfo.Label);
+        Assert.Equal("POS Version 16 — Chai Naan (2026-12-18)", BuildInfo.FullLabel);
+        Assert.Equal("16", BuildInfo.Version);
         Assert.Equal(AppThemes.Default, AppThemes.WithAccent(AppThemes.Default, AppThemes.DefaultAccentHex));
     }
 
