@@ -7,7 +7,7 @@ rem  Inno Setup 6 (once: https://jrsoftware.org/isdl.php - next, next, finish).
 rem
 rem  It builds a SELF-CONTAINED Area11 and packs it into ONE file:
 rem
-rem      dist\ChaiNaanPOS-Setup-v17.exe
+rem      dist\ChaiNaanPOS-Setup-v18.exe
 rem
 rem  Send that file to the shop PC (USB stick, Drive, WhatsApp document) and
 rem  double-click it there: permission question, next-next-finish, installed.

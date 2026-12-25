@@ -674,8 +674,8 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
                                     <TextBlock Text="{Binding SelectedUserCaption}" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Page grants, sale-control authority and financial visibility are separate. Only the owner changes grants; Manager rank never grants Sale Supervisor authority. Financial visibility can also be disabled for the owner."
-                                               Style="{StaticResource FieldHint}" />
+                                    <TextBlock Text="Page grants, sale-control authority and financial visibility are separate. Only the owner changes grants; Manager rank never grants Sale Supervisor or return-split authority. Return split does not grant Credit/Advance or credit-limit changes. Financial visibility can also be disabled for the owner."
+                                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                                     <ItemsControl ItemsSource="{Binding PagePermissions}" Margin="0,10,0,0">
                                         <ItemsControl.ItemsPanel>
@@ -706,7 +706,7 @@
                                             BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,14,0,0">
                                         <StackPanel>
                                             <TextBlock Text="Sensitive financial &amp; ledger permissions" Style="{StaticResource SectionTitle}" />
-                                            <TextBlock Text="Profit and Purchase Cost stay separate. Both need the main switch ON and a relevant page grant. Ledger access is a page/workflow grant, not a cost override. Sale Supervisor is a separate per-person grant, never a Manager-rank default."
+                                            <TextBlock Text="Profit and Purchase Cost stay separate. Both need the main switch ON and a relevant page grant. Ledger access is a page/workflow grant, not a cost override. Sale Supervisor and return-split authority are separate per-person grants, never Manager-rank defaults. Return split does not grant Credit/Advance or credit-limit changes."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                             <TextBlock Text="Hover for a summary. Double-click a checkbox/label or choose Details for scope and live staff assignments. Single-click changes a tick after the Windows double-click interval; Space changes it normally."
                                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,4" />

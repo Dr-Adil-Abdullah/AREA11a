@@ -32,6 +32,11 @@ public sealed class ReturnService
     public const string ReasonWrongItem = "wrong medicine";
     public const string ReasonOther = "other";
 
+    private const string SplitPermissionMessage =
+        "You do not have permission to split a customer return. Ask the owner to tick Split a customer return for this person.";
+    private const string CreditOwnerOnlyMessage =
+        "Credit/Advance remains owner-only. Choose Cash, Online or Goods parts that cover the return, or ask the owner.";
+
     public static readonly string[] Reasons =
     {
         ReasonDefective, ReasonExpired, ReasonChangedMind, ReasonWrongItem, ReasonOther
@@ -297,12 +302,19 @@ LIMIT 100;",
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         if (useIdentity)
         {
+            // A committed identity is also a result document. Check the current actor and split
+            // grant before reading it, so a revoked user cannot replay somebody else's return.
+            var access = AuthorizeCreate(input, user);
+            if (access is not null) return access;
+
             var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationReturnCreate,
                 CanonicalContent(input), TrimIdentityNote("Return for sale " + input.SaleId));
-            var replay = ReplayCommitted(identity);
-            if (replay is not null)
+            if (identity.Kind == OperationIdentityBeginKind.AlreadyCommitted)
             {
-                return replay;
+                // Recheck in a fresh read as well as the preflight: permission may have changed
+                // while the identity row was being inspected. No business write occurs on replay.
+                var replay = AuthorizeReplay(identity, input, user);
+                if (replay is not null) return replay;
             }
             if (identity.Kind != OperationIdentityBeginKind.Proceed)
             {
@@ -340,6 +352,64 @@ LIMIT 100;",
                 : "The return outcome is unconfirmed. Check the returns history before retrying.",
                 NoCommitConfirmed = outcome.NoCommitConfirmed };
         }
+    }
+
+    /// <summary>Authorize before an operation identity is read or reserved; null means allowed.</summary>
+    private ServiceResult<ReturnResult>? AuthorizeCreate(ReturnInput input, User user)
+    {
+        try
+        {
+            _db.Read(connection =>
+            {
+                var reader = RequirePostingReader(connection, user);
+                RequireSplitPermission(reader, input);
+                return true;
+            });
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return CreateAccessError(exception);
+        }
+    }
+
+    /// <summary>Replay only after the same current-account and split checks, without writing.</summary>
+    private ServiceResult<ReturnResult>? AuthorizeReplay(OperationIdentityService.BeginOutcome identity,
+        ReturnInput input, User user)
+    {
+        try
+        {
+            return _db.Read(connection =>
+            {
+                var reader = RequirePostingReader(connection, user);
+                RequireSplitPermission(reader, input);
+                return ReplayCommitted(identity);
+            });
+        }
+        catch (Exception exception)
+        {
+            return CreateAccessError(exception);
+        }
+    }
+
+    private ServiceResult<ReturnResult> CreateAccessError(Exception exception)
+    {
+        if (exception is ValidationException validation)
+        {
+            return new ServiceResult<ReturnResult> { Error = validation.Message, NoCommitConfirmed = true };
+        }
+        _log.Error("The return access could not be confirmed before the operation identity was used.", exception);
+        return new ServiceResult<ReturnResult>
+        {
+            Error = "The return access could not be confirmed; no commit was made.",
+            NoCommitConfirmed = true
+        };
+    }
+
+    private void RequireSplitPermission(User user, ReturnInput input)
+    {
+        if (!IsExplicitSplit(input) || _permissions.Can(user, Modules.ReturnsSplit)) return;
+        throw new ValidationException(SplitPermissionMessage);
     }
 
     /// <summary>Stable content for the identity hash: only what decides this exact return.</summary>
@@ -758,6 +828,9 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
     /// </summary>
     private ReturnPlan Plan(SqliteConnection connection, ReturnInput input, User user)
     {
+        // Quote and SaveCore both pass through here. Keep the grant check at this shared boundary
+        // so a caller cannot bypass it by using the quote or the transactional write directly.
+        RequireSplitPermission(user, input);
         var sale = LoadSale(connection, input.SaleId);
         SaleExceptionService.RequireSaleNotDisputed(_db, connection, input.SaleId);
         var warnings = new List<string>();
@@ -938,6 +1011,8 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             var validation = ReturnPaymentPlanValidator.Validate(canonical);
             if (!validation.IsValid || !validation.CanPost)
                 throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+            if (!user.IsOwner && validation.CreditPaisa > 0)
+                throw new ValidationException(CreditOwnerOnlyMessage);
 
             cash = validation.CashPaisa;
             online = validation.OnlinePaisa;
@@ -1012,6 +1087,12 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             // caller supplied one. Only the new split path derives it from the online part.
             wallet = input.RefundTag?.Trim().ToLowerInvariant();
         }
+
+        // The split tick is not a Credit/Advance grant. This guard covers both an automatically
+        // filled Credit remainder and an explicitly confirmed direct khata offset. The current
+        // role was resolved by RequirePostingReader, never trusted from the caller's stale object.
+        if (!user.IsOwner && credit > 0)
+            throw new ValidationException(CreditOwnerOnlyMessage);
 
         // A goods-exchange refund is zero money ON PURPOSE, so the "your refund is zero" sentences
         // must not fire for it - they would tell the customer he got nothing while he walks out with
@@ -1111,6 +1192,10 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
                 {
                     return ServiceResult<ReturnResult>.Fail(
                         "This refund has no online part, so there is nothing to send through a wallet. Nothing was written.");
+                }
+                if (methods[0] == "split" && !_permissions.Can(reader, Modules.ReturnsSplit))
+                {
+                    return ServiceResult<ReturnResult>.Fail(SplitPermissionMessage);
                 }
 
                 // Any existing outflow blocks another one, including an outflow linked to another

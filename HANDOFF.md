@@ -44,6 +44,15 @@ Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی inter
 
 Version metadata **17 (Chai Naan)** ہے؛ Chai Naan wordmark/brand برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md) اور Windows CI run `51771974240` (exact commit `2c221fd`)۔ Physical-shop، real-database اور owner-PC acceptance اب بھی باقی ہے۔
 
+### C3 مرحلہ 3 — Manager return-split Settings/Permission (v18)
+
+✅ **Settings/Permission:** نیا `returns.split` per-person tick شامل ہے؛ owner ہی tick/audit کر سکتا ہے، Manager/Salesman/Cashier role-default off ہے، اور Online Money کے چار موجودہ ticks تبدیل نہیں ہوئے۔
+✅ **Returns/transaction:** split quote/save، committed identity replay اور split online payout پر current grant چیک ہوتا ہے؛ Credit/Advance owner-only رہے گا اور legacy direct routes split tick سے مشروط نہیں ہیں۔
+✅ **Synthetic tests:** 10 new Facts لکھے گئے؛ inventory **4915** ہے۔ Local static validation اور real C# grammar pass ہوئے؛ یہ Windows build/xUnit proof نہیں ہے۔
+⏳ **CI/remaining:** Windows CI اس checkpoint پر pending ہے؛ credit-limit paths اور دیگر پانچ C3 اسکرینیں، physical-shop/real-database/owner-PC acceptance باقی ہیں۔ کوئی migration، real-data change یا production write نہیں ہوا۔
+
+Version metadata **18 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اور Q6 labels برقرار ہیں، نیا package/installer نہیں بنایا گیا۔
+
 ### C3/C4 اور پیمنٹ rules
 
 [docs/OWNER-PAYMENT-RULES.md](docs/OWNER-PAYMENT-RULES.md) — owner کے پیسوں والے سارے فیصلے، C3 outline اور C4 تعریف یہاں محفوظ ہیں۔

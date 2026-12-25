@@ -17,7 +17,7 @@ namespace Area11.Core.Utils;
 public static class BuildInfo
 {
     /// <summary>Version shown in the sign-in label, window title, and build reports.</summary>
-    public const string Version = "17";
+    public const string Version = "18";
 
     /// <summary>The release's short identity, also used in the visible product wordmark.</summary>
     public const string CodeName = "Chai Naan";

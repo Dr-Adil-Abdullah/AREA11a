@@ -55,7 +55,7 @@ ArchitecturesAllowed=x64compatible
 MinVersion=10.0.17763
 ; An upgrade over a running shop asks to close it instead of failing on a lock.
 CloseApplications=yes
-; One file out: dist\ChaiNaanPOS-Setup-v17.exe - the file the owner sends.
+; One file out: dist\ChaiNaanPOS-Setup-v18.exe - the file the owner sends.
 OutputDir=..\..\dist
 OutputBaseFilename=ChaiNaanPOS-Setup-v{#MyAppVersion}
 Compression=lzma2
