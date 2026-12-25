@@ -49,7 +49,9 @@ Version metadata **17 (Chai Naan)** ہے؛ Chai Naan wordmark/brand برقرار
 ✅ **Settings/Permission:** نیا `returns.split` per-person tick شامل ہے؛ owner ہی tick/audit کر سکتا ہے، Manager/Salesman/Cashier role-default off ہے، اور Online Money کے چار موجودہ ticks تبدیل نہیں ہوئے۔
 ✅ **Returns/transaction:** split quote/save، committed identity replay اور split online payout پر current grant چیک ہوتا ہے؛ Credit/Advance owner-only رہے گا اور legacy direct routes split tick سے مشروط نہیں ہیں۔
 ✅ **Synthetic tests:** 10 new Facts لکھے گئے؛ inventory **4915** ہے۔ Local static validation اور real C# grammar pass ہوئے؛ یہ Windows build/xUnit proof نہیں ہے۔
-⏳ **CI/remaining:** Windows CI اس checkpoint پر pending ہے؛ credit-limit paths اور دیگر پانچ C3 اسکرینیں، physical-shop/real-database/owner-PC acceptance باقی ہیں۔ کوئی migration، real-data change یا production write نہیں ہوا۔
+✅ **Windows CI [51777237657](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51777237657) commit `629a3ea` پر کامیاب:** Release build **0 errors / 65 warnings**، xUnit **4,915/4,915 PASS** (0 failed, 0 skipped) اور WPF page renderer smoke pass۔
+
+⏳ **باقی:** credit-limit paths اور دیگر پانچ C3 اسکرینیں، physical-shop/real-database/owner-PC acceptance باقی ہیں۔ کوئی migration، real-data change یا production write نہیں ہوا۔
 
 Version metadata **18 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اور Q6 labels برقرار ہیں، نیا package/installer نہیں بنایا گیا۔
 
