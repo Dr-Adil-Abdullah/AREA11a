@@ -226,6 +226,9 @@ ORDER BY p.id;", new { id = saleId }));
             detail.Returns.AddRange(_db.Query<SaleHistoryReturn>(connection, @"
 SELECT IFNULL(r.code, '') AS code, r.date AS date, r.refund_paisa AS refundPaisa,
        r.cash_refund_paisa AS cashPaisa, r.credit_reduced_paisa AS creditPaisa,
+       IFNULL(r.online_refund_paisa, 0) AS onlinePaisa,
+       CASE WHEN LOWER(IFNULL(r.refund_method, '')) = 'split'
+            THEN IFNULL(r.product_refund_paisa, 0) ELSE 0 END AS goodsPaisa,
        r.qty_entered AS qtyEntered, IFNULL(r.unit_sold, 'base') AS unitSold,
        r.restock AS restock
 FROM sale_returns r

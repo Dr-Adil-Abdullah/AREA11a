@@ -241,6 +241,7 @@ LIMIT 100;",
                 RefundPaisa = plan.RefundPaisa,
                 CashPaisa = plan.CashPaisa,
                 OnlinePaisa = plan.OnlinePaisa,
+                GoodsPaisa = plan.GoodsPaisa,
                 RefundMethod = plan.RefundMethod,
                 CreditReducedPaisa = plan.CreditPaisa,
                 RefundablePaisa = plan.RefundablePaisa,
@@ -348,17 +349,52 @@ LIMIT 100;",
             .Select(line => line.SaleItemId.ToString(CultureInfo.InvariantCulture) + ":"
                 + line.QtyBase.ToString("R", CultureInfo.InvariantCulture))
             .OrderBy(part => part, StringComparer.Ordinal);
-        var payload = new
+
+        // Do not change the JSON shape of an old direct return: operation ids committed before C3
+        // must still replay the same request instead of looking like a different financial write.
+        if (!input.PaymentPlanIsExplicit && !IsSplitRoute(input.RefundMethod)
+            && (input.PaymentParts?.Count ?? 0) == 0)
         {
-            saleId = input.SaleId,
-            lines,
-            reason = (input.Reason ?? string.Empty).Trim().ToLowerInvariant(),
-            restock = input.Restock,
-            note = (input.Note ?? string.Empty).Trim(),
-            refundMethod = NormaliseRefundMethod(input.RefundMethod),
-            refundTag = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
-            confirmCustomerKhataOffset = input.ConfirmCustomerKhataOffset
+            var legacyPayload = new
+            {
+                saleId = input.SaleId,
+                lines,
+                reason = (input.Reason ?? string.Empty).Trim().ToLowerInvariant(),
+                restock = input.Restock,
+                note = (input.Note ?? string.Empty).Trim(),
+                refundMethod = NormaliseRefundMethod(input.RefundMethod),
+                refundTag = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
+                confirmCustomerKhataOffset = input.ConfirmCustomerKhataOffset
+            };
+            return System.Text.Json.JsonSerializer.Serialize(legacyPayload, Json.WriterOptions);
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["saleId"] = input.SaleId,
+            ["lines"] = lines,
+            ["reason"] = (input.Reason ?? string.Empty).Trim().ToLowerInvariant(),
+            ["restock"] = input.Restock,
+            ["note"] = (input.Note ?? string.Empty).Trim(),
+            ["refundMethod"] = IsSplitRoute(input.RefundMethod)
+                ? PaymentRoutes.Split : NormaliseRefundMethod(input.RefundMethod),
+            ["refundTag"] = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant(),
+            ["confirmCustomerKhataOffset"] = input.ConfirmCustomerKhataOffset,
+            ["paymentPlanIsExplicit"] = input.PaymentPlanIsExplicit,
+            ["paymentParts"] = (input.PaymentParts ?? new List<PaymentPart>())
+                .Select(part => part is null
+                    ? "<null>"
+                    : string.Join("|",
+                        part.Route?.Trim().ToLowerInvariant() ?? string.Empty,
+                        part.AmountPaisa.ToString(CultureInfo.InvariantCulture),
+                        (part.WalletId ?? string.Empty).Trim().ToLowerInvariant(),
+                        part.TransactionRef ?? string.Empty))
+                .OrderBy(part => part, StringComparer.Ordinal)
+                .ToArray()
         };
+
+        // A changed split part conflicts with an earlier operation id just like a changed quantity
+        // or refund method does; the part list is sorted so harmless ordering does not create a new id.
         return System.Text.Json.JsonSerializer.Serialize(payload, Json.WriterOptions);
     }
 
@@ -397,6 +433,53 @@ LIMIT 100;",
 
     // ------------------------------------------------------------------ saving
 
+    /// <summary>
+    /// Allocates an explicit split without losing a paisa at either the line or the part boundary.
+    /// The first pass follows the proportional share; the second fills only the remaining line
+    /// value from parts that still have money. Consequently every row sums to its refund and every
+    /// column sums to the validated plan total, including halfway-rounding and negative-share cases.
+    /// Legacy direct returns deliberately do not use this new allocator.
+    /// </summary>
+    private static long[,] AllocateSplitShares(ReturnPlan plan)
+    {
+        var totals = new[] { plan.CashPaisa, plan.CreditPaisa, plan.OnlinePaisa, plan.GoodsPaisa };
+        var remainingParts = totals.ToArray();
+        var shares = new long[plan.Lines.Count, totals.Length];
+
+        for (var index = 0; index < plan.Lines.Count; index++)
+        {
+            var lineRemaining = plan.Lines[index].RefundPaisa;
+
+            for (var part = 0; part < totals.Length; part++)
+            {
+                if (lineRemaining == 0 || remainingParts[part] == 0) continue;
+                var ideal = plan.RefundPaisa == 0
+                    ? 0L
+                    : Calc.Round((double)totals[part] * plan.Lines[index].RefundPaisa / plan.RefundPaisa);
+                var share = Math.Max(0L, Math.Min(ideal, Math.Min(remainingParts[part], lineRemaining)));
+                shares[index, part] = share;
+                remainingParts[part] -= share;
+                lineRemaining -= share;
+            }
+
+            for (var part = 0; part < totals.Length && lineRemaining > 0; part++)
+            {
+                var share = Math.Min(remainingParts[part], lineRemaining);
+                if (share <= 0) continue;
+                shares[index, part] += share;
+                remainingParts[part] -= share;
+                lineRemaining -= share;
+            }
+
+            if (lineRemaining != 0)
+                throw new ValidationException("The split parts do not cover the return lines; nothing was written.");
+        }
+
+        if (remainingParts.Any(amount => amount != 0))
+            throw new ValidationException("The split parts do not add up to the return total; nothing was written.");
+        return shares;
+    }
+
     private ServiceResult<ReturnResult> SaveCore(SqliteConnection connection, ReturnInput input, User user,
         string? operationId, bool useIdentity)
     {
@@ -412,26 +495,40 @@ LIMIT 100;",
         var onlineGiven = 0L;
         var creditGiven = 0L;
         int returnId = 0;
+        long[,]? splitShares = IsSplitRoute(plan.RefundMethod)
+            ? AllocateSplitShares(plan)
+            : null;
 
         for (var index = 0; index < plan.Lines.Count; index++)
         {
             var line = plan.Lines[index];
 
-            // Money follows the lines: the last line absorbs the rounding so the parts always add
-            // up to the refund the customer was told.
-            var cashShare = index == plan.Lines.Count - 1
-                ? plan.CashPaisa - cashGiven
-                : Calc.Round((double)plan.CashPaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
-
-            var creditShare = index == plan.Lines.Count - 1
-                ? plan.CreditPaisa - creditGiven
-                : Calc.Round((double)plan.CreditPaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
-
-            // Part 4: the wallet part follows the same rule as cash - the last line absorbs the
-            // rounding, so the three parts always add up to the refund the customer was told.
-            var onlineShare = index == plan.Lines.Count - 1
-                ? plan.OnlinePaisa - onlineGiven
-                : Calc.Round((double)plan.OnlinePaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
+            long cashShare;
+            long creditShare;
+            long onlineShare;
+            long goodsShare;
+            if (splitShares is not null)
+            {
+                cashShare = splitShares[index, 0];
+                creditShare = splitShares[index, 1];
+                onlineShare = splitShares[index, 2];
+                goodsShare = splitShares[index, 3];
+            }
+            else
+            {
+                // Keep the legacy direct allocation unchanged. An explicit split uses the exact
+                // row-and-column allocator below instead of independently rounded part shares.
+                cashShare = index == plan.Lines.Count - 1
+                    ? plan.CashPaisa - cashGiven
+                    : Calc.Round((double)plan.CashPaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
+                creditShare = index == plan.Lines.Count - 1
+                    ? plan.CreditPaisa - creditGiven
+                    : Calc.Round((double)plan.CreditPaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
+                onlineShare = index == plan.Lines.Count - 1
+                    ? plan.OnlinePaisa - onlineGiven
+                    : Calc.Round((double)plan.OnlinePaisa * line.RefundPaisa / Math.Max(1, plan.RefundPaisa));
+                goodsShare = 0;
+            }
 
             cashGiven += cashShare;
             onlineGiven += onlineShare;
@@ -448,11 +545,11 @@ LIMIT 100;",
 INSERT INTO sale_returns(date, sale_id, sale_item_id, product_id, batch_id, qty_base, refund_paisa,
                          restock, reason, user_id, created_at, qcode, disposition,
                          qty_entered, unit_sold, note, cash_refund_paisa, credit_reduced_paisa, code,
-                         online_refund_paisa, unsettled_paisa, refund_method, refund_tag, shift_id)
+                         online_refund_paisa, product_refund_paisa, unsettled_paisa, refund_method, refund_tag, shift_id)
 VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
        @restock, @reason, @userId, @at, @qcode, @disposition,
        @qtyEntered, @unitSold, @note, @cash, @credit, @code,
-       @online, @unsettled, @method, @tag, @shiftId);",
+       @online, @goods, @unsettled, @method, @tag, @shiftId);",
                 new
                 {
                     date = stamp,
@@ -474,11 +571,12 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
                     cash = cashShare,
                     credit = creditShare,
                     online = onlineShare,
+                    goods = goodsShare,
                     unsettled = onlineShare,
                     method = plan.RefundMethod,
-                    tag = string.IsNullOrWhiteSpace(input.RefundTag)
+                    tag = string.IsNullOrWhiteSpace(plan.WalletId)
                         ? null
-                        : input.RefundTag!.Trim().ToLowerInvariant(),
+                        : plan.WalletId!.Trim().ToLowerInvariant(),
                     code,
                     shiftId = cashShiftId
                 });
@@ -511,9 +609,9 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
         // cannot change any balance. The wallet is checked now only for the thing the owner asked
         // about - is this refund possible at all - and the answer is a PENDING line, not money:
         // "the book does not hold enough to pay this yet".
-        if (plan.RefundMethod == "online" && plan.OnlinePaisa > 0)
+        if (plan.OnlinePaisa > 0)
         {
-            var wallet = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant();
+            var wallet = plan.WalletId ?? string.Empty;
             var balance = new OnlineLedgerService(_db, _audit, _log).BalancePaisa(connection, wallet);
 
             if (balance < plan.OnlinePaisa)
@@ -583,7 +681,7 @@ VALUES(@operationId, @returnId, @returnCode, @saleId, @customerId, @amount, @rea
         _audit.Record(connection, user, "Returns", "return_create", "sale_returns", returnId.ToString(),
             newValue: $"{code} against {plan.Sale.Code}: refund {Money.Format(plan.RefundPaisa)} " +
                       $"({plan.RefundMethod}: cash {Money.Format(plan.CashPaisa)}, online {Money.Format(plan.OnlinePaisa)}, " +
-                      $"khata {Money.Format(plan.CreditPaisa)}), " +
+                      $"khata {Money.Format(plan.CreditPaisa)}, goods {Money.Format(plan.GoodsPaisa)}), " +
                       $"{mode}, qcodes: {qList}");
 
         var saved = new ReturnResult
@@ -593,6 +691,7 @@ VALUES(@operationId, @returnId, @returnCode, @saleId, @customerId, @amount, @rea
             RefundPaisa = plan.RefundPaisa,
             CashPaisa = plan.CashPaisa,
             OnlinePaisa = plan.OnlinePaisa,
+            GoodsPaisa = plan.GoodsPaisa,
             RefundMethod = plan.RefundMethod,
             CreditReducedPaisa = plan.CreditPaisa,
             QuarantineCodes = quarantineCodes,
@@ -809,52 +908,109 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             cashCap = Math.Min(remainingValue, Math.Max(0, sale.PaidPaisa - sale.CashRefundedPaisa));
         }
 
-        var credit = Math.Min(creditCap, refundTotal);
-        var moneyBack = refundTotal - credit;
-
         // The owner, point 7 (2026-12-06): the counter chooses HOW the money goes back at the moment
-        // it is handed over. Three ways, and only one of them opens the drawer:
-        //
-        //   cash    - the old behaviour, unchanged, and the default when nothing is chosen;
-        //   product - no money at all: the value is exchanged for goods, so neither the drawer nor a
-        //             wallet moves (the goods themselves are the refund);
-        //   online  - the money leaves a wallet. It is written by WriteOnlineRefund after the refund
-        //             row exists, because the wallet line has to point at something.
-        //
-        // Customer Khata is a separate, explicit confirmation - never inferred from the payout
-        // method. Without it, the unpaid amount remains owed and only previously collected value can
-        // be refunded as cash or from a wallet.
+        // it is handed over. The legacy direct routes stay byte-for-byte compatible; an explicit C3
+        // split is validated separately and never falls back to cash for an unknown route.
         var method = NormaliseRefundMethod(input.RefundMethod);
+        long credit;
+        long cash;
+        long online;
+        long goods = 0;
+        string? wallet = null;
 
-        if (method == "product")
+        if (IsExplicitSplit(input))
         {
-            moneyBack = 0;
-        }
-
-        var cash = method == "cash" ? moneyBack : 0;
-        var online = method == "online" ? moneyBack : 0;
-
-        if (method != "product" && moneyBack > cashCap)
-        {
-            if (!input.ConfirmCustomerKhataOffset && creditAvailable > 0)
-            {
-                var neededOffset = Math.Min(creditAvailable, moneyBack - cashCap);
+            if (!IsSplitRoute(input.RefundMethod))
+                throw new ValidationException("An explicit C3 return payment plan must use the split method.");
+            if (!string.IsNullOrWhiteSpace(input.RefundTag))
                 throw new ValidationException(
-                    $"This return would reduce the customer's outstanding Khata by {Money.Format(neededOffset)}. "
-                    + "Check the Khata confirmation box to authorize that offset, or reduce the returned quantity "
-                    + "to the value already collected on this bill.");
+                    "A split return must put the wallet on its online part, not on RefundTag.");
+
+            var canonical = new PaymentPlan
+            {
+                Route = PaymentRoutes.Split,
+                TotalPaisa = refundTotal,
+                Parts = input.PaymentParts ?? new List<PaymentPart>()
+            };
+            // Keep the wallet explicit without inventing a closed catalog: the existing online
+            // ledger accepts new names, and an unpaid refund may precede its first ledger row.
+            // The one-wallet rule is validated here; balance and payout are checked separately.
+            var validation = ReturnPaymentPlanValidator.Validate(canonical);
+            if (!validation.IsValid || !validation.CanPost)
+                throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+
+            cash = validation.CashPaisa;
+            online = validation.OnlinePaisa;
+            credit = validation.CreditPaisa;
+            goods = validation.GoodsPaisa;
+            wallet = validation.WalletId?.Trim().ToLowerInvariant();
+            method = PaymentRoutes.Split;
+
+            // A return can reduce only value that was actually collected, and can reduce khata only
+            // after the operator's explicit confirmation. Goods is a separate split part; it never
+            // becomes a hidden cash or Advance remainder.
+            if (cash + online > cashCap)
+                throw new ValidationException(
+                    $"Cash and online parts total {Money.Format(cash + online)}, but only "
+                    + $"{Money.Format(cashCap)} of this bill was collected and not yet refunded. "
+                    + "Reduce a money part or use an explicit goods part; no cash remainder is invented.");
+
+            if (credit > 0 && sale.CustomerId is not int)
+                throw new ValidationException(
+                    "This return has a Credit part, but the bill has no customer khata. "
+                    + "Choose cash, online, or goods instead.");
+            if (credit > 0 && !input.ConfirmCustomerKhataOffset)
+                throw new ValidationException(
+                    "This return has a Credit part. Check the Khata confirmation box to authorize "
+                    + "reducing the customer's outstanding Khata.");
+            if (credit > creditAvailable)
+                throw new ValidationException(
+                    $"The Credit part {Money.Format(credit)} exceeds this bill's outstanding khata "
+                    + $"{Money.Format(creditAvailable)}. Reduce the Credit part or choose another part.");
+        }
+        else
+        {
+            if ((input.PaymentParts?.Count ?? 0) > 0)
+                throw new ValidationException(
+                    "A direct return must not contain split parts; choose split instead.");
+
+            credit = Math.Min(creditCap, refundTotal);
+            var moneyBack = refundTotal - credit;
+
+            if (method == "product")
+            {
+                moneyBack = 0;
             }
 
-            throw new ValidationException(
-                $"Only {Money.Format(cashCap)} of this bill was collected and not yet refunded, "
-                + $"so {Money.Format(moneyBack)} cannot be paid back. Choose product exchange if no money is moving.");
-        }
+            cash = method == "cash" ? moneyBack : 0;
+            online = method == "online" ? moneyBack : 0;
 
-        if (online > 0 && string.IsNullOrWhiteSpace(input.RefundTag))
-        {
-            throw new ValidationException(
-                "Choose which wallet the money is going back through (Easypaisa, JazzCash, a bank) - "
-                + "an online refund without a wallet is money nobody can find again.");
+            if (method != "product" && moneyBack > cashCap)
+            {
+                if (!input.ConfirmCustomerKhataOffset && creditAvailable > 0)
+                {
+                    var neededOffset = Math.Min(creditAvailable, moneyBack - cashCap);
+                    throw new ValidationException(
+                        $"This return would reduce the customer's outstanding Khata by {Money.Format(neededOffset)}. "
+                        + "Check the Khata confirmation box to authorize that offset, or reduce the returned quantity "
+                        + "to the value already collected on this bill.");
+                }
+
+                throw new ValidationException(
+                    $"Only {Money.Format(cashCap)} of this bill was collected and not yet refunded, "
+                    + $"so {Money.Format(moneyBack)} cannot be paid back. Choose product exchange if no money is moving.");
+            }
+
+            if (online > 0 && string.IsNullOrWhiteSpace(input.RefundTag))
+            {
+                throw new ValidationException(
+                    "Choose which wallet the money is going back through (Easypaisa, JazzCash, a bank) - "
+                    + "an online refund without a wallet is money nobody can find again.");
+            }
+
+            // Preserve the legacy row's refund_tag even on a direct cash/product row when an old
+            // caller supplied one. Only the new split path derives it from the online part.
+            wallet = input.RefundTag?.Trim().ToLowerInvariant();
         }
 
         // A goods-exchange refund is zero money ON PURPOSE, so the "your refund is zero" sentences
@@ -876,6 +1032,8 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             RefundPaisa = refundTotal,
             CashPaisa = cash,
             OnlinePaisa = online,
+            GoodsPaisa = goods,
+            WalletId = wallet,
             RefundMethod = method,
             CreditPaisa = credit,
             RefundablePaisa = cashCap + creditCap,
@@ -891,43 +1049,32 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             return _db.Read(connection =>
             {
                 RequirePostingReader(connection, user);
-                var rows = _db.Query<PendingOnlineRefund>(connection, @"
-WITH paid AS (
-    SELECT return_id AS returnId, COUNT(1) AS lineCount,
-           IFNULL(SUM(amount_paisa), 0) AS paidPaisa,
-           COUNT(DISTINCT lower(tag)) AS tagCount,
-           MIN(tag) AS firstTag
-    FROM online_entries
-    WHERE direction = 'out' AND return_id IS NOT NULL
-    GROUP BY return_id
-), pending AS (
-    SELECT r.id AS ReturnId, IFNULL(r.code, '') AS ReturnCode, s.code AS SaleCode,
-           IFNULL(r.date, '') AS Date, IFNULL(r.refund_tag, '') AS WalletTag,
-           IFNULL(r.online_refund_paisa, 0) AS AmountPaisa,
-           MAX(0, IFNULL(r.online_refund_paisa, 0) - IFNULL(p.paidPaisa, 0)) AS UnsettledPaisa,
-           IFNULL(p.lineCount, 0) AS OnlineLineCount,
-           CASE WHEN IFNULL(p.tagCount, 0) > 1
-                  OR (IFNULL(p.lineCount, 0) > 0
-                      AND lower(IFNULL(p.firstTag, '')) <> lower(trim(IFNULL(r.refund_tag, ''))))
-                THEN 1 ELSE 0 END AS HasWalletMismatch,
-           CASE WHEN IFNULL(p.lineCount, 0) > 1
-                  OR (IFNULL(p.lineCount, 0) > 0
-                      AND IFNULL(p.paidPaisa, 0) <> IFNULL(r.online_refund_paisa, 0))
-                THEN 1 ELSE 0 END AS HasAmountMismatch,
-           CAST(MAX(0, julianday(date('now','localtime')) - julianday(r.date)) AS INTEGER) AS AgeDays
-    FROM sale_returns r
-    JOIN sales s ON s.id = r.sale_id
-    LEFT JOIN paid p ON p.returnId = r.id
-    WHERE lower(IFNULL(r.refund_method, '')) = 'online'
-      AND IFNULL(r.online_refund_paisa, 0) > 0
-)
-SELECT ReturnId, ReturnCode, SaleCode, Date, WalletTag, AmountPaisa, UnsettledPaisa,
-       OnlineLineCount, HasWalletMismatch, HasAmountMismatch, AgeDays
-FROM pending
-WHERE UnsettledPaisa > 0 OR HasWalletMismatch = 1 OR HasAmountMismatch = 1
-ORDER BY Date, ReturnId
-LIMIT 500;");
-                return ServiceResult<List<PendingOnlineRefund>>.Success(rows);
+
+                // A return has one permanent code but one sale_returns row per item. Group the
+                // rows before showing or paying a wallet refund; otherwise a two-line return looks
+                // like two refunds and a payout can leave only one line's share unpaid.
+                var pending = ReadReturnGroups(connection)
+                    .Where(group => group.OnlinePaisa > 0 || group.Payouts.Count > 0)
+                    .Select(group => new PendingOnlineRefund
+                    {
+                        ReturnId = group.AnchorId,
+                        ReturnCode = group.Code,
+                        SaleCode = group.SaleCode,
+                        Date = group.Date,
+                        WalletTag = group.WalletTag,
+                        AmountPaisa = group.OnlinePaisa,
+                        UnsettledPaisa = Math.Max(0, group.OnlinePaisa - group.PaidPaisa),
+                        OnlineLineCount = group.Payouts.Count,
+                        HasWalletMismatch = group.HasWalletMismatch,
+                        HasAmountMismatch = group.HasAmountMismatch,
+                        AgeDays = group.AgeDays
+                    })
+                    .Where(row => row.UnsettledPaisa > 0 || row.HasWalletMismatch || row.HasAmountMismatch)
+                    .OrderBy(row => row.Date, StringComparer.Ordinal)
+                    .ThenBy(row => row.ReturnId)
+                    .Take(500)
+                    .ToList();
+                return ServiceResult<List<PendingOnlineRefund>>.Success(pending);
             });
         }
         catch (ValidationException exception) { return ServiceResult<List<PendingOnlineRefund>>.Fail(exception.Message); }
@@ -940,14 +1087,8 @@ LIMIT 500;");
 
     /// <summary>
     /// The owner's rule for an online refund (point 7, 2026-12-06): **the money is not "refunded"
-    /// until it has really left the wallet.** So an online refund is created FIRST (the row, with
-    /// its amount and wallet, saying "to be paid"), and only when the owner comes back from the
-    /// wallet app does this method write the line that takes the money out of the book.
-    ///
-    /// Until then the return row exists and is honest about being unpayable: it claims no cash, and
-    /// the online book still holds the money. If the wallet refuses (wrong number, limit), nothing
-    /// is written and the counter is told why - the row can then be paid in cash or by goods, which
-    /// is the owner's own wording: the method is chosen when the money is handed over.
+    /// until it has really left the wallet.** The return is created first as owed; this method writes
+    /// one aggregate outflow for the whole return code, only after the owner confirms it left.
     /// </summary>
     public ServiceResult<ReturnResult> WriteOnlineRefund(int returnId, User? user, string? operationId = null)
     {
@@ -956,64 +1097,57 @@ LIMIT 500;");
             return _db.Tx(connection =>
             {
                 var reader = RequirePostingReader(connection, user);
-
-                var row = _db.QuerySingle<RefundPayoutRow>(connection, @"
-SELECT r.id AS Id, r.code AS Code, r.sale_id AS SaleId, r.refund_paisa AS RefundPaisa,
-       IFNULL(r.online_refund_paisa, 0) AS OnlinePaisa, IFNULL(r.refund_method, '') AS Method,
-       IFNULL(r.refund_tag, '') AS RefundTag,
-       IFNULL(r.date, '') AS Date
-FROM sale_returns r WHERE r.id = @id;", new { id = returnId });
-
-                if (row is null)
+                var group = ReadReturnGroups(connection, returnId).SingleOrDefault();
+                if (group is null)
                 {
                     return ServiceResult<ReturnResult>.Fail(
                         "That refund line is not in this shop's database. Nothing was written.");
                 }
 
-                if (!string.Equals(row.Method, "online", StringComparison.OrdinalIgnoreCase)
-                    || row.OnlinePaisa <= 0)
+                var methods = group.Methods;
+                if (methods.Count != 1
+                    || (methods[0] != "online" && methods[0] != "split")
+                    || group.OnlinePaisa <= 0)
                 {
                     return ServiceResult<ReturnResult>.Fail(
-                        "This refund is not an online one (it was cash or goods), so there is nothing to send through a wallet. Nothing was written.");
+                        "This refund has no online part, so there is nothing to send through a wallet. Nothing was written.");
                 }
 
-                // Already paid: saying "done" twice is how a shop pays one refund out of two wallets.
-                var already = _db.QuerySingle<int?>(connection, @"
-SELECT o.id AS Id FROM online_entries o
-WHERE o.return_id = @id AND o.direction = 'out' LIMIT 1;", new { id = returnId });
-
-                if (already is not null)
+                // Any existing outflow blocks another one, including an outflow linked to another
+                // item row of the same return code. This is the idempotency guard for the whole return.
+                if (group.Payouts.Count > 0)
                 {
                     return ServiceResult<ReturnResult>.Fail(
-                        "This refund's money has already left the wallet (line " + already
+                        "This refund's money has already left the wallet (line " + group.Payouts.Min(payout => payout.Id)
                         + "). Nothing was written a second time.");
                 }
 
-                var tag = row.RefundTag;
-
-                var chosen = string.IsNullOrWhiteSpace(tag) ? null : tag;
-
-                if (chosen is null)
+                if (group.HasWalletMismatch || group.HasAmountMismatch)
                 {
-                    // The wallet was never recorded on a book line (the return was made by hand, or
-                    // before this part). Ask for it rather than guessing: a payout to the wrong wallet
-                    // is money the shop cannot recover by looking at its own rows.
+                    return ServiceResult<ReturnResult>.Fail(
+                        "The return rows or wallet records do not agree, so the payout cannot be written safely. Nothing was written.");
+                }
+
+                var chosen = group.WalletTag;
+                if (string.IsNullOrWhiteSpace(chosen))
+                {
                     return ServiceResult<ReturnResult>.Fail(
                         "This refund has no wallet recorded, so the payout cannot be written. Nothing was written.");
                 }
 
+                var anchorId = group.AnchorId;
                 var written = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
                     new OnlineLedgerService.Line
                     {
                         Tag = chosen,
                         Direction = "out",
-                        AmountPaisa = row.OnlinePaisa,
+                        AmountPaisa = group.OnlinePaisa,
                         Cause = "refund",
-                        ReturnId = returnId,
-                        SaleId = row.SaleId,
+                        ReturnId = anchorId,
+                        SaleId = group.SaleId,
                         ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection),
                         Date = Clock.Now(),
-                        Note = "Refund " + row.Code
+                        Note = "Refund " + group.Code
                     }, operationId);
 
                 if (!written.Ok)
@@ -1022,23 +1156,32 @@ WHERE o.return_id = @id AND o.direction = 'out' LIMIT 1;", new { id = returnId }
                         ?? "The refund could not be written to the online book. Nothing was written.");
                 }
 
-                var cleared = _db.Execute(connection,
-                    "UPDATE sale_returns SET unsettled_paisa = 0 WHERE id = @id;", new { id = returnId });
-                if (cleared != 1)
-                    throw new ValidationException("The wallet payout was not linked to its return row. Nothing was committed.");
+                // Clear every item row of this return, not just the anchor row. The wallet has one
+                // aggregate outflow, so no line may remain falsely pending afterwards.
+                var cleared = string.IsNullOrWhiteSpace(group.Code)
+                    ? _db.Execute(connection,
+                        "UPDATE sale_returns SET unsettled_paisa = 0 WHERE id = @id;", new { id = anchorId })
+                    : _db.Execute(connection,
+                        "UPDATE sale_returns SET unsettled_paisa = 0 WHERE upper(code) = upper(@code);",
+                        new { code = group.Code });
+                if (cleared != group.Rows.Count)
+                    throw new ValidationException("The wallet payout was not linked to every return row. Nothing was committed.");
 
                 _audit.Record(connection, reader, "Returns", "refund_paid_online", "sale_returns",
-                    returnId.ToString(CultureInfo.InvariantCulture),
-                    newValue: chosen + " " + Money.Format(row.OnlinePaisa),
-                    details: row.Code + ": the money left the wallet " + chosen + ".");
+                    anchorId.ToString(CultureInfo.InvariantCulture),
+                    newValue: chosen + " " + Money.Format(group.OnlinePaisa),
+                    details: group.Code + ": the money left the wallet " + chosen + ".");
 
                 return ServiceResult<ReturnResult>.Success(new ReturnResult
                 {
-                    ReturnId = returnId,
-                    Code = row.Code,
-                    RefundPaisa = row.RefundPaisa,
-                    OnlinePaisa = row.OnlinePaisa,
-                    RefundMethod = "online"
+                    ReturnId = anchorId,
+                    Code = group.Code,
+                    RefundPaisa = group.RefundPaisa,
+                    CashPaisa = group.CashPaisa,
+                    CreditReducedPaisa = group.CreditPaisa,
+                    OnlinePaisa = group.OnlinePaisa,
+                    GoodsPaisa = group.GoodsPaisa,
+                    RefundMethod = methods[0]
                 });
             });
         }
@@ -1054,16 +1197,148 @@ WHERE o.return_id = @id AND o.direction = 'out' LIMIT 1;", new { id = returnId }
         }
     }
 
-    private sealed class RefundPayoutRow
+    /// <summary>Reads all item rows and wallet outflows, then joins them by permanent return code.</summary>
+    private List<ReturnGroup> ReadReturnGroups(SqliteConnection connection, int? anchorId = null)
+    {
+        List<ReturnRow> rows;
+        if (anchorId is int id)
+        {
+            var anchorRows = ReadReturnRows(connection, id, null, allRows: false);
+            var anchor = anchorRows.SingleOrDefault();
+            if (anchor is null) return new List<ReturnGroup>();
+            rows = string.IsNullOrWhiteSpace(anchor.Code)
+                ? anchorRows
+                : ReadReturnRows(connection, null, anchor.Code, allRows: false);
+        }
+        else
+        {
+            rows = ReadReturnRows(connection, null, null, allRows: true);
+        }
+
+        var payouts = _db.Query<ReturnPayout>(connection, @"
+SELECT o.id AS Id, o.return_id AS ReturnId, IFNULL(o.tag, '') AS Tag,
+       IFNULL(o.amount_paisa, 0) AS AmountPaisa
+FROM online_entries o
+WHERE o.direction = 'out' AND o.return_id IS NOT NULL
+ORDER BY o.id;");
+
+        return rows.GroupBy(ReturnGroupKey)
+            .Select(group =>
+            {
+                var groupRows = group.ToList();
+                var ids = groupRows.Select(row => row.Id).ToHashSet();
+                return new ReturnGroup(groupRows,
+                    payouts.Where(payout => ids.Contains(payout.ReturnId)).ToList());
+            })
+            .ToList();
+    }
+
+    private List<ReturnRow> ReadReturnRows(SqliteConnection connection, int? anchorId,
+        string? anchorCode, bool allRows)
+    {
+        var sql = @"
+SELECT r.id AS Id, IFNULL(r.code, '') AS Code, r.sale_id AS SaleId,
+       IFNULL(s.code, '') AS SaleCode, IFNULL(r.date, '') AS Date,
+       IFNULL(r.refund_paisa, 0) AS RefundPaisa,
+       IFNULL(r.cash_refund_paisa, 0) AS CashPaisa,
+       IFNULL(r.credit_reduced_paisa, 0) AS CreditPaisa,
+       IFNULL(r.online_refund_paisa, 0) AS OnlinePaisa,
+       IFNULL(r.product_refund_paisa, 0) AS GoodsPaisa,
+       IFNULL(r.refund_method, '') AS Method, IFNULL(r.refund_tag, '') AS WalletTag,
+       CAST(MAX(0, COALESCE(julianday(date('now','localtime')) - julianday(r.date), 0)) AS INTEGER) AS AgeDays
+FROM sale_returns r
+JOIN sales s ON s.id = r.sale_id";
+        if (allRows)
+            sql += " ORDER BY r.id;";
+        else if (string.IsNullOrWhiteSpace(anchorCode))
+            sql += " WHERE r.id = @anchorId ORDER BY r.id;";
+        else
+            sql += " WHERE upper(r.code) = upper(@anchorCode) ORDER BY r.id;";
+
+        return _db.Query<ReturnRow>(connection, sql, new { anchorId, anchorCode });
+    }
+
+    private static string ReturnGroupKey(ReturnRow row) =>
+        string.IsNullOrWhiteSpace(row.Code)
+            ? "id:" + row.Id.ToString(CultureInfo.InvariantCulture)
+            : "code:" + row.Code.Trim().ToUpperInvariant();
+
+    private static List<string> NormalizedWallets(IEnumerable<string> values) =>
+        values.Select(value => (value ?? string.Empty).Trim().ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private sealed class ReturnRow
     {
         public int Id { get; set; }
         public string Code { get; set; } = string.Empty;
         public int SaleId { get; set; }
-        public long RefundPaisa { get; set; }
-        public long OnlinePaisa { get; set; }
-        public string Method { get; set; } = string.Empty;
-        public string RefundTag { get; set; } = string.Empty;
+        public string SaleCode { get; set; } = string.Empty;
         public string Date { get; set; } = string.Empty;
+        public long RefundPaisa { get; set; }
+        public long CashPaisa { get; set; }
+        public long CreditPaisa { get; set; }
+        public long OnlinePaisa { get; set; }
+        public long GoodsPaisa { get; set; }
+        public string Method { get; set; } = string.Empty;
+        public string WalletTag { get; set; } = string.Empty;
+        public int AgeDays { get; set; }
+    }
+
+    private sealed class ReturnPayout
+    {
+        public int Id { get; set; }
+        public int ReturnId { get; set; }
+        public string Tag { get; set; } = string.Empty;
+        public long AmountPaisa { get; set; }
+    }
+
+    private sealed class ReturnGroup
+    {
+        public ReturnGroup(List<ReturnRow> rows, List<ReturnPayout> payouts)
+        {
+            Rows = rows;
+            Payouts = payouts;
+        }
+
+        public List<ReturnRow> Rows { get; }
+        public List<ReturnPayout> Payouts { get; }
+        public int AnchorId => Rows.Min(row => row.Id);
+        public string Code => Rows[0].Code;
+        public int SaleId => Rows[0].SaleId;
+        public string SaleCode => Rows[0].SaleCode;
+        public string Date => Rows.OrderBy(row => row.Id).First().Date;
+        public int AgeDays => Rows.OrderBy(row => row.Id).First().AgeDays;
+        public long RefundPaisa => Rows.Sum(row => row.RefundPaisa);
+        public long CashPaisa => Rows.Sum(row => row.CashPaisa);
+        public long CreditPaisa => Rows.Sum(row => row.CreditPaisa);
+        public long OnlinePaisa => Rows.Sum(row => row.OnlinePaisa);
+        public long GoodsPaisa => Rows.Sum(row => row.GoodsPaisa);
+        public long PaidPaisa => Payouts.Sum(row => row.AmountPaisa);
+        public IReadOnlyList<string> Methods => Rows
+            .Select(row => row.Method.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        public IReadOnlyList<int> SaleIds => Rows.Select(row => row.SaleId).Distinct().ToList();
+        public string WalletTag => NormalizedWallets(Rows.Select(row => row.WalletTag))
+            .FirstOrDefault(tag => tag.Length > 0) ?? string.Empty;
+
+        public bool HasWalletMismatch
+        {
+            get
+            {
+                var recorded = NormalizedWallets(Rows.Select(row => row.WalletTag));
+                var paid = NormalizedWallets(Payouts.Select(row => row.Tag));
+                return recorded.Count > 1 || paid.Count > 1
+                    || (Payouts.Count > 0 && (paid.Count != recorded.Count || recorded.Count == 0))
+                    || (Payouts.Count > 0 && recorded.Count == 1 && paid.Count == 1
+                        && recorded[0] != paid[0]);
+            }
+        }
+
+        public bool HasAmountMismatch =>
+            (Payouts.Count > 0 && PaidPaisa != OnlinePaisa)
+            || Methods.Count != 1 || SaleIds.Count != 1;
     }
 
     // -------------------------------------------------------------------- reads
@@ -1193,17 +1468,24 @@ FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id
     }
 
     /// <summary>
-    /// The refund method, read forgivingly: a blank or unknown word is cash, because a refund must
-    /// never be stuck over a spelling at the counter - and cash is what the program did before this
-    /// part existed, so the old behaviour is the safe default.
+    /// The legacy direct refund method, read forgivingly: a blank or unknown word is cash because
+    /// old callers relied on that behaviour. The new split word is canonical too; an unknown C3
+    /// plan or part is rejected by Plan instead of being silently converted to cash.
     /// </summary>
     private static string NormaliseRefundMethod(string? method) =>
         (method ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "online" => "online",
             "product" => "product",
+            PaymentRoutes.Split => PaymentRoutes.Split,
             _ => "cash"
         };
+
+    private static bool IsSplitRoute(string? method) =>
+        string.Equals(method?.Trim(), PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsExplicitSplit(ReturnInput input) =>
+        input.PaymentPlanIsExplicit || IsSplitRoute(input.RefundMethod);
 
     private sealed class ReturnPlan
     {
@@ -1218,7 +1500,13 @@ FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id
         /// <summary>Part of the refund that went back through a wallet (Part 4).</summary>
         public long OnlinePaisa { get; init; }
 
-        /// <summary>cash | online | product - what the counter chose, and what the rows record.</summary>
+        /// <summary>Value settled as goods in an explicit C3 split.</summary>
+        public long GoodsPaisa { get; init; }
+
+        /// <summary>The single wallet used by an online direct or split return.</summary>
+        public string? WalletId { get; init; }
+
+        /// <summary>cash | online | product | split - what the counter chose, and what the rows record.</summary>
         public string RefundMethod { get; init; } = "cash";
 
         public long CreditPaisa { get; init; }

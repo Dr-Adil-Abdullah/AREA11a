@@ -438,9 +438,9 @@ LIMIT 201;")));
     ///
     /// Three identities, all guaranteed by construction, so a finding here means a row written from
     /// outside the till:
-    ///   * a return's three parts (cash + khata + online) never exceed the refund it claims;
+    ///   * a return's parts (cash + khata + online + split goods) never disagree with its value;
     ///   * a return marked online holds a real wallet amount, and one marked cash/goods holds none;
-    ///   * the money has left the wallet AT MOST once - never twice for one refund.
+    ///   * the money has left the wallet AT MOST once - never twice for one return code.
     ///
     /// What it deliberately does NOT say: that every online refund has already been paid out. An
     /// unpaid refund is not a fault - it is the owner's own rule ("the money is not refunded until it
@@ -452,14 +452,23 @@ LIMIT 201;")));
 SELECT COUNT(1) FROM sale_returns
 WHERE IFNULL(online_refund_paisa, 0) <> 0 OR IFNULL(refund_method, '') <> '';") ?? 0);
 
+        // Cash + khata + online + goods (the last one only for an explicit split) are different
+        // descriptions of the same return value. A split must account for the whole value, while
+        // legacy direct rows retain their original over-claim check.
         var findings = ToFindings(_db.Query<CheckRow>(connection, @"
-SELECT ('RET-' || r.id) AS Code, r.refund_paisa AS ExpectedPaisa,
-       (IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
-        + IFNULL(r.online_refund_paisa, 0)) AS FoundPaisa
-FROM sale_returns r
-WHERE IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
-      + IFNULL(r.online_refund_paisa, 0) > r.refund_paisa
-ORDER BY r.id
+WITH parts AS (
+    SELECT r.id, r.refund_paisa, LOWER(IFNULL(r.refund_method, '')) AS method,
+           (IFNULL(r.cash_refund_paisa, 0) + IFNULL(r.credit_reduced_paisa, 0)
+            + IFNULL(r.online_refund_paisa, 0)
+            + CASE WHEN LOWER(IFNULL(r.refund_method, '')) = 'split'
+                   THEN IFNULL(r.product_refund_paisa, 0) ELSE 0 END) AS found_paisa
+    FROM sale_returns r
+)
+SELECT ('RET-' || id) AS Code, refund_paisa AS ExpectedPaisa, found_paisa AS FoundPaisa
+FROM parts
+WHERE (method = 'split' AND found_paisa <> refund_paisa)
+   OR (method <> 'split' AND found_paisa > refund_paisa)
+ORDER BY id
 LIMIT 201;"));
 
         findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
@@ -470,19 +479,22 @@ WHERE (LOWER(IFNULL(r.refund_method, '')) = 'online' AND IFNULL(r.online_refund_
 ORDER BY r.id
 LIMIT 201;")));
 
+        // Count payouts across every item row carrying the same permanent return code. A payout
+        // linked to a different line is still a second claim on the same wallet refund.
         findings.AddRange(ToFindings(_db.Query<CheckRow>(connection, @"
-SELECT ('RET-' || r.id) AS Code, 1 AS ExpectedPaisa, COUNT(o.id) AS FoundPaisa
+SELECT ('RET-' || MIN(r.id)) AS Code, 1 AS ExpectedPaisa, COUNT(o.id) AS FoundPaisa
 FROM sale_returns r
 JOIN online_entries o ON o.return_id = r.id AND o.direction = 'out'
-GROUP BY r.id
+GROUP BY CASE WHEN TRIM(IFNULL(r.code, '')) = '' THEN 'id:' || r.id
+              ELSE 'code:' || UPPER(r.code) END
 HAVING COUNT(o.id) > 1
-ORDER BY r.id
+ORDER BY MIN(r.id)
 LIMIT 201;")));
 
         return Rule("An online refund is paid once and says so",
-            "The three parts of a refund (cash + khata + online) are the same rupees and can never exceed it; "
-            + "an online refund needs a wallet amount and a cash or goods one must not have any; and one refund's "
-            + "money can leave the wallet only once. An unpaid online refund is not a fault - it is money not yet sent.",
+            "The parts of a refund (cash + khata + online + split goods) are the same rupees and can never exceed it; "
+            + "an explicit split must account for the whole return. An online refund needs a wallet amount and a cash or goods one must not have any; "
+            + "one return's money can leave the wallet only once. An unpaid online refund is not a fault - it is money not yet sent.",
             checkedRows, findings);
     }
 

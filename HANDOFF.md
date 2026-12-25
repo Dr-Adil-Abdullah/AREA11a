@@ -30,6 +30,16 @@ Commit `0134f47` integrated explicit payment plans in POS and purchases. Histori
 
 Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی internal stage پر برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا۔ Windows CI [51766054365](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51766054365) commit `47521dd` پر کامیاب رہی: Release build **0 errors / 65 warnings**، xUnit **4,898/4,898** (0 failed, 0 skipped) اور WPF renderer smoke pass۔ Physical-shop اور real-database acceptance باقی ہے۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md)۔
 
+### C3 مرحلہ 2 — Returns split integration (v17)
+
+✅ **Returns screen اور transactional path سے explicit split جوڑ دیا گیا:** Cash, Online اور Goods دستی حصے ہیں؛ صرف Credit باقی رقم بھرے گا۔ ایک Online Wallet، short/over split کی refusal، split میں unknown route کا cash fallback نہ ہونا، اور Credit کے لیے Khata confirmation نافذ ہیں۔ پرانے direct cash/online/product callers کا راستہ برقرار ہے۔ Online split کا pending payout ایک ہی Wallet سے ہوتا ہے۔
+
+⏳ **جانچ اور باقی:** سات synthetic integration cases لکھے گئے؛ inventory **4905** ہے۔ مقامی `tools/check_repo.py` **176 OK**، real C# grammar **633 files / 0 errors**، static members **7227 calls / 15884 references / 0 problems**، اور rules matrix pass ہوئے؛ یہ Windows build/test proof نہیں ہے۔ Windows CI اس commit پر چلنا باقی ہے اور نتیجہ یہاں درج ہوگا۔ Manager return-split Settings/Permission، credit-limit paths اور دیگر پانچ C3 اسکرینیں باقی ہیں۔ کوئی new migration، real shop data change، physical-shop acceptance یا production write نہیں کیا گیا۔
+
+❌ **اگلا بڑا مرحلہ شروع نہیں:** Supplier payment, Customer collection, No-bill return, Supplier return اور Doctor payment؛ C0.01 code، Money Flow، C4 اور real-data کام کے لیے الگ owner permission درکار ہے۔ Q6 کے موجودہ الفاظ برقرار ہیں۔
+
+Version metadata **17 (Chai Naan)** ہے؛ Chai Naan wordmark/brand برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md) اور اس stage کا final validation نتیجہ Windows CI کے بعد اپ ڈیٹ ہوگا۔
+
 ### C3/C4 اور پیمنٹ rules
 
 [docs/OWNER-PAYMENT-RULES.md](docs/OWNER-PAYMENT-RULES.md) — owner کے پیسوں والے سارے فیصلے، C3 outline اور C4 تعریف یہاں محفوظ ہیں۔

@@ -165,6 +165,10 @@ public sealed class SaleHistoryReturn
 
     public long CreditPaisa { get; set; }
 
+    public long OnlinePaisa { get; set; }
+
+    public long GoodsPaisa { get; set; }
+
     public double QtyEntered { get; set; }
 
     public string UnitSold { get; set; } = "base";
@@ -179,9 +183,18 @@ public sealed class SaleHistoryReturn
     public string WhereLabel => Qty.Format(QtyEntered) + " " + UnitSold
                                 + (Restock != 0 ? " back to the shelf" : " to quarantine");
 
-    public string MoneyLabel => CashPaisa > 0
-        ? Money.Format(CashPaisa) + " cash back"
-        : CreditPaisa > 0 ? Money.Format(CreditPaisa) + " off the khata" : "no money moved";
+    public string MoneyLabel
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (CashPaisa > 0) parts.Add(Money.Format(CashPaisa) + " cash back");
+            if (CreditPaisa > 0) parts.Add(Money.Format(CreditPaisa) + " off the khata");
+            if (OnlinePaisa > 0) parts.Add(Money.Format(OnlinePaisa) + " online owed");
+            if (GoodsPaisa > 0) parts.Add(Money.Format(GoodsPaisa) + " goods exchange");
+            return parts.Count == 0 ? "no money moved" : string.Join(" · ", parts);
+        }
+    }
 
     public bool CanPrint => Code.Length > 0;
 }

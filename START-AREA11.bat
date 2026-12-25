@@ -5,7 +5,7 @@ rem  Double-click this file. It checks the folder, updates the code, builds it
 rem  and runs it. It never touches the shop database in C:\ProgramData\Area11.
 rem ============================================================================
 setlocal
-title Area11 v16 (Chai Naan)
+title Area11 v17 (Chai Naan)
 cd /d "%~dp0"
 
 rem Make optional, clearly named logo shortcuts in this folder; never block startup.
@@ -215,7 +215,7 @@ rem  and tools\check_repo.py fails if it disagrees with BuildInfo.cs - so it can
 rem  the owner is never told an old tree is the new one. Reading the number out of the source with
 rem  findstr printed "vunknown" on his PC (v0.30.0): the tokens did not line up, and a banner that
 rem  says nothing is worse than no banner, because it looks like a failure of the tree.
-set "BUILD=v16 (Chai Naan)"
+set "BUILD=v17 (Chai Naan)"
 
 echo        Code on this PC: %BUILD%
 

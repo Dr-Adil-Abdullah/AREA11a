@@ -9,9 +9,9 @@
     <Company>Area11</Company>
     <!-- Must equal BuildInfo.Version: Windows shows this number in the exe's properties and the
          installer writes it into Add/Remove Programs. `tools/check_repo.py` fails if they differ. -->
-    <Version>16</Version>
-    <AssemblyVersion>16.0.0.0</AssemblyVersion>
-    <FileVersion>16.0.0.0</FileVersion>
+    <Version>17</Version>
+    <AssemblyVersion>17.0.0.0</AssemblyVersion>
+    <FileVersion>17.0.0.0</FileVersion>
     <NeutralLanguage>en</NeutralLanguage>
     <!-- Zero-warning quality gate (Spec 4.5.1). Kept as warning-as-info during the first
          compile on the shop PC; the gate is switched on once the solution builds clean. -->
