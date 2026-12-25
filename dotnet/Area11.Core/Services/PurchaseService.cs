@@ -202,15 +202,19 @@ SELECT id, name, IFNULL(balance_paisa, 0) AS balancePaisa,
 FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
         ?? throw new ValidationException("That supplier is no longer active.");
 
-    /// <summary>Supplier limits cap newly unpaid purchase value; prior over-limit balances are never rewritten.</summary>
+    /// <summary>
+    /// Supplier limits cap newly unpaid purchase value; prior over-limit balances are never rewritten.
+    /// Zero is a hard zero ceiling (owner rule 22), never an unlimited supplier option.
+    /// </summary>
     private static (string? Error, string? Warning) ReviewSupplierCredit(
         SupplierCreditRow supplier, long totalPaisa, long paid)
     {
-        var limit = supplier.CreditLimitPaisa;
-        if (limit <= 0 || totalPaisa <= 0) return (null, null);
+        var limit = Math.Max(0, supplier.CreditLimitPaisa);
+        if (totalPaisa <= 0) return (null, null);
 
         // Keep the signed difference: a negative value is an overpayment/advance, not a reason to
-        // clamp the payment. The credit limit only guards a positive new unpaid part.
+        // clamp the payment. The credit limit only guards a positive new unpaid part. In particular,
+        // limit=0 must not return early: a wholly unpaid purchase is new credit and is refused.
         var newCredit = totalPaisa - paid;
         var payableAfter = (decimal)supplier.BalancePaisa + newCredit;
         if (newCredit > 0 && payableAfter > limit)
@@ -218,6 +222,7 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
             var minimumPaid = (long)Math.Clamp((decimal)totalPaisa + supplier.BalancePaisa - limit,
                 0m, totalPaisa);
             return (supplier.Name + "'s supplier credit limit is " + Money.Format(limit)
+                + (limit == 0 ? " (no new credit)" : string.Empty)
                 + ". Pay at least " + Money.Format(minimumPaid)
                 + " now by cash or online, or reduce the purchase; nothing was saved.", null);
         }

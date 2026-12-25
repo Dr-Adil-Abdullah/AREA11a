@@ -234,6 +234,43 @@ public sealed class PaymentPlanValidatorTests
     }
 
     [Fact]
+    public void AccountOptions_AutoFillOnlyMissingCreditAndKeepOneWallet()
+    {
+        var options = new PaymentPlanOptions { AutoFillCredit = true, SingleWallet = true };
+        var filled = PaymentPlanValidator.Validate(
+            Split(500000, Part(PaymentRoutes.Cash, 200000),
+                Part(PaymentRoutes.Online, 200000, " easypaisa ")),
+            options: options);
+
+        Assert.True(filled.IsValid, Errors(filled));
+        Assert.Equal(500000L, filled.PartsTotalPaisa);
+        Assert.Equal(100000L, filled.Parts.Single(part => part.Route == PaymentRoutes.Credit).AmountPaisa);
+
+        var explicitCredit = PaymentPlanValidator.Validate(
+            Split(500000, Part(PaymentRoutes.Cash, 200000), Part(PaymentRoutes.Credit, 50000)),
+            options: options);
+        Assert.False(explicitCredit.IsValid);
+        Assert.DoesNotContain(explicitCredit.Parts, part => part.AmountPaisa == 250000);
+
+        var twoWallets = PaymentPlanValidator.Validate(
+            Split(200000, Part(PaymentRoutes.Online, 100000, "easypaisa"),
+                Part(PaymentRoutes.Online, 100000, "jazzcash")), options: options);
+        Assert.False(twoWallets.IsValid);
+        Assert.Contains("only one Wallet", Errors(twoWallets));
+    }
+
+    [Fact]
+    public void AccountOptions_AllowGoodsOnlyWhenExplicitlyEnabled()
+    {
+        var plan = Split(200000, Part(PaymentRoutes.Cash, 100000), Part(ReturnPaymentRoutes.Goods, 100000));
+        Assert.False(PaymentPlanValidator.Validate(plan, options: new PaymentPlanOptions()).IsValid);
+        var allowed = PaymentPlanValidator.Validate(plan,
+            options: new PaymentPlanOptions { AllowGoods = true });
+        Assert.True(allowed.IsValid, Errors(allowed));
+        Assert.Equal(ReturnPaymentRoutes.Goods, allowed.Parts[1].Route);
+    }
+
+    [Fact]
     public void ReadOnlyReport_ListsEveryInvalidSourceWithoutChangingInput()
     {
         var unknown = Direct(" card ", 100000);

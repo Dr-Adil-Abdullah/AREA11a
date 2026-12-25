@@ -13,7 +13,8 @@ public static class PaymentPlanValidator
     public static PaymentPlanValidationResult Validate(
         PaymentPlan? plan,
         IReadOnlyCollection<string>? availableWalletIds = null,
-        bool allowIncomplete = false)
+        bool allowIncomplete = false,
+        PaymentPlanOptions? options = null)
     {
         if (plan is null)
         {
@@ -34,6 +35,7 @@ public static class PaymentPlanValidator
         if (plan.TotalPaisa <= 0)
             errors.Add("The bill total must be greater than zero paisa.");
 
+        options ??= new PaymentPlanOptions();
         var suppliedParts = plan.Parts ?? new List<PaymentPart>();
         var normalizedParts = new List<PaymentPart>();
         var wallets = NormalizeWalletCatalog(availableWalletIds);
@@ -43,7 +45,7 @@ public static class PaymentPlanValidator
         if (route == PaymentRoutes.Split)
         {
             ValidateSplit(plan, suppliedParts, wallets, errors, normalizedParts,
-                ref partsTotal, ref overflow, allowIncomplete);
+                ref partsTotal, ref overflow, allowIncomplete, options);
         }
         else
         {
@@ -67,9 +69,10 @@ public static class PaymentPlanValidator
 
     /// <summary>Write-side guard for a later caller; this method itself still writes nothing.</summary>
     public static void RequireValid(PaymentPlan? plan,
-        IReadOnlyCollection<string>? availableWalletIds = null)
+        IReadOnlyCollection<string>? availableWalletIds = null,
+        PaymentPlanOptions? options = null)
     {
-        var result = Validate(plan, availableWalletIds);
+        var result = Validate(plan, availableWalletIds, options: options);
         if (!result.IsValid)
             throw new ValidationException(string.Join(Environment.NewLine, result.Errors));
     }
@@ -114,13 +117,26 @@ public static class PaymentPlanValidator
         List<PaymentPart> normalizedParts,
         ref long partsTotal,
         ref bool overflow,
-        bool allowIncomplete)
+        bool allowIncomplete,
+        PaymentPlanOptions options)
     {
+        var hasCredit = false;
+        var onlineWallets = new List<string>();
         if (!string.IsNullOrWhiteSpace(plan.WalletId))
             errors.Add("A split plan must put each wallet id on its online part, not on the plan.");
 
-        if (suppliedParts.Count == 0 && !allowIncomplete)
+        if (suppliedParts.Count == 0 && options.AutoFillCredit && plan.TotalPaisa > 0)
+        {
+            // C3 account screens opt into this rule explicitly. A wholly Credit payment is still
+            // checked against the party's limit by the transactional service.
+            normalizedParts.Add(new PaymentPart { Route = PaymentRoutes.Credit, AmountPaisa = plan.TotalPaisa });
+            hasCredit = true;
+            partsTotal = plan.TotalPaisa;
+        }
+        else if (suppliedParts.Count == 0 && !allowIncomplete)
+        {
             errors.Add("Split payment requires explicit payment parts; no cash remainder is assumed.");
+        }
 
         for (var index = 0; index < suppliedParts.Count; index++)
         {
@@ -131,14 +147,18 @@ public static class PaymentPlanValidator
                 continue;
             }
 
-            var partRoute = PaymentRoutes.Normalize(part.Route);
-            if (partRoute is null || partRoute == PaymentRoutes.Split)
+            var partRoute = ReturnPaymentRoutes.NormalizePart(part.Route);
+            if (partRoute is null || partRoute == PaymentRoutes.Split
+                || (partRoute == ReturnPaymentRoutes.Goods && !options.AllowGoods))
             {
                 errors.Add("Split part " + (index + 1) +
-                    " has an invalid route. Use cash, online, or credit; split cannot be nested.");
+                    " has an invalid route. Use cash, online, or credit"
+                    + (options.AllowGoods ? ", or goods" : string.Empty)
+                    + "; split cannot be nested.");
             }
             else
             {
+                if (partRoute == PaymentRoutes.Credit) hasCredit = true;
                 normalizedParts.Add(new PaymentPart
                 {
                     Route = partRoute,
@@ -170,9 +190,10 @@ public static class PaymentPlanValidator
             {
                 ValidateWallet(part.WalletId, "Split part " + (index + 1) + " online payment",
                     wallets, errors);
+                var wallet = CleanWallet(part.WalletId);
+                if (wallet is not null) onlineWallets.Add(wallet);
             }
-            else if ((partRoute == PaymentRoutes.Cash || partRoute == PaymentRoutes.Credit) &&
-                     !string.IsNullOrWhiteSpace(part.WalletId))
+            else if (partRoute != PaymentRoutes.Online && !string.IsNullOrWhiteSpace(part.WalletId))
             {
                 errors.Add("Split part " + (index + 1) +
                     " has a wallet id, but wallet id is allowed only on an online part.");
@@ -182,15 +203,33 @@ public static class PaymentPlanValidator
         if (overflow || plan.TotalPaisa <= 0) return;
 
         var remaining = plan.TotalPaisa - partsTotal;
+        if (options.AutoFillCredit && !hasCredit && remaining > 0)
+        {
+            // Only Credit is filled. In particular, an explicitly entered Credit part is not
+            // rewritten, and a shortfall can never silently become cash or Advance.
+            normalizedParts.Add(new PaymentPart { Route = PaymentRoutes.Credit, AmountPaisa = remaining });
+            partsTotal = checked(partsTotal + remaining);
+            remaining = 0;
+        }
+
         if (remaining > 0 && !allowIncomplete)
         {
             errors.Add("Split parts are short by " + FormatPaisa(remaining) +
-                "; add an explicit part. The remainder is not assigned to cash.");
+                (options.AutoFillCredit
+                    ? "; increase or add Credit explicitly. An entered Credit part is never silently rewritten."
+                    : "; add an explicit part. The remainder is not assigned to cash."));
         }
         else if (remaining < 0)
         {
             errors.Add("Split parts exceed the bill by " + FormatPaisa(-remaining) +
                 "; the payment parts are more than the bill.");
+        }
+
+        if (options.SingleWallet)
+        {
+            var distinctWallets = onlineWallets.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (distinctWallets.Count > 1)
+                errors.Add("Use only one Wallet per split; put additional details in Note.");
         }
     }
 

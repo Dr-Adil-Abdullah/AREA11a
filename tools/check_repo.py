@@ -6491,7 +6491,7 @@ def check_windows_v1201_regressions() -> None:
                   'public void CashOrOnlineFullPaymentCanProceedAtTheLimitWhileCardIsRefused(string method)',
                   'public void PayingInFullIsAllowedWhenTheOldPayableIsAlreadyAboveItsLimit()',
                   '[InlineData("cash")]', '[InlineData("online")]', '[InlineData("card")]',
-                  'public void AZeroSupplierLimitMeansNoCreditCeiling()',
+                  'public void AZeroSupplierLimitBlocksNewCreditButFullCashPaymentIsAllowed()',
                   'Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"))',
                   'Assert.Equal(8000L, StoredPayable(test, supplier));'):
         need(purchase_credit, token)

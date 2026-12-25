@@ -86,7 +86,7 @@ public sealed class SupplierSummary
     /// <summary>1 while the joined place is still offered in the dropdown.</summary>
     public int PlaceActive { get; set; } = 1;
 
-    /// <summary>0 = no limit (the same meaning as a customer's).</summary>
+    /// <summary>0 = no new credit (the same hard ceiling as a customer's).</summary>
     public long CreditLimitPaisa { get; set; }
 
     public string LastPurchaseLabel => string.IsNullOrWhiteSpace(LastPurchaseDate)

@@ -130,14 +130,15 @@ VALUES(@name, @phone, @category, @limit, 0, 0, 1, @at);",
         AddCustomer(test, name, limitPaisa, phone, category);
 
     /// <summary>A supplier with an optional opening payable - the same row the purchase screen creates.</summary>
-    public static int AddSupplier(TestDatabase test, string name = "GSK Depot", long openingPaisa = 0)
+    public static int AddSupplier(TestDatabase test, string name = "GSK Depot", long openingPaisa = 0,
+        long? creditLimitPaisa = null)
     {
         return test.Database.Tx(connection =>
         {
             test.Database.Execute(connection, @"
-INSERT INTO suppliers(name, agency, phone, opening_balance_paisa, balance_paisa, active, created_at)
-VALUES(@name, 'GSK', '042-1112233', @opening, @opening, 1, '2026-01-01 09:00:00');",
-                new { name, opening = openingPaisa });
+INSERT INTO suppliers(name, agency, phone, opening_balance_paisa, balance_paisa, active, created_at, credit_limit_paisa)
+VALUES(@name, 'GSK', '042-1112233', @opening, @opening, 1, '2026-01-01 09:00:00', @limit);",
+                new { name, opening = openingPaisa, limit = creditLimitPaisa ?? PartnerService.DefaultNewSupplierCreditLimitPaisa });
 
             return (int)test.Database.NextId(connection);
         });

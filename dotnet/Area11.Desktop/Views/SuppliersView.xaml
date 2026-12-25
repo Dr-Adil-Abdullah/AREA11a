@@ -173,8 +173,8 @@
                         <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <TextBox Width="160" HorizontalAlignment="Left"
                                  Text="{Binding NewSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Leave blank for the Rs 10,000 default on a new supplier; enter 0 for no limit. A limit below what is already owed is saved and warned about." />
-                        <TextBlock Text="Blank gives new suppliers a Rs 10,000 limit. Enter 0 for no limit. Existing supplier limits are unchanged; a limit below what is owed is saved and warned about."
+                                 ToolTip="Leave blank for the Rs 10,000 default on a new supplier; enter 0 to block new credit. A limit below what is already owed is saved and warned about." />
+                        <TextBlock Text="Blank gives new suppliers a Rs 10,000 limit. Enter 0 to block new credit. Existing supplier limits are unchanged; a limit below what is owed is saved and warned about."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                         <!-- ===== the note, with «مزید» for the long part ===== -->
@@ -269,7 +269,7 @@
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding EditSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="0 = no limit. Below what is owed: saved and warned, never refused." />
+                                         ToolTip="0 = no new credit. Below what is owed: saved and warned, never refused." />
                             </StackPanel>
                         </Grid>
 

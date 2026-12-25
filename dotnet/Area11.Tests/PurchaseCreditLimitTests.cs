@@ -177,13 +177,33 @@ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
     }
 
     [Fact]
-    public void AZeroSupplierLimitMeansNoCreditCeiling()
+    public void AZeroSupplierLimitBlocksNewCreditButFullCashPaymentIsAllowed()
+    {
+        using var test = new TestDatabase();
+        var supplier = TestData.AddSupplier(test, creditLimitPaisa: 0);
+        TestData.EnsureDrawerOpen(test);
+
+        var service = TestData.Purchases(test);
+        var review = service.CheckCashBeforePosting(TestData.Owner, Delivery(test, supplier), TestData.Shifts(test));
+        Assert.False(review.Ok);
+        Assert.Contains("no new credit", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        var refused = service.Create(Delivery(test, supplier), TestData.Owner);
+        Assert.False(refused.Ok);
+        Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"));
+        Assert.Equal(0L, StoredPayable(test, supplier));
+
+        var paid = service.Create(Delivery(test, supplier, paidPaisa: 10000), TestData.Owner);
+        Assert.True(paid.Ok, paid.Error);
+        Assert.Equal(0L, StoredPayable(test, supplier));
+        Assert.Equal(10000L, Number(test, "SELECT paid_paisa FROM purchases;"));
+    }
+
+    [Fact]
+    public void AFixtureSupplierStartsAtTheProductionDefaultLimit()
     {
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test);
-        var saved = TestData.Purchases(test).Create(Delivery(test, supplier), TestData.Owner);
-
-        Assert.True(saved.Ok, saved.Error);
-        Assert.Equal(10000L, StoredPayable(test, supplier));
+        Assert.Equal(PartnerService.DefaultNewSupplierCreditLimitPaisa,
+            Number(test, "SELECT credit_limit_paisa FROM suppliers WHERE id=@id;", new { id = supplier }));
     }
 }

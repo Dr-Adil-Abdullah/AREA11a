@@ -68,6 +68,23 @@ public sealed class PaymentPlan
     public string? Purpose { get; set; }
 }
 
+/// <summary>
+/// Opt-in behavior for C3 account screens. The defaults are deliberately the original C1 POS
+/// behavior: explicit split parts, no automatic Credit, no Goods and no single-wallet restriction.
+/// A caller opts in explicitly so an old direct route cannot acquire a new financial rule silently.
+/// </summary>
+public sealed class PaymentPlanOptions
+{
+    /// <summary>Fill only a missing Credit remainder; never rewrite an entered Credit part.</summary>
+    public bool AutoFillCredit { get; set; }
+
+    /// <summary>Allow Goods as a split part for a supplier return or Doctor goods account.</summary>
+    public bool AllowGoods { get; set; }
+
+    /// <summary>Require every online part in one split to use the same wallet.</summary>
+    public bool SingleWallet { get; set; }
+}
+
 /// <summary>The result of pure validation; no database or other write is performed.</summary>
 public sealed class PaymentPlanValidationResult
 {

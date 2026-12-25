@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS customers (
   name               TEXT NOT NULL,
   phone              TEXT,
   category           TEXT NOT NULL DEFAULT 'normal',  -- normal | vip | doctor
-  credit_limit_paisa INTEGER NOT NULL DEFAULT 0,      -- 0 = no limit
+  credit_limit_paisa INTEGER NOT NULL DEFAULT 0,      -- 0 = no new credit
   balance_paisa      INTEGER NOT NULL DEFAULT 0,      -- + = customer ne dena hai
   loyalty_points     INTEGER NOT NULL DEFAULT 0,
   stars              INTEGER NOT NULL DEFAULT 1,

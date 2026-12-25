@@ -685,7 +685,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         if (!Money.TryParse(EditSupplierLimitText, out var limitRupees) || limitRupees < 0)
         {
-            SetStatus("The credit limit must be a number, for example 50000. Use 0 for no limit.", true);
+            SetStatus("The credit limit must be a number, for example 50000. Use 0 to block new credit.", true);
             return;
         }
 
@@ -1542,14 +1542,14 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         try
         {
             // The limit is money: only the owner/manager may set it (the same rule as the customer
-            // form). A bad number is a refusal - a limit that cannot be read is not "no limit".
+            // form). A bad number is a refusal - an unreadable limit is not permission for new credit.
             long? limit = null;
             if (!string.IsNullOrWhiteSpace(NewSupplierLimitText))
             {
                 if (!Money.TryParse(NewSupplierLimitText, out var rupees) || rupees < 0)
                 {
                     _newSupplierSave.ObserveFailure(new ServiceResult { Error = "limit" });
-                    SetStatus("The credit limit must be a number, for example 50000. Use 0 for no limit.", true);
+                    SetStatus("The credit limit must be a number, for example 50000. Use 0 to block new credit.", true);
                     return;
                 }
                 limit = Money.ToPaisa(rupees);
