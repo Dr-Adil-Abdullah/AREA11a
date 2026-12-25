@@ -392,7 +392,7 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
                             Route = PaymentRoutes.Split,
                             TotalPaisa = amountPaisa,
                             WalletId = wallet,
-                            Parts = paymentParts ?? new List<PaymentPart>()
+                            Parts = paymentParts?.ToList() ?? new List<PaymentPart>()
                         },
                         supplier.PayablePaisa);
                     if (!splitPlan.IsValid || !splitPlan.CanPost)
