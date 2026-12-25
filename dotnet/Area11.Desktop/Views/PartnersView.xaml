@@ -30,12 +30,12 @@
             <views:SuppliersView DataContext="{Binding Suppliers}" Margin="0,10,0,0" />
         </TabItem>
 
-        <TabItem guide:GuideContext.Topic="customers.doctors" Header="Doctors &amp; Prescriptions" views:HeaderSectionTabs.HeaderRow="1"
+        <TabItem guide:GuideContext.Topic="customers.doctors" Header="Doctors &amp; Prescriptions"
                  Visibility="{Binding HasDoctorsAndReps, Converter={StaticResource BoolToVis}}">
             <views:DoctorsView DataContext="{Binding Doctors}" Embedded="True" Margin="0,10,0,0" />
         </TabItem>
 
-        <TabItem guide:GuideContext.Topic="customers.doctors" Header="Customer lifetime profit" views:HeaderSectionTabs.HeaderRow="1"
+        <TabItem guide:GuideContext.Topic="customers.doctors" Header="CL Profit" ToolTip="Customer lifetime profit"
                  Visibility="{Binding HasCustomerProfit, Converter={StaticResource BoolToVis}}">
             <views:CustomerLifetimeProfitView DataContext="{Binding Doctors}" Margin="0,10,0,0" />
         </TabItem>
