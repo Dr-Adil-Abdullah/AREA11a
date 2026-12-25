@@ -163,7 +163,16 @@ public sealed class SupplierPayment
 {
     public int PaymentId { get; set; }
 
+    /// <summary>Actual Cash + Online money; for a direct payment this is the original amount.</summary>
     public long AmountPaisa { get; set; }
+
+    /// <summary>The standalone split total being reconciled; equal to AmountPaisa for direct payments.</summary>
+    public long TotalPaisa { get; set; }
+    public long CashPaisa { get; set; }
+    public long OnlinePaisa { get; set; }
+    public long CreditPaisa { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public long NewBalancePaisa { get; set; }
 

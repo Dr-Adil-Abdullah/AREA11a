@@ -274,10 +274,16 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
     /// An ONLINE payment leaves a wallet, so it is written in the online book through the same door
     /// as every other wallet movement (the Part 2 rule). Until Part 5 it existed only in `payments`,
     /// so a wallet the shop pays from was short by money it really sent.
+    ///
+    /// For the standalone split route, <paramref name="amountPaisa"/> is the amount being reconciled
+    /// and <paramref name="paymentParts"/> contains Cash, Online and/or Credit. Cash and Online move
+    /// the signed payable; Credit is only the calculated unpaid remainder and is never posted as money.
+    /// Direct cash/online calls retain their original single-row behavior.
     /// </summary>
     public ServiceResult<SupplierPayment> Pay(
         User? user, int supplierId, long amountPaisa, string? method, string? note,
-        string? operationId = null, string? tag = null)
+        string? operationId = null, string? tag = null,
+        IReadOnlyList<PaymentPart>? paymentParts = null)
     {
         var outcome = new TransactionOutcome();
         if (amountPaisa <= 0)
@@ -286,7 +292,8 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
         }
 
         var cleanMethod = (method ?? "cash").Trim().ToLowerInvariant();
-        if (Array.IndexOf(PaymentMethods, cleanMethod) < 0)
+        var isSplit = cleanMethod == PaymentRoutes.Split;
+        if (!isSplit && Array.IndexOf(PaymentMethods, cleanMethod) < 0)
         {
             var error = TenderPolicy.IsCard(cleanMethod)
                 ? TenderPolicy.CardRemovedMessage
@@ -305,15 +312,44 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
         var useIdentity = !string.IsNullOrWhiteSpace(operationId) && _identity is not null;
         if (useIdentity)
         {
-            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSupplierPaymentCreate,
-                System.Text.Json.JsonSerializer.Serialize(new
+            // Keep the legacy JSON shape for existing idempotency keys. Only a new split/parts
+            // request adds canonical parts to the composed identity.
+            string identityContent;
+            if (!isSplit && (paymentParts?.Count ?? 0) == 0)
+            {
+                identityContent = System.Text.Json.JsonSerializer.Serialize(new
                 {
                     supplierId,
                     amountPaisa,
                     method = cleanMethod,
                     wallet = cleanMethod == "online" ? wallet : string.Empty,
                     note = canonicalNote
-                }, Json.WriterOptions),
+                }, Json.WriterOptions);
+            }
+            else
+            {
+                var canonicalParts = (paymentParts ?? new List<PaymentPart>())
+                    .Select(part => part is null
+                        ? "<null>"
+                        : string.Join("|",
+                            part.Route?.Trim().ToLowerInvariant() ?? string.Empty,
+                            part.AmountPaisa.ToString(CultureInfo.InvariantCulture),
+                            (part.WalletId ?? string.Empty).Trim().ToLowerInvariant(),
+                            part.TransactionRef ?? string.Empty))
+                    .OrderBy(part => part, StringComparer.Ordinal)
+                    .ToArray();
+                identityContent = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    supplierId,
+                    amountPaisa,
+                    method = cleanMethod,
+                    wallet,
+                    paymentParts = canonicalParts,
+                    note = canonicalNote
+                }, Json.WriterOptions);
+            }
+            var identity = _identity!.BeginComposed(operationId!, OperationIdentityService.OperationSupplierPaymentCreate,
+                identityContent,
                 TrimIdentityNote("Payment to supplier " + supplierId));
             var replay = ReplayCommitted(identity);
             if (replay is not null)
@@ -332,7 +368,10 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
             {
                 var reader = LedgerReadAccess.Require(_db, connection, _permissions, user, Modules.Suppliers);
 
-                if (cleanMethod == "online" && wallet.Length == 0)
+                if (!isSplit && (paymentParts?.Count ?? 0) > 0)
+                    throw new ValidationException("A direct supplier payment must not contain split parts; choose Split instead.");
+
+                if (!isSplit && cleanMethod == "online" && wallet.Length == 0)
                 {
                     throw new ValidationException(
                         "Choose which wallet the supplier was paid from (Easypaisa, JazzCash, a bank) - "
@@ -344,11 +383,38 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
                     new { id = supplierId })
                     ?? throw new ValidationException("That supplier was not found.");
 
+                AccountPaymentPlanResult? splitPlan = null;
+                if (isSplit)
+                {
+                    splitPlan = AccountPaymentPlanValidator.Validate(
+                        new PaymentPlan
+                        {
+                            Route = PaymentRoutes.Split,
+                            TotalPaisa = amountPaisa,
+                            WalletId = wallet,
+                            Parts = paymentParts ?? new List<PaymentPart>()
+                        },
+                        supplier.PayablePaisa);
+                    if (!splitPlan.IsValid || !splitPlan.CanPost)
+                        throw new ValidationException(string.Join(Environment.NewLine, splitPlan.Errors));
+                }
+
+                // Credit is only the unpaid remainder on a split. The balance moves by actual
+                // Cash/Online money, never by the Credit display part.
+                var paidPaisa = isSplit ? splitPlan!.PaidPaisa : amountPaisa;
+                var cashPaisa = isSplit
+                    ? splitPlan!.CashPaisa
+                    : cleanMethod == PaymentRoutes.Cash ? amountPaisa : 0;
+                var onlinePaisa = isSplit
+                    ? splitPlan!.OnlinePaisa
+                    : cleanMethod == PaymentRoutes.Online ? amountPaisa : 0;
+                var creditPaisa = isSplit ? splitPlan!.CreditPaisa : 0;
+
                 // Advance limits apply only to the amount that goes beyond the payable; when the
                 // account is already negative, this entire payment adds to the supplier advance.
                 var advancePaisa = supplier.PayablePaisa < 0
-                    ? amountPaisa
-                    : amountPaisa > supplier.PayablePaisa ? amountPaisa - supplier.PayablePaisa : 0;
+                    ? paidPaisa
+                    : paidPaisa > supplier.PayablePaisa ? paidPaisa - supplier.PayablePaisa : 0;
                 AdvancePolicy.RequireSupplierAdvance(_settings, advancePaisa);
 
                 // A supplier payment may lower the payable or create a capped advance. Negative
@@ -356,60 +422,113 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
                 var paidAhead = advancePaisa > 0 && supplier.PayablePaisa >= 0;
                 var payingACredit = supplier.PayablePaisa < 0;
                 var advanceNote = paidAhead
-                    ? supplier.Name + " is being paid " + Money.Format(amountPaisa - supplier.PayablePaisa)
+                    ? supplier.Name + " is being paid " + Money.Format(paidPaisa - supplier.PayablePaisa)
                       + " ahead of any goods - this is an advance, not a mistake."
                     : payingACredit
                         ? supplier.Name + " already owes the shop " + Money.Format(-supplier.PayablePaisa)
-                          + "; this payment adds " + Money.Format(amountPaisa) + " to that advance."
+                          + "; this payment adds " + Money.Format(paidPaisa) + " to that advance."
                         : null;
 
-                var cashShiftId = cleanMethod == "cash"
-                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash supplier payment", amountPaisa)
+                var cashShiftId = cashPaisa > 0
+                    ? CashShiftGuard.RequireOpenShift(_db, connection, "cash supplier payment", cashPaisa)
                     : (int?)null;
                 var stamp = Clock.Now();
                 var cleanNote = string.IsNullOrWhiteSpace(note) ? "Supplier payment" : note!.Trim();
 
-                _db.Execute(connection, @"
+                var paymentId = 0;
+                if (!isSplit)
+                {
+                    _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, supplier_id, user_id, note, shift_id)
 VALUES(@at, @method, @amount, @supplierId, @userId, @note, @shiftId);",
-                    new
-                    {
-                        at = stamp,
-                        method = cleanMethod,
-                        amount = amountPaisa,
-                        supplierId,
-                        userId = reader.Id,
-                        note = cleanNote,
-                        shiftId = cashShiftId
-                    });
-
-                var paymentId = (int)_db.NextId(connection);
-
-                if (cleanMethod == "online")
-                {
-                    var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
-                        new OnlineLedgerService.Line
+                        new
                         {
-                            Tag = wallet,
-                            Direction = "out",
-                            AmountPaisa = amountPaisa,
-                            Cause = "purchase",
-                            SupplierId = supplierId,
-                            ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection),
-                            Date = stamp,
-                            Note = cleanNote
+                            at = stamp,
+                            method = cleanMethod,
+                            amount = amountPaisa,
+                            supplierId,
+                            userId = reader.Id,
+                            note = cleanNote,
+                            shiftId = cashShiftId
                         });
 
-                    if (!sent.Ok)
+                    paymentId = (int)_db.NextId(connection);
+
+                    if (cleanMethod == "online")
                     {
-                        throw new ValidationException(
-                            "The supplier payment could not be written to the online book. "
-                            + (_permissions.Can(reader, Modules.Cash) ? sent.Error : "Check the selected wallet with the owner.")
-                            + " Nothing was paid.");
+                        var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                            new OnlineLedgerService.Line
+                            {
+                                Tag = wallet,
+                                Direction = "out",
+                                AmountPaisa = amountPaisa,
+                                Cause = "purchase",
+                                SupplierId = supplierId,
+                                ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection),
+                                Date = stamp,
+                                Note = cleanNote
+                            });
+
+                        if (!sent.Ok)
+                        {
+                            throw new ValidationException(
+                                "The supplier payment could not be written to the online book. "
+                                + (_permissions.Can(reader, Modules.Cash) ? sent.Error : "Check the selected wallet with the owner.")
+                                + " Nothing was paid.");
+                        }
                     }
                 }
+                else
+                {
+                    // Write one row for each actual money part. Credit is only the calculated
+                    // remainder and deliberately has no payments or wallet row.
+                    foreach (var part in splitPlan!.Parts.Where(part =>
+                                 part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online))
+                    {
+                        var partShiftId = part.Route == PaymentRoutes.Cash ? cashShiftId : (int?)null;
+                        _db.Execute(connection, @"
+INSERT INTO payments(date, method, amount_paisa, supplier_id, user_id, note, shift_id)
+VALUES(@at, @method, @amount, @supplierId, @userId, @note, @shiftId);",
+                            new
+                            {
+                                at = stamp,
+                                method = part.Route,
+                                amount = part.AmountPaisa,
+                                supplierId,
+                                userId = reader.Id,
+                                note = cleanNote,
+                                shiftId = partShiftId
+                            });
+                        var insertedPaymentId = (int)_db.NextId(connection);
+                        if (paymentId == 0) paymentId = insertedPaymentId;
 
-                var newBalance = supplier.PayablePaisa - amountPaisa;
+                        if (part.Route != PaymentRoutes.Online) continue;
+                        var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, reader,
+                            new OnlineLedgerService.Line
+                            {
+                                Tag = part.WalletId!,
+                                Direction = "out",
+                                AmountPaisa = part.AmountPaisa,
+                                Cause = "purchase",
+                                SupplierId = supplierId,
+                                ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection),
+                                Date = stamp,
+                                TransactionRef = part.TransactionRef,
+                                Note = cleanNote
+                            });
+                        if (!sent.Ok)
+                        {
+                            throw new ValidationException(
+                                "The supplier split payment could not be written to the online book. "
+                                + (_permissions.Can(reader, Modules.Cash) ? sent.Error : "Check the selected wallet with the owner.")
+                                + " Nothing was paid.");
+                        }
+                    }
+                    if (paymentId == 0)
+                        throw new ValidationException("The split has no Cash or Online payment row. Nothing was paid.");
+                }
+
+                var newBalance = supplier.PayablePaisa - paidPaisa;
 
                 _db.Execute(connection, "UPDATE suppliers SET balance_paisa = @balance WHERE id = @id;",
                     new { balance = newBalance, id = supplierId });
@@ -417,13 +536,22 @@ VALUES(@at, @method, @amount, @supplierId, @userId, @note, @shiftId);",
                 _audit.Record(connection, reader, "Suppliers", "supplier_pay", "suppliers", supplierId.ToString(),
                     oldValue: supplier.PayablePaisa.ToString(CultureInfo.InvariantCulture),
                     newValue: newBalance.ToString(CultureInfo.InvariantCulture),
-                    details: cleanMethod + " " + Money.Format(amountPaisa) + " - " + cleanNote
+                    details: cleanMethod + " " + Money.Format(paidPaisa) + " - " + cleanNote
+                             + (isSplit
+                                 ? $", total {Money.Format(amountPaisa)}, cash {Money.Format(cashPaisa)}, online {Money.Format(onlinePaisa)}, credit remainder {Money.Format(creditPaisa)}"
+                                 : string.Empty)
                              + (advanceNote is null ? string.Empty : " [" + advanceNote + "]"));
 
                 var saved = new SupplierPayment
                 {
                     PaymentId = paymentId,
-                    AmountPaisa = amountPaisa,
+                    AmountPaisa = paidPaisa,
+                    TotalPaisa = isSplit ? amountPaisa : paidPaisa,
+                    CashPaisa = cashPaisa,
+                    OnlinePaisa = onlinePaisa,
+                    CreditPaisa = creditPaisa,
+                    Method = cleanMethod,
+                    PaymentParts = splitPlan?.Parts.ToList() ?? new List<PaymentPart>(),
                     NewBalancePaisa = newBalance,
                     Code = "PAY-" + paymentId.ToString("D4", CultureInfo.InvariantCulture),
                     AdvanceNote = advanceNote
