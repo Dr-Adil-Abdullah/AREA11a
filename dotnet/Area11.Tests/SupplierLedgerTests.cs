@@ -396,7 +396,9 @@ SELECT qty_base FROM stock_movements WHERE ref_code = 'SR-0001' ORDER BY id DESC
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 0);
-        var supplier = TestData.AddSupplier(test, openingPaisa: 500000);
+        // The ledger test has no purchase-limit assertion; an explicit high ceiling keeps the new
+        // default-limit rule from refusing the purchase used to create its opening-balance history.
+        var supplier = TestData.AddSupplier(test, openingPaisa: 500000, creditLimitPaisa: 2000000);
 
         Buy(test, supplier, product);
 

@@ -697,9 +697,6 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
             ?? throw new ValidationException("That supplier was not found.");
 
         var warnings = new List<string>();
-        var cashShiftId = input.CashReceived
-            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash supplier refund")
-            : (int?)null;
         var stamp = Clock.Now();
 
         // Repeated batch lines are allowed. StockPolicy sees each earlier line's in-transaction
@@ -757,6 +754,13 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
         }
 
         var totalPaisa = planned.Sum(line => line.LineTotalPaisa);
+        var settlement = PlanSupplierReturn(input, totalPaisa, user);
+        var cashShiftId = settlement.CashPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash supplier refund", settlement.CashPaisa)
+            : (int?)null;
+        var shiftId = cashShiftId ?? (settlement.OnlinePaisa > 0
+            ? CashShiftGuard.CurrentOpenShiftId(_db, connection)
+            : (int?)null);
 
         // The number is taken only once every line has passed its checks, so a refused form does not
         // burn an SR number.
@@ -764,8 +768,10 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
 
         _db.Execute(connection, @"
 INSERT INTO supplier_returns(code, date, supplier_id, purchase_id, reason, note, total_paisa, settled,
-                             user_id, created_at, shift_id)
-VALUES(@code, @at, @supplierId, NULL, @reason, @note, @total, @settled, @userId, @at, @shiftId);",
+                             user_id, created_at, shift_id, refund_method, cash_refund_paisa,
+                             online_refund_paisa, credit_reduced_paisa, product_refund_paisa, refund_tag)
+VALUES(@code, @at, @supplierId, NULL, @reason, @note, @total, @settled, @userId, @at, @shiftId,
+       @method, @cash, @online, @credit, @goods, @tag);",
             new
             {
                 code,
@@ -774,9 +780,15 @@ VALUES(@code, @at, @supplierId, NULL, @reason, @note, @total, @settled, @userId,
                 reason,
                 note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note!.Trim(),
                 total = totalPaisa,
-                settled = input.CashReceived ? 1 : 0,
+                settled = settlement.RefundMethod == PaymentRoutes.Cash ? 1 : 0,
                 userId = user.Id,
-                shiftId = cashShiftId
+                shiftId,
+                method = settlement.RefundMethod,
+                cash = settlement.CashPaisa,
+                online = settlement.OnlinePaisa,
+                credit = settlement.CreditPaisa,
+                goods = settlement.GoodsPaisa,
+                tag = settlement.WalletTag
             });
 
         var returnId = (int)_db.NextId(connection);
@@ -817,35 +829,56 @@ VALUES(@productId, @batchId, 'supplier_return', @qty, 'supplier_return', @return
                 });
         }
 
-        var newPayable = supplier.PayablePaisa;
-
-        if (input.CashReceived)
+        // Only Credit changes the payable. Cash and online are money received from the supplier;
+        // Goods is an exchange part and never becomes a hidden cash or Advance remainder.
+        var newPayable = supplier.PayablePaisa - settlement.CreditPaisa;
+        if (settlement.CreditPaisa > 0)
         {
-            // The money came back in the hand, so the account is untouched: goods out, cash in.
-            warnings.Add("The " + Money.Format(totalPaisa) + " was taken in cash. The supplier's account "
-                + "is unchanged; the cash belongs in the drawer, not in `payments`.");
-        }
-        else
-        {
-            newPayable = supplier.PayablePaisa - totalPaisa;
-
             _db.Execute(connection, "UPDATE suppliers SET balance_paisa = @balance WHERE id = @id;",
                 new { balance = newPayable, id = supplier.Id });
+        }
 
-            if (newPayable < 0)
-            {
-                warnings.Add("The credit note is bigger than what was owed: "
-                    + Money.Format(-newPayable) + " now stands in the shop's favour with "
-                    + supplier.Name + ". The next purchase will set it off.");
-            }
+        if (settlement.CashPaisa > 0)
+        {
+            warnings.Add("The " + Money.Format(settlement.CashPaisa) + " was taken in cash. The supplier's account "
+                + "is unchanged for that part; the cash belongs in the drawer, not in `payments`.");
+        }
+
+        if (newPayable < 0)
+        {
+            warnings.Add("The credit note is bigger than what was owed: "
+                + Money.Format(-newPayable) + " now stands in the shop's favour with "
+                + supplier.Name + ". The next purchase will set it off.");
+        }
+
+        foreach (var onlinePart in settlement.OnlineParts)
+        {
+            var arrived = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
+                new OnlineLedgerService.Line
+                {
+                    Tag = onlinePart.WalletId!,
+                    Direction = "in",
+                    AmountPaisa = onlinePart.AmountPaisa,
+                    Cause = "refund",
+                    SupplierId = supplier.Id,
+                    SupplierReturnId = returnId,
+                    ShiftId = shiftId,
+                    Date = stamp,
+                    TransactionRef = onlinePart.TransactionRef,
+                    Note = "Supplier return " + code + " · online money received"
+                });
+            if (!arrived.Ok || arrived.Value is null)
+                throw new ValidationException("The online supplier refund could not be written to the wallet. "
+                    + arrived.Error + " Nothing was saved.");
         }
 
         _audit.Record(connection, user, "Suppliers", "supplier_return", "supplier_returns", returnId.ToString(),
             oldValue: supplier.PayablePaisa.ToString(CultureInfo.InvariantCulture),
             newValue: newPayable.ToString(CultureInfo.InvariantCulture),
             details: code + " " + Money.Format(totalPaisa) + ", " + ReasonLabel(reason)
-                + (input.CashReceived ? ", cash received" : ", credit note")
-                + ", lines: " + planned.Count);
+                + $", {settlement.RefundMethod}: cash {Money.Format(settlement.CashPaisa)}, "
+                + $"online {Money.Format(settlement.OnlinePaisa)}, credit {Money.Format(settlement.CreditPaisa)}, "
+                + $"goods {Money.Format(settlement.GoodsPaisa)}, lines: " + planned.Count);
 
         var result = new SupplierReturnResult
         {
@@ -853,7 +886,13 @@ VALUES(@productId, @batchId, 'supplier_return', @qty, 'supplier_return', @return
             Code = code,
             TotalPaisa = totalPaisa,
             NewPayablePaisa = newPayable,
-            CashReceived = input.CashReceived
+            CashReceived = settlement.RefundMethod == PaymentRoutes.Cash,
+            CashPaisa = settlement.CashPaisa,
+            OnlinePaisa = settlement.OnlinePaisa,
+            CreditPaisa = settlement.CreditPaisa,
+            GoodsPaisa = settlement.GoodsPaisa,
+            RefundMethod = settlement.RefundMethod,
+            WalletTag = settlement.WalletTag
         };
 
         foreach (var warning in warnings)
@@ -902,12 +941,22 @@ ORDER BY pm.date, pm.id;", new { id = supplierId });
 
         var returns = _db.Query<SupplierMovement>(connection, @"
 SELECT r.date AS date,
-       CASE WHEN r.settled = 1 THEN 'cash_return' ELSE 'credit_note' END AS kind,
+       CASE WHEN r.refund_method = 'split' THEN 'split_return'
+            WHEN r.refund_method = 'online' THEN 'online_return'
+            WHEN r.settled = 1 OR r.refund_method = 'cash' THEN 'cash_return'
+            ELSE 'credit_note' END AS kind,
        r.code AS code,
        0 AS debitPaisa,
-       CASE WHEN r.settled = 1 THEN 0 ELSE r.total_paisa END AS creditPaisa,
-       CASE WHEN r.settled = 1
+       CASE WHEN r.refund_method = 'split' THEN r.credit_reduced_paisa
+            WHEN r.settled = 1 OR r.refund_method IN ('cash', 'online') THEN 0
+            ELSE r.total_paisa END AS creditPaisa,
+       CASE WHEN r.refund_method = 'split'
+            THEN 'Returned split: cash ' || r.cash_refund_paisa || ', online ' || r.online_refund_paisa
+                 || ', credit ' || r.credit_reduced_paisa || ', goods ' || r.product_refund_paisa
+            WHEN r.settled = 1 OR r.refund_method = 'cash'
             THEN 'Returned, cash received: ' || replace(IFNULL(r.reason, 'other'), '_', ' ')
+            WHEN r.refund_method = 'online'
+            THEN 'Returned, online received: ' || replace(IFNULL(r.reason, 'other'), '_', ' ')
             ELSE 'Returned (' || replace(IFNULL(r.reason, 'other'), '_', ' ') || ')' END AS description
 FROM supplier_returns r
 WHERE r.supplier_id = @id
@@ -934,10 +983,14 @@ SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone, s.addre
                WHERE pm.supplier_id = s.id AND pm.purchase_id IS NULL
                  AND pm.provisional_return_id IS NULL), 0)
          + IFNULL((SELECT SUM(p.paid_paisa) FROM purchases p WHERE p.supplier_id = s.id), 0) AS paidPaisa,
-       IFNULL((SELECT SUM(r.total_paisa) FROM supplier_returns r
-               WHERE r.supplier_id = s.id AND r.settled = 0), 0) AS creditedPaisa,
-       IFNULL((SELECT SUM(r.total_paisa) FROM supplier_returns r
-               WHERE r.supplier_id = s.id AND r.settled = 1), 0) AS refundedPaisa,
+       IFNULL((SELECT SUM(CASE WHEN r.refund_method = 'split' THEN r.credit_reduced_paisa
+                               WHEN r.settled = 0 AND r.refund_method NOT IN ('cash', 'online') THEN r.total_paisa
+                               ELSE 0 END) FROM supplier_returns r
+               WHERE r.supplier_id = s.id), 0) AS creditedPaisa,
+       IFNULL((SELECT SUM(CASE WHEN r.refund_method = 'split' THEN r.cash_refund_paisa + r.online_refund_paisa
+                               WHEN r.settled = 1 OR r.refund_method IN ('cash', 'online') THEN r.total_paisa
+                               ELSE 0 END) FROM supplier_returns r
+               WHERE r.supplier_id = s.id), 0) AS refundedPaisa,
        (SELECT COUNT(1) FROM purchases p WHERE p.supplier_id = s.id) AS purchasesCount,
        (SELECT COUNT(1) FROM supplier_returns r WHERE r.supplier_id = s.id) AS returnsCount,
        (SELECT MAX(p.date) FROM purchases p WHERE p.supplier_id = s.id) AS lastPurchaseDate,
@@ -946,6 +999,106 @@ SELECT s.id AS id, s.name AS name, s.agency AS agency, s.phone AS phone, s.addre
 FROM suppliers s
 LEFT JOIN places pl ON pl.id = s.place_id
 ";
+
+    /// <summary>Pure settlement planning for the legacy switch and the explicit C3 split.</summary>
+    private static SupplierReturnPlan PlanSupplierReturn(SupplierReturnInput input, long totalPaisa, User user)
+    {
+        var split = input.PaymentPlanIsExplicit
+            || string.Equals(input.RefundMethod?.Trim(), PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase);
+        if (split)
+        {
+            if (input.CashReceived)
+                throw new ValidationException("An explicit supplier-return split cannot also use the legacy Cash received switch.");
+            if (!string.Equals(input.RefundMethod?.Trim(), PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException("An explicit supplier-return payment plan must use the split method.");
+            if (!string.IsNullOrWhiteSpace(input.RefundTag))
+                throw new ValidationException("A split supplier return must put the wallet on its online part, not on RefundTag.");
+            if (totalPaisa <= 0)
+                throw new ValidationException("An explicit supplier-return split needs a positive return value.");
+
+            var validation = ReturnPaymentPlanValidator.Validate(
+                new PaymentPlan
+                {
+                    Route = PaymentRoutes.Split,
+                    TotalPaisa = totalPaisa,
+                    Parts = input.PaymentParts ?? new List<PaymentPart>()
+                });
+            if (!validation.IsValid || !validation.CanPost)
+                throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+            if (!user.IsOwner && validation.Parts.Any(part => part.Route == PaymentRoutes.Credit && part.AmountPaisa > 0))
+                throw new ValidationException("Only the Owner can authorize a Credit or Advance supplier-return settlement.");
+
+            var plan = new SupplierReturnPlan { RefundMethod = PaymentRoutes.Split };
+            foreach (var part in validation.Parts)
+            {
+                switch (part.Route)
+                {
+                    case PaymentRoutes.Cash:
+                        plan.CashPaisa = checked(plan.CashPaisa + part.AmountPaisa);
+                        break;
+                    case PaymentRoutes.Online:
+                        plan.OnlinePaisa = checked(plan.OnlinePaisa + part.AmountPaisa);
+                        plan.OnlineParts.Add(new PaymentPart
+                        {
+                            Route = PaymentRoutes.Online,
+                            AmountPaisa = part.AmountPaisa,
+                            WalletId = part.WalletId,
+                            TransactionRef = part.TransactionRef
+                        });
+                        break;
+                    case PaymentRoutes.Credit:
+                        plan.CreditPaisa = checked(plan.CreditPaisa + part.AmountPaisa);
+                        break;
+                    case ReturnPaymentRoutes.Goods:
+                        plan.GoodsPaisa = checked(plan.GoodsPaisa + part.AmountPaisa);
+                        break;
+                }
+            }
+            plan.WalletTag = plan.OnlineParts.Select(part => part.WalletId?.Trim().ToLowerInvariant())
+                .Where(tag => !string.IsNullOrWhiteSpace(tag)).Distinct(StringComparer.Ordinal).SingleOrDefault();
+            return plan;
+        }
+
+        if ((input.PaymentParts?.Count ?? 0) > 0)
+            throw new ValidationException("A direct supplier return must not contain split parts; choose split instead.");
+
+        var method = (input.RefundMethod ?? string.Empty).Trim().ToLowerInvariant();
+        if (method.Length == 0) method = input.CashReceived ? PaymentRoutes.Cash : PaymentRoutes.Credit;
+        if (input.CashReceived && method != PaymentRoutes.Cash)
+            throw new ValidationException("CashReceived=true is only compatible with a direct cash supplier return.");
+
+        if (!string.IsNullOrWhiteSpace(input.RefundTag) && method != PaymentRoutes.Online)
+            throw new ValidationException("A wallet is allowed only on an online supplier return, not on " + method + ".");
+
+        var direct = new SupplierReturnPlan { RefundMethod = method };
+        switch (method)
+        {
+            case PaymentRoutes.Cash:
+                direct.CashPaisa = totalPaisa;
+                break;
+            case PaymentRoutes.Online:
+                var wallet = (input.RefundTag ?? string.Empty).Trim().ToLowerInvariant();
+                if (wallet.Length == 0)
+                    throw new ValidationException("Choose which wallet the supplier paid into; an online return needs a wallet.");
+                direct.OnlinePaisa = totalPaisa;
+                direct.WalletTag = wallet;
+                direct.OnlineParts.Add(new PaymentPart
+                {
+                    Route = PaymentRoutes.Online,
+                    AmountPaisa = totalPaisa,
+                    WalletId = wallet
+                });
+                break;
+            case PaymentRoutes.Credit:
+                direct.CreditPaisa = totalPaisa;
+                break;
+            default:
+                throw new ValidationException("Choose cash, online, credit, or split for this supplier return; Goods belongs inside Split.");
+        }
+        if (direct.CreditPaisa > 0 && !user.IsOwner)
+            throw new ValidationException("Only the Owner can authorize a Credit or Advance supplier-return settlement.");
+        return direct;
+    }
 
     private static string ReasonLabel(string reason) => reason switch
     {
@@ -997,6 +1150,17 @@ LEFT JOIN places pl ON pl.id = s.place_id
         public string? ExpiryDate { get; set; }
 
         public int? SupplierId { get; set; }
+    }
+
+    private sealed class SupplierReturnPlan
+    {
+        public string RefundMethod { get; set; } = string.Empty;
+        public long CashPaisa { get; set; }
+        public long OnlinePaisa { get; set; }
+        public long CreditPaisa { get; set; }
+        public long GoodsPaisa { get; set; }
+        public string? WalletTag { get; set; }
+        public List<PaymentPart> OnlineParts { get; } = new();
     }
 
     private sealed class PlannedReturnLine

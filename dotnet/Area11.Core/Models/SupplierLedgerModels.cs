@@ -25,10 +25,10 @@ public sealed class SupplierSummary
 
     public long PaidPaisa { get; set; }
 
-    /// <summary>Credit notes: goods returned and taken off the bill.</summary>
+    /// <summary>Only the Credit parts: account reductions, not cash, Online, or Goods parts.</summary>
     public long CreditedPaisa { get; set; }
 
-    /// <summary>Goods returned and the money taken in cash instead of a credit note.</summary>
+    /// <summary>Cash and Online money received from the supplier; Goods is described on its movement.</summary>
     public long RefundedPaisa { get; set; }
 
     public int PurchasesCount { get; set; }
@@ -101,7 +101,7 @@ public sealed class SupplierMovement
 {
     public string? Date { get; set; }
 
-    /// <summary>opening | purchase | payment | credit_note | cash_return</summary>
+    /// <summary>opening | purchase | payment | credit_note | cash_return | online_return | split_return</summary>
     public string Kind { get; set; } = "purchase";
 
     public string Code { get; set; } = string.Empty;
@@ -132,6 +132,8 @@ public sealed class SupplierMovement
         "payment" => "Money paid",
         "credit_note" => "Returned (credit note)",
         "cash_return" => "Returned (cash received)",
+        "online_return" => "Returned (online received)",
+        "split_return" => "Returned (split)",
         _ => "Purchase"
     };
 }
@@ -198,8 +200,20 @@ public sealed class SupplierReturnInput
 
     public string? Note { get; set; }
 
-    /// <summary>True = the supplier gave the money back now; false = a credit note on the account.</summary>
+    /// <summary>Legacy direct switch: true = full cash; false = a full credit note.</summary>
     public bool CashReceived { get; set; }
+
+    /// <summary>Optional direct route for new callers. Blank preserves the legacy CashReceived switch.</summary>
+    public string RefundMethod { get; set; } = string.Empty;
+
+    /// <summary>Wallet for a direct online return; split wallets belong on their online parts.</summary>
+    public string? RefundTag { get; set; }
+
+    /// <summary>Explicit C3 split. When true, RefundMethod must be split.</summary>
+    public bool PaymentPlanIsExplicit { get; set; }
+
+    /// <summary>cash | online | credit | goods parts; Credit auto-fills only a missing remainder.</summary>
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public List<SupplierReturnLineInput> Lines { get; set; } = new();
 }
@@ -217,13 +231,24 @@ public sealed class SupplierReturnResult
 
     public bool CashReceived { get; set; }
 
+    public long CashPaisa { get; set; }
+    public long OnlinePaisa { get; set; }
+    public long CreditPaisa { get; set; }
+    public long GoodsPaisa { get; set; }
+    public string RefundMethod { get; set; } = string.Empty;
+    public string? WalletTag { get; set; }
+
     public List<string> Warnings { get; init; } = new();
 
     public string TotalText => Money.Format(TotalPaisa);
 
-    public string SettlementLabel => CashReceived
-        ? "Cash received from the supplier"
-        : "Credit note - taken off what the shop owes";
+    public string SettlementLabel => RefundMethod == PaymentRoutes.Split
+        ? $"Split: cash {Money.Format(CashPaisa)}, online {Money.Format(OnlinePaisa)}, credit {Money.Format(CreditPaisa)}, goods {Money.Format(GoodsPaisa)}"
+        : CashReceived
+            ? "Cash received from the supplier"
+            : OnlinePaisa > 0
+                ? "Online money received from the supplier"
+                : "Credit note - taken off what the shop owes";
 }
 
 /// <summary>A batch on the shelf that is expired or nearly expired - the goods to send back (9.3.3).</summary>

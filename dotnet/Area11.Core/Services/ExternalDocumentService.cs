@@ -101,7 +101,9 @@ SELECT id, date, 'payment' AS kind, 'supplier_payment' AS source, 'PAY-' || prin
 FROM payments WHERE supplier_id=@id AND purchase_id IS NULL AND provisional_return_id IS NULL
 UNION ALL
 SELECT id, date, 'return' AS kind, 'supplier_return' AS source, code, total_paisa AS amountPaisa, 0 AS debitPaisa,
-       CASE WHEN settled=1 THEN 0 ELSE total_paisa END AS creditPaisa
+       CASE WHEN refund_method='split' THEN credit_reduced_paisa
+            WHEN settled=1 OR refund_method IN ('cash','online') THEN 0
+            ELSE total_paisa END AS creditPaisa
 FROM supplier_returns WHERE supplier_id=@id;", new { id });
         return _db.Query<ExternalAccountEventRow>(connection, @"
 SELECT id, date, 'bill' AS kind, 'sale' AS source, code,

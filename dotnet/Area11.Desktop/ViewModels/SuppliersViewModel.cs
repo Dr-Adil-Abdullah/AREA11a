@@ -83,6 +83,12 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     private string _editSupplierNoteMoreText = string.Empty;
     private bool _editSupplierNoteExpanded;
     private bool _cashReceived;
+    private bool _useReturnOnline;
+    private bool _useReturnSplit;
+    private string _returnCashText = string.Empty;
+    private string _returnOnlineText = string.Empty;
+    private string _returnCreditText = string.Empty;
+    private string _returnGoodsText = string.Empty;
     private bool _hasSupplier;
     private bool _booksMatch = true;
     private string _booksLabel = "Pick a supplier to see the account.";
@@ -128,6 +134,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Supplier);
         PayCommand = new RelayCommand(Pay);
+        ReturnWalletChoice.Method = PaymentRoutes.Online;
         StatementCommand = new RelayCommand(PrintStatement);
         PrintSelectionCommand = new RelayCommand(PrintSelection);
         PreviewCommand = new RelayCommand(Preview);
@@ -250,6 +257,49 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
 
     public AccountPaymentChoice PaymentChoice { get; } = new(SupplierLedgerService.PaymentMethods, "Paying wallet");
 
+    public AccountPaymentChoice ReturnWalletChoice { get; } = new(new[] { "online" }, "Return wallet");
+
+    public bool CanChooseReturnCredit => _user.IsOwner;
+    public bool IsReturnSplit => UseReturnSplit;
+    public bool IsReturnOnline => UseReturnOnline;
+    public bool ShowReturnWallet => IsReturnSplit || IsReturnOnline;
+    public bool UseReturnOnline
+    {
+        get => _useReturnOnline;
+        set
+        {
+            if (!SetProperty(ref _useReturnOnline, value)) return;
+            if (value)
+            {
+                if (_cashReceived) CashReceived = false;
+                if (_useReturnSplit) UseReturnSplit = false;
+            }
+            NotifyReturnModeChanged();
+        }
+    }
+    public bool UseReturnSplit
+    {
+        get => _useReturnSplit;
+        set
+        {
+            if (!SetProperty(ref _useReturnSplit, value)) return;
+            if (value)
+            {
+                if (_cashReceived) CashReceived = false;
+                if (_useReturnOnline) UseReturnOnline = false;
+            }
+            NotifyReturnModeChanged();
+        }
+    }
+
+    private void NotifyReturnModeChanged()
+    {
+        OnPropertyChanged(nameof(IsReturnSplit));
+        OnPropertyChanged(nameof(IsReturnOnline));
+        OnPropertyChanged(nameof(ShowReturnWallet));
+        OnPropertyChanged(nameof(ReturnStatusText));
+    }
+
     public string PayNote
     {
         get => _payNote;
@@ -292,10 +342,51 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         set => SetProperty(ref _srNote, value);
     }
 
+    public string ReturnCashText
+    {
+        get => _returnCashText;
+        set => SetProperty(ref _returnCashText, value);
+    }
+
+    public string ReturnOnlineText
+    {
+        get => _returnOnlineText;
+        set => SetProperty(ref _returnOnlineText, value);
+    }
+
+    public string ReturnCreditText
+    {
+        get => _returnCreditText;
+        set => SetProperty(ref _returnCreditText, value);
+    }
+
+    public string ReturnGoodsText
+    {
+        get => _returnGoodsText;
+        set => SetProperty(ref _returnGoodsText, value);
+    }
+
+    public string ReturnStatusText => IsReturnSplit
+        ? "Split total must equal this tray. Cash and Online are entered; only Credit may fill a remainder. Goods is a split part."
+        : IsReturnOnline
+            ? "Direct online return: choose a wallet. The supplier payable stays unchanged for this money part."
+            : CashReceived
+                ? "Direct cash return: the supplier payable stays unchanged; the drawer receives the cash."
+                : "Direct credit note (Owner only): it lowers what the shop owes the supplier.";
+
     public bool CashReceived
     {
         get => _cashReceived;
-        set => SetProperty(ref _cashReceived, value);
+        set
+        {
+            if (!SetProperty(ref _cashReceived, value)) return;
+            if (value)
+            {
+                if (_useReturnSplit) UseReturnSplit = false;
+                if (_useReturnOnline) UseReturnOnline = false;
+            }
+            NotifyReturnModeChanged();
+        }
     }
 
     public SupplierSummary? Selected
@@ -909,6 +1000,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         }
 
         PaymentChoice.Load(_services.Sales.KnownOnlineTags());
+        ReturnWalletChoice.Load(_services.Sales.KnownOnlineTags());
         _lastSupplierLoadSucceeded = true;
         Selected = Suppliers.FirstOrDefault(row => row.Id == keep) ?? Suppliers.FirstOrDefault();
         OnPropertyChanged(nameof(ShowEmptyListDoor));
@@ -1370,8 +1462,35 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                 SupplierId = supplierId,
                 Reason = Reason,
                 Note = string.IsNullOrWhiteSpace(SrNote) ? LineNote : SrNote,
-                CashReceived = CashReceived
+                CashReceived = CashReceived,
+                RefundMethod = IsReturnSplit
+                    ? PaymentRoutes.Split
+                    : IsReturnOnline ? PaymentRoutes.Online : string.Empty,
+                RefundTag = IsReturnOnline && !IsReturnSplit ? ReturnWalletChoice.Wallet : null
             };
+            if (IsReturnOnline && !IsReturnSplit && string.IsNullOrWhiteSpace(ReturnWalletChoice.Wallet))
+            {
+                SetStatus("Choose the wallet that received the supplier's online money. Nothing was saved.", true);
+                return;
+            }
+            if (IsReturnSplit)
+            {
+                if (!TryReturnPart(ReturnCashText, out var cashPaisa)
+                    || !TryReturnPart(ReturnOnlineText, out var onlinePaisa)
+                    || !TryReturnPart(ReturnCreditText, out var creditPaisa)
+                    || !TryReturnPart(ReturnGoodsText, out var goodsPaisa))
+                {
+                    SetStatus("Each split amount must be a non-negative rupee amount. Leave unused parts at 0.", true);
+                    return;
+                }
+                input.PaymentPlanIsExplicit = true;
+                input.RefundMethod = PaymentRoutes.Split;
+                input.CashReceived = false;
+                AddReturnPart(input, PaymentRoutes.Cash, cashPaisa);
+                AddReturnPart(input, PaymentRoutes.Online, onlinePaisa, ReturnWalletChoice.Wallet);
+                AddReturnPart(input, PaymentRoutes.Credit, creditPaisa);
+                AddReturnPart(input, ReturnPaymentRoutes.Goods, goodsPaisa);
+            }
 
             foreach (var row in Tray)
             {
@@ -1399,6 +1518,13 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                 ClearTray();
                 SrNote = string.Empty;
                 CashReceived = false;
+                UseReturnOnline = false;
+                UseReturnSplit = false;
+                ReturnWalletChoice.Wallet = null;
+                ReturnCashText = string.Empty;
+                ReturnOnlineText = string.Empty;
+                ReturnCreditText = string.Empty;
+                ReturnGoodsText = string.Empty;
                 ReloadKeeping(supplierId);
                 if (!_lastSupplierLoadSucceeded)
                 {
@@ -1430,6 +1556,35 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             }
         }
         finally { _returnInProgress = false; }
+    }
+
+    private static bool TryReturnPart(string? text, out long paisa)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            paisa = 0;
+            return true;
+        }
+        try
+        {
+            if (Money.TryParse(text, out var rupees) && rupees >= 0)
+            {
+                paisa = Money.ToPaisa(rupees);
+                return paisa >= 0;
+            }
+        }
+        catch (OverflowException)
+        {
+            // An amount outside the supported paisa range is a form error, not a crash.
+        }
+        paisa = 0;
+        return false;
+    }
+
+    private static void AddReturnPart(SupplierReturnInput input, string route, long paisa, string? wallet = null)
+    {
+        if (paisa <= 0) return;
+        input.PaymentParts.Add(new PaymentPart { Route = route, AmountPaisa = paisa, WalletId = wallet });
     }
 
     /// <summary>Reloads the list but keeps the same supplier open on the right.</summary>

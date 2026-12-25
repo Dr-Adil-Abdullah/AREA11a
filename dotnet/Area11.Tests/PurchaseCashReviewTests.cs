@@ -8,7 +8,9 @@ public sealed class PurchaseCashReviewTests
 {
     private static PurchaseInput Delivery(TestDatabase t, long paid, string method) => new()
     {
-        SupplierId = TestData.AddSupplier(t), PaidPaisa = paid, PaidMethod = method,
+        // This test exercises the cash-review rules, not the supplier credit ceiling. Keep the
+        // unrelated ceiling warning out of its warning-only assertions.
+        SupplierId = TestData.AddSupplier(t, creditLimitPaisa: long.MaxValue), PaidPaisa = paid, PaidMethod = method,
         WalletTag = method == "online" ? OnlineLedgerService.Bank : null,
         Lines = new() { new PurchaseLineInput { ProductId = TestData.AddProduct(t), Unit = "unit", Quantity = 1, CostPaisa = 1000000 } }
     };
