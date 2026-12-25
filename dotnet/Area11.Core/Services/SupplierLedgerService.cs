@@ -1026,7 +1026,7 @@ LEFT JOIN places pl ON pl.id = s.place_id
             if (!validation.IsValid || !validation.CanPost)
                 throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
             if (!user.IsOwner && validation.Parts.Any(part => part.Route == PaymentRoutes.Credit && part.AmountPaisa > 0))
-                throw new ValidationException("Only the Owner can authorize a Credit or Advance supplier-return settlement.");
+                throw new ValidationException("Only the Owner can authorize Credit/Advance supplier-return settlement.");
 
             var plan = new SupplierReturnPlan { RefundMethod = PaymentRoutes.Split };
             foreach (var part in validation.Parts)
@@ -1096,7 +1096,7 @@ LEFT JOIN places pl ON pl.id = s.place_id
                 throw new ValidationException("Choose cash, online, credit, or split for this supplier return; Goods belongs inside Split.");
         }
         if (direct.CreditPaisa > 0 && !user.IsOwner)
-            throw new ValidationException("Only the Owner can authorize a Credit or Advance supplier-return settlement.");
+            throw new ValidationException("Only the Owner can authorize Credit/Advance supplier-return settlement.");
         return direct;
     }
 

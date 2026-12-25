@@ -155,6 +155,7 @@ public sealed class SupplierReturnSplitTests
     public void SupplierCreditAndAutoFilledCreditRemainOwnerOnly()
     {
         using var test = new TestDatabase();
+        TestData.EnsureDrawerOpen(test);
         var fixture = Fixture(test);
         var staff = TestData.Cashier(test);
         Assert.True(TestData.Permissions(test).Set(TestData.Owner, staff.Id, Modules.Suppliers, true).Ok);
