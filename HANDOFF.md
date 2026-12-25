@@ -20,24 +20,9 @@ Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATIO
 
 Commit `0134f47` integrated explicit payment plans in POS and purchases. Historical Windows CI [51726784023](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51726784023) at `75a41a9` reported Release build, **4,881/4,881 synthetic tests passed**, and WPF renderer smoke passed. This is historical CI evidence, not a new local test run; physical shop UI and real-database acceptance remain **not tested**.
 
-### C3 — owner approval gate, not Money Flow
+### C3/C4 اور پیمنٹ rules
 
-C3 is the owner's approval of the screen-by-screen credit/split rules list. **Money Flow is not C3; it remains design-only/later.** The list requiring owner approval is:
-
-1. Supplier payment
-2. Customer collection
-3. Return
-4. No-bill return
-5. Supplier return
-6. Doctor payment
-
-C3 remains pending until the owner approves this list.
-
-### C4 — owner definition (recorded; implementation not claimed)
-
-دوا کی خرید **اسٹاک انویسٹمنٹ** ہے، **خرچہ نہیں**۔ بکی ہوئی دوا کی لاگت **خود بخود** نکلے گی۔ **خرچہ الگ**، **ایسٹ الگ**، مالک کا پیسہ ڈالنا اور نکالنا **الگ**، اور ایکسپائر دوا کا نقصان **الگ** رہے گا۔ منافع کی رپورٹ ان سب سے **صحیح** نکلے گی۔ یہ نشان **منی فلو، بلیک باکس اور رپورٹ ہر جگہ ساتھ** چلے گا۔ Asset work belongs to C4, not D.
-
-یہ owner دی گئی C4 تعریف handover میں درج ہے؛ اس سے Money Flow یا کسی اور UI کی implementation authorized نہیں ہوتی۔
+[docs/OWNER-PAYMENT-RULES.md](docs/OWNER-PAYMENT-RULES.md) — owner کے پیسوں والے سارے فیصلے، C3 outline اور C4 تعریف یہاں محفوظ ہیں۔
 
 ### C5 — remaining final verification and completion report
 
