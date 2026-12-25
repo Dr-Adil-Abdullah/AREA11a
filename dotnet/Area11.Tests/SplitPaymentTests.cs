@@ -144,7 +144,7 @@ public sealed class SplitPaymentTests
 
         var refused = sales.Create(input, TestData.Owner);
         Assert.False(refused.Ok);
-        Assert.Contains("short by Rs 500", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("short by 50000 paisa", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
     }
 

@@ -9,6 +9,7 @@ public sealed class PurchaseCashReviewTests
     private static PurchaseInput Delivery(TestDatabase t, long paid, string method) => new()
     {
         SupplierId = TestData.AddSupplier(t), PaidPaisa = paid, PaidMethod = method,
+        WalletTag = method == "online" ? OnlineLedgerService.Bank : null,
         Lines = new() { new PurchaseLineInput { ProductId = TestData.AddProduct(t), Unit = "unit", Quantity = 1, CostPaisa = 1000000 } }
     };
 
