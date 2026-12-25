@@ -149,7 +149,7 @@ public static class AccountPaymentPlanValidator
             var remainingBalance = balancePaisa - paid;
             if (credit > remainingBalance)
                 errors.Add("The split total is above the current balance; reduce it, or use enough Cash/Online for the existing Advance rule.");
-            if (enteredCredit != credit)
+            if (enteredCredit > 0 && enteredCredit != credit)
                 errors.Add("Credit must equal the remaining amount of this account split; an entered Credit part is never silently rewritten.");
             if (enteredCredit == 0 && credit > 0)
             {
