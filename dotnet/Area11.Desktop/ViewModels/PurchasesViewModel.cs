@@ -644,17 +644,20 @@ public sealed class PurchasesViewModel : ObservableObject
 
         if (IsCreditPayment)
         {
-            if (!TryAmount(PaidText, out var creditPaid) || creditPaid != 0)
-            {
-                error = "Credit has no actual cash/online movement. Leave Paid now at zero.";
-                return false;
-            }
+            // Credit is a payable projection, never a cash/online movement. Ignore any stale
+            // direct-paid value left in the disabled field when the route was changed.
+            paid = 0;
             return true;
         }
 
         if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0)
         {
             error = "Paid amount must be a non-negative number.";
+            return false;
+        }
+        if (IsOnlinePayment && directPaid > 0 && string.IsNullOrWhiteSpace(WalletTag))
+        {
+            error = "Select an explicit wallet for the online payment; no default wallet is used.";
             return false;
         }
         paid = Money.ToPaisa(directPaid);

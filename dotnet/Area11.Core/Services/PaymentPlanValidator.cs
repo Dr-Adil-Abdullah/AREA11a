@@ -189,7 +189,8 @@ public static class PaymentPlanValidator
         }
         else if (remaining < 0)
         {
-            errors.Add("Split parts exceed the bill by " + FormatPaisa(-remaining) + ".");
+            errors.Add("Split parts exceed the bill by " + FormatPaisa(-remaining) +
+                "; the payment parts are more than the bill.");
         }
     }
 

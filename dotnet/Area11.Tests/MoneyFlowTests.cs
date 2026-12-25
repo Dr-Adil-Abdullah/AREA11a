@@ -239,7 +239,9 @@ INSERT INTO online_entries(date, tag, direction, amount_paisa, cause, confirmed)
         var offset = returns.Create(offsetInput, TestData.Owner);
         Assert.True(offset.Ok, offset.Error);
 
-        var onlineSale = sales.Create(TestData.Cart(product, method: "online"), TestData.Owner);
+        var onlineSaleInput = TestData.Cart(product, method: "online");
+        onlineSaleInput.OnlineWalletTag = OnlineLedgerService.Easypaisa;
+        var onlineSale = sales.Create(onlineSaleInput, TestData.Owner);
         Assert.True(onlineSale.Ok, onlineSale.Error);
         var onlineInput = TestData.Return(onlineSale.Value!, 1);
         onlineInput.RefundMethod = "online";

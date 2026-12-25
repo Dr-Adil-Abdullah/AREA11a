@@ -855,7 +855,7 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
             var paid = validation.Parts
                 .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
                 .Sum(part => part.AmountPaisa);
-            if (input.PaidPaisa != 0 && input.PaidPaisa != paid)
+            if (input.PaidPaisa != paid)
                 throw new ValidationException("Paid amount must equal the cash and online parts of this split purchase.");
             return new PurchasePaymentSelection
             {
@@ -899,7 +899,9 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         {
             Route = route,
             TotalPaisa = input.PaidPaisa,
-            WalletId = route == PaymentRoutes.Online ? input.WalletTag : null
+            // Do not discard an explicitly supplied wallet on a non-online route; the shared
+            // validator rejects that ambiguous input rather than silently changing its meaning.
+            WalletId = input.WalletTag
         };
         var directValidation = PaymentPlanValidator.Validate(direct);
         if (!directValidation.IsValid)

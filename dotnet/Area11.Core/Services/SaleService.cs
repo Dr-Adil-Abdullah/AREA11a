@@ -1379,7 +1379,9 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
             {
                 Route = route,
                 TotalPaisa = totalPaisa,
-                WalletId = route == PaymentRoutes.Online ? input.OnlineWalletTag : null
+                // Pass the selection through for every direct route so the shared validator can
+                // reject a wallet attached to cash/credit instead of silently ignoring it.
+                WalletId = input.OnlineWalletTag
             };
 
         var validation = PaymentPlanValidator.Validate(canonical, allowIncomplete: allowIncomplete);

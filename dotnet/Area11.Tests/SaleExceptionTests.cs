@@ -312,7 +312,9 @@ VALUES(@at, 'cash', 1, @saleId, @customerId, 1, 'legacy payment mismatch');",
     {
         using var test = new TestDatabase();
         var productId = TestData.AddProduct(test);
-        var created = TestData.Sales(test).Create(TestData.Cart(productId, method: "online"), TestData.Owner);
+        var onlineInput = TestData.Cart(productId, method: "online");
+        onlineInput.OnlineWalletTag = OnlineLedgerService.Easypaisa;
+        var created = TestData.Sales(test).Create(onlineInput, TestData.Owner);
         Assert.True(created.Ok, created.Error);
         var sale = created.Value!;
         var input = TestData.Return(sale, 1);
