@@ -27,7 +27,14 @@ public sealed class CounterPostingIntegrityTests
         public SaleInput Bill(string method = "split") => new()
         {
             CustomerId = Customer, PaymentMethod = method,
-            Payments = method == "split" ? new List<SalePaymentInput> { new() { Method = "credit", AmountPaisa = 30000 } } : new(),
+            OnlineWalletTag = method == "online" ? OnlineLedgerService.Easypaisa : null,
+            Payments = method == "split"
+                ? new List<SalePaymentInput>
+                {
+                    new() { Method = "cash", AmountPaisa = 10000 },
+                    new() { Method = "credit", AmountPaisa = 30000 }
+                }
+                : new(),
             Lines = new List<SaleLineInput>
             {
                 new() { ProductId = First, Unit = "base", Quantity = 10 },
