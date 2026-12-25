@@ -128,20 +128,26 @@ public static class AccountPaymentPlanValidator
             errors.Add("A standalone account split needs Cash or Online; a Credit-only settlement is not a payment or receipt.");
 
         long credit = 0;
-        if (paid > plan.TotalPaisa)
+        var balanceTotalAdvance = false;
+        if (paid > balancePaisa)
         {
-            // The Advance exception changes how the excess is accounted for; it never makes the
-            // parts larger than the amount being reconciled.
-            errors.Add("Cash and Online exceed the account split total; reduce a part. Credit cannot be negative.");
-        }
-        else if (paid > balancePaisa)
-        {
-            // This is the owner's Advance exception, not permission to invent a negative Credit.
-            // With Credit fixed at zero, the money parts must cover the reconciled total exactly.
+            // The existing balance can be the amount being reconciled. In that form the actual
+            // money parts may exceed it; Credit stays zero and the caller applies Advance to the
+            // excess. The other Advance form requires the money parts to equal the entered total.
+            balanceTotalAdvance = balancePaisa > 0 && plan.TotalPaisa == balancePaisa;
             if (enteredCredit != 0)
                 errors.Add("Credit must be zero when Cash and Online exceed the current balance; use the Advance rule for the excess.");
-            if (paid < plan.TotalPaisa)
-                errors.Add("Cash and Online exceed the balance but do not cover the split total; reduce the total or add enough Cash/Online.");
+            if (!balanceTotalAdvance && paid != plan.TotalPaisa)
+            {
+                if (paid > plan.TotalPaisa)
+                    errors.Add("Cash and Online exceed the account split total; reduce a part. Credit cannot be negative.");
+                else
+                    errors.Add("Cash and Online exceed the balance but do not cover the split total; reduce the total or add enough Cash/Online.");
+            }
+        }
+        else if (paid > plan.TotalPaisa)
+        {
+            errors.Add("Cash and Online exceed the account split total; reduce a part. Credit cannot be negative.");
         }
         else
         {
@@ -165,12 +171,13 @@ public static class AccountPaymentPlanValidator
         if (errors.Count == 0)
         {
             // On the normal path the calculated Credit makes the parts equal the plan total. On
-            // the Advance path paid already covers the total and Credit is zero. Keep this as a
-            // final guard rather than relying on each branch to remember the invariant.
+            // the exact Advance path paid already equals the total and Credit is zero. The
+            // balance-total Advance form is the explicit exception: its excess is Advance, not
+            // an unallocated remainder. Keep the guard for every other path.
             try
             {
                 partsTotal = checked(paid + credit);
-                if (partsTotal != plan.TotalPaisa)
+                if (!balanceTotalAdvance && partsTotal != plan.TotalPaisa)
                     errors.Add("The account split parts must equal the amount being reconciled; reduce a part.");
             }
             catch (OverflowException)

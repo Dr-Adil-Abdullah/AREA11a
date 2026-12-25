@@ -96,13 +96,19 @@ public sealed class StandaloneSupplierPaymentSplitTests
     }
 
     [Fact]
-    public void PlannerRejectsOverSplitEvenWhenAdvanceCouldApply()
+    public void PlannerDistinguishesBalanceAdvanceFromOverSplit()
     {
-        var result = Plan(Balance, Balance, Part(PaymentRoutes.Cash, 1_200_000));
+        var advance = Plan(Balance, Balance, Part(PaymentRoutes.Cash, 1_200_000));
+        Assert.True(advance.IsValid, string.Join(" | ", advance.Errors));
+        Assert.True(advance.CanPost);
+        Assert.Equal(1_200_000, advance.PaidPaisa);
+        Assert.Equal(0, advance.CreditPaisa);
+        Assert.Equal(1_200_000, advance.PartsTotalPaisa);
+        Assert.Equal(0, advance.RemainingPaisa);
 
-        Assert.False(result.IsValid);
-        Assert.Equal(0, result.CreditPaisa);
-        Assert.Contains(result.Errors, error => error.Contains("exceed the account split total", StringComparison.Ordinal));
+        var overSplit = Plan(Balance, 2 * Balance, Part(PaymentRoutes.Cash, 1_200_000));
+        Assert.False(overSplit.IsValid);
+        Assert.Contains(overSplit.Errors, error => error.Contains("exceed the account split total", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -155,11 +161,13 @@ public sealed class StandaloneSupplierPaymentSplitTests
         var supplier = TestData.AddSupplier(test, openingPaisa: Balance);
         TestData.EnsureDrawerOpen(test);
 
-        var result = Ledger(test).Pay(TestData.Owner, supplier, 1_200_000, PaymentRoutes.Split, "synthetic advance",
+        var result = Ledger(test).Pay(TestData.Owner, supplier, Balance, PaymentRoutes.Split, "synthetic advance",
             paymentParts: new List<PaymentPart> { Part(PaymentRoutes.Cash, 1_200_000) });
 
         Assert.True(result.Ok, result.Error);
-        Assert.Equal(0, result.Value!.CreditPaisa);
+        Assert.Equal(Balance, result.Value!.TotalPaisa);
+        Assert.Equal(1_200_000, result.Value.AmountPaisa);
+        Assert.Equal(0, result.Value.CreditPaisa);
         Assert.Equal(-200_000, result.Value.NewBalancePaisa);
         Assert.Contains("advance", result.Value.AdvanceNote!);
         Assert.Equal(-200_000, Number(test, $"SELECT balance_paisa FROM suppliers WHERE id={supplier};"));
@@ -174,7 +182,7 @@ public sealed class StandaloneSupplierPaymentSplitTests
         var supplier = TestData.AddSupplier(test, openingPaisa: Balance);
         TestData.EnsureDrawerOpen(test);
 
-        var result = Ledger(test).Pay(TestData.Owner, supplier, 1_200_000, PaymentRoutes.Split, "synthetic refused advance",
+        var result = Ledger(test).Pay(TestData.Owner, supplier, Balance, PaymentRoutes.Split, "synthetic refused advance",
             paymentParts: new List<PaymentPart> { Part(PaymentRoutes.Cash, 1_200_000) });
 
         Assert.False(result.Ok);
