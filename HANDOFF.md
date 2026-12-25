@@ -1,12 +1,49 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## C1 — shared payment-plan validation (2026-12-18)
+## C0.01 — Dashboard app name (owner decision)
 
-C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Windows CI [51714063040](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51714063040) passed Release build, **4,877/4,877 synthetic tests (0 failed, 0 skipped)** and WPF renderer smoke. Physical shop UI and real-database acceptance remain **not tested**. Existing sale/purchase writers are not wired yet; C2 is next, and C3 must stop for owner approval of the screen-by-screen credit/split list. No schema migration, production write, data reset or old feature deletion was done.
+ڈیش بورڈ پر ایپ کا نام ہے؛ ایک ہی app name ہوگا جو Settings سے بدلے گا؛ نام پر کلک کرنے سے Dashboard کھلے گا۔ الگ Dashboard button کا فیصلہ owner بعد میں کرے گا؛ اس entry کو اس بارے میں final decision نہ سمجھا جائے۔ یہ صرف handover decision ہے؛ کوئی نیا UI implementation یا runtime validation claim نہیں کیا گیا۔
+
+## C workflow — current owner corrections (2026-12-18)
+
+C کے پانچ حصے ہیں: **C1، C2، C3، C4 اور C5**۔
+
+### C1 — done for the recorded source/validation scope
+
+C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Windows CI [51714063040](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51714063040) passed Release build, **4,877/4,877 synthetic tests (0 failed, 0 skipped)** and WPF renderer smoke. Physical shop UI and real-database acceptance remain **not tested**. No schema migration, production write, data reset or old feature deletion was done. The earlier statement that C2 was still next is superseded by the C2 entry below.
 
 Numeric check: Rs 5,000 = 200,000 paisa cash + 200,000 paisa online (`easypaisa`) + 100,000 paisa credit; expected total 500,000 and remaining 0. A short split is rejected without assigning the remainder to cash.
 
-Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل دکان کا حساب ابھی ایپ میں نہیں ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں کیا جائے گا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D. Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
+Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
+
+### C2 — complete for the requested POS/purchase payment integration
+
+Commit `0134f47` integrated explicit payment plans in POS and purchases. Historical Windows CI [51726784023](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51726784023) at `75a41a9` reported Release build, **4,881/4,881 synthetic tests passed**, and WPF renderer smoke passed. This is historical CI evidence, not a new local test run; physical shop UI and real-database acceptance remain **not tested**.
+
+### C3 — owner approval gate, not Money Flow
+
+C3 is the owner's approval of the screen-by-screen credit/split rules list. **Money Flow is not C3; it remains design-only/later.** The list requiring owner approval is:
+
+1. Supplier payment
+2. Customer collection
+3. Return
+4. No-bill return
+5. Supplier return
+6. Doctor payment
+
+C3 remains pending until the owner approves this list.
+
+### C4 — owner definition (recorded; implementation not claimed)
+
+دوا کی خرید **اسٹاک انویسٹمنٹ** ہے، **خرچہ نہیں**۔ بکی ہوئی دوا کی لاگت **خود بخود** نکلے گی۔ **خرچہ الگ**، **ایسٹ الگ**، مالک کا پیسہ ڈالنا اور نکالنا **الگ**، اور ایکسپائر دوا کا نقصان **الگ** رہے گا۔ منافع کی رپورٹ ان سب سے **صحیح** نکلے گی۔ یہ نشان **منی فلو، بلیک باکس اور رپورٹ ہر جگہ ساتھ** چلے گا۔ Asset work belongs to C4, not D.
+
+یہ owner دی گئی C4 تعریف handover میں درج ہے؛ اس سے Money Flow یا کسی اور UI کی implementation authorized نہیں ہوتی۔
+
+### C5 — remaining final verification and completion report
+
+C5 میں **ساری جانچ، عددوں والی مثال، مکمل ہونے کی رپورٹ اور handover تازہ کرنا** شامل ہوگا۔ C5 کی completion report میں ان تمام checks اور numeric example کے نتائج درج ہوں گے۔ C5 مکمل ہونے تک C مکمل نہیں سمجھا جائے گا؛ D اور E اس کے بعد صرف owner کے حکم پر آگے بڑھیں گے۔
+
+Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل دکان کا حساب ابھی ایپ میں نہیں ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں کیا جائے گا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D.
 
 ---
 
