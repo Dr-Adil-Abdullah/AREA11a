@@ -12,8 +12,26 @@ public sealed class PurchaseCashReviewTests
         // unrelated ceiling warning out of its warning-only assertions.
         SupplierId = TestData.AddSupplier(t, creditLimitPaisa: long.MaxValue), PaidPaisa = paid, PaidMethod = method,
         WalletTag = method == "online" ? OnlineLedgerService.Bank : null,
-        Lines = new() { new PurchaseLineInput { ProductId = TestData.AddProduct(t), Unit = "unit", Quantity = 1, CostPaisa = 1000000 } }
+        Lines = new() { new PurchaseLineInput { ProductId = TestData.AddProduct(t), Unit = "unit", Quantity = 1, CostPaisa = 1000000, Expiry = "2099-12" } }
     };
+
+    private static string Snapshot(TestDatabase t) => t.Database.Read(connection =>
+        string.Join("\n", new[]
+        {
+            "SELECT COUNT(*) FROM purchases;",
+            "SELECT COUNT(*) FROM purchase_items;",
+            "SELECT COUNT(*) FROM payments;",
+            "SELECT COALESCE(SUM(amount_paisa), 0) FROM payments;",
+            "SELECT COUNT(*) FROM stock_movements;",
+            "SELECT COALESCE(SUM(qty_base), 0) FROM stock_movements;",
+            "SELECT COUNT(*) FROM document_drafts;",
+            "SELECT COUNT(*) FROM audit_logs;",
+            "SELECT COUNT(*) FROM batches;",
+            "SELECT COALESCE(SUM(qty_base), 0) FROM batches;",
+            "SELECT COUNT(*) FROM suppliers;",
+            "SELECT COALESCE(SUM(balance_paisa), 0) FROM suppliers;",
+            "SELECT COUNT(*) FROM shifts;"
+        }.Select(sql => t.Database.Scalar(connection, sql)?.ToString() ?? string.Empty)));
 
     [Theory]
     [InlineData("cash", 700000, true)]
@@ -41,6 +59,41 @@ public sealed class PurchaseCashReviewTests
         }
         using var db = t.Database.Open();
         Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM purchases;")));
+        Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM purchase_items;")));
+        Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM payments;")));
+        Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM stock_movements;")));
+        Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM document_drafts;")));
+        Assert.Single(delivery.Lines);
+        Assert.Equal("2099-12", delivery.Lines[0].Expiry);
+        Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
+    }
+
+    [Fact]
+    public void ReadOnlyReviewDoesNotSaveADraftPostOrChangeTheInput()
+    {
+        using var t = new TestDatabase();
+        var delivery = Delivery(t, 700000, "cash");
+        var shifts = TestData.Shifts(t);
+        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+        var before = Snapshot(t);
+        var inputBefore = System.Text.Json.JsonSerializer.Serialize(delivery);
+
+        var review = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
+
+        Assert.True(review.Ok, review.Error);
+        Assert.NotEmpty(review.Warnings);
+        Assert.Equal(before, Snapshot(t));
+        Assert.Equal(inputBefore, System.Text.Json.JsonSerializer.Serialize(delivery));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM purchases;"))));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM purchase_items;"))));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM payments;"))));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM stock_movements;"))));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM document_drafts;"))));
         Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
     }
 
@@ -51,7 +104,7 @@ public sealed class PurchaseCashReviewTests
         var delivery = Delivery(t, 900000, "cash");
         delivery.Lines[0].CostPaisa = 400000;
         delivery.Lines.Add(new PurchaseLineInput { ProductId = delivery.Lines[0].ProductId, Unit = "unit",
-            Quantity = 1, CostPaisa = 800000, IsSample = true });
+            Quantity = 1, CostPaisa = 800000, Expiry = "2099-12", IsSample = true });
         var shifts = TestData.Shifts(t);
         Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
         var check = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);

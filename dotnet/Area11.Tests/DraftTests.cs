@@ -332,6 +332,17 @@ public sealed class DraftTests
         Assert.Equal(0, Count(test, "purchases"));
         Assert.Equal("draft", DraftStatus(test, saved.Value.Id));
 
+        // A stored draft cannot bypass the same mandatory-expiry rule. The failed post restores
+        // the work as a draft, so correcting it still permits the normal final posting below.
+        var incomplete = Delivery(product, supplier);
+        incomplete.Lines[0].Expiry = null;
+        Assert.True(drafts.SavePurchaseDraft(manager, incomplete, saved.Value.Id).Ok);
+        var missingExpiry = drafts.PostPurchase(manager, saved.Value.Id);
+        Assert.False(missingExpiry.Ok);
+        Assert.Contains("expiry", missingExpiry.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal("draft", DraftStatus(test, saved.Value.Id));
+
         // The manager finishes it (supplier chosen) and posts through the same guarded Create.
         var finished = drafts.SavePurchaseDraft(manager, Delivery(product, supplier), saved.Value.Id);
         Assert.True(finished.Ok, finished.Error);

@@ -153,18 +153,29 @@ public sealed class PurchaseTests
         Assert.Equal("NO-BATCH", BatchNumberOf(test, productId));
     }
 
-    [Fact]
-    public void AnImpossibleExpiryWarnsAndLeavesTheBatchWithoutOne()
+    [Theory]
+    [InlineData("not-a-date")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void InvalidOrMissingExpiryIsRefusedWithoutPosting(string? expiry)
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
         var supplierId = TestData.AddSupplier(test);
 
-        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 5, cost: 1000, expiry: "not-a-date");
+        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 5, cost: 1000, expiry: expiry);
 
-        Assert.True(purchase.Ok, purchase.Error);
-        Assert.Contains(purchase.Value!.Warnings, warning => warning.Contains("not valid"));
-        Assert.Equal(string.Empty, ExpiryOf(test, productId));
+        Assert.False(purchase.Ok);
+        if (expiry == "not-a-date")
+            Assert.Contains("not valid", purchase.Error!, StringComparison.OrdinalIgnoreCase);
+        else
+            Assert.Contains("required", purchase.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal(0, Count(test, "purchase_items"));
+        Assert.Equal(0, Count(test, "payments"));
+        Assert.Equal(0, Count(test, "document_drafts"));
+        Assert.Equal(0, StockOf(test, productId));
     }
 
     [Fact]
@@ -227,7 +238,7 @@ public sealed class PurchaseTests
                 PaidPaisa = 4000,
                 Lines = new List<PurchaseLineInput>
                 {
-                    new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000 }
+                    new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000, Expiry = "2027-06" }
                 }
             }, TestData.Owner);
 
@@ -406,7 +417,7 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         var legacyLine = System.Text.Json.JsonSerializer.Deserialize<PurchaseLineInput>(
             System.Text.Json.JsonSerializer.Serialize(new
             {
-                ProductId = productId, Quantity = 1, CostPaisa = 1000, RetailPaisa = 30000
+                ProductId = productId, Quantity = 1, CostPaisa = 1000, RetailPaisa = 30000, Expiry = "2027-06"
             }));
 
         Assert.NotNull(legacyLine);
@@ -447,7 +458,7 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         long paid = 0,
         string? paidMethod = null,
         string? batchNo = "B-9",
-        string expiry = "2027-06-30",
+        string? expiry = "2027-06-30",
         long retail = 0,
         long sampleCost = 0,
         double sampleQty = 0)

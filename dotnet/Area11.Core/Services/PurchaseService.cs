@@ -504,9 +504,10 @@ ORDER BY i.id;", new { id = purchaseId });
 
             if (!Expiry.TryNormalize(line.Expiry, out var expiryDate, out var expiryYm))
             {
-                expiryDate = string.Empty;
-                expiryYm = string.Empty;
-                warnings?.Add($"{product.Name}: expiry '{line.Expiry}' is not valid — the batch has no expiry.");
+                var reason = string.IsNullOrWhiteSpace(line.Expiry)
+                    ? "is required for every purchase line"
+                    : $"'{(line.Expiry ?? string.Empty).Trim()}' is not valid";
+                throw new ValidationException($"{product.Name}: expiry {reason}. Use 2027-06, 06/27 or 2027-06-30; blank is not allowed.");
             }
 
             var costPaisa = line.IsSample ? 0 : Math.Max(0, line.CostPaisa);

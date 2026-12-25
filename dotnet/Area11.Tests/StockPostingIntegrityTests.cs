@@ -26,8 +26,8 @@ public sealed class StockPostingIntegrityTests
             SupplierId = Supplier, PaidPaisa = 4000, PaidMethod = method,
             Lines = new List<PurchaseLineInput>
             {
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", IsSample = sample },
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B" }
+                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", Expiry = "2099-12", IsSample = sample },
+                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B", Expiry = "2099-12" }
             }
         };
         public SupplierReturnInput GoodsBack(bool cash) => new()

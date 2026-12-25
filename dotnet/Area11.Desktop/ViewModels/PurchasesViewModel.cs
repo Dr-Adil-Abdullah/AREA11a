@@ -75,6 +75,7 @@ public sealed class PurchasesViewModel : ObservableObject
 
         AddLineCommand = new RelayCommand(AddLine);
         RemoveLineCommand = new RelayCommand(RemoveLast);
+        ReviewCommand = new RelayCommand(Review);
         SaveCommand = new RelayCommand(Save);
         SaveDraftCommand = new RelayCommand(SavePurchaseDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
@@ -109,6 +110,9 @@ public sealed class PurchasesViewModel : ObservableObject
     public RelayCommand AddLineCommand { get; }
 
     public RelayCommand RemoveLineCommand { get; }
+
+    /// <summary>Read-only purchase checks for the OK button; it never saves or posts.</summary>
+    public RelayCommand ReviewCommand { get; }
 
     public RelayCommand SaveCommand { get; }
 
@@ -324,7 +328,8 @@ public sealed class PurchasesViewModel : ObservableObject
 
     /// <summary>
     /// The month and year drop-downs (Portion 6): medicine strips print a month, not a day.
-    /// Choosing both writes "yyyy-MM" into the box; typing stays free and blank stays allowed.
+    /// Choosing both writes "yyyy-MM" into the box; typing stays free, but a new purchase line
+    /// must contain a valid expiry and cannot be added while the box is blank.
     /// </summary>
     public ObservableCollection<ExpiryMonth> ExpiryMonths { get; } = new();
 
@@ -376,12 +381,20 @@ public sealed class PurchasesViewModel : ObservableObject
     }
 
     /// <summary>Live line under the box: what the text means and exactly what would be stored.</summary>
-    public string ExpiryHint =>
-        Area11.Core.Utils.Expiry.TryDescribe(Expiry, out var description)
-            ? description
-            : "Use 2027-06, 06/27 or 2027-06-30.";
+    public string ExpiryHint
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Expiry))
+                return "Expiry is required. Use 2027-06, 06/27 or 2027-06-30.";
+            return Area11.Core.Utils.Expiry.TryDescribe(Expiry, out var description)
+                ? description
+                : "Use 2027-06, 06/27 or 2027-06-30.";
+        }
+    }
 
-    public bool IsExpiryHintError => !Area11.Core.Utils.Expiry.TryDescribe(Expiry, out _);
+    public bool IsExpiryHintError => string.IsNullOrWhiteSpace(Expiry)
+        || !Area11.Core.Utils.Expiry.TryDescribe(Expiry, out _);
 
     private void PrintWindows()
     {
@@ -986,9 +999,9 @@ public sealed class PurchasesViewModel : ObservableObject
             return;
         }
 
-        if (Expiry.Trim().Length > 0 && !Area11.Core.Utils.Expiry.TryNormalize(Expiry, out _, out _))
+        if (string.IsNullOrWhiteSpace(Expiry) || !Area11.Core.Utils.Expiry.TryNormalize(Expiry, out _, out _))
         {
-            SetStatus("Expiry must look like 2027-06, 06/27 or 2027-06-30.", true);
+            SetStatus("A valid expiry is required. Use 2027-06, 06/27 or 2027-06-30; blank is not allowed.", true);
             return;
         }
 
@@ -1042,6 +1055,54 @@ public sealed class PurchasesViewModel : ObservableObject
         OnPropertyChanged(nameof(TotalText));
         OnPropertyChanged(nameof(NetTotalText));
         OnPropertyChanged(nameof(PaymentPreviewText));
+    }
+
+    /// <summary>
+    /// The OK button runs the same read-only purchase/cash checks as the posting preflight, then
+    /// stops. It must not create or update a draft, post, print, clear lines, or reset the form.
+    /// Actual posting remains exclusively in Save through Save purchase (PINV).
+    /// </summary>
+    private void Review()
+    {
+        if (_saveInProgress) return;
+        if (!RefreshEntryAccess()) return;
+        if (RefuseUnsafeEntry()) return;
+        if (SelectedSupplier is null)
+        {
+            SetStatus("Select or add a supplier first. Nothing was saved or posted.", true);
+            return;
+        }
+
+        if (Lines.Count == 0)
+        {
+            SetStatus("Add at least one line. Nothing was saved or posted.", true);
+            return;
+        }
+
+        if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
+        {
+            SetStatus("Supplier discount must be a non-negative number. Nothing was saved or posted.", true);
+            return;
+        }
+        if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
+        {
+            SetStatus((paymentError ?? "Check the payment parts.") + " Nothing was saved or posted.", true);
+            return;
+        }
+
+        var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
+        var check = _services.Purchases.CheckCashBeforePosting(_user, input, _services.Shifts);
+        if (!check.Ok)
+        {
+            SetStatus((check.Error ?? "Purchase checks failed.") + " Nothing was saved or posted.", true);
+            return;
+        }
+
+        if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
+
+        var warnings = check.Warnings.Count > 0 ? " Warnings: " + string.Join(" ", check.Warnings) : string.Empty;
+        SetStatus("Checks passed. Nothing was saved or posted. Save purchase (PINV) runs the final posting checks." + warnings,
+            check.Warnings.Count > 0);
     }
 
     private void Save()
