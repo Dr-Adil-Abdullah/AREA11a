@@ -35,7 +35,8 @@ Rs 5,000 کی return = **500,000 paisa**:
 ## جانچ اور حدود
 
 - مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا؛ `tools/build_rules_matrix.py --check` اور `git diff --check` بھی پاس ہوئے۔
-- اس Linux workspace میں `dotnet` دستیاب نہیں ہے، اس لیے **xUnit، Windows build، WPF، installer، physical-shop اور real-database validation نہیں چلائی گئی**۔ نئے 17 cases صرف source میں لکھے گئے ہیں، ان کا run pass ہونا claim نہیں کیا گیا۔
+- Windows CI [51766054365](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51766054365) commit `47521dd` پر کامیاب رہی: Release build **0 errors / 65 warnings**، xUnit **4,898/4,898** (0 failed, 0 skipped) اور WPF renderer smoke pass۔
+- installer، physical-shop اور real-database validation اب بھی **UNRUN** ہے؛ کوئی real shop data یا production write نہیں کیا گیا۔
 - کوئی real shop data, backup, migration یا production write نہیں کیا گیا۔
 
 ## باقی اور اجازت

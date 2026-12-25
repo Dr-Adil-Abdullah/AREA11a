@@ -28,7 +28,7 @@ Commit `0134f47` integrated explicit payment plans in POS and purchases. Histori
 
 ❌ **اگلا بڑا مرحلہ شروع نہیں:** Supplier payment, Customer collection, No-bill return, Supplier return اور Doctor payment؛ C0.01 code، Money Flow، C4 اور real-data کام کے لیے الگ owner permission درکار ہے۔ Q6 کے موجودہ الفاظ برقرار ہیں۔
 
-Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی internal stage پر برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا؛ `dotnet`/xUnit، Windows/WPF، physical-shop اور real-database validation **UNRUN** ہے۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md)۔
+Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی internal stage پر برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا۔ Windows CI [51766054365](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51766054365) commit `47521dd` پر کامیاب رہی: Release build **0 errors / 65 warnings**، xUnit **4,898/4,898** (0 failed, 0 skipped) اور WPF renderer smoke pass۔ Physical-shop اور real-database acceptance باقی ہے۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md)۔
 
 ### C3/C4 اور پیمنٹ rules
 
