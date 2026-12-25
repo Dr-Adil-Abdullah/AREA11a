@@ -1,5 +1,16 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
+## C1 — shared payment-plan validation (2026-12-18)
+
+C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Local `dotnet` is unavailable, so build/xUnit/Windows UI/real-database acceptance remains **not run**. Existing sale/purchase writers are not wired yet; C2 is next, and C3 must stop for owner approval of the screen-by-screen credit/split list. No schema migration, production write, data reset or old feature deletion was done.
+
+Numeric check: Rs 5,000 = 200,000 paisa cash + 200,000 paisa online (`easypaisa`) + 100,000 paisa credit; expected total 500,000 and remaining 0. A short split is rejected without assigning the remainder to cash.
+
+Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں ہوگا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D. Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
+
+---
+
+
 ## v15 (Chai Naan) / current identity-only checkpoint — 2026-12-18
 
 Current branch is `arena/b6be4952-area11a`. V15 Chai Naan identity, warm-chai theme, regenerated icon, launcher/installer/report banners, and appearance/shortcut compatibility are implemented on top of the pushed B/C source. Area11 executable/install/data paths, shop data, and business logic are unchanged.
