@@ -2,7 +2,7 @@
 
 ## C1 — shared payment-plan validation (2026-12-18)
 
-C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Local `dotnet` is unavailable, so build/xUnit/Windows UI/real-database acceptance remains **not run**. Existing sale/purchase writers are not wired yet; C2 is next, and C3 must stop for owner approval of the screen-by-screen credit/split list. No schema migration, production write, data reset or old feature deletion was done.
+C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Windows CI [51714063040](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51714063040) passed Release build, **4,877/4,877 synthetic tests (0 failed, 0 skipped)** and WPF renderer smoke. Physical shop UI and real-database acceptance remain **not tested**. Existing sale/purchase writers are not wired yet; C2 is next, and C3 must stop for owner approval of the screen-by-screen credit/split list. No schema migration, production write, data reset or old feature deletion was done.
 
 Numeric check: Rs 5,000 = 200,000 paisa cash + 200,000 paisa online (`easypaisa`) + 100,000 paisa credit; expected total 500,000 and remaining 0. A short split is rejected without assigning the remainder to cash.
 

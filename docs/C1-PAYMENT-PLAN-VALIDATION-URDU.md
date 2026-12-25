@@ -4,7 +4,7 @@
 
 - نیا pure Core model/validator، read-only row report اور 26 xUnit cases شامل ہیں.
 - clean `cadb7bd` tree پر `tools/check_repo.py`: **176 checks OK**.
-- مقامی `dotnet` موجود نہیں، اس لیے `dotnet build` اور xUnit ابھی نہیں چلائے گئے۔ Windows/WPF، اصل اسکرین اور real database کی acceptance **جانچی نہیں**.
+- Windows CI [51714063040](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51714063040) پر Release build، **4,877/4,877 synthetic tests (0 failed, 0 skipped)** اور WPF renderer smoke پاس ہوئے۔ اصل shop UI اور real database کی acceptance اب بھی **جانچی نہیں** ہے。
 - C1 موجود `SaleService` یا `PurchaseService` کے writers کو wire نہیں کرتا؛ C2 میں POS/purchase کا vertical slice ہوگا.
 - کوئی schema migration، production write، data reset یا پرانا code/feature حذف نہیں کیا گیا.
 
