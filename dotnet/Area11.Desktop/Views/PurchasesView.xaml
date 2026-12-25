@@ -291,21 +291,58 @@
                         <TextBlock Text="{Binding PaymentPreviewText}" Style="{StaticResource FieldHint}"
                                    TextWrapping="Wrap" Margin="0,4,0,0" />
 
-                        <TextBlock Text="Paid now (Rs)" Style="{StaticResource FieldLabel}" />
-                        <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanPrepare}" />
+                        <TextBlock Text="Paid now (Rs; direct routes only)" Style="{StaticResource FieldLabel}" />
+                        <TextBox Text="{Binding PaidText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditPaidAmount}" />
+                        <TextBlock Text="Credit route: no cash or online money moves; the full unpaid amount stays on the supplier khata."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                                   Visibility="{Binding IsCreditPayment, Converter={StaticResource BoolToVis}}" />
+
+                        <StackPanel Margin="0,8,0,0" Visibility="{Binding IsSplitPayment, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Split parts — cash + online + credit must equal the final bill"
+                                       Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                    <TextBlock Text="Cash (Rs)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Text="{Binding SplitCashText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="4,0">
+                                    <TextBlock Text="Online (Rs)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Text="{Binding SplitOnlineText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Margin="4,0,0,0">
+                                    <TextBlock Text="Credit / unpaid (Rs)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Text="{Binding SplitCreditText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Online wallet (required for the online part; no default)"
+                                       Style="{StaticResource FieldLabel}" Margin="0,6,0,0" />
+                            <ComboBox ItemsSource="{Binding WalletTags}" SelectedItem="{Binding SplitOnlineWalletTag, Mode=TwoWay}"
+                                      AutomationProperties.Name="Split online wallet" />
+                            <TextBlock Text="Online transaction id (optional)" Style="{StaticResource FieldLabel}" Margin="0,6,0,0" />
+                            <TextBox Text="{Binding SplitOnlineTxnRef, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="{Binding SplitPaymentSummary}" Style="{StaticResource FieldHint}"
+                                       TextWrapping="Wrap" Margin="0,5,0,0" />
+                            <TextBlock Text="Actual cash + online paid" Style="{StaticResource FieldLabel}" Margin="0,5,0,0" />
+                            <TextBlock Text="{Binding SplitPaidText}" FontWeight="SemiBold" />
+                        </StackPanel>
 
                         <DockPanel Margin="0,8,0,0">
                             <TextBlock DockPanel.Dock="Right" Width="125" Text="Source wallet" Style="{StaticResource FieldLabel}"
                                        Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Text="Paid how" Style="{StaticResource FieldLabel}" />
+                            <TextBlock Text="Paid how (cash / online / credit / split)" Style="{StaticResource FieldLabel}" />
                         </DockPanel>
                         <DockPanel LastChildFill="True">
                             <ComboBox DockPanel.Dock="Right" Width="125" Margin="6,0,0,0"
                                       Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}"
                                       ItemsSource="{Binding WalletTags}" SelectedItem="{Binding WalletTag, Mode=TwoWay}"
-                                      AutomationProperties.Name="Source wallet" ToolTip="Select the wallet paying this supplier." />
+                                      AutomationProperties.Name="Source wallet" ToolTip="Select the wallet paying this supplier; no default wallet." />
                             <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
-                                      ToolTip="Cash leaves the drawer. For online payments, select the source wallet beside this box." />
+                                      ToolTip="Cash leaves the drawer; online needs an explicit wallet; credit is unpaid supplier payable; split needs exact explicit parts." />
                         </DockPanel>
 
                         <views:CustomFieldsEditorView DataContext="{Binding DocEditor}" Visibility="{Binding CanPrepare, Converter={StaticResource BoolToVis}}" />

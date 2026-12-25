@@ -6,7 +6,7 @@ C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases a
 
 Numeric check: Rs 5,000 = 200,000 paisa cash + 200,000 paisa online (`easypaisa`) + 100,000 paisa credit; expected total 500,000 and remaining 0. A short split is rejected without assigning the remainder to cash.
 
-Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں ہوگا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D. Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
+Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل دکان کا حساب ابھی ایپ میں نہیں ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں کیا جائے گا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D. Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
 
 ---
 

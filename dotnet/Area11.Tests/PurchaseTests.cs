@@ -104,7 +104,7 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public void AnUnknownPaidMethod_FallsBackToCash()
+    public void AnUnknownPaidMethod_IsRefusedWithoutCashFallback()
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
@@ -113,8 +113,10 @@ public sealed class PurchaseTests
         var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000,
             paid: 4000, paidMethod: "cheque");
 
-        Assert.True(purchase.Ok, purchase.Error);
-        Assert.Equal("cash", PaidMethodOf(test, purchase.Value!.PurchaseId));
+        Assert.False(purchase.Ok);
+        Assert.Contains("no cash fallback", purchase.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal(0, Count(test, "payments"));
     }
 
     // ============================== the bonus line ==============================
@@ -462,7 +464,7 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
             // Each delivery is a distinct paper bill; tests that need a duplicate use the dedicated C fixtures.
             SupplierInvoiceNo = "SUP-" + Guid.NewGuid().ToString("N"),
             PaidPaisa = paid,
-            PaidMethod = paidMethod, WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
+            PaidMethod = paidMethod ?? "cash", WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
             Lines = new List<PurchaseLineInput>
             {
                 new()

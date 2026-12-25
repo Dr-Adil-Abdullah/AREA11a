@@ -12,7 +12,8 @@ public static class PaymentPlanValidator
 {
     public static PaymentPlanValidationResult Validate(
         PaymentPlan? plan,
-        IReadOnlyCollection<string>? availableWalletIds = null)
+        IReadOnlyCollection<string>? availableWalletIds = null,
+        bool allowIncomplete = false)
     {
         if (plan is null)
         {
@@ -42,7 +43,7 @@ public static class PaymentPlanValidator
         if (route == PaymentRoutes.Split)
         {
             ValidateSplit(plan, suppliedParts, wallets, errors, normalizedParts,
-                ref partsTotal, ref overflow);
+                ref partsTotal, ref overflow, allowIncomplete);
         }
         else
         {
@@ -112,12 +113,13 @@ public static class PaymentPlanValidator
         List<string> errors,
         List<PaymentPart> normalizedParts,
         ref long partsTotal,
-        ref bool overflow)
+        ref bool overflow,
+        bool allowIncomplete)
     {
         if (!string.IsNullOrWhiteSpace(plan.WalletId))
             errors.Add("A split plan must put each wallet id on its online part, not on the plan.");
 
-        if (suppliedParts.Count == 0)
+        if (suppliedParts.Count == 0 && !allowIncomplete)
             errors.Add("Split payment requires explicit payment parts; no cash remainder is assumed.");
 
         for (var index = 0; index < suppliedParts.Count; index++)
@@ -141,7 +143,9 @@ public static class PaymentPlanValidator
                 {
                     Route = partRoute,
                     AmountPaisa = part.AmountPaisa,
-                    WalletId = CleanWallet(part.WalletId)
+                    WalletId = CleanWallet(part.WalletId),
+                    TransactionRef = string.IsNullOrWhiteSpace(part.TransactionRef)
+                        ? null : part.TransactionRef.Trim()
                 });
             }
 
@@ -178,7 +182,7 @@ public static class PaymentPlanValidator
         if (overflow || plan.TotalPaisa <= 0) return;
 
         var remaining = plan.TotalPaisa - partsTotal;
-        if (remaining > 0)
+        if (remaining > 0 && !allowIncomplete)
         {
             errors.Add("Split parts are short by " + FormatPaisa(remaining) +
                 "; add an explicit part. The remainder is not assigned to cash.");

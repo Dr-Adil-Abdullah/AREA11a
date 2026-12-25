@@ -60,15 +60,14 @@ public sealed class PurchaseInput
 
     public long PaidPaisa { get; set; }
 
-    /// <summary>
-    /// How the "paid now" money left the shop: cash or online. Null or anything unknown means
-    /// cash, so drafts written before this choice existed keep their old meaning - and only cash
-    /// moves the drawer's expected count. New Card postings are refused; historical rows remain readable.
-    /// </summary>
-    public string? PaidMethod { get; set; }
+    /// <summary>cash | online | credit | split. Unknown or explicit null is refused on a new post.</summary>
+    public string? PaidMethod { get; set; } = "cash";
 
     /// <summary>Explicit source of an online payment. Older drafts have no wallet; never guess one.</summary>
     public string? WalletTag { get; set; }
+
+    /// <summary>Explicit parts for a split purchase. The unpaid balance must be an explicit credit part.</summary>
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public string? Notes { get; set; }
 

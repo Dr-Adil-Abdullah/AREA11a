@@ -40,6 +40,9 @@ public sealed class PaymentPart
 
     /// <summary>Required for online; must be empty for cash and credit.</summary>
     public string? WalletId { get; set; }
+
+    /// <summary>Optional wallet transaction reference; it does not replace WalletId.</summary>
+    public string? TransactionRef { get; set; }
 }
 
 /// <summary>
@@ -83,6 +86,9 @@ public sealed class PaymentPlanValidationResult
     public IReadOnlyList<PaymentPart> Parts { get; init; } = Array.Empty<PaymentPart>();
 
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
+
+    /// <summary>True only when validation passes and no bill amount remains uncovered.</summary>
+    public bool CanPost => IsValid && RemainingPaisa == 0;
 }
 
 public sealed class PaymentPlanValidationRecord

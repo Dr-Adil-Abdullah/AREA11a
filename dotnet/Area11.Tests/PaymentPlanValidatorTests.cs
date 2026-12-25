@@ -88,7 +88,8 @@ public sealed class PaymentPlanValidatorTests
             Parts = new List<PaymentPart>
             {
                 Part(PaymentRoutes.Cash, 200000),
-                Part(PaymentRoutes.Online, 200000, " easypaisa "),
+                new PaymentPart { Route = PaymentRoutes.Online, AmountPaisa = 200000,
+                    WalletId = " easypaisa ", TransactionRef = "C1-REF-1" },
                 Part(PaymentRoutes.Credit, 100000)
             }
         };
@@ -101,6 +102,8 @@ public sealed class PaymentPlanValidatorTests
         Assert.Equal(0L, result.RemainingPaisa);
         Assert.Equal(new[] { "cash", "online", "credit" }, result.Parts.Select(part => part.Route));
         Assert.Equal("easypaisa", result.Parts[1].WalletId);
+        Assert.Equal("C1-REF-1", result.Parts[1].TransactionRef);
+        Assert.True(result.CanPost);
         // Validation normalizes copies; it does not rewrite the caller's input.
         Assert.Equal(" SPLIT ", plan.Route);
         Assert.Equal(" easypaisa ", plan.Parts[1].WalletId);
@@ -116,6 +119,7 @@ public sealed class PaymentPlanValidatorTests
         Assert.Equal(200000L, result.PartsTotalPaisa);
         Assert.Equal(300000L, result.RemainingPaisa);
         Assert.Contains("not assigned to cash", Errors(result));
+        Assert.False(result.CanPost);
         Assert.DoesNotContain(result.Parts, part => part.Route == PaymentRoutes.Cash);
     }
 

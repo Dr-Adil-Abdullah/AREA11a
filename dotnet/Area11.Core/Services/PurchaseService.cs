@@ -71,19 +71,27 @@ public sealed class PurchaseService
                 // online request binds the selected source; a retry may not swap it for another.
                 var identityMethod = method == "online" && input.PaidPaisa > 0 && !string.IsNullOrEmpty(wallet)
                     ? "online:" + wallet : method;
+                var identityParts = (input.PaymentParts ?? new List<PaymentPart>())
+                    .Where(part => part is not null).Select(part => new
+                {
+                    Route = part.Route,
+                    part.AmountPaisa,
+                    Wallet = part.WalletId?.Trim().ToLowerInvariant(),
+                    part.TransactionRef
+                }).ToList();
                 // Keep the old fingerprint shape for old requests. New date/discount values are
                 // bound only when present, so an upgrade cannot make an old retry look different.
                 var content = input.SupplierInvoiceDate is null && input.DiscountPaisa == 0
                     ? System.Text.Json.JsonSerializer.Serialize(new
                     {
                         input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
-                        Method = identityMethod, input.Lines,
+                        Method = identityMethod, input.Lines, Parts = identityParts,
                         Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
                     }, Json.WriterOptions)
                     : System.Text.Json.JsonSerializer.Serialize(new
                     {
                         input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
-                        Method = identityMethod, input.Lines,
+                        Method = identityMethod, input.Lines, Parts = identityParts,
                         Answers = input.CustomAnswers.OrderBy(pair => pair.Key),
                         input.SupplierInvoiceDate, input.DiscountPaisa
                     }, Json.WriterOptions);
@@ -273,10 +281,10 @@ LIMIT 1;", new { supplierId, invoiceNo = clean });
             var supplier = ReadSupplier(connection, input.SupplierId);
             var planned = PlanLines(connection, input, null);
             var (subtotal, total) = ApplyDiscount(planned, input.DiscountPaisa);
-            if (input.PaidPaisa < 0)
-                return ServiceResult.Fail("Paid amount cannot be negative.");
-
-            var paid = input.PaidPaisa;
+            PurchasePaymentSelection selection;
+            try { selection = SelectPayment(input, total); }
+            catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+            var paid = selection.PaidPaisa;
             var credit = ReviewSupplierCredit(supplier, total, paid);
             if (credit.Error is not null) return ServiceResult.Fail(credit.Error);
             var payment = PaymentAmounts(supplier, total, paid);
@@ -286,7 +294,7 @@ LIMIT 1;", new { supplierId, invoiceNo = clean });
             if (credit.Warning is not null) warnings.Add(credit.Warning);
             AddAdvanceWarning(warnings, supplier, payment);
 
-            if (paid <= 0 || NormalizePaidMethod(input.PaidMethod) != "cash")
+            if (selection.CashPaisa <= 0)
                 return ServiceResult.Success(warnings.ToArray());
 
             // Do not disclose a shortage (or even that the till is open) to a purchase-only operator.
@@ -304,8 +312,8 @@ LIMIT 1;", new { supplierId, invoiceNo = clean });
             else
             {
                 var available = shifts.ExpectedFor(connection, shift);
-                if (paid > available)
-                    warnings.Add("Cash paid now is " + Money.Format(paid)
+                if (selection.CashPaisa > available)
+                    warnings.Add("Cash paid now is " + Money.Format(selection.CashPaisa)
                         + ", but the drawer has " + Money.Format(available) + ". Continue with this purchase?");
             }
             return ServiceResult.Success(warnings.ToArray());
@@ -607,12 +615,11 @@ ORDER BY i.id;", new { id = purchaseId });
         var warnings = new List<string>();
         var planned = PlanLines(connection, input, warnings);
         var (subtotalPaisa, totalPaisa) = ApplyDiscount(planned, input.DiscountPaisa);
-        if (input.PaidPaisa < 0)
-            throw new ValidationException("Paid amount cannot be negative.");
+        var selection = SelectPayment(input, totalPaisa);
 
         // The full amount actually paid is retained. Due and advance are separate, non-negative
         // parts of the header identity: paid + due - advance = total.
-        var paid = input.PaidPaisa;
+        var paid = selection.PaidPaisa;
         var payment = PaymentAmounts(supplier, totalPaisa, paid);
         var creditReview = ReviewSupplierCredit(supplier, totalPaisa, paid);
         if (creditReview.Error is not null) throw new ValidationException(creditReview.Error);
@@ -620,11 +627,9 @@ ORDER BY i.id;", new { id = purchaseId });
         if (creditReview.Warning is not null) warnings.Add(creditReview.Warning);
         AddAdvanceWarning(warnings, supplier, payment);
 
-        var method = NormalizePaidMethod(input.PaidMethod);
-        if (paid > 0 && method == "online" && string.IsNullOrWhiteSpace(input.WalletTag))
-            throw new ValidationException("Open the purchase, select the wallet under Paid how, then post again.");
-        var cashShiftId = paid > 0 && method == "cash"
-            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", paid)
+        var method = selection.Method;
+        var cashShiftId = selection.CashPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", selection.CashPaisa)
             : (int?)null;
 
         var invoiceNo = CleanInvoiceNumber(input.SupplierInvoiceNo);
@@ -740,17 +745,18 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
             "UPDATE suppliers SET balance_paisa = balance_paisa + @total - @paid WHERE id = @id;",
             new { total = totalPaisa, paid, id = input.SupplierId });
 
-        if (paid > 0)
+        foreach (var part in selection.Parts.Where(part =>
+                     part.AmountPaisa > 0 &&
+                     (part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)))
         {
-            // Phase 3 (owner, Nov 2026): the supplier is sometimes paid from the bank, and bank
-            // money must not move the drawer. The drawer counts only `cash` rows, so the method
-            // written here decides which till the money came from.
-            if (method == "online")
+            var partMethod = part.Route;
+            if (partMethod == PaymentRoutes.Online)
             {
                 var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
                     new OnlineLedgerService.Line
                     {
-                        Tag = input.WalletTag, Direction = "out", Cause = "purchase", AmountPaisa = paid,
+                        Tag = part.WalletId ?? string.Empty, Direction = "out", Cause = "purchase",
+                        AmountPaisa = part.AmountPaisa, TransactionRef = part.TransactionRef,
                         PurchaseId = purchaseId, SupplierId = supplier.Id, Date = stamp, Note = $"Purchase {code}",
                         ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection)
                     });
@@ -758,21 +764,22 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
                     ? sent.Error ?? "The wallet payment could not be recorded."
                     : "The wallet payment could not be recorded. Check the selected wallet with the owner.");
             }
-            // This is the purchase payment read by the supplier book; the wallet outflow
-            // above has the same purchase_id and is not an incoming payments mirror.
+
+            // Each actual part has its own payment row. Credit parts are deliberately absent:
+            // they increase the supplier payable, not the drawer or a wallet.
             _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, purchase_id, supplier_id, user_id, note, shift_id)
 VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId);",
                 new
                 {
                     at = stamp,
-                    method,
-                    amount = paid,
+                    method = partMethod,
+                    amount = part.AmountPaisa,
                     purchaseId,
                     supplierId = input.SupplierId,
                     userId = user.Id,
                     note = $"Purchase {code}",
-                    shiftId = method == "cash" ? cashShiftId : null
+                    shiftId = partMethod == PaymentRoutes.Cash ? cashShiftId : null
                 });
         }
 
@@ -807,14 +814,115 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         }, warnings.ToArray());
     }
 
-    /// <summary>
-    /// Cash or online are the selectable purchase tenders. Anything else (including the null of
-    /// an old draft) means cash, the way every earlier purchase was written; Card is rejected before this helper.
-    /// </summary>
+    /// <summary>Strict route normalization: unknown or blank routes never become cash.</summary>
     private static string NormalizePaidMethod(string? method)
     {
-        var clean = (method ?? "cash").Trim().ToLowerInvariant();
-        return clean is "cash" or "online" ? clean : "cash";
+        var route = PaymentRoutes.Normalize(method);
+        if (route is not null) return route;
+        var shown = string.IsNullOrWhiteSpace(method) ? "<blank>" : method.Trim();
+        throw new ValidationException("Unknown purchase payment route '" + shown +
+            "'. Choose cash, online, credit, or split; no cash fallback is allowed.");
+    }
+
+    /// <summary>
+    /// Selects the actual purchase payment parts. Direct cash/online retains the existing partial
+    /// and advance behavior. A split must be an exact shared plan; its unpaid amount is an explicit
+    /// credit part, never an invented cash remainder.
+    /// </summary>
+    private static PurchasePaymentSelection SelectPayment(PurchaseInput input, long totalPaisa)
+    {
+        if (input.PaidPaisa < 0)
+            throw new ValidationException("Paid amount cannot be negative.");
+        var route = NormalizePaidMethod(input.PaidMethod);
+        var supplied = input.PaymentParts ?? new List<PaymentPart>();
+        if (route != PaymentRoutes.Split && supplied.Count > 0)
+            throw new ValidationException("A direct " + route +
+                " purchase must not contain split parts; choose split instead.");
+
+        if (route == PaymentRoutes.Split)
+        {
+            var canonical = new PaymentPlan
+            {
+                Route = PaymentRoutes.Split,
+                TotalPaisa = totalPaisa,
+                WalletId = input.WalletTag,
+                Parts = supplied
+            };
+            var validation = PaymentPlanValidator.Validate(canonical);
+            if (!validation.IsValid || !validation.CanPost)
+                throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+
+            var paid = validation.Parts
+                .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
+                .Sum(part => part.AmountPaisa);
+            if (input.PaidPaisa != 0 && input.PaidPaisa != paid)
+                throw new ValidationException("Paid amount must equal the cash and online parts of this split purchase.");
+            return new PurchasePaymentSelection
+            {
+                Method = PaymentRoutes.Split,
+                PaidPaisa = paid,
+                CashPaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Cash).Sum(part => part.AmountPaisa),
+                OnlinePaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Online).Sum(part => part.AmountPaisa),
+                CreditPaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa),
+                Parts = validation.Parts.ToList()
+            };
+        }
+
+        if (route == PaymentRoutes.Credit)
+        {
+            if (input.PaidPaisa != 0)
+                throw new ValidationException("A credit purchase has no cash or online payment; set Paid amount to zero.");
+            if (!string.IsNullOrWhiteSpace(input.WalletTag))
+                throw new ValidationException("Wallet id is allowed only on an online payment.");
+            return new PurchasePaymentSelection
+            {
+                Method = PaymentRoutes.Credit,
+                PaidPaisa = 0,
+                CreditPaisa = totalPaisa,
+                Parts = new List<PaymentPart>
+                {
+                    new() { Route = PaymentRoutes.Credit, AmountPaisa = totalPaisa }
+                }
+            };
+        }
+
+        // A zero-paid direct purchase has no money movement and therefore needs no wallet row.
+        // Positive cash/online payments go through the same direct validator as a sale.
+        if (input.PaidPaisa == 0)
+        {
+            if (route == PaymentRoutes.Cash && !string.IsNullOrWhiteSpace(input.WalletTag))
+                throw new ValidationException("Wallet id is allowed only on an online payment.");
+            return new PurchasePaymentSelection { Method = route, PaidPaisa = 0 };
+        }
+
+        var direct = new PaymentPlan
+        {
+            Route = route,
+            TotalPaisa = input.PaidPaisa,
+            WalletId = route == PaymentRoutes.Online ? input.WalletTag : null
+        };
+        var directValidation = PaymentPlanValidator.Validate(direct);
+        if (!directValidation.IsValid)
+            throw new ValidationException(string.Join(Environment.NewLine, directValidation.Errors));
+        var directPart = directValidation.Parts.Single();
+        return new PurchasePaymentSelection
+        {
+            Method = route,
+            PaidPaisa = input.PaidPaisa,
+            CashPaisa = route == PaymentRoutes.Cash ? input.PaidPaisa : 0,
+            OnlinePaisa = route == PaymentRoutes.Online ? input.PaidPaisa : 0,
+            Parts = new List<PaymentPart> { directPart }
+        };
+    }
+
+    private sealed class PurchasePaymentSelection
+    {
+        public string Method { get; set; } = PaymentRoutes.Cash;
+        public long PaidPaisa { get; set; }
+        public long CashPaisa { get; set; }
+        public long OnlinePaisa { get; set; }
+        public long CreditPaisa { get; set; }
+        public List<PaymentPart> Parts { get; set; } = new();
     }
 
     private sealed class PreparedPurchaseLine

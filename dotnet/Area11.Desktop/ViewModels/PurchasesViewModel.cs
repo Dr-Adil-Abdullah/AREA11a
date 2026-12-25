@@ -52,6 +52,11 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _paidText = string.Empty;
     private string _paidMethod = "cash";
     private string? _walletTag;
+    private string _splitCashText = string.Empty;
+    private string _splitOnlineText = string.Empty;
+    private string _splitCreditText = string.Empty;
+    private string? _splitOnlineWalletTag;
+    private string _splitOnlineTxnRef = string.Empty;
     private string _statusMessage = "Enter a delivery and add lines.";
     private bool _isStatusError;
     private int _openDraftId;
@@ -507,28 +512,178 @@ public sealed class PurchasesViewModel : ObservableObject
         }
     }
 
-    /// <summary>How the "paid now" money leaves the shop - the same three ways the Suppliers page pays with.</summary>
-    public IReadOnlyList<string> Methods { get; } = SupplierLedgerService.PaymentMethods;
+    /// <summary>Every money route is visible. Split is a plan of explicit parts, not a cash fallback.</summary>
+    public IReadOnlyList<string> Methods { get; } = new[] { "cash", "online", "credit", "split" };
 
     public string PaidMethod
     {
         get => _paidMethod;
         set
         {
-            if (!SetProperty(ref _paidMethod, value)) return;
+            if (!SetProperty(ref _paidMethod, value ?? string.Empty)) return;
             WalletTag = null;
             OnPropertyChanged(nameof(IsOnlinePayment));
+            OnPropertyChanged(nameof(IsSplitPayment));
+            OnPropertyChanged(nameof(IsCreditPayment));
+            OnPropertyChanged(nameof(CanEditPaidAmount));
+            OnPropertyChanged(nameof(PaymentPreviewText));
+            OnPropertyChanged(nameof(SplitPaymentSummary));
         }
     }
 
     public bool IsOnlinePayment => PaidMethod == "online" && CanPrepare;
+    public bool IsSplitPayment => PaidMethod == "split" && CanPrepare;
+    public bool IsCreditPayment => PaidMethod == "credit" && CanPrepare;
+    public bool CanEditPaidAmount => CanPrepare && !IsSplitPayment && !IsCreditPayment;
+
     public ObservableCollection<string> WalletTags { get; } = new()
-        { OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank };
+        { string.Empty, OnlineLedgerService.Easypaisa, OnlineLedgerService.JazzCash, OnlineLedgerService.Bank };
     public string? WalletTag
     {
         get => _walletTag;
         set => SetProperty(ref _walletTag, value);
     }
+
+    public string SplitCashText
+    {
+        get => _splitCashText;
+        set { if (SetProperty(ref _splitCashText, value ?? string.Empty)) NotifySplitPaymentChanged(); }
+    }
+
+    public string SplitOnlineText
+    {
+        get => _splitOnlineText;
+        set { if (SetProperty(ref _splitOnlineText, value ?? string.Empty)) NotifySplitPaymentChanged(); }
+    }
+
+    public string SplitCreditText
+    {
+        get => _splitCreditText;
+        set { if (SetProperty(ref _splitCreditText, value ?? string.Empty)) NotifySplitPaymentChanged(); }
+    }
+
+    public string? SplitOnlineWalletTag
+    {
+        get => _splitOnlineWalletTag;
+        set { if (SetProperty(ref _splitOnlineWalletTag, value)) NotifySplitPaymentChanged(); }
+    }
+
+    public string SplitOnlineTxnRef
+    {
+        get => _splitOnlineTxnRef;
+        set { if (SetProperty(ref _splitOnlineTxnRef, value ?? string.Empty)) NotifySplitPaymentChanged(); }
+    }
+
+    public string SplitPaidText => TrySplitAmounts(out var cash, out var online, out _)
+        ? Money.Format(cash + online) : "Check split amounts";
+
+    public string SplitPaymentSummary => !IsSplitPayment ? string.Empty
+        : "Cash " + (string.IsNullOrWhiteSpace(SplitCashText) ? "0" : SplitCashText)
+          + " · Online " + (string.IsNullOrWhiteSpace(SplitOnlineText) ? "0" : SplitOnlineText)
+          + " · Credit " + (string.IsNullOrWhiteSpace(SplitCreditText) ? "0" : SplitCreditText);
+
+    private void NotifySplitPaymentChanged()
+    {
+        OnPropertyChanged(nameof(SplitPaidText));
+        OnPropertyChanged(nameof(SplitPaymentSummary));
+        OnPropertyChanged(nameof(PaymentPreviewText));
+    }
+
+    private static bool TryAmount(string? text, out long paisa)
+    {
+        paisa = 0;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        if (!Money.TryParse(text, out var rupees) || rupees < 0 || rupees > long.MaxValue / 100m)
+            return false;
+        paisa = Money.ToPaisa(rupees);
+        return true;
+    }
+
+    private bool TrySplitAmounts(out long cash, out long online, out long credit)
+    {
+        cash = online = credit = 0;
+        return TryAmount(SplitCashText, out cash)
+               && TryAmount(SplitOnlineText, out online)
+               && TryAmount(SplitCreditText, out credit);
+    }
+
+    /// <summary>Builds the exact input shared by Save and Save-as-draft; no implicit cash remainder.</summary>
+    private bool TryBuildPayment(out long paid, out List<PaymentPart> parts, out string? error)
+    {
+        paid = 0;
+        parts = new List<PaymentPart>();
+        error = null;
+        if (IsSplitPayment)
+        {
+            if (!TrySplitAmounts(out var cash, out var online, out var credit))
+            {
+                error = "Split cash, online and credit amounts must be valid non-negative numbers.";
+                return false;
+            }
+            if (online > 0 && string.IsNullOrWhiteSpace(SplitOnlineWalletTag))
+            {
+                error = "Select an explicit wallet for the online part; no default wallet is used.";
+                return false;
+            }
+            try { paid = checked(cash + online); }
+            catch (OverflowException)
+            {
+                error = "The split payment total is too large.";
+                return false;
+            }
+            if (cash > 0) parts.Add(new PaymentPart { Route = "cash", AmountPaisa = cash });
+            if (online > 0) parts.Add(new PaymentPart
+            {
+                Route = "online", AmountPaisa = online,
+                WalletId = SplitOnlineWalletTag?.Trim(),
+                TransactionRef = string.IsNullOrWhiteSpace(SplitOnlineTxnRef) ? null : SplitOnlineTxnRef.Trim()
+            });
+            if (credit > 0) parts.Add(new PaymentPart { Route = "credit", AmountPaisa = credit });
+            return true;
+        }
+
+        if (IsCreditPayment)
+        {
+            if (!TryAmount(PaidText, out var creditPaid) || creditPaid != 0)
+            {
+                error = "Credit has no actual cash/online movement. Leave Paid now at zero.";
+                return false;
+            }
+            return true;
+        }
+
+        if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0)
+        {
+            error = "Paid amount must be a non-negative number.";
+            return false;
+        }
+        paid = Money.ToPaisa(directPaid);
+        return true;
+    }
+
+    private PurchaseInput BuildPurchaseInput(int supplierId, long paid, List<PaymentPart> parts, long discountPaisa) => new()
+    {
+        SupplierId = supplierId,
+        SupplierInvoiceNo = SupplierInvoiceNo,
+        SupplierInvoiceDate = SupplierInvoiceDate,
+        DiscountPaisa = discountPaisa,
+        PaidPaisa = paid,
+        PaidMethod = PaidMethod,
+        WalletTag = IsOnlinePayment ? WalletTag : null,
+        PaymentParts = parts,
+        CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
+        Lines = Lines.Select(line => new PurchaseLineInput
+        {
+            ProductId = line.ProductId,
+            Unit = line.Unit,
+            Quantity = line.Quantity,
+            BatchNo = line.BatchNo,
+            Expiry = line.Expiry,
+            CostPaisa = line.CostPaisa,
+            RetailPaisa = line.RetailPaisa,
+            IsSample = line.IsSample
+        }).ToList()
+    };
 
     public string StatusMessage
     {
@@ -594,18 +749,27 @@ public sealed class PurchasesViewModel : ObservableObject
     private bool TryPaymentPreview(out long due, out long billAdvance, out long supplierAdvance)
     {
         due = billAdvance = supplierAdvance = 0;
-        if (!Money.TryParse(PaidText, out var paid) || !Money.TryParse(DiscountText, out var discount)
-            || paid < 0 || discount < 0) return false;
+        if (!Money.TryParse(DiscountText, out var discount) || discount < 0
+            || !TryBuildPayment(out var paidPaisa, out var parts, out _)) return false;
 
         try
         {
             var subtotal = Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa);
             var discountPaisa = Money.ToPaisa(discount);
-            var paidPaisa = Money.ToPaisa(paid);
             if (discountPaisa > subtotal) return false;
             var total = subtotal - discountPaisa;
-            due = Math.Max(0, total - paidPaisa);
-            billAdvance = Math.Max(0, paidPaisa - total);
+            if (IsSplitPayment)
+            {
+                var credit = parts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa);
+                // A split is complete only when its explicit parts equal the final bill.
+                if (paidPaisa + credit != total) return false;
+                due = credit;
+            }
+            else
+            {
+                due = Math.Max(0, total - paidPaisa);
+                billAdvance = Math.Max(0, paidPaisa - total);
+            }
             if (SelectedSupplier is not null)
             {
                 var balance = (decimal)SelectedSupplier.BalancePaisa + total - paidPaisa;
@@ -631,6 +795,11 @@ public sealed class PurchasesViewModel : ObservableObject
         OnPropertyChanged(nameof(CanPrepare));
         OnPropertyChanged(nameof(EntryAccessMessage));
         OnPropertyChanged(nameof(IsOnlinePayment));
+        OnPropertyChanged(nameof(IsSplitPayment));
+        OnPropertyChanged(nameof(IsCreditPayment));
+        OnPropertyChanged(nameof(CanEditPaidAmount));
+        OnPropertyChanged(nameof(SplitPaidText));
+        OnPropertyChanged(nameof(SplitPaymentSummary));
         OnPropertyChanged(nameof(CostText));
         OnPropertyChanged(nameof(DiscountText));
         OnPropertyChanged(nameof(PaidText));
@@ -892,38 +1061,18 @@ public sealed class PurchasesViewModel : ObservableObject
                 return;
             }
 
-            if (!Money.TryParse(PaidText, out var paid))
-            {
-                SetStatus("Paid amount must be a number.", true);
-                return;
-            }
             if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
             {
                 SetStatus("Supplier discount must be a non-negative number.", true);
                 return;
             }
-
-            var input = new PurchaseInput
+            if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
             {
-                SupplierId = SelectedSupplier.Id,
-                SupplierInvoiceNo = SupplierInvoiceNo,
-                SupplierInvoiceDate = SupplierInvoiceDate,
-                DiscountPaisa = Money.ToPaisa(discount),
-                PaidPaisa = Money.ToPaisa(paid),
-                PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
-                CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
-                Lines = Lines.Select(line => new PurchaseLineInput
-                {
-                    ProductId = line.ProductId,
-                    Unit = line.Unit,
-                    Quantity = line.Quantity,
-                    BatchNo = line.BatchNo,
-                    Expiry = line.Expiry,
-                    CostPaisa = line.CostPaisa,
-                    RetailPaisa = line.RetailPaisa,
-                    IsSample = line.IsSample
-                }).ToList()
-            };
+                SetStatus(paymentError ?? "Check the payment parts.", true);
+                return;
+            }
+
+            var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
 
             var check = PurchaseCashConfirmation.Review(_services, _user, input);
             if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
@@ -1054,38 +1203,18 @@ public sealed class PurchasesViewModel : ObservableObject
             return;
         }
 
-        if (!Money.TryParse(PaidText, out var paid))
-        {
-            SetStatus("Paid amount must be a number.", true);
-            return;
-        }
         if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
         {
             SetStatus("Supplier discount must be a non-negative number.", true);
             return;
         }
-
-        var input = new PurchaseInput
+        if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
         {
-            SupplierId = SelectedSupplier?.Id ?? 0,
-            SupplierInvoiceNo = SupplierInvoiceNo,
-            SupplierInvoiceDate = SupplierInvoiceDate,
-            DiscountPaisa = Money.ToPaisa(discount),
-            PaidPaisa = Money.ToPaisa(paid),
-            PaidMethod = PaidMethod, WalletTag = IsOnlinePayment ? WalletTag : null,
-            CustomAnswers = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value),
-            Lines = Lines.Select(line => new PurchaseLineInput
-            {
-                ProductId = line.ProductId,
-                Unit = line.Unit,
-                Quantity = line.Quantity,
-                BatchNo = line.BatchNo,
-                Expiry = line.Expiry,
-                CostPaisa = line.CostPaisa,
-                RetailPaisa = line.RetailPaisa,
-                IsSample = line.IsSample
-            }).ToList()
-        };
+            SetStatus(paymentError ?? "Check the payment parts.", true);
+            return;
+        }
+
+        var input = BuildPurchaseInput(SelectedSupplier?.Id ?? 0, paid, paymentParts, Money.ToPaisa(discount));
 
         if (StorePurchaseDraft(input))
             SetStatus("Draft saved. The delivery remains linked to the same shared draft.", false);
@@ -1167,10 +1296,26 @@ public sealed class PurchasesViewModel : ObservableObject
             SupplierInvoiceNo = input.SupplierInvoiceNo ?? string.Empty;
             SupplierInvoiceDate = input.SupplierInvoiceDate;
             DiscountText = input.DiscountPaisa > 0 ? Money.Edit(input.DiscountPaisa) : string.Empty;
-            PaidText = input.PaidPaisa > 0 ? Money.Edit(input.PaidPaisa) : string.Empty;
-            // An old draft has no method stored; it was written when everything was cash.
-            var draftMethod = (input.PaidMethod ?? "cash").Trim().ToLowerInvariant();
-            PaidMethod = draftMethod is "cash" or "online" or "card" ? draftMethod : "cash";
+            var draftParts = input.PaymentParts ?? new List<PaymentPart>();
+            var onlineParts = draftParts.Where(part => part.Route == PaymentRoutes.Online).ToList();
+            if (onlineParts.Count > 1)
+                throw new ValidationException("This draft has repeated online parts. Recover it in Drafts; the purchase screen will not merge wallets or references.");
+            var cashPaisa = draftParts.Where(part => part.Route == PaymentRoutes.Cash).Sum(part => part.AmountPaisa);
+            var creditPaisa = draftParts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa);
+            var onlinePaisa = onlineParts.Sum(part => part.AmountPaisa);
+
+            // Keep an unknown/blank route visible for Core to reject; never rewrite it to cash.
+            PaidMethod = input.PaidMethod ?? string.Empty;
+            PaidText = !IsSplitPayment && !IsCreditPayment && input.PaidPaisa > 0
+                ? Money.Edit(input.PaidPaisa) : string.Empty;
+            SplitCashText = cashPaisa > 0 ? Money.Edit(cashPaisa) : string.Empty;
+            SplitOnlineText = onlinePaisa > 0 ? Money.Edit(onlinePaisa) : string.Empty;
+            SplitCreditText = creditPaisa > 0 ? Money.Edit(creditPaisa) : string.Empty;
+            var splitTag = onlineParts.FirstOrDefault()?.WalletId?.Trim().ToLowerInvariant();
+            SplitOnlineWalletTag = splitTag ?? string.Empty;
+            SplitOnlineTxnRef = onlineParts.FirstOrDefault()?.TransactionRef ?? string.Empty;
+            if (IsSplitPayment && !string.IsNullOrEmpty(splitTag) && !WalletTags.Contains(splitTag))
+                WalletTags.Add(splitTag);
 
             var tag = input.WalletTag?.Trim().ToLowerInvariant();
             if (IsOnlinePayment && !string.IsNullOrEmpty(tag) && !WalletTags.Contains(tag)) WalletTags.Add(tag);
