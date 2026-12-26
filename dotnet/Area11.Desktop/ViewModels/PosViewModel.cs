@@ -64,7 +64,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     private string _billDiscountBasis = "profit";
     private string _paymentMethod = "cash";
     private string _tenderedText = string.Empty;
-    private string _onlineTag = "easypaisa";
+    private string _onlineTag = string.Empty;
 
     private string _onlineTxnRef = string.Empty;
     private readonly List<SalePaymentInput> _splitPaymentEntries = new();
@@ -219,7 +219,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// shop's own tags are added to this list when the online book is read, so a new wallet the
     /// owner starts using appears without a code change; these three are the names his examples use.
     /// </summary>
-    public ObservableCollection<string> OnlineTags { get; } = new() { "easypaisa", "jazzcash", "bank" };
+    public ObservableCollection<string> OnlineTags { get; } = new() { string.Empty, "easypaisa", "jazzcash", "bank" };
 
     public ObservableCollection<HeldCartRow> HeldCarts { get; } = new();
 
@@ -839,7 +839,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         get => _paymentMethod;
         set
         {
-            var next = string.IsNullOrWhiteSpace(value) ? "cash" : value;
+            // Keep a cleared/unknown value visible so Core can reject it; never turn it into cash.
+            var next = value ?? string.Empty;
             var nextIsSplit = string.Equals(next, "split", StringComparison.OrdinalIgnoreCase);
             var wasSplit = IsSplit;
             var wasCash = IsCash;
@@ -966,7 +967,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         {
             if (SetProperty(ref _onlineTag, value))
             {
-                SetStatus("Online part will be recorded in " + (value ?? "easypaisa") + ".", false);
+                SetStatus(string.IsNullOrWhiteSpace(value)
+                    ? "Select an explicit wallet for this online part; no default wallet is used."
+                    : "Online part will be recorded in " + value.Trim() + ".", false);
             }
         }
     }
@@ -1889,6 +1892,11 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        if (IsDirectOnline && string.IsNullOrWhiteSpace(OnlineTag))
+        {
+            SetStatus("Select an explicit wallet before reviewing an online sale; no default wallet is used.", true);
+            return;
+        }
         var paymentSummary = "full online via " + OnlineTag;
         SetStatus($"Review payment: {paymentSummary}. Total {TotalText}. Choose Complete sale (F4) to post; Next does not save the bill.", false);
         PaymentReviewRequested?.Invoke();
@@ -1905,6 +1913,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         var hasPendingAmount = TryParsePaymentPaisa(SplitPaymentAmountText, out var amountPaisa)
             && amountPaisa > 0;
         var method = SplitPaymentMethod;
+        if (string.Equals(method, "online", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(OnlineTag))
+        {
+            SetStatus("Select an explicit wallet for this online part; no default wallet is used.", true);
+            return;
+        }
         if (hasPendingAmount)
         {
             _splitPaymentEntries.Add(new SalePaymentInput
@@ -2375,6 +2389,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
 
     private string ValidateSplitPaymentEntry(SaleQuote baseQuote)
     {
+        if (_splitPaymentEntries.Any(entry => string.Equals(entry.Method, "online", StringComparison.OrdinalIgnoreCase)
+                                             && string.IsNullOrWhiteSpace(entry.Tag)))
+            return "An earlier online part has no wallet. Select its explicit wallet before posting.";
+        if (string.Equals(SplitPaymentMethod, "online", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(SplitPaymentAmountText) && string.IsNullOrWhiteSpace(OnlineTag))
+            return "Select an explicit wallet for this online part; no default wallet is used.";
         if (_splitPaymentEntries.Any(entry => string.Equals(entry.Method, "credit", StringComparison.OrdinalIgnoreCase)
                                                && entry.AmountPaisa > 0)
             && SelectedCustomer is not { Id: > 0 })
@@ -2672,7 +2692,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             {
                 OnlineTags.Add(savedOnlineTag.Trim().ToLowerInvariant());
             }
-            OnlineTag = string.IsNullOrWhiteSpace(savedOnlineTag) ? "easypaisa" : savedOnlineTag.Trim().ToLowerInvariant();
+            OnlineTag = string.IsNullOrWhiteSpace(savedOnlineTag) ? string.Empty : savedOnlineTag.Trim().ToLowerInvariant();
             OnlineTxnRef = IsDirectOnline ? input.OnlineTransactionRef ?? string.Empty : string.Empty;
             RedeemPointsText = input.RedeemPoints > 0
                 ? input.RedeemPoints.ToString(CultureInfo.InvariantCulture)

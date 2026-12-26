@@ -1,5 +1,6 @@
 using Area11.Core.Data;
 using Area11.Core.Models;
+using CanonicalPaymentPlan = Area11.Core.Models.PaymentPlan;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
 
@@ -165,9 +166,7 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
                     + "or collect it in full.");
             }
 
-            var change = input.TenderedPaisa > split.CashPartPaisa
-                ? input.TenderedPaisa - split.CashPartPaisa
-                : 0L;
+            var change = split.ChangePaisa(input.TenderedPaisa, input.PaymentPlanIsExplicit || string.Equals(input.PaymentMethod, PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase));
 
             var canSeeCost = CostPolicy.CanSee(_permissions, _settings, user);
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, _settings, user);
@@ -482,13 +481,20 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
         var rows = (input.Payments ?? new List<SalePaymentInput>())
             .Where(part => part is not null && part.AmountPaisa != 0)
             .ToList();
+        var route = PaymentRoutes.Normalize(input.PaymentMethod);
+        if (route == PaymentRoutes.Split)
+            return input.TenderedPaisa > 0
+                || rows.Any(part => part.AmountPaisa > 0
+                    && PaymentRoutes.Normalize(part.Method) == PaymentRoutes.Cash);
         if (input.PaymentPlanIsExplicit)
             return input.TenderedPaisa > 0
-                || rows.Any(part => part.AmountPaisa > 0 && NormalizeMethod(part.Method) == "cash");
+                || rows.Any(part => part.AmountPaisa > 0
+                    && PaymentRoutes.Normalize(part.Method) == PaymentRoutes.Cash);
 
         return rows.Count == 0
-            ? NormalizeMethod(input.PaymentMethod) == "cash"
-            : rows.Any(part => part.AmountPaisa > 0 && NormalizeMethod(part.Method) == "cash");
+            ? route == PaymentRoutes.Cash
+            : rows.Any(part => part.AmountPaisa > 0
+                && PaymentRoutes.Normalize(part.Method) == PaymentRoutes.Cash);
     }
 
     /// <summary>The owner-facing refusal when the open drawer has a live leave record.</summary>
@@ -581,7 +587,7 @@ ORDER BY l.id DESC LIMIT 1;");
                 $"of the bill ({Money.Format(plan.CashPartPaisa)}).");
         }
 
-        var change = plan.ChangePaisa(input.TenderedPaisa);
+        var change = plan.ChangePaisa(input.TenderedPaisa, input.PaymentPlanIsExplicit || string.Equals(input.PaymentMethod, PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase));
         var status = plan.Status;
 
         if (due > 0 && customer is not null)
@@ -742,7 +748,7 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
             {
                 var written = _online.Write(connection, user, new OnlineLedgerService.Line
                 {
-                    Tag = part.Tag ?? _online.FirstTag(connection) ?? OnlineLedgerService.Easypaisa,
+                    Tag = part.Tag ?? string.Empty,
                     Direction = "in",
                     AmountPaisa = part.AmountPaisa,
                     Cause = "sale",
@@ -821,7 +827,11 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note, @shiftId);",
             TotalPaisa = computed.TotalPaisa,
             PaidPaisa = paid,
             // Report the committed payment plan, never a later quote of an already-cleared cart.
-            CashReceivedPaisa = plan.CashPartPaisa > 0
+            // An explicit staged split treats TenderedPaisa as physical cash even when Online or
+            // Credit covers the bill and the whole tender is returned as change. Legacy direct
+            // Online/Credit input does not use that field as cash.
+            CashReceivedPaisa = plan.CashPartPaisa > 0 || input.PaymentPlanIsExplicit
+                || string.Equals(input.PaymentMethod, PaymentRoutes.Split, StringComparison.OrdinalIgnoreCase) && input.TenderedPaisa > 0
                 ? Math.Max(input.TenderedPaisa, plan.CashPartPaisa) : 0,
             CashReceivedAssumed = plan.CashPartPaisa > 0 && input.TenderedPaisa <= 0,
             DuePaisa = due,
@@ -1328,20 +1338,9 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
     }
 
     /// <summary>
-    /// Works out who paid what — the single set of rules for cash, credit and split (Spec 13.3).
-    /// Both the on-screen quote and the saved bill go through this method, so the change the cashier
-    /// reads is the change that is stored.
-    ///
-    /// The rules, in the order they are applied:
-    ///   1. Rows with an amount of zero are ignored.
-    ///   2. A negative amount is a mistake, never a refund (refunds are RET, not a bill).
-    ///   3. Rows of the same method are added together.
-    ///   4. If the parts add up to more than the bill, the bill is refused.
-    ///   5. Legacy split input may fold an unallocated remainder into cash (Spec 13.3.2). New staged
-    ///      POS input sets PaymentPlanIsExplicit: quotes keep the uncovered remainder visible, and
-    ///      posting refuses it until another part is entered. Credit is never assumed for a gap.
-    ///   6. Credit is never a `payments` row — it is money the shop has NOT received, so it lives in
-    ///      `due_paisa` and the customer's balance. Writing it as a payment would inflate the drawer.
+    /// Works out who paid what through the shared C1 contract. A split never invents a cash
+    /// remainder: cash comes only from an explicit cash part or an explicitly tendered amount.
+    /// Quote may show an uncovered balance; Save requires the exact final bill total.
     /// </summary>
     private static bool ContainsCardTender(SaleInput input) =>
         TenderPolicy.IsCard(input.PaymentMethod)
@@ -1352,229 +1351,124 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
         TenderPolicy.RequireNoCard(input.PaymentMethod);
         if (input.Payments?.Any(part => part is not null && TenderPolicy.IsCard(part.Method)) == true)
             throw new ValidationException(TenderPolicy.CardRemovedMessage);
+        if (input.TenderedPaisa < 0)
+            throw new ValidationException("Cash received cannot be negative.");
 
+        var route = PaymentRoutes.Normalize(input.PaymentMethod);
+        if (route is null)
+        {
+            var shown = string.IsNullOrWhiteSpace(input.PaymentMethod) ? "<blank>" : input.PaymentMethod.Trim();
+            throw new ValidationException("Unknown payment route '" + shown +
+                "'. Choose cash, online, credit, or split; no cash fallback is allowed.");
+        }
+        if (input.PaymentPlanIsExplicit && route != PaymentRoutes.Split)
+            throw new ValidationException("An explicit staged payment plan must use the split method.");
+
+        if (input.Payments?.Any(part => part is null) == true)
+            throw new ValidationException("A split payment part is missing; enter cash, online, or credit explicitly.");
         var rows = (input.Payments ?? new List<SalePaymentInput>())
-            .Where(part => part is not null && part.AmountPaisa != 0)
+            .Where(part => part is not null)
             .ToList();
+        if (route != PaymentRoutes.Split && rows.Count > 0)
+            throw new ValidationException("A direct " + route +
+                " route must not contain split parts; choose split instead.");
 
-        if (input.PaymentPlanIsExplicit)
-        {
-            if (!string.Equals(input.PaymentMethod?.Trim(), "split", StringComparison.OrdinalIgnoreCase))
-                throw new ValidationException("An explicit staged payment plan must use the split method.");
-
-            return PlanExplicitSplit(input, rows, totalPaisa, allowIncomplete);
-        }
-
-        if (rows.Count == 0)
-        {
-            var single = NormalizeMethod(input.PaymentMethod);
-
-            if (single == "credit")
+        var canonical = route == PaymentRoutes.Split
+            ? SplitCanonicalPlan(input, rows, totalPaisa)
+            : new CanonicalPaymentPlan
             {
-                return new PaymentPlan
-                {
-                    Method = "credit",
-                    CreditPartPaisa = totalPaisa,
-                    Status = "credit"
-                };
-            }
-
-            return new PaymentPlan
-            {
-                Method = single,
-                CashPartPaisa = single == "cash" ? totalPaisa : 0,
-                Received = new List<SalePaymentInput>
-                {
-                    new()
-                    {
-                        Method = single,
-                        AmountPaisa = totalPaisa,
-                        Tag = single == "online" ? input.OnlineWalletTag : null,
-                        TransactionRef = single == "online" ? input.OnlineTransactionRef : null
-                    }
-                },
-                Status = "paid"
+                Route = route,
+                TotalPaisa = totalPaisa,
+                // Pass the selection through for every direct route so the shared validator can
+                // reject a wallet attached to cash/credit instead of silently ignoring it.
+                WalletId = input.OnlineWalletTag
             };
-        }
 
-        var merged = new Dictionary<string, long>(StringComparer.Ordinal);
+        var validation = PaymentPlanValidator.Validate(canonical, allowIncomplete: allowIncomplete);
+        if (!validation.IsValid)
+            throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
 
-        foreach (var row in rows)
-        {
-            if (row.AmountPaisa < 0)
+        var cash = validation.Parts
+            .Where(part => part.Route == PaymentRoutes.Cash)
+            .Sum(part => part.AmountPaisa);
+        var credit = validation.Parts
+            .Where(part => part.Route == PaymentRoutes.Credit)
+            .Sum(part => part.AmountPaisa);
+        var received = new List<SalePaymentInput>();
+        if (cash > 0)
+            received.Add(new SalePaymentInput { Method = PaymentRoutes.Cash, AmountPaisa = cash });
+        received.AddRange(validation.Parts
+            .Where(part => part.Route == PaymentRoutes.Online && part.AmountPaisa > 0)
+            .Select(part => new SalePaymentInput
             {
-                throw new ValidationException("A payment amount cannot be negative.");
-            }
+                Method = PaymentRoutes.Online,
+                AmountPaisa = part.AmountPaisa,
+                Tag = part.WalletId,
+                TransactionRef = part.TransactionRef
+            }));
+        if (route == PaymentRoutes.Online && received.Count == 1)
+            received[0].TransactionRef = input.OnlineTransactionRef;
 
-            // Not `method`: the bill-level method is declared further down in this same member, and
-            // C# forbids a nested local from reusing a name the enclosing scope declares (CS0136).
-            var rowMethod = NormalizeMethod(row.Method);
-            merged[rowMethod] = merged.TryGetValue(rowMethod, out var existing) ? existing + row.AmountPaisa : row.AmountPaisa;
-        }
-
-        var credit = merged.TryGetValue("credit", out var creditAmount) ? creditAmount : 0L;
-        var cash = merged.TryGetValue("cash", out var cashAmount) ? cashAmount : 0L;
-        // The wallet named on any online row travels with the merged part: two Easypaisa rows and
-        // one JazzCash row are three facts, but only one of each tag is written per bill.
-        var onlineTags = rows
-            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.Tag))
-            .Select(row => row.Tag!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        // The transaction ids typed on the online rows, in the order they were written. They only
-        // ride along when the bill has exactly one online part; with two tags the ids would belong
-        // to different wallets and joining them under one row would be a small lie.
-        var onlineRefs = rows
-            .Where(row => NormalizeMethod(row.Method) == "online" && !string.IsNullOrWhiteSpace(row.TransactionRef))
-            .Select(row => row.TransactionRef!.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        var received = merged
-            .Where(pair => pair.Key != "credit" && pair.Value > 0)
-            .Select(pair => new SalePaymentInput
-            {
-                Method = pair.Key,
-                AmountPaisa = pair.Value,
-                Tag = pair.Key == "online" && onlineTags.Count == 1 ? onlineTags[0] : null,
-                TransactionRef = pair.Key == "online" && onlineRefs.Count > 0
-                    ? string.Join("+", onlineRefs)
-                    : null
-            })
-            .ToList();
-
-        var receivedTotal = received.Sum(part => part.AmountPaisa);
-
-        if (receivedTotal + credit > totalPaisa)
-        {
-            throw new ValidationException(
-                $"The payment parts add up to {Money.Format(receivedTotal + credit)}, " +
-                $"which is more than the bill ({Money.Format(totalPaisa)}).");
-        }
-
-        var shortfall = totalPaisa - receivedTotal - credit;
-        if (shortfall > 0)
-        {
-            // The POS split control explicitly says the remainder is cash; this is not the generic
-            // fallback for arbitrary partial payment lists. Keep the service strict unless that
-            // explicit split intent is present.
-            if (!string.Equals(input.PaymentMethod?.Trim(), "split", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ValidationException(
-                    $"The payment parts are short by {Money.Format(shortfall)}. Add an explicit payment part or put that amount on the customer's credit; no cash was assumed.");
-            }
-
-            cash += shortfall;
-            var cashRow = received.FirstOrDefault(part => part.Method == "cash");
-            if (cashRow is null)
-            {
-                received.Add(new SalePaymentInput { Method = "cash", AmountPaisa = shortfall });
-            }
-            else
-            {
-                cashRow.AmountPaisa += shortfall;
-            }
-        }
-
-        string method;
-        if (credit > 0 && received.Count == 0)
-        {
-            method = "credit";
-        }
-        else if (credit > 0 || received.Count > 1)
-        {
-            method = "split";
-        }
-        else
-        {
-            method = received.Count == 1 ? received[0].Method : "cash";
-        }
+        var remaining = validation.RemainingPaisa;
+        var status = remaining > 0
+            ? "unpaid"
+            : credit > 0 && received.Count == 0
+                ? "credit"
+                : credit > 0 ? "partial" : "paid";
 
         return new PaymentPlan
         {
-            Method = method,
+            Method = route,
             CashPartPaisa = cash,
             CreditPartPaisa = credit,
             Received = received,
-            Status = credit <= 0 ? "paid" : received.Count > 0 ? "partial" : "credit"
+            UnallocatedPaisa = remaining,
+            Status = status
         };
     }
 
     /// <summary>
-    /// A staged POS payment plan is explicit: cash is the amount handed over, so only the amount
-    /// needed to finish the bill is allocated to cash and any excess is returned as change. Per the
-    /// owner's confirmed POS rule, Online and Credit parts cannot exceed the remaining bill. A quote
-    /// may retain an unallocated balance so the cashier can proceed to the next step, while a posting
-    /// must cover it fully.
+    /// Converts the existing SaleInput representation to the shared plan without mutating it.
+    /// TenderedPaisa is physical cash only when the caller actually supplied it. It is capped at
+    /// the uncovered bill amount; any excess is change, never another payment part.
     /// </summary>
-    private static PaymentPlan PlanExplicitSplit(SaleInput input, List<SalePaymentInput> rows,
-        long totalPaisa, bool allowIncomplete)
+    private static CanonicalPaymentPlan SplitCanonicalPlan(
+        SaleInput input, List<SalePaymentInput> rows, long totalPaisa)
     {
-        if (input.TenderedPaisa < 0)
-            throw new ValidationException("Cash received cannot be negative.");
-
-        var merged = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var row in rows)
+        var parts = rows.Select(row => new PaymentPart
         {
-            if (row.AmountPaisa < 0)
-                throw new ValidationException("A payment amount cannot be negative.");
+            Route = row.Method,
+            AmountPaisa = row.AmountPaisa,
+            WalletId = row.Tag,
+            TransactionRef = row.TransactionRef
+        }).ToList();
 
-            var rowMethod = NormalizeMethod(row.Method);
-            if (rowMethod == "cash")
-                throw new ValidationException("Enter cash in the Cash received step, not as an Online or Credit payment row.");
-            merged[rowMethod] = merged.TryGetValue(rowMethod, out var existing)
-                ? existing + row.AmountPaisa
-                : row.AmountPaisa;
-        }
-
-        var online = merged.TryGetValue("online", out var onlineAmount) ? onlineAmount : 0L;
-        var credit = merged.TryGetValue("credit", out var creditAmount) ? creditAmount : 0L;
-        var nonCashTotal = online + credit;
-        if (nonCashTotal > totalPaisa)
+        var hasCashPart = parts.Any(part =>
+            PaymentRoutes.Normalize(part.Route) == PaymentRoutes.Cash && part.AmountPaisa > 0);
+        if (!hasCashPart && input.TenderedPaisa > 0)
         {
-            throw new ValidationException(
-                $"The Online and Credit parts add up to {Money.Format(nonCashTotal)}, " +
-                $"which is more than the bill ({Money.Format(totalPaisa)}).");
-        }
-
-        var cashAvailable = totalPaisa - nonCashTotal;
-        var cash = Math.Min(input.TenderedPaisa, cashAvailable);
-        var shortfall = cashAvailable - cash;
-        if (shortfall > 0 && !allowIncomplete)
-        {
-            throw new ValidationException(
-                $"The payment parts are short by {Money.Format(shortfall)}. Add another Cash, Online, or Credit part before posting.");
-        }
-
-        var received = new List<SalePaymentInput>();
-        if (cash > 0)
-            received.Add(new SalePaymentInput { Method = "cash", AmountPaisa = cash });
-        foreach (var row in rows.Where(row => NormalizeMethod(row.Method) == "online" && row.AmountPaisa > 0))
-        {
-            received.Add(new SalePaymentInput
+            decimal nonCashTotal = parts
+                .Where(part =>
+                {
+                    var partRoute = PaymentRoutes.Normalize(part.Route);
+                    return (partRoute == PaymentRoutes.Online || partRoute == PaymentRoutes.Credit)
+                        && part.AmountPaisa > 0;
+                })
+                .Sum(part => (decimal)part.AmountPaisa);
+            var cashAvailable = (decimal)totalPaisa - nonCashTotal;
+            if (cashAvailable > 0)
             {
-                Method = "online",
-                AmountPaisa = row.AmountPaisa,
-                Tag = string.IsNullOrWhiteSpace(row.Tag) ? null : row.Tag.Trim(),
-                TransactionRef = string.IsNullOrWhiteSpace(row.TransactionRef) ? null : row.TransactionRef.Trim()
-            });
+                var cash = (long)Math.Min((decimal)input.TenderedPaisa, cashAvailable);
+                if (cash > 0)
+                    parts.Insert(0, new PaymentPart { Route = PaymentRoutes.Cash, AmountPaisa = cash });
+            }
         }
 
-        var method = credit > 0 && received.Count == 0 && shortfall == 0
-            ? "credit"
-            : credit > 0 || received.Count > 1 || shortfall > 0
-                ? "split"
-                : received.Count == 1 ? received[0].Method : "split";
-
-        return new PaymentPlan
+        return new CanonicalPaymentPlan
         {
-            Method = method,
-            CashPartPaisa = cash,
-            CreditPartPaisa = credit,
-            Received = received,
-            UnallocatedPaisa = shortfall,
-            Status = shortfall > 0 ? "unpaid" : credit <= 0 ? "paid" : received.Count > 0 ? "partial" : "credit"
+            Route = PaymentRoutes.Split,
+            TotalPaisa = totalPaisa,
+            Parts = parts
         };
     }
 
@@ -1583,7 +1477,7 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
     {
         public string Method { get; init; } = "cash";
 
-        /// <summary>Rows that record money received (cash / online); legacy Card payments stay in history.</summary>
+        /// <summary>Rows that record money received (cash / online); credit is never a payment row.</summary>
         public List<SalePaymentInput> Received { get; init; } = new();
 
         public long CashPartPaisa { get; set; }
@@ -1593,7 +1487,7 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
         public long UnallocatedPaisa { get; init; }
 
         public long OnlinePartPaisa => Received
-            .Where(part => string.Equals(part.Method, "online", StringComparison.OrdinalIgnoreCase))
+            .Where(part => string.Equals(part.Method, PaymentRoutes.Online, StringComparison.OrdinalIgnoreCase))
             .Sum(part => part.AmountPaisa);
 
         public string Status { get; init; } = "paid";
@@ -1603,14 +1497,9 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
 
         public bool IsCredit => CreditPartPaisa > 0;
 
-        public long ChangePaisa(long tendered) =>
-            tendered > CashPartPaisa ? tendered - CashPartPaisa : 0;
-    }
-
-    private static string NormalizeMethod(string? method)
-    {
-        var clean = (method ?? "cash").Trim().ToLowerInvariant();
-        return clean is "credit" or "cash" or "online" ? clean : "cash";
+        public long ChangePaisa(long tendered, bool includeZeroCashTender) =>
+            (CashPartPaisa > 0 || includeZeroCashTender) && tendered > CashPartPaisa
+                ? tendered - CashPartPaisa : 0;
     }
 
     private sealed class ProductRow

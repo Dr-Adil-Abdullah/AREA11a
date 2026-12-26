@@ -26,8 +26,8 @@ public sealed class StockPostingIntegrityTests
             SupplierId = Supplier, PaidPaisa = 4000, PaidMethod = method,
             Lines = new List<PurchaseLineInput>
             {
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", IsSample = sample },
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B" }
+                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", Expiry = "2099-12", IsSample = sample },
+                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B", Expiry = "2099-12" }
             }
         };
         public SupplierReturnInput GoodsBack(bool cash) => new()
@@ -67,7 +67,6 @@ public sealed class StockPostingIntegrityTests
                 "batch" => returns ? "BEFORE UPDATE OF qty_base ON batches" : "BEFORE INSERT ON batches",
                 "item" => returns ? "BEFORE INSERT ON supplier_return_items" : "BEFORE INSERT ON purchase_items",
                 "movement" => "BEFORE INSERT ON stock_movements",
-                "retail" => "BEFORE UPDATE OF retail_paisa ON products",
                 "balance" => "BEFORE UPDATE OF balance_paisa ON suppliers",
                 "payment" => "BEFORE INSERT ON payments",
                 "audit" => "BEFORE INSERT ON audit_logs",
@@ -87,13 +86,13 @@ public sealed class StockPostingIntegrityTests
     [InlineData("batch", false)] [InlineData("batch", true)]
     [InlineData("item", false)] [InlineData("item", true)]
     [InlineData("movement", false)] [InlineData("movement", true)]
-    [InlineData("retail", false)] [InlineData("retail", true)]
     [InlineData("balance", false)] [InlineData("balance", true)]
     [InlineData("payment", false)] [InlineData("payment", true)]
     [InlineData("audit", false)] [InlineData("audit", true)]
     public void DeliveryStageFaultRestoresAllRowsAndNumberThenRetryReconciles(string stage, bool after)
     {
-        using var f = new StockPostingFixture(); var before = f.Snapshot(); f.Fault(false, stage, after);
+        using var f = new StockPostingFixture();
+        var before = f.Snapshot(); f.Fault(false, stage, after);
         var failed = TestData.Purchases(f.T).Create(f.Delivery(), TestData.Owner);
         Assert.False(failed.Ok); Assert.DoesNotContain("private-stock-post-fault", failed.Error!);
         Assert.Equal(before, f.Snapshot()); f.Reconcile(0, 0, 0);
@@ -105,6 +104,23 @@ public sealed class StockPostingIntegrityTests
         Assert.Equal(2L, f.Number("SELECT COUNT(*) FROM stock_movements WHERE type='purchase';"));
         Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM payments;"));
         Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM audit_logs WHERE action='purchase_create';"));
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void DeliveryKeepsBatchRatesWithoutChangingProductMaster(bool sample)
+    {
+        using var f = new StockPostingFixture();
+        var delivered = TestData.Purchases(f.T).Create(f.Delivery(sample: sample), TestData.Owner);
+        Assert.True(delivered.Ok, delivered.Error);
+
+        // Purchase B stores each delivery line's rate on its own batch. Posting never rewrites
+        // the Product master default, and a sample remains free without borrowing another rate.
+        Assert.Equal(1500L, f.Number("SELECT retail_paisa FROM products WHERE id=" + f.Product + ";"));
+        Assert.Equal(1600L, f.Number("SELECT retail_paisa FROM batches WHERE batch_no='SYN-A';"));
+        Assert.Equal(1700L, f.Number("SELECT retail_paisa FROM batches WHERE batch_no='SYN-B';"));
+        Assert.Equal(sample ? 1L : 0L, f.Number("SELECT is_sample FROM batches WHERE batch_no='SYN-A';"));
+        Assert.Equal(sample ? 0L : 1000L, f.Number("SELECT cost_paisa FROM batches WHERE batch_no='SYN-A';"));
     }
 
     [Theory]

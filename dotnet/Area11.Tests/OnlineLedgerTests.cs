@@ -33,7 +33,7 @@ public sealed class OnlineLedgerTests
         input.Payments = new List<SalePaymentInput>
         {
             new() { Method = "cash", AmountPaisa = cash },
-            new() { Method = "online", AmountPaisa = online, Tag = tag }
+            new() { Method = "online", AmountPaisa = online, Tag = tag ?? OnlineLedgerService.Easypaisa }
         };
 
         return input;

@@ -89,6 +89,7 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     public void CustomersOnlyCanReadRecoveryAndSlipButNotReports()
     {
         using var t = new TestDatabase(); var u = Reader(t, Modules.Customers); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t);
         var payment = TestData.Ledger(t).Collect(u, c, 25000, "cash", null); Assert.True(payment.Ok, payment.Error);
         var service = TestData.Recovery(t); Assert.True(service.CheckAccess(u).Ok); Assert.True(service.Report(u, Today).Ok);
         Assert.True(service.SlipDocument(payment.Value!.PaymentId, u).Ok); Assert.False(Tax(t).Report(u, 2026, 11).Ok);
@@ -115,6 +116,7 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     public void RecoveryRevocationBlocksFreshReportAndPreparedSlipId()
     {
         using var t = new TestDatabase(); var u = Reader(t, Modules.Customers); var c = Customer(t); var service = TestData.Recovery(t);
+        TestData.EnsureDrawerOpen(t);
         var paid = TestData.Ledger(t).Collect(u, c, 25000, "cash", null); Assert.True(paid.Ok, paid.Error);
         Assert.True(service.Slip(paid.Value!.PaymentId, u).Ok); Grant(t, u, Modules.Customers, false);
         Assert.False(service.Report(u, Today).Ok); Assert.False(service.Slip(paid.Value.PaymentId, u).Ok);
@@ -150,7 +152,9 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     [Fact]
     public void FullSettlementRemovesOwingRowButKeepsHistoricalSlip()
     {
-        using var t = new TestDatabase(); var c = Customer(t); var paid = TestData.Ledger(t).Collect(TestData.Owner, c, 100000, "cash", null);
+        using var t = new TestDatabase(); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t);
+        var paid = TestData.Ledger(t).Collect(TestData.Owner, c, 100000, "cash", null);
         Assert.True(paid.Ok, paid.Error); var recovery = TestData.Recovery(t); Assert.Empty(recovery.Report(TestData.Owner, Today).Value!.Rows);
         Assert.Equal(0L, recovery.Slip(paid.Value!.PaymentId, TestData.Owner).Value!.BalanceAfterPaisa);
     }
@@ -159,6 +163,7 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     public void LaterCollectionDoesNotRewriteOldSlipBalance()
     {
         using var t = new TestDatabase(); var c = Customer(t); var ledger = TestData.Ledger(t);
+        TestData.EnsureDrawerOpen(t);
         var first = ledger.Collect(TestData.Owner, c, 25000, "cash", null); Assert.True(first.Ok, first.Error);
         // Part 5: the online half must name its wallet, because it is written in the online book too.
         Assert.True(ledger.Collect(TestData.Owner, c, 10000, "online", null, tag: OnlineLedgerService.Easypaisa).Ok);
@@ -170,6 +175,7 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     public void RecoverySlipKeepsCollectorRatherThanPrintingReaderName()
     {
         using var t = new TestDatabase(); var u = Reader(t, Modules.Customers); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t);
         Execute(t, "UPDATE users SET name='Collector A' WHERE id=" + u.Id);
         var paid = TestData.Ledger(t).Collect(u, c, 25000, "cash", null); Assert.True(paid.Ok, paid.Error);
         Execute(t, "UPDATE users SET name='Printing Reader B' WHERE id=1;");
@@ -222,7 +228,9 @@ VALUES('SYN-MONTH','2026-11-04 12:00:00','paid',30000,0,1234,31000,31000,1);");
     [Fact]
     public void FreshReportAndSlipReadsDoNotWriteFinancialOrAuditRows()
     {
-        using var t = new TestDatabase(); var c = Customer(t); StoredMonth(t); var paid = TestData.Ledger(t).Collect(TestData.Owner, c, 25000, "cash", null); Assert.True(paid.Ok, paid.Error);
+        using var t = new TestDatabase(); var c = Customer(t);
+        TestData.EnsureDrawerOpen(t); StoredMonth(t);
+        var paid = TestData.Ledger(t).Collect(TestData.Owner, c, 25000, "cash", null); Assert.True(paid.Ok, paid.Error);
         var audit = Number(t, "SELECT COUNT(*) FROM audit_logs;"); var payments = Number(t, "SELECT COUNT(*) FROM payments;");
         var recovery = TestData.Recovery(t); Assert.True(recovery.CheckAccess(TestData.Owner).Ok); Assert.True(recovery.Report(TestData.Owner, Today).Ok);
         Assert.True(recovery.SlipDocument(paid.Value!.PaymentId, TestData.Owner).Ok); Assert.Contains("TOTAL", TaxService.ToText(Tax(t).Report(TestData.Owner, 2026, 11).Value!));

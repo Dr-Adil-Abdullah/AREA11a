@@ -284,7 +284,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button views:GuideContext.Topic="{Binding Tab.(views:GuideContext.Topic)}" Content="{Binding Tab.Header}" Visibility="{Binding Tab.Visibility}"
+                                <Button views:GuideContext.Topic="{Binding Tab.(views:GuideContext.Topic)}" Content="{Binding Tab.Header}" ToolTip="{Binding Tab.ToolTip}" Visibility="{Binding Tab.Visibility}"
                                         IsEnabled="{Binding Tab.IsEnabled}" Click="OnHeaderSectionClick">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource HeaderNavButton}">
@@ -309,7 +309,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button views:GuideContext.Topic="{Binding Tab.(views:GuideContext.Topic)}" Content="{Binding Tab.Header}" Visibility="{Binding Tab.Visibility}"
+                                <Button views:GuideContext.Topic="{Binding Tab.(views:GuideContext.Topic)}" Content="{Binding Tab.Header}" ToolTip="{Binding Tab.ToolTip}" Visibility="{Binding Tab.Visibility}"
                                         IsEnabled="{Binding Tab.IsEnabled}" Click="OnHeaderSectionClick">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource HeaderNavButton}">
@@ -329,9 +329,9 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- Settings keeps its existing six contents, but their clickable section controls
-                         live here rather than consuming a second in-content tab strip. The ordinary
-                         SYSTEM destinations stay above this row so Settings never traps navigation. -->
+                    <!-- Settings keeps its existing eight contents in their original order. Its
+                         clickable section controls live here rather than consuming an in-content
+                         tab strip; Settings itself is now a top-level destination after System. -->
                     <ItemsControl ItemsSource="{Binding SettingsTabItems}" Margin="0,3,0,0"
                                   Visibility="{Binding IsShowingSettings, Converter={StaticResource BoolToVis}}">
                         <ItemsControl.ItemsPanel>

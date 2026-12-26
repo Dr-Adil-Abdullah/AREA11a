@@ -76,6 +76,7 @@ public sealed class OnlineLedgerService
         public int? SaleId { get; init; }
         public int? PurchaseId { get; init; }
         public int? ReturnId { get; init; }
+        public int? SupplierReturnId { get; init; }
         public int? CustomerId { get; init; }
         public int? SupplierId { get; init; }
         public int? ExpenseId { get; init; }
@@ -249,11 +250,11 @@ ORDER BY o.id;"))
 
         _db.Execute(connection, @"
 INSERT INTO online_entries(date, tag, direction, amount_paisa, fee_paisa, transfer_id, cause,
-    sale_id, purchase_id, return_id, customer_id, supplier_id, expense_id, doctor_bonus_id, drawing_id, shift_id,
+    sale_id, purchase_id, return_id, supplier_return_id, customer_id, supplier_id, expense_id, doctor_bonus_id, drawing_id, shift_id,
     sender_name, sender_mobile, sender_account_no, receiver_name, receiver_mobile, receiver_account_no,
     confirmed, txn_ref, note, user_id, user_name, created_at)
 VALUES(@date, @tag, @direction, @amount, @fee, @transfer, @cause,
-    @saleId, @purchaseId, @returnId, @customerId, @supplierId, @expenseId, @doctorBonusId, @drawingId, @shiftId,
+    @saleId, @purchaseId, @returnId, @supplierReturnId, @customerId, @supplierId, @expenseId, @doctorBonusId, @drawingId, @shiftId,
     @senderName, @senderMobile, @senderAccountNo, @receiverName, @receiverMobile, @receiverAccountNo,
     @confirmed, @txnRef, @note, @userId, @userName, @date);",
             new
@@ -268,6 +269,7 @@ VALUES(@date, @tag, @direction, @amount, @fee, @transfer, @cause,
                 saleId = line.SaleId,
                 purchaseId = line.PurchaseId,
                 returnId = line.ReturnId,
+                supplierReturnId = line.SupplierReturnId,
                 customerId = line.CustomerId,
                 supplierId = line.SupplierId,
                 expenseId = line.ExpenseId,

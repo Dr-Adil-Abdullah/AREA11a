@@ -634,8 +634,8 @@ WHERE id = @id;",
     /// The three promises, the same ones the customer editor keeps:
     ///   • **nothing else moves.** `balance_paisa` and `opening_balance_paisa` are history; this
     ///     method cannot reach them, so a correction can never change what the shop owes.
-    ///   • **null leaves a field alone, 0 clears it.** A cashier-page phone fix that knows nothing
-    ///     about cities or limits must not wipe them; an explicit 0 means no supplier credit ceiling.
+    ///   • **null leaves a field alone, 0 blocks new credit.** A cashier-page phone fix that knows
+    ///     nothing about cities or limits must not wipe them; an explicit 0 is a hard zero ceiling.
     ///   • **a refusal changes nothing** - permission, the name rule, the place check, the
     ///     concurrency check and the update all sit in one transaction, and the old→new line lands
     ///     in the black box in the same commit.
@@ -856,7 +856,7 @@ FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE;");
         }
         if (creditLimitPaisa is < 0)
         {
-            return Refuse("The supplier credit limit cannot be negative. Use 0 for no limit.");
+            return Refuse("The supplier credit limit cannot be negative. Use 0 to block new credit.");
         }
         var effectiveCreditLimitPaisa = creditLimitPaisa ?? DefaultNewSupplierCreditLimitPaisa;
 

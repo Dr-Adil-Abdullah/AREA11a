@@ -45,6 +45,16 @@ public sealed class ReturnInput
     public bool ConfirmCustomerKhataOffset { get; set; }
 
     public string? RefundTransactionRef { get; set; }
+
+    /// <summary>
+    /// C3 explicit return split. When true, <see cref="RefundMethod"/> must be "split" and the
+    /// server derives the return total from the selected bill lines before validating these parts.
+    /// Legacy callers leave this false and retain the existing direct cash/online/product behavior.
+    /// </summary>
+    public bool PaymentPlanIsExplicit { get; set; }
+
+    /// <summary>cash | online | credit | goods parts for the explicit C3 split path.</summary>
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 }
 
 /// <summary>
@@ -110,7 +120,10 @@ public sealed class ReturnQuote
     /// <summary>Part of the refund that went back through a wallet (never opens the drawer).</summary>
     public long OnlinePaisa { get; init; }
 
-    /// <summary>cash | online | product - what the counter chose, echoed for the screen.</summary>
+    /// <summary>Value settled as an exchange for goods in an explicit C3 split.</summary>
+    public long GoodsPaisa { get; init; }
+
+    /// <summary>cash | online | product | split - what the counter chose, echoed for the screen.</summary>
     public string RefundMethod { get; init; } = "cash";
 
     /// <summary>
@@ -136,6 +149,9 @@ public sealed class ReturnResult
 
     /// <summary>Part of the refund that went back through a wallet.</summary>
     public long OnlinePaisa { get; init; }
+
+    /// <summary>Value settled as an exchange for goods in an explicit C3 split.</summary>
+    public long GoodsPaisa { get; init; }
 
     public string RefundMethod { get; init; } = "cash";
 

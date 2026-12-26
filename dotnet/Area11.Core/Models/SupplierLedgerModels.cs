@@ -16,7 +16,7 @@ public sealed class SupplierSummary
     /// <summary>The existing supplier address column, displayed separately from the city/place link.</summary>
     public string? Address { get; set; }
 
-    /// <summary>+ = the shop owes the supplier. Minus = the supplier owes the shop (a credit).</summary>
+    /// <summary>+ = the shop owes the supplier. Minus = the supplier owes the shop (an advance).</summary>
     public long PayablePaisa { get; set; }
 
     public long OpeningPaisa { get; set; }
@@ -25,10 +25,10 @@ public sealed class SupplierSummary
 
     public long PaidPaisa { get; set; }
 
-    /// <summary>Credit notes: goods returned and taken off the bill.</summary>
+    /// <summary>Only the Credit parts: account reductions, not cash, Online, or Goods parts.</summary>
     public long CreditedPaisa { get; set; }
 
-    /// <summary>Goods returned and the money taken in cash instead of a credit note.</summary>
+    /// <summary>Cash and Online money received from the supplier; Goods is described on its movement.</summary>
     public long RefundedPaisa { get; set; }
 
     public int PurchasesCount { get; set; }
@@ -37,7 +37,9 @@ public sealed class SupplierSummary
 
     public string? LastPurchaseDate { get; set; }
 
-    public string PayableText => Money.Format(PayablePaisa);
+    public string PayableText => PayablePaisa < 0
+        ? Money.Format(-PayablePaisa) + " advance"
+        : Money.Format(PayablePaisa);
 
     public string PurchasesText => Money.Format(PurchasesPaisa);
 
@@ -58,7 +60,7 @@ public sealed class SupplierSummary
             }
 
             return PayablePaisa < 0
-                ? Money.Format(-PayablePaisa) + " with the supplier (credit)"
+                ? Money.Format(-PayablePaisa) + " owed by the supplier (advance)"
                 : "settled";
         }
     }
@@ -84,7 +86,7 @@ public sealed class SupplierSummary
     /// <summary>1 while the joined place is still offered in the dropdown.</summary>
     public int PlaceActive { get; set; } = 1;
 
-    /// <summary>0 = no limit (the same meaning as a customer's).</summary>
+    /// <summary>0 = no new credit (the same hard ceiling as a customer's).</summary>
     public long CreditLimitPaisa { get; set; }
 
     public string LastPurchaseLabel => string.IsNullOrWhiteSpace(LastPurchaseDate)
@@ -99,7 +101,7 @@ public sealed class SupplierMovement
 {
     public string? Date { get; set; }
 
-    /// <summary>opening | purchase | payment | credit_note | cash_return</summary>
+    /// <summary>opening | purchase | payment | credit_note | cash_return | online_return | split_return</summary>
     public string Kind { get; set; } = "purchase";
 
     public string Code { get; set; } = string.Empty;
@@ -130,6 +132,8 @@ public sealed class SupplierMovement
         "payment" => "Money paid",
         "credit_note" => "Returned (credit note)",
         "cash_return" => "Returned (cash received)",
+        "online_return" => "Returned (online received)",
+        "split_return" => "Returned (split)",
         _ => "Purchase"
     };
 }
@@ -159,7 +163,16 @@ public sealed class SupplierPayment
 {
     public int PaymentId { get; set; }
 
+    /// <summary>Actual Cash + Online money; for a direct payment this is the original amount.</summary>
     public long AmountPaisa { get; set; }
+
+    /// <summary>The standalone split total being reconciled; equal to AmountPaisa for direct payments.</summary>
+    public long TotalPaisa { get; set; }
+    public long CashPaisa { get; set; }
+    public long OnlinePaisa { get; set; }
+    public long CreditPaisa { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public long NewBalancePaisa { get; set; }
 
@@ -196,8 +209,20 @@ public sealed class SupplierReturnInput
 
     public string? Note { get; set; }
 
-    /// <summary>True = the supplier gave the money back now; false = a credit note on the account.</summary>
+    /// <summary>Legacy direct switch: true = full cash; false = a full credit note.</summary>
     public bool CashReceived { get; set; }
+
+    /// <summary>Optional direct route for new callers. Blank preserves the legacy CashReceived switch.</summary>
+    public string RefundMethod { get; set; } = string.Empty;
+
+    /// <summary>Wallet for a direct online return; split wallets belong on their online parts.</summary>
+    public string? RefundTag { get; set; }
+
+    /// <summary>Explicit C3 split. When true, RefundMethod must be split.</summary>
+    public bool PaymentPlanIsExplicit { get; set; }
+
+    /// <summary>cash | online | credit | goods parts; Credit auto-fills only a missing remainder.</summary>
+    public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public List<SupplierReturnLineInput> Lines { get; set; } = new();
 }
@@ -215,13 +240,24 @@ public sealed class SupplierReturnResult
 
     public bool CashReceived { get; set; }
 
+    public long CashPaisa { get; set; }
+    public long OnlinePaisa { get; set; }
+    public long CreditPaisa { get; set; }
+    public long GoodsPaisa { get; set; }
+    public string RefundMethod { get; set; } = string.Empty;
+    public string? WalletTag { get; set; }
+
     public List<string> Warnings { get; init; } = new();
 
     public string TotalText => Money.Format(TotalPaisa);
 
-    public string SettlementLabel => CashReceived
-        ? "Cash received from the supplier"
-        : "Credit note - taken off what the shop owes";
+    public string SettlementLabel => RefundMethod == PaymentRoutes.Split
+        ? $"Split: cash {Money.Format(CashPaisa)}, online {Money.Format(OnlinePaisa)}, credit {Money.Format(CreditPaisa)}, goods {Money.Format(GoodsPaisa)}"
+        : CashReceived
+            ? "Cash received from the supplier"
+            : OnlinePaisa > 0
+                ? "Online money received from the supplier"
+                : "Credit note - taken off what the shop owes";
 }
 
 /// <summary>A batch on the shelf that is expired or nearly expired - the goods to send back (9.3.3).</summary>

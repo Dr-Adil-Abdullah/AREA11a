@@ -129,7 +129,8 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
 
         Assert.True(result.Ok, result.Error);
         Assert.True(result.Value!.LimitChanged);
-        Assert.Equal(0L, result.Value.OldLimitPaisa);
+        // AddCreditCustomer starts with a generous positive limit; the edit must replace that value.
+        Assert.Equal(1_000_000_000L, result.Value.OldLimitPaisa);
         Assert.Equal(250000L, result.Value.CreditLimitPaisa);
 
         var after = Read(test, customer);
@@ -169,7 +170,8 @@ ORDER BY id DESC LIMIT 1;", new { id = customer.ToString() });
 
         var unchanged = Read(test, customer);
         Assert.Equal("Ali Raza", unchanged.Name);
-        Assert.Equal(0L, unchanged.CreditLimitPaisa);
+        // The refused edit must preserve the fixture's positive starting limit, not reset it to zero.
+        Assert.Equal(1_000_000_000L, unchanged.CreditLimitPaisa);
     }
 
     [Fact]

@@ -137,6 +137,7 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
     {
         using var test = new TestDatabase();
         var customer = TestData.AddCreditCustomer(test);
+        TestData.EnsureDrawerOpen(test);
 
         var collected = Ledger(test).Collect(TestData.Owner, customer, 10000, "cash", null);
 
@@ -177,7 +178,9 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
         var collected = Ledger(test).Collect(TestData.Owner, customer, 40000, "cash", null);
         Assert.True(collected.Ok, collected.Error);                 // 50000 left
 
-        var ret = TestData.Returns(test).Create(TestData.Return(bill, 1), TestData.Owner);
+        var returnInput = TestData.Return(bill, 1);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var ret = TestData.Returns(test).Create(returnInput, TestData.Owner);
         Assert.True(ret.Ok, ret.Error);
         Assert.Equal(30000L, ret.Value!.CreditReducedPaisa);        // a credit bill refunds the khata, not the drawer
 
@@ -204,7 +207,9 @@ WHERE customer_id = @id AND sale_id IS NULL AND purchase_id IS NULL AND amount_p
         var collected = Ledger(test).Collect(TestData.Owner, customer, 50000, "cash", null);
         Assert.True(collected.Ok, collected.Error);                 // 10000 left
 
-        var ret = TestData.Returns(test).Create(TestData.Return(bill, 2), TestData.Owner);
+        var returnInput = TestData.Return(bill, 2);
+        returnInput.ConfirmCustomerKhataOffset = true;
+        var ret = TestData.Returns(test).Create(returnInput, TestData.Owner);
         Assert.True(ret.Ok, ret.Error);
         Assert.Equal(60000L, ret.Value!.RefundPaisa);
         Assert.Equal(10000L, ret.Value.CreditReducedPaisa);
@@ -342,7 +347,7 @@ INSERT INTO user_permissions(user_id, module_key, allowed) VALUES(@id, 'customer
         test.Settings.Reload();
 
         var sale = TestData.Sales(test).Create(
-            TestData.Cart(product, qty: 2, method: "credit", customerId: customer), TestData.Owner);
+            TestData.Cart(product, qty: 2, method: "cash", customerId: customer), TestData.Owner);
         Assert.True(sale.Ok, sale.Error);
 
         using var connection = test.Database.Open();
@@ -376,7 +381,7 @@ INSERT INTO user_permissions(user_id, module_key, allowed) VALUES(@id, 'customer
         test.Settings.Reload();
 
         var sale = TestData.Sales(test).Create(
-            TestData.Cart(product, qty: 3, method: "credit", customerId: customer), TestData.Owner);
+            TestData.Cart(product, qty: 3, method: "cash", customerId: customer), TestData.Owner);
         Assert.True(sale.Ok, sale.Error);            // 900 points
 
         var ret = TestData.Returns(test).Create(TestData.Return(sale.Value!, 1), TestData.Owner);

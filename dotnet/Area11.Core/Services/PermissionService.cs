@@ -11,6 +11,9 @@ public static class Modules
     public const string Pos = "pos";
     public const string Sales = "sales";
     public const string Returns = "returns";
+
+    /// <summary>Owner-ticked authority to choose an explicit C3 customer-return split.</summary>
+    public const string ReturnsSplit = "returns.split";
     public const string Customers = "customers";
     public const string Products = "products";
     public const string Purchases = "purchases";
@@ -84,7 +87,7 @@ public static class Modules
 
     public static readonly string[] All =
     {
-        Pos, Sales, Returns, Customers, Products, Purchases, Suppliers, Stock, StockTake, Reorder,
+        Pos, Sales, Returns, ReturnsSplit, Customers, Products, Purchases, Suppliers, Stock, StockTake, Reorder,
         Cash, Reports, Profit, PurchaseCost, Audit, Import, Backup, Settings, Staff, Sync, CloseApp,
         AlertsDismiss, PaymentsReconcile, PaymentsReveal, AuditExport, CustomersCreditLimit,
         SalesSupervisor, SalesDisputeRaise, SalesDisputeResolve, SalesVoidRequest,
@@ -106,6 +109,7 @@ public static class Modules
         Pos => "Counter (POS)",
         Sales => "Sales history",
         Returns => "Returns",
+        ReturnsSplit => "Split a customer return",
         Customers => "Customers",
         Products => "Products",
         Purchases => "Purchases",
@@ -165,7 +169,7 @@ public sealed class PermissionService
         // default - the owner ticks it for one person on purpose (F-48, D-66).
         UserRole.Manager => module is not (Modules.Profit or Modules.PurchaseCost or Modules.Audit or Modules.Backup
             or Modules.Staff or Modules.Sync or Modules.CloseApp or Modules.Import
-            or Modules.AlertsDismiss or Modules.PaymentsReconcile or Modules.PaymentsReveal
+            or Modules.ReturnsSplit or Modules.AlertsDismiss or Modules.PaymentsReconcile or Modules.PaymentsReveal
             or Modules.AuditExport or Modules.CustomersCreditLimit
             or Modules.SalesSupervisor or Modules.SalesDisputeRaise or Modules.SalesDisputeResolve
             or Modules.SalesVoidRequest or Modules.SalesVoidApproveSame or Modules.SalesVoidApproveLarge

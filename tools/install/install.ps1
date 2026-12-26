@@ -1,15 +1,15 @@
 <#
-    Black Window POS - installer  (F-47, D-19)
+    Chai Naan POS - installer  (F-47, D-19)
 
     What this does, in order:
       1. checks that Windows is new enough and that there is a program to copy;
-      2. asks Black Window POS itself (Area11.exe --install-check) whether this PC is ready;
+      2. asks Chai Naan POS itself (Area11.exe --install-check) whether this PC is ready;
       3. copies the program to  C:\Program Files\Area11  (replacing an older copy);
       4. gives every signed-in person write access to  C:\ProgramData\Area11  and never
          touches the database, the photos or a single bill in it;
       5. starts the print spooler and adds "Microsoft Print to PDF" when the PC has no printer;
       6. writes the desktop icon, the Start-menu entry and the uninstaller;
-      7. lists Black Window POS in "Add or remove programs" with its version and its icon.
+      7. lists Chai Naan POS in "Add or remove programs" with its version and its icon.
 
     The rules (which folder, which shortcut, what "ready" means) live in
     dotnet\Area11.Core\Services\InstallService.cs and are pinned by InstallTests.cs.
@@ -36,11 +36,11 @@ $uninstallKey         = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninsta
 $everyoneSid          = '*S-1-5-32-545'
 $pdfPrinterName       = 'Microsoft Print to PDF'
 $pdfPrinterFeature    = 'Printing-PrintToPDFServices-Features'
-$displayName          = 'Black Window POS - pharmacy POS'
+$displayName          = 'Chai Naan POS - pharmacy POS'
 $publisher            = 'Area11'
-$desktopShortcutName  = 'Black Window POS'
-$startMenuShortcutName = 'Black Window POS'
-$uninstallShortcutName = 'Uninstall Black Window POS'
+$desktopShortcutName  = 'Chai Naan POS'
+$startMenuShortcutName = 'Chai Naan POS'
+$uninstallShortcutName = 'Uninstall Chai Naan POS'
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -111,7 +111,7 @@ function Get-SpoolerState {
     }
 }
 
-# Ask the Black Window POS executable (Area11.exe) itself. It writes the report and answers with an exit code:
+# Ask the Chai Naan POS executable (Area11.exe) itself. It writes the report and answers with an exit code:
 #   0 = ready, 2 = a line says STOP, 3 = the report could not be written.
 function Invoke-InstallCheck([string]$checkExe, [string]$reportPath, [string]$sourceFolder, [bool]$hasSdk, [string]$spooler, [hashtable]$printers) {
     $argumentLine = '--install-check "{0}" --source "{1}" --spooler {2} --sdk {3}' -f `
@@ -191,7 +191,7 @@ function Install-Area11 {
     $reportPath = Join-Path $logsFolder 'install-report.txt'
     try { Start-Transcript -Path $logPath | Out-Null } catch { }
 
-    Show-Headline 'BLACK WINDOW POS INSTALLER'
+    Show-Headline 'CHAI NAAN POS INSTALLER'
     Write-Host ('  This PC  : ' + $env:COMPUTERNAME)
     Write-Host ('  Program  : ' + $installFolder)
     Write-Host ('  Shop data: ' + $dataFolder + '   (kept - never deleted)')
@@ -216,10 +216,10 @@ function Install-Area11 {
 
     if ([string]::IsNullOrWhiteSpace($sourceFolder)) {
         if (-not $hasSdk) {
-            throw 'There is no Black Window POS program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
+            throw 'There is no Chai Naan POS program to install and no .NET SDK on this PC. On the build PC run tools\MAKE-INSTALLER.cmd, copy the dist folder here, and start the installer from that folder.'
         }
 
-        Write-Host '  No finished copy found - building a self-contained Black Window POS.'
+        Write-Host '  No finished copy found - building a self-contained Chai Naan POS.'
         Write-Host '  This happens once and takes about two minutes.'
         Write-Host ''
         & dotnet publish (Join-Path $root 'dotnet\Area11.Desktop\Area11.Desktop.csproj') -c Release -r win-x64 --self-contained true -o $publishedFolder
@@ -234,7 +234,7 @@ function Install-Area11 {
         throw ('There is no ' + $exeName + ' in ' + $sourceFolder + '. That folder is incomplete.')
     }
 
-    # ---- 2. ask Black Window POS whether this PC is ready -----------------------------
+    # ---- 2. ask Chai Naan POS whether this PC is ready -----------------------------
     $printers = Get-PrinterFacts
     $spooler = Get-SpoolerState
 
@@ -248,19 +248,19 @@ function Install-Area11 {
     }
 
     if ($code -eq 3) {
-        throw ('Black Window POS could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
+        throw ('Chai Naan POS could not write its report to ' + $reportPath + '. The shop folder may be read-only; the data is safe, nothing was changed.')
     }
 
     # ---- 3. the program itself ---------------------------------------------
     if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-        if ($Quiet) { throw 'Black Window POS is open. Close it and run the installer again.' }
+        if ($Quiet) { throw 'Chai Naan POS is open. Close it and run the installer again.' }
 
         Write-Host ''
-        Write-Host '  Black Window POS is open in another window.'
+        Write-Host '  Chai Naan POS is open in another window.'
         Read-Host '  Close it, then press Enter here to continue' | Out-Null
 
         if (Get-Process -Name 'Area11' -ErrorAction SilentlyContinue) {
-            throw 'Black Window POS is still open. Close it and run the installer again.'
+            throw 'Chai Naan POS is still open. Close it and run the installer again.'
         }
     }
 
@@ -305,7 +305,7 @@ function Install-Area11 {
 
         Write-Host '  Print spooler: running.'
     } catch {
-        Write-Host '  Note: the print spooler could not be started. Black Window POS still works; printing may' -ForegroundColor Yellow
+        Write-Host '  Note: the print spooler could not be started. Chai Naan POS still works; printing may' -ForegroundColor Yellow
         Write-Host '        not work until Windows is restarted.' -ForegroundColor Yellow
     }
 
@@ -320,7 +320,7 @@ function Install-Area11 {
             }
         } catch {
             Write-Host ('  Note: ' + $pdfPrinterName + ' could not be added. Add the receipt printer in') -ForegroundColor Yellow
-            Write-Host '        Windows; Black Window POS prints to whatever printer Windows has.' -ForegroundColor Yellow
+            Write-Host '        Windows; Chai Naan POS prints to whatever printer Windows has.' -ForegroundColor Yellow
         }
     }
 
@@ -334,6 +334,12 @@ function Install-Area11 {
     # Remove the previous release's public shortcuts so updates do not leave two product names.
     # OLD-HISTORY shortcut cleanup list: previous shipped names are not current identities.
     foreach ($legacyPath in @(
+        (Join-Path $desktopFolder 'Open Window POS.lnk'),
+        (Join-Path $startFolder 'Open Window POS.lnk'),
+        (Join-Path $startFolder 'Uninstall Open Window POS.lnk'),
+        (Join-Path $desktopFolder 'Black Window POS.lnk'),
+        (Join-Path $startFolder 'Black Window POS.lnk'),
+        (Join-Path $startFolder 'Uninstall Black Window POS.lnk'),
         (Join-Path $desktopFolder 'Jasmine POS.lnk'),
         (Join-Path $startFolder 'Jasmine POS.lnk'),
         (Join-Path $startFolder 'Uninstall Jasmine POS.lnk'),
@@ -357,16 +363,16 @@ function Install-Area11 {
         $shell = New-Object -ComObject WScript.Shell
 
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')) `
-            -target $installedExe -description 'Black Window POS - pharmacy POS'
+            -target $installedExe -description 'Chai Naan POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($startMenuShortcutName + '.lnk')) `
-            -target $installedExe -description 'Black Window POS - pharmacy POS'
+            -target $installedExe -description 'Chai Naan POS - pharmacy POS'
         New-Area11Shortcut -shell $shell -shortcutPath (Join-Path $startFolder ($uninstallShortcutName + '.lnk')) `
-            -target (Join-Path $installFolder $uninstallerName) -description 'Remove Black Window POS from this PC. The shop data stays.'
+            -target (Join-Path $installFolder $uninstallerName) -description 'Remove Chai Naan POS from this PC. The shop data stays.'
 
         Write-Host '  Desktop and Start menu icons: written.'
     } catch {
         Write-Host ('  Note: the icons could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
-        Write-Host ('        Black Window POS is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
+        Write-Host ('        Chai Naan POS is installed - start it from ' + $installedExe + '.') -ForegroundColor Yellow
     }
 
     # ---- 7. Add or remove programs ----------------------------------------
@@ -397,17 +403,17 @@ function Install-Area11 {
         $key.SetValue('NoRepair', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         $key.Close()
 
-        Write-Host '  Add or remove programs: Black Window POS listed.'
+        Write-Host '  Add or remove programs: Chai Naan POS listed.'
     } catch {
         Write-Host ('  Note: the "Add or remove programs" entry could not be written (' + $_.Exception.Message + ').') -ForegroundColor Yellow
         Write-Host ('        The program is installed in ' + $installFolder + '; the shop data is untouched.') -ForegroundColor Yellow
     }
 
     # ---- done -------------------------------------------------------------
-    Show-Headline ('BLACK WINDOW POS ' + $version + ' IS INSTALLED')
+    Show-Headline ('CHAI NAAN POS ' + $version + ' IS INSTALLED')
     Write-Host ('  Desktop icon : ' + (Join-Path $desktopFolder ($desktopShortcutName + '.lnk')))
     Write-Host ('  Start menu   : ' + (Join-Path $startFolder ($startMenuShortcutName + '.lnk')))
-    Write-Host ('  Uninstall    : "Add or remove programs" -> Black Window POS, or ' + $uninstallerPath)
+    Write-Host ('  Uninstall    : "Add or remove programs" -> Chai Naan POS, or ' + $uninstallerPath)
     Write-Host ('  Shop data    : ' + $dataFolder + '   (never deleted)')
     Write-Host ('  Log          : ' + $logPath)
     Write-Host ''
@@ -420,7 +426,7 @@ function Install-Area11 {
     if ($Start) {
         Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
     } elseif (-not $Quiet) {
-        $answer = Read-Host '  Start Black Window POS now? (Y/n)'
+        $answer = Read-Host '  Start Chai Naan POS now? (Y/n)'
         if ($answer -notmatch '^(n|no)$') {
             Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $installedExe + '"')
         }

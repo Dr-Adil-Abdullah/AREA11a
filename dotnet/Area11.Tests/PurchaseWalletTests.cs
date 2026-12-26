@@ -71,11 +71,14 @@ public sealed class PurchaseWalletTests
     }
 
     [Fact]
-    public void CappedPaymentReplaysButSameRequestCannotChangeItsWallet()
+    public void FullPaymentReplaysButSameRequestCannotChangeItsWallet()
     {
-        using var t = new TestDatabase(); var input = Delivery(t, paid: 99999); TestData.FundWallet(t, 40000);
+        using var t = new TestDatabase(); var input = Delivery(t, paid: 99999); TestData.FundWallet(t, 99999);
         TestData.FundWallet(t, 40000, "second"); var service = TestData.Purchases(t);
         var saved = service.Create(input, TestData.Owner); Assert.True(saved.Ok, saved.Error);
+        Assert.Equal(99999L, saved.Value!.PaidPaisa);
+        Assert.Equal(59999L, saved.Value.AdvancePaisa);
+        Assert.Equal(-59999L, Number(t, "SELECT balance_paisa FROM suppliers"));
         input.WalletTag = " BANK "; var replay = TestData.Purchases(t).Create(input, TestData.Owner);
         Assert.True(replay.Ok, replay.Error); Assert.Equal(saved.Value!.PurchaseId, replay.Value!.PurchaseId);
         input.WalletTag = "second"; Assert.False(service.Create(input, TestData.Owner).Ok);
@@ -90,6 +93,7 @@ public sealed class PurchaseWalletTests
     public void NonWalletPurchaseDoesNotNeedAWalletAndCardIsRefused(string method, long paid)
     {
         using var t = new TestDatabase(); var input = Delivery(t, paid); input.PaidMethod = method; input.WalletTag = null;
+        if (method == "cash") TestData.EnsureDrawerOpen(t);
         var saved = TestData.Purchases(t).Create(input, TestData.Owner);
         if (method == "card")
         {

@@ -9,7 +9,7 @@
 -- second table. NULL means "not set" - the honest value for every supplier saved before today.
 ALTER TABLE suppliers ADD COLUMN place_id INTEGER REFERENCES places(id);
 
--- `credit_limit_paisa`: 0 = no limit, the same meaning it has on a customer. A supplier's limit is
+-- `credit_limit_paisa`: 0 = no new credit, the same hard ceiling it has on a customer. A supplier's limit is
 -- the owner's own ceiling on how far the shop lets one company's payable grow; it WARNS at the
 -- purchase page and is never a reason to refuse a delivery (see CreditLimitWords).
 ALTER TABLE suppliers ADD COLUMN credit_limit_paisa INTEGER NOT NULL DEFAULT 0;

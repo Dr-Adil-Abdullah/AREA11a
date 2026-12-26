@@ -178,8 +178,8 @@ public sealed class Supplier
     public int PlaceId { get; set; }
 
     /// <summary>
-    /// The owner's ceiling on this company's payable. 0 = no limit, the same meaning it has on a
-    /// customer; it warns, it never refuses a delivery.
+    /// The owner's ceiling on this company's newly unpaid payable. 0 = no new credit, never an
+    /// unlimited option. Existing over-limit balances remain readable and are not rewritten.
     /// </summary>
     public long CreditLimitPaisa { get; set; }
 

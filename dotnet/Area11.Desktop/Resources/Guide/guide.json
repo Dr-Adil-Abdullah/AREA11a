@@ -2844,7 +2844,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Cost+main اور Purchases access لازم؛ ہر role کیلئے موجودہ payable + نیا unpaid حصہ nonzero supplier limit سے اوپر ہو تو posting رد۔ Paid now کو cash/online/card سے بڑھائیں؛ online کیلئے wallet۔ پورا bill paid ہو تو existing payable limit پر/اوپر ہونے کے باوجود delivery allowed مگر warning؛ 0 = no limit۔",
+          "text": "Cost+main اور Purchases access لازم؛ ہر role کیلئے موجودہ payable + نیا unpaid حصہ nonzero supplier limit سے اوپر ہو تو posting رد۔ Paid now کو cash/online/card سے بڑھائیں؛ online کیلئے wallet۔ پورا bill paid ہو تو existing payable limit پر/اوپر ہونے کے باوجود delivery allowed مگر warning؛ 0 = کوئی نیا ادھار نہیں۔",
           "rows": []
         },
         {
@@ -3801,7 +3801,7 @@
       "blocks": [
         {
           "kind": "paragraph",
-          "text": "Nonzero customer credit limit ہر role کیلئے hard ceiling ہے، owner اور manager بھی bypass نہیں کر سکتے۔ صرف نیا unpaid/khata حصہ balance میں add ہوتا ہے؛ cash، card اور online ادائیگی اس check میں شامل نہیں؛ 0 = no limit۔",
+          "text": "Nonzero customer credit limit ہر role کیلئے hard ceiling ہے، owner اور manager بھی bypass نہیں کر سکتے۔ صرف نیا unpaid/khata حصہ balance میں add ہوتا ہے؛ cash، card اور online ادائیگی اس check میں شامل نہیں؛ 0 = کوئی نیا ادھار نہیں۔",
           "rows": []
         },
         {

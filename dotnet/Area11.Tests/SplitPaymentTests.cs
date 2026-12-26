@@ -17,7 +17,12 @@ public sealed class SplitPaymentTests
         var input = TestData.Cart(productId);
         input.PaymentMethod = "split";
         input.Payments = parts
-            .Select(part => new SalePaymentInput { Method = part.Method, AmountPaisa = part.Amount })
+            .Select(part => new SalePaymentInput
+            {
+                Method = part.Method,
+                AmountPaisa = part.Amount,
+                Tag = part.Method == "online" ? OnlineLedgerService.Easypaisa : null
+            })
             .ToList();
 
         return input;
@@ -91,37 +96,33 @@ public sealed class SplitPaymentTests
     }
 
     [Fact]
-    public void OnlyAnExplicitSplitMayFoldTheRemainderIntoCash()
+    public void SplitRemainder_IsNotFoldedIntoCashWithoutExplicitParts()
     {
         using (var test = new TestDatabase())
         {
             var product = TestData.AddProduct(test);
             var sales = TestData.Sales(test);
 
-            // The cashier selected split and typed only the online part; its remainder is cash (Spec 13.3.2).
+            // An online-only split is incomplete. The service must not invent the cash balance.
             var result = sales.Create(Split(product, ("online", 10000)), TestData.Owner);
 
-            Assert.True(result.Ok, result.Error);
-            Assert.Equal(30000L, result.Value!.PaidPaisa);
-
-            using var connection = test.Database.Open();
-            var rows = test.Database.Query<TestData.PaymentDbRow>(connection,
-                "SELECT method, amount_paisa AS amountPaisa FROM payments WHERE sale_id = @id ORDER BY id;",
-                new { id = result.Value.SaleId });
-
-            Assert.Equal(2, rows.Count);
-            Assert.Equal(20000L, rows.Single(row => row.Method == "cash").AmountPaisa);
+            Assert.False(result.Ok);
+            Assert.Contains("not assigned to cash", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
+            Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM payments;")));
         }
 
-        using var strict = new TestDatabase();
-        var strictProduct = TestData.AddProduct(strict);
-        var incomplete = Split(strictProduct, ("card", 10000));
-        incomplete.PaymentMethod = "card";
-        var refused = TestData.Sales(strict).Create(incomplete, TestData.Owner);
+        using var staged = new TestDatabase();
+        var stagedProduct = TestData.AddProduct(staged);
+        var stagedInput = Split(stagedProduct, ("online", 10000));
+        stagedInput.PaymentPlanIsExplicit = true;
+        var quote = TestData.Sales(staged).Quote(stagedInput, TestData.Owner);
+        Assert.True(quote.Ok, quote.Error);
+        Assert.Equal(20000L, quote.Value!.PaymentRemainingPaisa);
+        Assert.Equal(0L, quote.Value.CashPartPaisa);
+        var refused = TestData.Sales(staged).Create(stagedInput, TestData.Owner);
         Assert.False(refused.Ok);
-        Assert.Contains("no cash was assumed", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-        using var strictConnection = strict.Database.Open();
-        Assert.Equal(0L, Convert.ToInt64(strict.Database.Scalar(strictConnection, "SELECT COUNT(1) FROM sales;") ?? 0L));
+        Assert.Contains("not assigned to cash", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -143,7 +144,7 @@ public sealed class SplitPaymentTests
 
         var refused = sales.Create(input, TestData.Owner);
         Assert.False(refused.Ok);
-        Assert.Contains("short by Rs 500", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("short by 50000 paisa", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0L, test.Database.Read(c => test.Database.QuerySingle<long>(c, "SELECT COUNT(*) FROM sales;")));
     }
 

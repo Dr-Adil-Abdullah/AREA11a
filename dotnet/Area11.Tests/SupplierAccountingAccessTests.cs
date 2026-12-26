@@ -94,7 +94,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void SupplierOnlyCanReadAccountingAndBothStatementRoutes()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var supplier = TestData.AddSupplier(t); var s = Ledger(t);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var supplier = TestData.AddSupplier(t); var s = Ledger(t);
         var p = TestData.AddProduct(t, batchQty: 0);
         var buy = TestData.Purchases(t).Create(new PurchaseInput
         {
@@ -116,7 +116,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void MainOffOwnerCanReadAccountingAndPay()
     {
-        using var t = new TestDatabase(); var supplier = TestData.AddSupplier(t, openingPaisa: 150000);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var supplier = TestData.AddSupplier(t, openingPaisa: 150000);
         Assert.True(t.Settings.Set(MasterFoundationSettings.ProfitShowMargins, false, TestData.Owner).Ok);
         var s = Ledger(t); Assert.True(s.Statement(TestData.Owner, supplier).Ok);
         Assert.True(s.Pay(TestData.Owner, supplier, 50000, "cash", null).Ok);
@@ -173,7 +173,9 @@ public sealed class SupplierAccountingAccessTests
     {
         using var t = new TestDatabase(); var u = Staff(t); var p = TestData.AddProduct(t, batchQty: 3); var b = Batch(t, p); var supplier = TestData.AddSupplier(t, openingPaisa: 100000); var s = Ledger(t);
         Hidden(s.PrepareReturnLine(u, p, b).Value!); Execute(t, "UPDATE batches SET cost_paisa=12345 WHERE id=" + b);
-        var result = s.Return(u, Input(supplier, p, b)); Assert.True(result.Ok, result.Error);
+        var denied = s.Return(u, Input(supplier, p, b));
+        Assert.False(denied.Ok); Assert.Contains("Credit/Advance", denied.Error!);
+        var result = s.Return(TestData.Owner, Input(supplier, p, b)); Assert.True(result.Ok, result.Error);
         Assert.Equal(12345L, result.Value!.TotalPaisa); Assert.Equal(87655L, result.Value.NewPayablePaisa);
         Assert.Equal(2L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b)); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
     }
@@ -181,7 +183,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void SupplierOnlyCashReturnLeavesPayableAndStandalonePaymentsUnchanged()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var p = TestData.AddProduct(t); var supplier = TestData.AddSupplier(t, openingPaisa: 100000); var s = Ledger(t);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var p = TestData.AddProduct(t); var supplier = TestData.AddSupplier(t, openingPaisa: 100000); var s = Ledger(t);
         var result = s.Return(u, Input(supplier, p, Batch(t, p), cash: true)); Assert.True(result.Ok, result.Error);
         Assert.Equal(100000L, result.Value!.NewPayablePaisa); Assert.NotEmpty(result.Value.Warnings);
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;")); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
@@ -222,7 +224,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void OverpaymentAndOversizedReturnRemainAtomic()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var p = TestData.AddProduct(t, batchQty: 3); var b = Batch(t, p); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var p = TestData.AddProduct(t, batchQty: 3); var b = Batch(t, p); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
         // Part 5 reversed the payment half of this: 1001 against 1000 is now ALLOWED (an advance,
         // spec 9.1.3), so the atomicity proof is kept on the return alone and the payment's own
         // atomicity is proved below by the audit fault. The goods overrun is still refused.
@@ -235,13 +237,13 @@ public sealed class SupplierAccountingAccessTests
         // follows is about a RETURN overshooting, not about that payment.
         Execute(t, "DELETE FROM payments WHERE supplier_id=" + supplier + ";");
         Execute(t, "UPDATE suppliers SET opening_balance_paisa=1000, balance_paisa=1000 WHERE id=" + supplier);
-        Assert.False(s.Return(u, Input(supplier, p, b, 4)).Ok);
+        Assert.False(s.Return(u, Input(supplier, p, b, 4, cash: true)).Ok);
         // The ledger is back to its starting shape - the advance row was removed above with the reason -
         // so a refused return leaves zero rows of both kinds, which is exactly the old atomicity proof.
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM supplier_returns;")); Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM payments;"));
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b)); Assert.True(s.Page(u, supplier).Value!.BooksMatch);
         Execute(t, "CREATE TRIGGER synthetic_supplier_audit_fault BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'sensitive-synthetic-audit-fault'); END;");
-        var returned = s.Return(u, Input(supplier, p, b));
+        var returned = s.Return(u, Input(supplier, p, b, cash: true));
         Assert.False(returned.Ok);
         Assert.DoesNotContain("sensitive-synthetic", returned.Error!);
         // The failed return wrote nothing either time. A payment must NOT share this test: one that
@@ -251,7 +253,7 @@ public sealed class SupplierAccountingAccessTests
         Assert.Equal(3L, Number(t, "SELECT qty_base FROM batches WHERE id=" + b));
         Assert.Equal(1000L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
         Execute(t, "DROP TRIGGER synthetic_supplier_audit_fault;");
-        Assert.True(s.Return(u, Input(supplier, p, b)).Ok);
+        Assert.True(s.Return(u, Input(supplier, p, b, cash: true)).Ok);
     }
 
     [Fact]
@@ -260,7 +262,7 @@ public sealed class SupplierAccountingAccessTests
         // Part 5 split this out of the return test above: the payment that now SUCCEEDS as an advance
         // must not sit in the same test as a payment that must FAIL, or the row count proves neither.
         // Here the drawer is untouched by the failure and the supplier's payable stays where it was.
-        using var t = new TestDatabase(); var u = Staff(t); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var supplier = TestData.AddSupplier(t, openingPaisa: 1000); var s = Ledger(t);
         Assert.True(s.Pay(u, supplier, 1001, "cash", null).Ok, "the advance payment must be accepted");
         Assert.Equal(-1L, Number(t, "SELECT balance_paisa FROM suppliers WHERE id=" + supplier));
         Assert.Equal(1L, Number(t, "SELECT COUNT(*) FROM payments;"));
@@ -294,7 +296,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void CurrentStoredNameIsUsedForPaymentAudit()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var supplier = TestData.AddSupplier(t, openingPaisa: 100000);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var supplier = TestData.AddSupplier(t, openingPaisa: 100000);
         Execute(t, "UPDATE users SET name='Current Supplier Actor' WHERE id=" + u.Id); Assert.True(Ledger(t).Pay(u, supplier, 100, "cash", null).Ok);
         using var c = t.Database.Open(); Assert.Equal("Current Supplier Actor", t.Database.QuerySingle<string>(c, "SELECT user_name FROM audit_logs WHERE action='supplier_pay' ORDER BY id DESC LIMIT 1;"));
     }
@@ -302,8 +304,8 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void CurrentStoredNameIsUsedForReturnAudit()
     {
-        using var t = new TestDatabase(); var u = Staff(t); var p = TestData.AddProduct(t); var supplier = TestData.AddSupplier(t);
-        Execute(t, "UPDATE users SET name='Current SR Actor' WHERE id=" + u.Id); Assert.True(Ledger(t).Return(u, Input(supplier, p, Batch(t, p))).Ok);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var p = TestData.AddProduct(t); var supplier = TestData.AddSupplier(t);
+        Execute(t, "UPDATE users SET name='Current SR Actor' WHERE id=" + u.Id); Assert.True(Ledger(t).Return(u, Input(supplier, p, Batch(t, p), cash: true)).Ok);
         using var c = t.Database.Open(); Assert.Equal("Current SR Actor", t.Database.QuerySingle<string>(c, "SELECT user_name FROM audit_logs WHERE action='supplier_return' ORDER BY id DESC LIMIT 1;"));
     }
 }

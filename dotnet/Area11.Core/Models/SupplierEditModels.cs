@@ -31,7 +31,7 @@ public sealed class SupplierEditInput
     /// <summary>null = leave the place alone; 0 = clear it; a positive id must exist and be live.</summary>
     public int? PlaceId { get; set; }
 
-    /// <summary>null = leave the limit alone; 0 = no limit; any other value is paisa.</summary>
+    /// <summary>null = leave the limit alone; 0 = block new credit; any other value is paisa.</summary>
     public long? CreditLimitPaisa { get; set; }
 
     /// <summary>What the page last read, so a second counter's change is not overwritten silently.</summary>
@@ -59,5 +59,5 @@ public sealed class SupplierEditResult
 
     public List<string> Warnings { get; } = new();
 
-    public string LimitLabel => CreditLimitPaisa <= 0 ? "no limit" : Utils.Money.Format(CreditLimitPaisa);
+    public string LimitLabel => CreditLimitPaisa <= 0 ? "0 (no new credit)" : Utils.Money.Format(CreditLimitPaisa);
 }

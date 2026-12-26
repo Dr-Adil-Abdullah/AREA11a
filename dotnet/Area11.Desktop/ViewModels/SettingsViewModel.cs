@@ -227,7 +227,7 @@ public sealed class SettingsViewModel : ObservableObject
     private string _accentHexText = AppThemes.DefaultAccentHex;
     private string _savedAccentHex = AppThemes.DefaultAccentHex;
     private string _previewAccentHex = AppThemes.DefaultAccentHex;
-    private SolidColorBrush _accentPreviewBrush = new(Color.FromRgb(11, 93, 59));
+    private SolidColorBrush _accentPreviewBrush = new(Color.FromRgb(3, 105, 161));
 
     private readonly List<PosLayoutChoice> _posLayoutChoices = new()
     {
@@ -299,8 +299,8 @@ public sealed class SettingsViewModel : ObservableObject
             if (!CanChangeAppearance) return;
             if (!AppThemes.TryNormalizeAccent(value, out var normalized))
             {
-                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #111827.";
-                SetStatus("Enter a valid six-digit hex colour, for example #111827.", true);
+                AccentPreviewText = "Preview unchanged — enter a six-digit hex colour such as #9A3412.";
+                SetStatus("Enter a valid six-digit hex colour, for example #9A3412.", true);
                 return;
             }
             if (!string.Equals(_accentHexText, normalized, StringComparison.Ordinal))
@@ -312,7 +312,7 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    private string _accentPreviewText = "Live preview: #111827";
+    private string _accentPreviewText = "Live preview: #9A3412";
     public string AccentPreviewText
     {
         get => _accentPreviewText;
@@ -1539,7 +1539,7 @@ public sealed class SettingsViewModel : ObservableObject
         {
             if (!AppThemes.TryNormalizeAccent(AccentHexText, out var normalizedAccent))
             {
-                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #111827.", true);
+                SetStatus("Enter a valid six-digit hex Brand/Accent colour before saving, for example #9A3412.", true);
                 return;
             }
             accentToSave = normalizedAccent;

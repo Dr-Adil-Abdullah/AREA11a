@@ -128,7 +128,7 @@ def check_running_app() -> None:
     use. He sent four error lines that all said the same thing, and no compiler message can be
     fixed because there was no compiler fault.
 
-    A later launch also found `testhost` holding the Tests output copy while Black Window was
+    A later launch also found `testhost` holding the Tests output copy while Chai Naan was
     closed. START-AREA11.bat now builds only the Desktop project (Core remains a project reference;
     tests have their separate RUN-TESTS.cmd) and identifies a testhost lock separately. The normal
     Area11 guard still asks before closing the app, and the failure path recognizes MSB3027/MSB3021.
@@ -211,7 +211,7 @@ def check_running_app() -> None:
              "collide with a testhost holding Area11.Tests/bin files")
 
     if 'findstr /i /c:"testhost"' not in script.lower() or ":testhostlocked" not in script.lower():
-        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Black Window process")
+        fail("START-AREA11.bat does not distinguish a testhost file lock from a running Chai Naan process")
 
     REPORT.append(f"Launcher: builds the Desktop app without touching test outputs, closes '{process}' "
                   f"(matches the project's AssemblyName), and explains MSB3027 / MSB3021 locks")
@@ -1398,7 +1398,7 @@ def check_app_labels() -> None:
         fail("navigation groups have no application-label definition: " + ", ".join(unknown_headers))
 
     # Partners is deliberately a titleless five-section container: its release/group name is in the
-    # shell and section buttons live in two header rows. Do not add a duplicate heading here.
+    # shell and all section buttons live on one header row. Do not add a duplicate heading here.
     # Owner removed Counter's duplicate in-page heading in v0.76.0; its selected shell label stays.
     titleless = {"partners", "counter"}
     partners_text = partners_view.read_text(encoding="utf-8-sig")
@@ -1409,13 +1409,15 @@ def check_app_labels() -> None:
         '{http://schemas.microsoft.com/winfx/2006/xaml/presentation}TabItem')
     people_headers = [tab.attrib.get("Header", "") for tab in people_tabs]
     expected_people_headers = ["Customers", "Udhaar recovery", "Suppliers",
-                               "Doctors & Prescriptions", "Customer lifetime profit"]
+                               "Doctors & Prescriptions", "CL Profit"]
     if people_headers != expected_people_headers:
         fail("PartnersView must expose the five requested People sections in the approved order")
     header_row_key = "{clr-namespace:Area11.Desktop.Views}HeaderSectionTabs.HeaderRow"
     people_rows = [int(tab.attrib.get(header_row_key, "0")) for tab in people_tabs]
-    if people_rows != [0, 0, 0, 1, 1]:
-        fail("PartnersView must put Customers/Udhaar/Suppliers first and Doctors/Profit on the second header row")
+    if people_rows != [0, 0, 0, 0, 0]:
+        fail("PartnersView must keep all five People sections on one header row")
+    if people_tabs[-1].attrib.get("ToolTip") != "Customer lifetime profit":
+        fail("CL Profit must retain the full Customer lifetime profit tooltip")
 
     expected_live = set(catalog) - header_keys - titleless
     if headings != expected_live:
@@ -2917,6 +2919,7 @@ def check_installer() -> None:
     service = (DOTNET / "Area11.Core/Services/InstallService.cs").read_text(encoding="utf-8")
     install = (ROOT / "tools/install/install.ps1").read_text(encoding="utf-8")
     uninstall = (ROOT / "tools/install/uninstall.ps1").read_text(encoding="utf-8")
+    inno = (ROOT / "tools/install/Area11.iss").read_text(encoding="utf-8")
     program = (DOTNET / "Area11.Desktop/Program.cs").read_text(encoding="utf-8")
 
     def constant(name: str) -> str:
@@ -2952,6 +2955,23 @@ def check_installer() -> None:
     for required in ("$env:ProgramFiles", "$env:ProgramData", "/grant", "robocopy"):
         if required not in install:
             fail(f"tools/install/install.ps1 no longer contains {required}")
+
+    # V13's public shortcuts must not survive an upgrade to the V14 name. Check all three installer
+    # implementations, including Inno's separate install/uninstall cleanup sections.
+    legacy_shortcuts = (
+        "Black Window POS.lnk",
+        "Uninstall Black Window POS.lnk",
+    )
+    for where, script in (("PowerShell installer", install), ("PowerShell uninstaller", uninstall)):
+        for shortcut in legacy_shortcuts:
+            if shortcut not in script:
+                fail(f"{where} does not clean up the legacy {shortcut}")
+    for section, next_section in (("[InstallDelete]", "[UninstallDelete]"),
+                                  ("[UninstallDelete]", "[Languages]")):
+        body = inno.split(section, 1)[-1].split(next_section, 1)[0] if section in inno and next_section in inno else ""
+        for shortcut in legacy_shortcuts:
+            if shortcut not in body:
+                fail(f"Area11.iss {section} does not clean up the legacy {shortcut}")
 
     # The uninstaller must never delete the shop. One line of `Remove-Item` on the data folder would
     # destroy every bill the shop ever made, so it is refused here rather than trusted.
@@ -5200,7 +5220,7 @@ def check_phase_one_shell() -> None:
 
     REPORT.append(
         "Shell: release-specific BuildInfo wordmark, 44px bell, permission-filtered modules, Counter-first startup, "
-        "contextual pages, six shell-owned Settings sections and a separate Products category filter; "
+        "contextual pages, eight shell-owned Settings sections and a separate Products category filter; "
         "no left-sidebar fold, and the editable shop alias stays separate from the release wordmark")
 
 
@@ -6471,7 +6491,7 @@ def check_windows_v1201_regressions() -> None:
                   'public void CashOrOnlineFullPaymentCanProceedAtTheLimitWhileCardIsRefused(string method)',
                   'public void PayingInFullIsAllowedWhenTheOldPayableIsAlreadyAboveItsLimit()',
                   '[InlineData("cash")]', '[InlineData("online")]', '[InlineData("card")]',
-                  'public void AZeroSupplierLimitMeansNoCreditCeiling()',
+                  'public void AZeroSupplierLimitBlocksNewCreditButFullCashPaymentIsAllowed()',
                   'Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"))',
                   'Assert.Equal(8000L, StoredPayable(test, supplier));'):
         need(purchase_credit, token)

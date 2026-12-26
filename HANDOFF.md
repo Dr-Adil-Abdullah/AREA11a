@@ -1,6 +1,82 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## v13 (Black Window) / Area11 handoff (۲۳ دسمبر ۲۰۲۶)
+## C0.01 — Dashboard app name (owner decision)
+
+ڈیش بورڈ پر ایپ کا نام ہے؛ ایک ہی app name ہوگا جو Settings سے بدلے گا؛ نام پر کلک کرنے سے Dashboard کھلے گا۔ الگ Dashboard button کا فیصلہ owner بعد میں کرے گا؛ اس entry کو اس بارے میں final decision نہ سمجھا جائے۔ یہ صرف handover decision ہے؛ کوئی نیا UI implementation یا runtime validation claim نہیں کیا گیا۔
+
+## C workflow — current owner corrections (2026-12-18)
+
+C کے پانچ حصے ہیں: **C1، C2، C3، C4 اور C5**۔
+
+### C1 — done for the recorded source/validation scope
+
+C1 pure `PaymentPlan` model/validator, read-only row report and 26 xUnit cases are added on the clean `cadb7bd`-based tree. Static repository check: **176 OK**. Windows CI [51714063040](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51714063040) passed Release build, **4,877/4,877 synthetic tests (0 failed, 0 skipped)** and WPF renderer smoke. Physical shop UI and real-database acceptance remain **not tested**. No schema migration, production write, data reset or old feature deletion was done. The earlier statement that C2 was still next is superseded by the C2 entry below.
+
+Numeric check: Rs 5,000 = 200,000 paisa cash + 200,000 paisa online (`easypaisa`) + 100,000 paisa credit; expected total 500,000 and remaining 0. A short split is rejected without assigning the remainder to cash.
+
+Report: [docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md](docs/C1-PAYMENT-PLAN-VALIDATION-URDU.md).
+
+### C2 — complete for the requested POS/purchase payment integration
+
+Commit `0134f47` integrated explicit payment plans in POS and purchases. Historical Windows CI [51726784023](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51726784023) at `75a41a9` reported Release build, **4,881/4,881 synthetic tests passed**, and WPF renderer smoke passed. This is historical CI evidence, not a new local test run; physical shop UI and real-database acceptance remain **not tested**.
+
+### C3 مرحلہ 1 — Return split planner (v16)
+
+✅ **Core planner کا محدود source حصہ مکمل:** `ReturnPaymentPlanModels` اور `ReturnPaymentPlanValidator` میں Cash/Online/Credit/Goods split parts، صرف Credit کا خود بھرنا، Online Wallet کی لازمی شرط، ایک split میں ایک Wallet، اور short/over split کی refusal شامل ہیں۔ 17 نئے written cases ہیں؛ inventory **4898**۔ عددوں والی مثال: Cash Rs 2,000 + Goods Rs 2,000 + Credit Rs 1,000 = return Rs 5,000۔
+
+⏳ **Running/remaining:** Returns screen اور transactional service سے اس planner کو جوڑنا، manager return-split Settings/Permission، credit-limit paths اور دیگر پانچ C3 اسکرینوں کے write paths باقی ہیں۔ کوئی migration، financial/stock write یا real-data change نہیں ہوا۔
+
+❌ **اگلا بڑا مرحلہ شروع نہیں:** Supplier payment, Customer collection, No-bill return, Supplier return اور Doctor payment؛ C0.01 code، Money Flow، C4 اور real-data کام کے لیے الگ owner permission درکار ہے۔ Q6 کے موجودہ الفاظ برقرار ہیں۔
+
+Version metadata **16 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اسی internal stage پر برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ مقامی `tools/check_repo.py` **176 OK** اور real C# grammar pass ہوا۔ Windows CI [51766054365](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51766054365) commit `47521dd` پر کامیاب رہی: Release build **0 errors / 65 warnings**، xUnit **4,898/4,898** (0 failed, 0 skipped) اور WPF renderer smoke pass۔ Physical-shop اور real-database acceptance باقی ہے۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md)۔
+
+### C3 مرحلہ 2 — Returns split integration (v17)
+
+✅ **Returns screen اور transactional path سے explicit split جوڑ دیا گیا:** Cash, Online اور Goods دستی حصے ہیں؛ صرف Credit باقی رقم بھرے گا۔ ایک Online Wallet، short/over split کی refusal، split میں unknown route کا cash fallback نہ ہونا، اور Credit کے لیے Khata confirmation نافذ ہیں۔ پرانے direct cash/online/product callers کا راستہ برقرار ہے۔ Online split کا pending payout ایک ہی Wallet سے ہوتا ہے۔
+
+✅ **جانچ:** سات synthetic integration cases لکھے گئے؛ inventory **4905** ہے۔ مقامی `tools/check_repo.py` **176 OK**، real C# grammar **633 files / 0 errors**، static members **7227 calls / 15884 references / 0 problems**، اور rules matrix pass ہوئے؛ یہ local Windows build/test proof نہیں ہے۔
+
+✅ **Windows CI [51771974240](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51771974240) commit `2c221fd` پر کامیاب:** Release build **0 errors / 65 warnings**، xUnit **4,905/4,905 PASS** (0 failed, 0 skipped) اور WPF page renderer smoke pass۔
+
+⏳ **باقی:** Manager return-split Settings/Permission، credit-limit paths اور دیگر پانچ C3 اسکرینیں باقی ہیں۔ کوئی new migration، real shop data change، physical-shop acceptance یا production write نہیں کیا گیا۔
+
+❌ **اگلا بڑا مرحلہ شروع نہیں:** Supplier payment, Customer collection, No-bill return, Supplier return اور Doctor payment؛ C0.01 code، Money Flow، C4 اور real-data کام کے لیے الگ owner permission درکار ہے۔ Q6 کے موجودہ الفاظ برقرار ہیں۔
+
+Version metadata **17 (Chai Naan)** ہے؛ Chai Naan wordmark/brand برقرار ہیں اور نیا package/installer نہیں بنایا گیا۔ تفصیل: [C3 stage 1 report](docs/C3-RETURN-SPLIT-PLANNER-URDU.md) اور Windows CI run `51771974240` (exact commit `2c221fd`)۔ Physical-shop، real-database اور owner-PC acceptance اب بھی باقی ہے۔
+
+### C3 مرحلہ 3 — Manager return-split Settings/Permission (v18)
+
+✅ **Settings/Permission:** نیا `returns.split` per-person tick شامل ہے؛ owner ہی tick/audit کر سکتا ہے، Manager/Salesman/Cashier role-default off ہے، اور Online Money کے چار موجودہ ticks تبدیل نہیں ہوئے۔
+✅ **Returns/transaction:** split quote/save، committed identity replay اور split online payout پر current grant چیک ہوتا ہے؛ Credit/Advance owner-only رہے گا اور legacy direct routes split tick سے مشروط نہیں ہیں۔
+✅ **Synthetic tests:** 10 new Facts لکھے گئے؛ inventory **4915** ہے۔ Local static validation اور real C# grammar pass ہوئے؛ یہ Windows build/xUnit proof نہیں ہے۔
+✅ **Windows CI [51777237657](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51777237657) commit `629a3ea` پر کامیاب:** Release build **0 errors / 65 warnings**، xUnit **4,915/4,915 PASS** (0 failed, 0 skipped) اور WPF page renderer smoke pass۔
+
+⏳ **باقی:** credit-limit paths اور دیگر پانچ C3 اسکرینیں، physical-shop/real-database/owner-PC acceptance باقی ہیں۔ کوئی migration، real-data change یا production write نہیں ہوا۔
+
+Version metadata **18 (Chai Naan)** ہے؛ Chai Naan wordmark/brand اور Q6 labels برقرار ہیں، نیا package/installer نہیں بنایا گیا۔
+
+### C3/C4 اور پیمنٹ rules
+
+[docs/OWNER-PAYMENT-RULES.md](docs/OWNER-PAYMENT-RULES.md) — owner کے پیسوں والے سارے فیصلے، C3 outline اور C4 تعریف یہاں محفوظ ہیں۔
+
+### C5 — remaining final verification and completion report
+
+C5 میں **ساری جانچ، عددوں والی مثال، مکمل ہونے کی رپورٹ اور handover تازہ کرنا** شامل ہوگا۔ C5 کی completion report میں ان تمام checks اور numeric example کے نتائج درج ہوں گے۔ C5 مکمل ہونے تک C مکمل نہیں سمجھا جائے گا؛ D اور E اس کے بعد صرف owner کے حکم پر آگے بڑھیں گے۔
+
+Data phase: **ابھی ڈمی ڈیٹا کا دور ہے۔ اصل دکان کا حساب ابھی ایپ میں نہیں ہے۔ اصل ڈیٹا کا دور صرف اونر کے کہنے پر شروع ہوگا۔ اس دن کے بعد پرانے ڈیٹا کو متاثر کرنے والا کوئی کام نہیں کیا جائے گا۔** D = drawer/expiry hold + owner PIN; E's existing credit-limit-zero definition is untouched; F/G are unset. Asset work belongs to C4, not D.
+
+---
+
+
+## v15 (Chai Naan) / previous identity-only checkpoint — 2026-12-18
+
+Current branch is `arena/b6be4952-area11a`. V15 Chai Naan identity, warm-chai theme, regenerated icon, launcher/installer/report banners, and appearance/shortcut compatibility are implemented on top of the pushed B/C source. Area11 executable/install/data paths, shop data, and business logic are unchanged.
+
+V15 static validation actually run: `tools/check_repo.py` **PASS — 176 checks** (624 C# grammar files; 7,074 calls / 15,514 member references; 2,525 XAML bindings / 0 problems; 69 migrations / 80 tables; 3,052 prepared SQL statements / 0 invalid; **4,851 cases in 233 files**); `tools/build_rules_matrix.py --check` **PASS**; `git diff --check` **PASS**. This is static evidence only, not an xUnit result. Local `dotnet` is unavailable. Windows CI [51608433893](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/51608433893) for identity code commit `6811b0d` passed repository checks, restore and Release build (**0 errors/66 warnings**), but synthetic tests failed and WPF smoke was skipped. Available annotations name `SplitPaymentTests.OnlyAnExplicitSplitMayFoldTheRemainderIntoCash` and `SplitPaymentTests.ExplicitStagedCashOverpaymentProducesChangeAndCoversTheBill`; full log/artifact retrieval ended in EOF. No green suite, installer, or owner-PC acceptance is claimed. **D–G remain unauthorized.** Do not restart completed B/C work or treat historical v13/v14 results as current validation.
+
+---
+
+## Historical v13 (Black Window) / Area11 handoff (۲۳ دسمبر ۲۰۲۶)
 
 موجودہ branch `main` پر **v13 (Black Window)** ہے: `POS Version 13 — Black Window`, visible wordmark `Black Window POS`, brand `#111827` (white contrast **17.74:1**), dark `#000000`, soft `#E5E7EB`. یہ صرف identity/change ہے؛ Area11 executable، installation/data paths، screens اور business logic نہیں بدلے۔
 

@@ -27,7 +27,14 @@ public sealed class CounterPostingIntegrityTests
         public SaleInput Bill(string method = "split") => new()
         {
             CustomerId = Customer, PaymentMethod = method,
-            Payments = method == "split" ? new List<SalePaymentInput> { new() { Method = "credit", AmountPaisa = 30000 } } : new(),
+            OnlineWalletTag = method == "online" ? OnlineLedgerService.Easypaisa : null,
+            Payments = method == "split"
+                ? new List<SalePaymentInput>
+                {
+                    new() { Method = "cash", AmountPaisa = 10000 },
+                    new() { Method = "credit", AmountPaisa = 30000 }
+                }
+                : new(),
             Lines = new List<SaleLineInput>
             {
                 new() { ProductId = First, Unit = "base", Quantity = 10 },
@@ -109,7 +116,7 @@ public sealed class CounterPostingIntegrityTests
         var failed = TestData.Sales(f.T).Create(f.Bill(), TestData.Owner); Assert.False(failed.Ok);
         Assert.DoesNotContain("private-counter-post-fault", failed.Error!); Assert.Equal(before, f.Snapshot()); f.Reconcile(0, 200, 40, 0);
         f.Execute("DROP TRIGGER counter_post_fault;"); var sale = f.Post(); Assert.Equal("INV-0001", sale.Code);
-        f.Reconcile(30000, 180, 44); Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM sales;"));
+        f.Reconcile(30000, 180, 41); Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM sales;"));
         Assert.Equal(2L, f.Number("SELECT COUNT(*) FROM sale_items;")); Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM payments;"));
         Assert.Equal(1L, f.Number("SELECT COUNT(*) FROM audit_logs WHERE action='sale_create';"));
     }
@@ -132,7 +139,7 @@ public sealed class CounterPostingIntegrityTests
     {
         using var f = new CounterPostingFixture(); var sale = f.Post(); var before = f.Snapshot(); f.Fault(true, stage, after);
         var failed = TestData.Returns(f.T).Create(f.Back(sale, restock), TestData.Owner); Assert.False(failed.Ok);
-        Assert.DoesNotContain("private-counter-post-fault", failed.Error!); Assert.Equal(before, f.Snapshot()); f.Reconcile(30000, 180, 44);
+        Assert.DoesNotContain("private-counter-post-fault", failed.Error!); Assert.Equal(before, f.Snapshot()); f.Reconcile(30000, 180, 41);
         f.Execute("DROP TRIGGER counter_post_fault;"); var result = TestData.Returns(f.T).Create(f.Back(sale, restock), TestData.Owner);
         Assert.True(result.Ok, result.Error); Assert.Equal("RET-0001", result.Value!.Code);
         Assert.Equal(30000L, result.Value.CreditReducedPaisa); Assert.Equal(10000L, result.Value.CashPaisa);
@@ -161,7 +168,9 @@ public sealed class CounterPostingIntegrityTests
         var sale = f.Post(method);
         var cash = method == "cash" ? 40000L : method == "split" ? 10000L : 0L;
         var due = method == "credit" ? 40000L : method == "split" ? 30000L : 0L;
-        f.Reconcile(due, 180, 44, cash);
+        // D-57 earns points only from money received: credit earns none; legacy split receives Rs 100.
+        var points = method == "credit" ? 40 : method == "split" ? 41 : 44;
+        f.Reconcile(due, 180, points, cash);
         var returned = TestData.Returns(f.T).Create(f.Back(sale), TestData.Owner); Assert.True(returned.Ok, returned.Error);
         f.Reconcile(0, 200, 40, cash, 40000 - due); // Card/online refunds retain existing cash-refund policy.
     }
@@ -175,7 +184,7 @@ public sealed class CounterPostingIntegrityTests
         var before = f.Snapshot(); Assert.False(sales.Create(f.Bill(), TestData.Owner).Ok); Assert.Equal(before, f.Snapshot());
         if (unreadable) f.Execute("ALTER TABLE hidden_shifts RENAME TO shifts;");
         else f.Execute("UPDATE shifts SET status='open';");
-        f.Post(); f.Reconcile(30000, 180, 44);
+        f.Post(); f.Reconcile(30000, 180, 41);
     }
 
     [Theory]
@@ -189,7 +198,7 @@ public sealed class CounterPostingIntegrityTests
         else Assert.False(TestData.Sales(f.T).Create(f.Bill(), TestData.Owner).Ok);
         Assert.Equal(before, f.Snapshot()); f.Execute("DROP TRIGGER counter_post_fault;");
         if (returns) { Assert.True(TestData.Returns(f.T).Create(f.Back(sale!), TestData.Owner).Ok); f.Reconcile(0, 200, 40, 10000, 10000); }
-        else { f.Post(); f.Reconcile(30000, 180, 44); }
+        else { f.Post(); f.Reconcile(30000, 180, 41); }
     }
 
     [Fact]

@@ -75,7 +75,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,4">
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PayableText}"
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PayableLabel}"
                                                    FontWeight="SemiBold" Margin="6,0,0,0" />
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" />
@@ -173,8 +173,8 @@
                         <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <TextBox Width="160" HorizontalAlignment="Left"
                                  Text="{Binding NewSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Leave blank for the Rs 10,000 default on a new supplier; enter 0 for no limit. A limit below what is already owed is saved and warned about." />
-                        <TextBlock Text="Blank gives new suppliers a Rs 10,000 limit. Enter 0 for no limit. Existing supplier limits are unchanged; a limit below what is owed is saved and warned about."
+                                 ToolTip="Leave blank for the Rs 10,000 default on a new supplier; enter 0 to block new credit. A limit below what is already owed is saved and warned about." />
+                        <TextBlock Text="Blank gives new suppliers a Rs 10,000 limit. Enter 0 to block new credit. Existing supplier limits are unchanged; a limit below what is owed is saved and warned about."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                         <!-- ===== the note, with «مزید» for the long part ===== -->
@@ -269,7 +269,7 @@
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Credit limit (Rs)" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding EditSupplierLimitText, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="0 = no limit. Below what is owed: saved and warned, never refused." />
+                                         ToolTip="0 = no new credit. Below what is owed: saved and warned, never refused." />
                             </StackPanel>
                         </Grid>
 
@@ -507,8 +507,8 @@
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Return goods (SR)" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="The stock leaves the batch and the credit note lowers what you owe. Cash from the supplier is taken instead, not as well."
-                                       Style="{StaticResource FieldHint}" />
+                            <TextBlock Text="The stock leaves the batch. Choose the legacy credit note/cash route, direct Online, or a split; only the Credit part changes the supplier payable."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
 
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <TextBox Width="200" Text="{Binding ProductSearch, UpdateSourceTrigger=PropertyChanged}"
@@ -591,6 +591,28 @@
 
                             <CheckBox Content="The supplier gave the money in cash"
                                       IsChecked="{Binding CashReceived, Mode=TwoWay}" Margin="0,8,0,0" />
+                            <CheckBox Content="The supplier returned money online"
+                                      IsChecked="{Binding UseReturnOnline, Mode=TwoWay}" Margin="0,6,0,0" />
+                            <CheckBox Content="Use split settlement (Cash / Online / Credit / Goods)"
+                                      IsChecked="{Binding UseReturnSplit, Mode=TwoWay}" Margin="0,6,0,0" />
+                            <TextBlock Text="Wallet (required for Online)" Style="{StaticResource FieldLabel}"
+                                       Visibility="{Binding ShowReturnWallet, Converter={StaticResource BoolToVis}}" />
+                            <ComboBox ItemsSource="{Binding ReturnWalletChoice.Wallets}"
+                                      SelectedItem="{Binding ReturnWalletChoice.Wallet, Mode=TwoWay}"
+                                      Visibility="{Binding ShowReturnWallet, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding ReturnStatusText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <Grid Visibility="{Binding IsReturnSplit, Converter={StaticResource BoolToVis}}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Cash" Style="{StaticResource FieldLabel}" />
+                                <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ReturnCashText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Online" Style="{StaticResource FieldLabel}" />
+                                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ReturnOnlineText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Credit (Owner)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ReturnCreditText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanChooseReturnCredit}" />
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Goods" Style="{StaticResource FieldLabel}" />
+                                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ReturnGoodsText, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
 
                             <Button Content="Save the return (SR)" Style="{StaticResource PrimaryButton}"
                                     Margin="0,10,0,0" Command="{Binding PostReturnCommand}" />

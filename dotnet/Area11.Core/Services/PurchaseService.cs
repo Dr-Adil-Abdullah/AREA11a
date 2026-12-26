@@ -1,3 +1,4 @@
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -70,12 +71,30 @@ public sealed class PurchaseService
                 // online request binds the selected source; a retry may not swap it for another.
                 var identityMethod = method == "online" && input.PaidPaisa > 0 && !string.IsNullOrEmpty(wallet)
                     ? "online:" + wallet : method;
-                var content = System.Text.Json.JsonSerializer.Serialize(new
+                var identityParts = (input.PaymentParts ?? new List<PaymentPart>())
+                    .Where(part => part is not null).Select(part => new
                 {
-                    input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
-                    Method = identityMethod, input.Lines,
-                    Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
-                }, Json.WriterOptions);
+                    Route = part.Route,
+                    part.AmountPaisa,
+                    Wallet = part.WalletId?.Trim().ToLowerInvariant(),
+                    part.TransactionRef
+                }).ToList();
+                // Keep the old fingerprint shape for old requests. New date/discount values are
+                // bound only when present, so an upgrade cannot make an old retry look different.
+                var content = input.SupplierInvoiceDate is null && input.DiscountPaisa == 0
+                    ? System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
+                        Method = identityMethod, input.Lines, Parts = identityParts,
+                        Answers = input.CustomAnswers.OrderBy(pair => pair.Key)
+                    }, Json.WriterOptions)
+                    : System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        input.SupplierId, input.SupplierInvoiceNo, input.Notes, input.PaidPaisa,
+                        Method = identityMethod, input.Lines, Parts = identityParts,
+                        Answers = input.CustomAnswers.OrderBy(pair => pair.Key),
+                        input.SupplierInvoiceDate, input.DiscountPaisa
+                    }, Json.WriterOptions);
                 var begin = _identity.BeginInPostingTransaction(connection, operationId,
                     OperationIdentityService.OperationPurchaseCreate, content, "Purchase posting");
                 if (begin.Kind == OperationIdentityBeginKind.AlreadyCommitted)
@@ -130,6 +149,52 @@ public sealed class PurchaseService
         }
     }
 
+    /// <summary>
+    /// Read-only Purchase B autofill: the newest genuine purchase line for a product. Samples,
+    /// inactive batches, and void/voided purchase headers are not genuine rate evidence. The
+    /// additive purchase-status migration preserves every existing delivery as paid.
+    /// </summary>
+    public ServiceResult<PurchaseRateSuggestion?> GetLatestRates(User? user, int productId)
+    {
+        try
+        {
+            PurchaseRateSuggestion? answer = _db.Snapshot<PurchaseRateSuggestion?>(connection =>
+            {
+                RequireEntryReader(connection, user);
+                var latest = _db.QuerySingle<PurchaseRateLine>(connection, @"
+SELECT i.purchase_id AS purchaseId, p.code AS code,
+       i.cost_paisa AS costPaisa, i.retail_paisa AS retailPaisa
+FROM purchase_items i
+JOIN purchases p ON p.id = i.purchase_id
+JOIN batches b ON b.id = i.batch_id
+WHERE i.product_id = @productId
+  AND i.qty_base > 0
+  AND b.is_sample = 0
+  AND b.active = 1
+  AND COALESCE(LOWER(TRIM(p.status)), '') NOT IN ('void', 'voided')
+ORDER BY p.date DESC, p.id DESC, i.id DESC
+LIMIT 1;", new { productId });
+                return latest is null
+                    ? null
+                    : new PurchaseRateSuggestion
+                    {
+                        ProductId = productId,
+                        PurchaseId = latest.PurchaseId,
+                        Code = latest.Code,
+                        CostPaisa = latest.CostPaisa,
+                        RetailPaisa = latest.RetailPaisa
+                    };
+            });
+            return ServiceResult<PurchaseRateSuggestion?>.Success(answer);
+        }
+        catch (ValidationException exception) { return ServiceResult<PurchaseRateSuggestion?>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The latest purchase rates could not be read.", exception);
+            return ServiceResult<PurchaseRateSuggestion?>.Fail("The latest purchase rates could not be read. Refresh and try again.");
+        }
+    }
+
     private SupplierCreditRow ReadSupplier(SqliteConnection connection, int supplierId) =>
         _db.QuerySingle<SupplierCreditRow>(connection, @"
 SELECT id, name, IFNULL(balance_paisa, 0) AS balancePaisa,
@@ -137,14 +202,19 @@ SELECT id, name, IFNULL(balance_paisa, 0) AS balancePaisa,
 FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
         ?? throw new ValidationException("That supplier is no longer active.");
 
-    /// <summary>Supplier limits cap newly unpaid purchase value; prior over-limit balances are never rewritten.</summary>
+    /// <summary>
+    /// Supplier limits cap newly unpaid purchase value; prior over-limit balances are never rewritten.
+    /// Zero is a hard zero ceiling (owner rule 22), never an unlimited supplier option.
+    /// </summary>
     private static (string? Error, string? Warning) ReviewSupplierCredit(
-        SupplierCreditRow supplier, long totalPaisa, long paidPaisa)
+        SupplierCreditRow supplier, long totalPaisa, long paid)
     {
-        var limit = supplier.CreditLimitPaisa;
-        if (limit <= 0 || totalPaisa <= 0) return (null, null);
+        var limit = Math.Max(0, supplier.CreditLimitPaisa);
+        if (totalPaisa <= 0) return (null, null);
 
-        var paid = Math.Clamp(paidPaisa, 0, totalPaisa);
+        // Keep the signed difference: a negative value is an overpayment/advance, not a reason to
+        // clamp the payment. The credit limit only guards a positive new unpaid part. In particular,
+        // limit=0 must not return early: a wholly unpaid purchase is new credit and is refused.
         var newCredit = totalPaisa - paid;
         var payableAfter = (decimal)supplier.BalancePaisa + newCredit;
         if (newCredit > 0 && payableAfter > limit)
@@ -152,13 +222,14 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
             var minimumPaid = (long)Math.Clamp((decimal)totalPaisa + supplier.BalancePaisa - limit,
                 0m, totalPaisa);
             return (supplier.Name + "'s supplier credit limit is " + Money.Format(limit)
+                + (limit == 0 ? " (no new credit)" : string.Empty)
                 + ". Pay at least " + Money.Format(minimumPaid)
                 + " now by cash or online, or reduce the purchase; nothing was saved.", null);
         }
 
-        if (newCredit == 0 && supplier.BalancePaisa > limit)
+        if (newCredit <= 0 && payableAfter > limit)
             return (null, "The existing payable remains above the supplier credit limit. This purchase adds no unpaid amount.");
-        if (newCredit == 0 && supplier.BalancePaisa == limit)
+        if (newCredit <= 0 && payableAfter == limit)
             return (null, "The existing payable already fills the supplier credit limit. This purchase adds no unpaid amount.");
         if (payableAfter == limit)
             return (null, "The supplier credit limit is now full.");
@@ -181,6 +252,26 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
     private static long LineAmount(PurchaseLineInput line, double qtyBase) =>
         line.IsSample ? 0 : Calc.Round(Math.Max(0, line.CostPaisa) * qtyBase);
 
+    private static string? CleanInvoiceNumber(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private void RequireUniqueInvoice(SqliteConnection connection, int supplierId, string? invoiceNo)
+    {
+        var clean = CleanInvoiceNumber(invoiceNo);
+        if (clean is null) return;
+        var duplicate = _db.QuerySingle<int?>(connection, @"
+SELECT id FROM purchases
+WHERE supplier_id = @supplierId
+  AND supplier_invoice_no IS NOT NULL
+  AND TRIM(supplier_invoice_no, ' ' || char(9) || char(10) || char(13)) <> ''
+  AND TRIM(supplier_invoice_no, ' ' || char(9) || char(10) || char(13)) = @invoiceNo
+LIMIT 1;", new { supplierId, invoiceNo = clean });
+        if (duplicate is not null)
+        {
+            throw new ValidationException("That supplier bill number is already used for this supplier. Use a different number or leave it blank.");
+        }
+    }
+
     // Read-only, immediately before either desktop posting door. This is an advisory, not
     // a reservation of till cash. Posting remains responsible for its own fresh authorization.
     public ServiceResult CheckCashBeforePosting(User user, PurchaseInput input, ShiftService shifts)
@@ -193,16 +284,22 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
             using var connection = _db.Open();
             var reader = RequireEntryReader(connection, user);
             var supplier = ReadSupplier(connection, input.SupplierId);
-            var total = input.Lines.Sum(line => LineAmount(line, BaseQuantity(ReadProduct(connection, line.ProductId),
-                (line.Unit ?? "box").Trim().ToLowerInvariant(), line.Quantity)));
-            var paid = Math.Clamp(input.PaidPaisa, 0, total);
+            var planned = PlanLines(connection, input, null);
+            var (subtotal, total) = ApplyDiscount(planned, input.DiscountPaisa);
+            PurchasePaymentSelection selection;
+            try { selection = SelectPayment(input, total); }
+            catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+            var paid = selection.PaidPaisa;
             var credit = ReviewSupplierCredit(supplier, total, paid);
             if (credit.Error is not null) return ServiceResult.Fail(credit.Error);
+            var payment = PaymentAmounts(supplier, total, paid);
+            AdvancePolicy.RequireSupplierAdvance(_settings, payment.AdvanceIncrease);
 
             var warnings = new List<string>();
             if (credit.Warning is not null) warnings.Add(credit.Warning);
+            AddAdvanceWarning(warnings, supplier, payment);
 
-            if (paid <= 0 || NormalizePaidMethod(input.PaidMethod) != "cash")
+            if (selection.CashPaisa <= 0)
                 return ServiceResult.Success(warnings.ToArray());
 
             // Do not disclose a shortage (or even that the till is open) to a purchase-only operator.
@@ -220,8 +317,8 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
             else
             {
                 var available = shifts.ExpectedFor(connection, shift);
-                if (paid > available)
-                    warnings.Add("Cash paid now is " + Money.Format(paid)
+                if (selection.CashPaisa > available)
+                    warnings.Add("Cash paid now is " + Money.Format(selection.CashPaisa)
                         + ", but the drawer has " + Money.Format(available) + ". Continue with this purchase?");
             }
             return ServiceResult.Success(warnings.ToArray());
@@ -254,8 +351,9 @@ FROM suppliers WHERE id = @id AND active = 1;", new { id = supplierId })
             var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
             var header = _db.QuerySingle<PurchaseInvoiceHeader>(connection, @"
 SELECT p.code AS code, p.supplier_invoice_no AS supplierInvoiceNo, p.date AS date,
+       p.subtotal_paisa AS subtotalPaisa, p.discount_paisa AS discountPaisa,
        p.total_paisa AS totalPaisa, p.paid_paisa AS paidPaisa, p.due_paisa AS duePaisa,
-       s.name AS supplierName
+       p.advance_paisa AS advancePaisa, s.name AS supplierName
 FROM purchases p
 JOIN suppliers s ON s.id = p.supplier_id
 WHERE p.id = @id;", new { id = purchaseId });
@@ -267,7 +365,7 @@ WHERE p.id = @id;", new { id = purchaseId });
             var lines = _db.Query<PurchaseInvoiceLine>(connection, @"
 SELECT p.name AS productName, i.qty_entered AS qtyEntered, i.unit AS unit,
        i.batch_no AS batchNo, i.expiry_date AS expiryDate,
-       i.line_total_paisa AS lineTotalPaisa,
+       i.line_total_paisa AS lineTotalPaisa, i.discount_paisa AS discountPaisa,
        CASE WHEN b.is_sample = 1 THEN 1 ELSE 0 END AS isSample
 FROM purchase_items i
 JOIN products p ON p.id = i.product_id
@@ -316,6 +414,10 @@ ORDER BY i.id;", new { id = purchaseId });
                 var head = line.ProductName + (line.IsSample ? " (free)" : string.Empty);
                 Add(head, ReceiptAlign.Left, bold: true);
                 Pair("    " + line.QtyLabel, canSeeCost ? Money.Format(line.LineTotalPaisa) : "hidden");
+                if (canSeeCost && line.DiscountPaisa > 0)
+                {
+                    Add("    Supplier discount: -" + Money.Format(line.DiscountPaisa));
+                }
                 var where = (line.BatchNo ?? string.Empty).Trim();
                 if (!string.IsNullOrWhiteSpace(line.ExpiryDate))
                 {
@@ -329,6 +431,11 @@ ORDER BY i.id;", new { id = purchaseId });
             }
 
             document.Lines.Add(ReceiptLine.Sep(width));
+            if (canSeeCost && header.DiscountPaisa > 0)
+            {
+                Pair("Subtotal", Money.Format(header.SubtotalPaisa));
+                Pair("Supplier discount", "-" + Money.Format(header.DiscountPaisa));
+            }
             Pair("Total", canSeeCost ? Money.Format(header.TotalPaisa) : "hidden", bold: true);
             if (!canSeeCost)
             {
@@ -346,6 +453,10 @@ ORDER BY i.id;", new { id = purchaseId });
                     new { id = purchaseId })) ?? "cash";
                 Pair("Paid (" + paidMethod + ")", Money.Format(header.PaidPaisa));
                 Pair("Due", Money.Format(header.DuePaisa), header.DuePaisa > 0);
+                if (header.AdvancePaisa > 0)
+                {
+                    Pair("Supplier advance", Money.Format(header.AdvancePaisa), bold: true);
+                }
             }
 
             return ServiceResult<ReceiptDocument>.Success(document);
@@ -361,41 +472,9 @@ ORDER BY i.id;", new { id = purchaseId });
         }
     }
 
-    private ServiceResult<PurchaseResult> Save(SqliteConnection connection, PurchaseInput input, User user)
+    private List<PreparedPurchaseLine> PlanLines(SqliteConnection connection, PurchaseInput input, List<string>? warnings)
     {
-        var supplier = ReadSupplier(connection, input.SupplierId);
-
-        var stamp = Clock.Now();
-        var code = _numbering.Take(connection, "purchase");
-        var warnings = new List<string>();
-
-        _db.Execute(connection, @"
-INSERT INTO purchases(code, supplier_id, supplier_invoice_no, date, subtotal_paisa, discount_paisa,
-                      total_paisa, paid_paisa, due_paisa, notes, user_id, created_at)
-VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @createdAt);",
-            new
-            {
-                code,
-                supplierId = input.SupplierId,
-                invoiceNo = string.IsNullOrWhiteSpace(input.SupplierInvoiceNo) ? null : input.SupplierInvoiceNo.Trim(),
-                date = stamp,
-                notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
-                userId = user.Id,
-                createdAt = stamp
-            });
-
-        var purchaseId = (int)_db.NextId(connection);
-
-        // The owner's own purchase questions (Portion 18): validated and stored in the same
-        // transaction as the purchase, so a missing required answer refuses the whole post.
-        var purchaseFields = new CustomFieldService(_db, _audit, _permissions, _log);
-        var purchaseAnswers = purchaseFields.SaveNewRecordValuesInTransaction(
-            connection, user, CustomFieldEntity.Purchase, purchaseId, input.CustomAnswers);
-        if (!purchaseAnswers.Ok) throw new ValidationException(purchaseAnswers.Error ?? "The purchase's extra answers could not be saved.");
-
-        long totalPaisa = 0;
-        double totalUnits = 0;
-
+        var planned = new List<PreparedPurchaseLine>();
         foreach (var line in input.Lines)
         {
             if (line.Quantity <= 0)
@@ -420,19 +499,189 @@ VALUES(@code, @supplierId, @invoiceNo, @date, 0, 0, 0, 0, 0, @notes, @userId, @c
             if (batchNo.Length == 0)
             {
                 batchNo = "NO-BATCH";
-                warnings.Add($"{product.Name}: no batch number was entered.");
+                warnings?.Add($"{product.Name}: no batch number was entered.");
             }
 
             if (!Expiry.TryNormalize(line.Expiry, out var expiryDate, out var expiryYm))
             {
-                expiryDate = string.Empty;
-                expiryYm = string.Empty;
-                warnings.Add($"{product.Name}: expiry '{line.Expiry}' is not valid — the batch has no expiry.");
+                var reason = string.IsNullOrWhiteSpace(line.Expiry)
+                    ? "is required for every purchase line"
+                    : $"'{(line.Expiry ?? string.Empty).Trim()}' is not valid";
+                throw new ValidationException($"{product.Name}: expiry {reason}. Use 2027-06, 06/27 or 2027-06-30; blank is not allowed.");
             }
 
             var costPaisa = line.IsSample ? 0 : Math.Max(0, line.CostPaisa);
             var retailPaisa = line.RetailPaisa > 0 ? line.RetailPaisa : product.RetailPaisa;
-            var lineTotal = LineAmount(line, qtyBase);
+            planned.Add(new PreparedPurchaseLine
+            {
+                Input = line,
+                Product = product,
+                Unit = unit,
+                QtyBase = qtyBase,
+                BatchNo = batchNo,
+                ExpiryDate = expiryDate,
+                ExpiryYm = expiryYm,
+                CostPaisa = costPaisa,
+                RetailPaisa = retailPaisa,
+                GrossPaisa = LineAmount(line, qtyBase)
+            });
+        }
+        return planned;
+    }
+
+    /// <summary>
+    /// Allocates the header discount by gross line value with deterministic largest-remainder
+    /// rounding. The shares add up exactly to the entered discount; sample lines have zero weight.
+    /// </summary>
+    private static (long SubtotalPaisa, long TotalPaisa) ApplyDiscount(
+        List<PreparedPurchaseLine> lines, long discountPaisa)
+    {
+        if (discountPaisa < 0)
+            throw new ValidationException("Supplier discount cannot be negative.");
+
+        long subtotal = 0;
+        foreach (var line in lines) subtotal = checked(subtotal + line.GrossPaisa);
+        if (discountPaisa > subtotal)
+            throw new ValidationException("Supplier discount cannot be greater than the purchase subtotal.");
+
+        var shares = new long[lines.Count];
+        if (discountPaisa > 0)
+        {
+            var fractions = new decimal[lines.Count];
+            long assigned = 0;
+            var weightTotal = (decimal)subtotal;
+            for (var index = 0; index < lines.Count; index++)
+            {
+                if (lines[index].GrossPaisa <= 0) continue;
+                var exact = (decimal)discountPaisa * lines[index].GrossPaisa / weightTotal;
+                shares[index] = decimal.ToInt64(decimal.Floor(exact));
+                fractions[index] = exact - shares[index];
+                assigned += shares[index];
+            }
+
+            long left = discountPaisa - assigned;
+            foreach (var index in Enumerable.Range(0, lines.Count)
+                         .OrderByDescending(index => fractions[index]).ThenBy(index => index))
+            {
+                if (left <= 0) break;
+                if (shares[index] >= lines[index].GrossPaisa) continue;
+                shares[index]++;
+                left--;
+            }
+            if (left != 0) throw new ValidationException("The supplier discount could not be allocated exactly.");
+        }
+
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index];
+            line.DiscountPaisa = shares[index];
+            line.NetPaisa = line.GrossPaisa - shares[index];
+            // With no discount retain the entered rate exactly. After allocation, the batch uses
+            // the discounted average cost per base unit; line totals retain the exact paisa share.
+            line.EffectiveCostPaisa = line.Input.IsSample || shares[index] == 0
+                ? line.CostPaisa
+                : Calc.Round((double)line.NetPaisa / line.QtyBase);
+        }
+        return (subtotal, subtotal - discountPaisa);
+    }
+
+    private static PurchasePaymentPlan PaymentAmounts(SupplierCreditRow supplier, long totalPaisa, long paidPaisa)
+    {
+        var due = Math.Max(0, totalPaisa - paidPaisa);
+        var advance = Math.Max(0, paidPaisa - totalPaisa);
+        var newBalance = supplier.BalancePaisa + totalPaisa - paidPaisa;
+        var supplierAdvance = Math.Max(0, -newBalance);
+        var oldAdvance = Math.Max(0, -supplier.BalancePaisa);
+        return new PurchasePaymentPlan
+        {
+            DuePaisa = due,
+            AdvancePaisa = advance,
+            NewBalancePaisa = newBalance,
+            SupplierAdvancePaisa = supplierAdvance,
+            AdvanceIncrease = Math.Max(0, supplierAdvance - oldAdvance)
+        };
+    }
+
+    private static void AddAdvanceWarning(List<string> warnings, SupplierCreditRow supplier, PurchasePaymentPlan payment)
+    {
+        if (payment.SupplierAdvancePaisa > 0)
+        {
+            warnings.Add(supplier.Name + " has a supplier advance of "
+                + Money.Format(payment.SupplierAdvancePaisa) + " after this purchase. The full payment was kept; nothing was clamped.");
+        }
+        else if (payment.AdvancePaisa > 0)
+        {
+            warnings.Add(Money.Format(payment.AdvancePaisa) + " was paid above this bill and applied to the supplier's existing balance; nothing was clamped.");
+        }
+    }
+
+    private ServiceResult<PurchaseResult> Save(SqliteConnection connection, PurchaseInput input, User user)
+    {
+        var supplier = ReadSupplier(connection, input.SupplierId);
+        var warnings = new List<string>();
+        var planned = PlanLines(connection, input, warnings);
+        var (subtotalPaisa, totalPaisa) = ApplyDiscount(planned, input.DiscountPaisa);
+        var selection = SelectPayment(input, totalPaisa);
+
+        // The full amount actually paid is retained. Due and advance are separate, non-negative
+        // parts of the header identity: paid + due - advance = total.
+        var paid = selection.PaidPaisa;
+        var payment = PaymentAmounts(supplier, totalPaisa, paid);
+        var creditReview = ReviewSupplierCredit(supplier, totalPaisa, paid);
+        if (creditReview.Error is not null) throw new ValidationException(creditReview.Error);
+        AdvancePolicy.RequireSupplierAdvance(_settings, payment.AdvanceIncrease);
+        if (creditReview.Warning is not null) warnings.Add(creditReview.Warning);
+        AddAdvanceWarning(warnings, supplier, payment);
+
+        var method = selection.Method;
+        var cashShiftId = selection.CashPaisa > 0
+            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", selection.CashPaisa)
+            : (int?)null;
+
+        var invoiceNo = CleanInvoiceNumber(input.SupplierInvoiceNo);
+        RequireUniqueInvoice(connection, input.SupplierId, invoiceNo);
+        var stamp = Clock.Now();
+        var code = _numbering.Take(connection, "purchase");
+        var billDate = input.SupplierInvoiceDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? stamp;
+
+        _db.Execute(connection, @"
+INSERT INTO purchases(code, supplier_id, supplier_invoice_no, date, subtotal_paisa, discount_paisa,
+                      total_paisa, paid_paisa, due_paisa, advance_paisa, notes, user_id, created_at)
+VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @paid, @due, @advance,
+       @notes, @userId, @createdAt);",
+            new
+            {
+                code,
+                supplierId = input.SupplierId,
+                invoiceNo,
+                date = billDate,
+                subtotal = subtotalPaisa,
+                discount = input.DiscountPaisa,
+                total = totalPaisa,
+                paid,
+                due = payment.DuePaisa,
+                advance = payment.AdvancePaisa,
+                notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
+                userId = user.Id,
+                createdAt = stamp
+            });
+
+        var purchaseId = (int)_db.NextId(connection);
+
+        // The owner's own purchase questions (Portion 18): validated and stored in the same
+        // transaction as the purchase, so a missing required answer refuses the whole post.
+        var purchaseFields = new CustomFieldService(_db, _audit, _permissions, _log);
+        var purchaseAnswers = purchaseFields.SaveNewRecordValuesInTransaction(
+            connection, user, CustomFieldEntity.Purchase, purchaseId, input.CustomAnswers);
+        if (!purchaseAnswers.Ok) throw new ValidationException(purchaseAnswers.Error ?? "The purchase's extra answers could not be saved.");
+
+        double totalUnits = 0;
+        foreach (var line in planned)
+        {
+            var inputLine = line.Input;
+            var product = line.Product;
+            var costPaisa = line.EffectiveCostPaisa;
+            var retailPaisa = line.RetailPaisa;
 
             _db.Execute(connection, @"
 INSERT INTO batches(product_id, batch_no, expiry_date, expiry_ym, qty_base, cost_paisa, retail_paisa,
@@ -442,13 +691,13 @@ VALUES(@productId, @batchNo, @expiryDate, @expiryYm, @qty, @cost, @retail,
                 new
                 {
                     productId = product.Id,
-                    batchNo,
-                    expiryDate = expiryDate.Length == 0 ? null : expiryDate,
-                    expiryYm = expiryYm.Length == 0 ? null : expiryYm,
-                    qty = qtyBase,
+                    batchNo = line.BatchNo,
+                    expiryDate = line.ExpiryDate.Length == 0 ? null : line.ExpiryDate,
+                    expiryYm = line.ExpiryYm.Length == 0 ? null : line.ExpiryYm,
+                    qty = line.QtyBase,
                     cost = costPaisa,
                     retail = retailPaisa,
-                    isSample = line.IsSample ? 1 : 0,
+                    isSample = inputLine.IsSample ? 1 : 0,
                     supplierId = input.SupplierId,
                     purchaseId,
                     at = stamp
@@ -458,22 +707,23 @@ VALUES(@productId, @batchNo, @expiryDate, @expiryYm, @qty, @cost, @retail,
 
             _db.Execute(connection, @"
 INSERT INTO purchase_items(purchase_id, product_id, batch_id, qty_entered, unit, qty_base,
-                           cost_paisa, retail_paisa, line_total_paisa, batch_no, expiry_date)
+                           cost_paisa, retail_paisa, line_total_paisa, discount_paisa, batch_no, expiry_date)
 VALUES(@purchaseId, @productId, @batchId, @qtyEntered, @unit, @qtyBase,
-       @cost, @retail, @lineTotal, @batchNo, @expiryDate);",
+       @cost, @retail, @lineTotal, @discount, @batchNo, @expiryDate);",
                 new
                 {
                     purchaseId,
                     productId = product.Id,
                     batchId,
-                    qtyEntered = line.Quantity,
-                    unit,
-                    qtyBase,
+                    qtyEntered = inputLine.Quantity,
+                    unit = line.Unit,
+                    qtyBase = line.QtyBase,
                     cost = costPaisa,
                     retail = retailPaisa,
-                    lineTotal,
-                    batchNo,
-                    expiryDate = expiryDate.Length == 0 ? null : expiryDate
+                    lineTotal = line.NetPaisa,
+                    discount = line.DiscountPaisa,
+                    batchNo = line.BatchNo,
+                    expiryDate = line.ExpiryDate.Length == 0 ? null : line.ExpiryDate
                 });
 
             _db.Execute(connection, @"
@@ -483,57 +733,36 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
                 {
                     productId = product.Id,
                     batchId,
-                    type = line.IsSample ? "sample" : "purchase",
-                    qty = qtyBase,
-                    note = line.IsSample ? $"Sample {code}" : $"Purchase {code}",
+                    type = inputLine.IsSample ? "sample" : "purchase",
+                    qty = line.QtyBase,
+                    note = inputLine.IsSample ? $"Sample {code}" : $"Purchase {code}",
                     userId = user.Id,
                     at = stamp
                 });
 
-            totalPaisa += lineTotal;
-            totalUnits += qtyBase;
-
-            if (retailPaisa > 0)
-            {
-                _db.Execute(connection,
-                    "UPDATE products SET retail_paisa = @retail, updated_at = @at WHERE id = @id;",
-                    new { retail = retailPaisa, at = stamp, id = product.Id });
-            }
+            totalUnits += line.QtyBase;
+            // Purchase B: the line and its batch keep this delivery's own per-piece retail.
+            // Product master is a default for a new entry, never a side effect of posting a bill.
         }
 
-        var paid = Math.Clamp(input.PaidPaisa, 0, totalPaisa);
-        var method = NormalizePaidMethod(input.PaidMethod);
-        var cashShiftId = paid > 0 && method == "cash"
-            ? CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", paid)
-            : (int?)null;
-        var creditReview = ReviewSupplierCredit(supplier, totalPaisa, paid);
-        if (creditReview.Error is not null) throw new ValidationException(creditReview.Error);
-        if (creditReview.Warning is not null) warnings.Add(creditReview.Warning);
-
-        _db.Execute(connection, @"
-UPDATE purchases SET subtotal_paisa = @total, total_paisa = @total, paid_paisa = @paid,
-                     due_paisa = @due WHERE id = @id;",
-            new { total = totalPaisa, paid, due = totalPaisa - paid, id = purchaseId });
-
-        // A supplier bill is money we owe; paying part of it now reduces the payable.
+        // One balance update is exactly opening + net bill - full payment. A negative result is a
+        // supplier advance, not a clamped payment or a lost rupee.
         _db.Execute(connection,
-            "UPDATE suppliers SET balance_paisa = balance_paisa + @total WHERE id = @id;",
-            new { total = totalPaisa, id = input.SupplierId });
+            "UPDATE suppliers SET balance_paisa = balance_paisa + @total - @paid WHERE id = @id;",
+            new { total = totalPaisa, paid, id = input.SupplierId });
 
-        if (paid > 0)
+        foreach (var part in selection.Parts.Where(part =>
+                     part.AmountPaisa > 0 &&
+                     (part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)))
         {
-            // Phase 3 (owner, Nov 2026): the supplier is sometimes paid from the bank, and bank
-            // money must not move the drawer. The drawer counts only `cash` rows, so the method
-            // written here decides which till the money came from. `method` was normalized once
-            // above and is reused for the payment row and wallet posting.
-            if (method == "online")
+            var partMethod = part.Route;
+            if (partMethod == PaymentRoutes.Online)
             {
-                if (string.IsNullOrWhiteSpace(input.WalletTag))
-                    throw new ValidationException("Open the purchase, select the wallet under Paid how, then post again.");
                 var sent = new OnlineLedgerService(_db, _audit, _log).Write(connection, user,
                     new OnlineLedgerService.Line
                     {
-                        Tag = input.WalletTag, Direction = "out", Cause = "purchase", AmountPaisa = paid,
+                        Tag = part.WalletId ?? string.Empty, Direction = "out", Cause = "purchase",
+                        AmountPaisa = part.AmountPaisa, TransactionRef = part.TransactionRef,
                         PurchaseId = purchaseId, SupplierId = supplier.Id, Date = stamp, Note = $"Purchase {code}",
                         ShiftId = CashShiftGuard.CurrentOpenShiftId(_db, connection)
                     });
@@ -541,57 +770,193 @@ UPDATE purchases SET subtotal_paisa = @total, total_paisa = @total, paid_paisa =
                     ? sent.Error ?? "The wallet payment could not be recorded."
                     : "The wallet payment could not be recorded. Check the selected wallet with the owner.");
             }
-            // This is the purchase payment read by the supplier book; the wallet outflow
-            // above has the same purchase_id and is not an incoming payments mirror.
+
+            // Each actual part has its own payment row. Credit parts are deliberately absent:
+            // they increase the supplier payable, not the drawer or a wallet.
             _db.Execute(connection, @"
 INSERT INTO payments(date, method, amount_paisa, purchase_id, supplier_id, user_id, note, shift_id)
 VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId);",
                 new
                 {
                     at = stamp,
-                    method,
-                    amount = paid,
+                    method = partMethod,
+                    amount = part.AmountPaisa,
                     purchaseId,
                     supplierId = input.SupplierId,
                     userId = user.Id,
                     note = $"Purchase {code}",
-                    shiftId = method == "cash" ? cashShiftId : null
+                    shiftId = partMethod == PaymentRoutes.Cash ? cashShiftId : null
                 });
-
-            _db.Execute(connection,
-                "UPDATE suppliers SET balance_paisa = balance_paisa - @paid WHERE id = @id;",
-                new { paid, id = input.SupplierId });
         }
 
         // The method is logged only when money actually moved; with nothing paid there is no
         // payment row, so writing "cash" would invent a drawer movement that never happened.
         var auditValue = paid > 0
             ? "(" + code + " from " + supplier.Name + ": total " + totalPaisa + ", paid " + paid
-                + " by " + NormalizePaidMethod(input.PaidMethod) + ", lines " + input.Lines.Count + ")"
+                + " by " + method + ", lines " + input.Lines.Count + ")"
             : "(" + code + " from " + supplier.Name + ": total " + totalPaisa + ", paid " + paid
                 + ", lines " + input.Lines.Count + ")";
 
         _audit.Record(connection, user, "Purchases", "purchase_create", "purchases", purchaseId.ToString(),
-            newValue: auditValue);
+            newValue: auditValue,
+            details: "subtotal " + subtotalPaisa + ", discount " + input.DiscountPaisa
+                + ", due " + payment.DuePaisa + ", advance " + payment.AdvancePaisa
+                + ", supplier advance " + payment.SupplierAdvancePaisa
+                + ", overpaid: " + (payment.AdvancePaisa > 0 ? "true" : "false"));
 
         return ServiceResult<PurchaseResult>.Success(new PurchaseResult
         {
             PurchaseId = purchaseId,
             Code = code,
+            SubtotalPaisa = subtotalPaisa,
+            DiscountPaisa = input.DiscountPaisa,
             TotalPaisa = totalPaisa,
+            PaidPaisa = paid,
+            DuePaisa = payment.DuePaisa,
+            AdvancePaisa = payment.AdvancePaisa,
+            SupplierAdvancePaisa = payment.SupplierAdvancePaisa,
             Units = totalUnits,
             Warnings = warnings
         }, warnings.ToArray());
     }
 
-    /// <summary>
-    /// Cash or online are the selectable purchase tenders. Anything else (including the null of
-    /// an old draft) means cash, the way every earlier purchase was written; Card is rejected before this helper.
-    /// </summary>
+    /// <summary>Strict route normalization: unknown or blank routes never become cash.</summary>
     private static string NormalizePaidMethod(string? method)
     {
-        var clean = (method ?? "cash").Trim().ToLowerInvariant();
-        return clean is "cash" or "online" ? clean : "cash";
+        var route = PaymentRoutes.Normalize(method);
+        if (route is not null) return route;
+        var shown = string.IsNullOrWhiteSpace(method) ? "<blank>" : method.Trim();
+        throw new ValidationException("Unknown purchase payment route '" + shown +
+            "'. Choose cash, online, credit, or split; no cash fallback is allowed.");
+    }
+
+    /// <summary>
+    /// Selects the actual purchase payment parts. Direct cash/online retains the existing partial
+    /// and advance behavior. A split must be an exact shared plan; its unpaid amount is an explicit
+    /// credit part, never an invented cash remainder.
+    /// </summary>
+    private static PurchasePaymentSelection SelectPayment(PurchaseInput input, long totalPaisa)
+    {
+        if (input.PaidPaisa < 0)
+            throw new ValidationException("Paid amount cannot be negative.");
+        var route = NormalizePaidMethod(input.PaidMethod);
+        var supplied = input.PaymentParts ?? new List<PaymentPart>();
+        if (route != PaymentRoutes.Split && supplied.Count > 0)
+            throw new ValidationException("A direct " + route +
+                " purchase must not contain split parts; choose split instead.");
+
+        if (route == PaymentRoutes.Split)
+        {
+            var canonical = new PaymentPlan
+            {
+                Route = PaymentRoutes.Split,
+                TotalPaisa = totalPaisa,
+                WalletId = input.WalletTag,
+                Parts = supplied
+            };
+            var validation = PaymentPlanValidator.Validate(canonical);
+            if (!validation.IsValid || !validation.CanPost)
+                throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+
+            var paid = validation.Parts
+                .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
+                .Sum(part => part.AmountPaisa);
+            if (input.PaidPaisa != paid)
+                throw new ValidationException("Paid amount must equal the cash and online parts of this split purchase.");
+            return new PurchasePaymentSelection
+            {
+                Method = PaymentRoutes.Split,
+                PaidPaisa = paid,
+                CashPaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Cash).Sum(part => part.AmountPaisa),
+                OnlinePaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Online).Sum(part => part.AmountPaisa),
+                CreditPaisa = validation.Parts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa),
+                Parts = validation.Parts.ToList()
+            };
+        }
+
+        if (route == PaymentRoutes.Credit)
+        {
+            if (input.PaidPaisa != 0)
+                throw new ValidationException("A credit purchase has no cash or online payment; set Paid amount to zero.");
+            if (!string.IsNullOrWhiteSpace(input.WalletTag))
+                throw new ValidationException("Wallet id is allowed only on an online payment.");
+            return new PurchasePaymentSelection
+            {
+                Method = PaymentRoutes.Credit,
+                PaidPaisa = 0,
+                CreditPaisa = totalPaisa,
+                Parts = new List<PaymentPart>
+                {
+                    new() { Route = PaymentRoutes.Credit, AmountPaisa = totalPaisa }
+                }
+            };
+        }
+
+        // A zero-paid direct purchase has no money movement and therefore needs no wallet row.
+        // Positive cash/online payments go through the same direct validator as a sale.
+        if (input.PaidPaisa == 0)
+        {
+            if (route == PaymentRoutes.Cash && !string.IsNullOrWhiteSpace(input.WalletTag))
+                throw new ValidationException("Wallet id is allowed only on an online payment.");
+            return new PurchasePaymentSelection { Method = route, PaidPaisa = 0 };
+        }
+
+        var direct = new PaymentPlan
+        {
+            Route = route,
+            TotalPaisa = input.PaidPaisa,
+            // Do not discard an explicitly supplied wallet on a non-online route; the shared
+            // validator rejects that ambiguous input rather than silently changing its meaning.
+            WalletId = input.WalletTag
+        };
+        var directValidation = PaymentPlanValidator.Validate(direct);
+        if (!directValidation.IsValid)
+            throw new ValidationException(string.Join(Environment.NewLine, directValidation.Errors));
+        var directPart = directValidation.Parts.Single();
+        return new PurchasePaymentSelection
+        {
+            Method = route,
+            PaidPaisa = input.PaidPaisa,
+            CashPaisa = route == PaymentRoutes.Cash ? input.PaidPaisa : 0,
+            OnlinePaisa = route == PaymentRoutes.Online ? input.PaidPaisa : 0,
+            Parts = new List<PaymentPart> { directPart }
+        };
+    }
+
+    private sealed class PurchasePaymentSelection
+    {
+        public string Method { get; set; } = PaymentRoutes.Cash;
+        public long PaidPaisa { get; set; }
+        public long CashPaisa { get; set; }
+        public long OnlinePaisa { get; set; }
+        public long CreditPaisa { get; set; }
+        public List<PaymentPart> Parts { get; set; } = new();
+    }
+
+    private sealed class PreparedPurchaseLine
+    {
+        public PurchaseLineInput Input { get; set; } = new();
+        public ProductRow Product { get; set; } = new();
+        public string Unit { get; set; } = "box";
+        public double QtyBase { get; set; }
+        public string BatchNo { get; set; } = string.Empty;
+        public string ExpiryDate { get; set; } = string.Empty;
+        public string ExpiryYm { get; set; } = string.Empty;
+        public long CostPaisa { get; set; }
+        public long EffectiveCostPaisa { get; set; }
+        public long RetailPaisa { get; set; }
+        public long GrossPaisa { get; set; }
+        public long DiscountPaisa { get; set; }
+        public long NetPaisa { get; set; }
+    }
+
+    private sealed class PurchasePaymentPlan
+    {
+        public long DuePaisa { get; set; }
+        public long AdvancePaisa { get; set; }
+        public long NewBalancePaisa { get; set; }
+        public long SupplierAdvancePaisa { get; set; }
+        public long AdvanceIncrease { get; set; }
     }
 
     private sealed class SupplierCreditRow
@@ -602,6 +967,14 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         public long CreditLimitPaisa { get; set; }
     }
 
+    private sealed class PurchaseRateLine
+    {
+        public int PurchaseId { get; set; }
+        public string Code { get; set; } = string.Empty;
+        public long CostPaisa { get; set; }
+        public long RetailPaisa { get; set; }
+    }
+
     private sealed class PurchaseInvoiceHeader
     {
         public string Code { get; set; } = string.Empty;
@@ -610,11 +983,17 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
 
         public string? Date { get; set; }
 
+        public long SubtotalPaisa { get; set; }
+
+        public long DiscountPaisa { get; set; }
+
         public long TotalPaisa { get; set; }
 
         public long PaidPaisa { get; set; }
 
         public long DuePaisa { get; set; }
+
+        public long AdvancePaisa { get; set; }
 
         public string SupplierName { get; set; } = string.Empty;
     }

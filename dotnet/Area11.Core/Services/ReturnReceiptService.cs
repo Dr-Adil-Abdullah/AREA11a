@@ -63,7 +63,12 @@ public sealed class ReturnReceiptService
             var rows = _db.Query<Row>(connection, @"
 SELECT r.code, r.date, r.reason, r.note, r.qty_entered AS qtyEntered, r.unit_sold AS unitSold,
        r.refund_paisa AS refundPaisa, r.cash_refund_paisa AS cashPaisa,
-       r.credit_reduced_paisa AS creditPaisa, r.restock, r.qcode,
+       r.credit_reduced_paisa AS creditPaisa,
+       IFNULL(r.online_refund_paisa, 0) AS onlinePaisa,
+       IFNULL(r.product_refund_paisa, 0) AS goodsPaisa,
+       IFNULL(r.refund_method, '') AS refundMethod,
+       IFNULL(r.refund_tag, '') AS refundTag,
+       r.restock, r.qcode,
        sa.code AS saleCode, si.name_snapshot AS productName,
        c.name AS customerName, c.phone AS customerPhone,
        u.name AS cashierName
@@ -146,6 +151,9 @@ ORDER BY r.id;", new { code });
         var refund = rows.Sum(row => row.RefundPaisa);
         var cash = rows.Sum(row => row.CashPaisa);
         var credit = rows.Sum(row => row.CreditPaisa);
+        var online = rows.Sum(row => row.OnlinePaisa);
+        var goods = rows.Sum(row => row.GoodsPaisa);
+        var isSplit = string.Equals(first.RefundMethod, "split", StringComparison.OrdinalIgnoreCase);
 
         Pair("TOTAL REFUND", Money.Fixed(refund), bold: true);
 
@@ -157,6 +165,17 @@ ORDER BY r.id;", new { code });
         if (credit != 0)
         {
             Pair("Khata reduced", Money.Fixed(credit));
+        }
+
+        if (isSplit && online != 0)
+        {
+            Pair("Online refund", Money.Fixed(online)
+                + (string.IsNullOrWhiteSpace(first.RefundTag) ? string.Empty : " · " + first.RefundTag));
+        }
+
+        if (isSplit && goods != 0)
+        {
+            Pair("Goods exchange", Money.Fixed(goods));
         }
 
         var reason = string.IsNullOrWhiteSpace(first.Reason) ? "—" : first.Reason;
@@ -211,6 +230,14 @@ ORDER BY r.id;", new { code });
         public long CashPaisa { get; set; }
 
         public long CreditPaisa { get; set; }
+
+        public long OnlinePaisa { get; set; }
+
+        public long GoodsPaisa { get; set; }
+
+        public string RefundMethod { get; set; } = string.Empty;
+
+        public string RefundTag { get; set; } = string.Empty;
 
         /// <summary>stored as 0/1 by SQLite, so it is read as a number and not as a C# bool.</summary>
         public int Restock { get; set; }

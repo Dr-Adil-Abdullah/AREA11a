@@ -1856,8 +1856,10 @@ SELECT
             WHERE p.provisional_return_id IS NOT NULL AND p.amount_paisa < 0
               AND p.date >= @from AND p.date <= @to
               AND (p.shift_id = @shiftId OR p.shift_id IS NULL)), 0) AS cashRefundsPaisa,
-  IFNULL((SELECT SUM(sr.total_paisa) FROM supplier_returns sr
-          WHERE sr.settled = 1 AND sr.date >= @from AND sr.date <= @to
+  IFNULL((SELECT SUM(CASE WHEN sr.refund_method = 'split' THEN sr.cash_refund_paisa
+                          WHEN sr.settled = 1 OR sr.refund_method = 'cash' THEN sr.total_paisa
+                          ELSE 0 END) FROM supplier_returns sr
+          WHERE sr.date >= @from AND sr.date <= @to
             AND (sr.shift_id = @shiftId OR sr.shift_id IS NULL)), 0) AS supplierCashInPaisa,
   -- F-32: money the shop spent (rent, tea, a repair) and cash the owner took both left the till.
   -- A GOODS drawing is deliberately absent: the medicine left the shelf, not the drawer.

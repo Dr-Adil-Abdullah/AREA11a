@@ -321,13 +321,13 @@ public sealed class ShellViewModel : ObservableObject
     /// <summary>Every permitted destination, retained for stable-key navigation and existing drill-downs.</summary>
     public ObservableCollection<NavItem> NavItems { get; } = new();
 
-    /// <summary>Permission-filtered module headings; Dashboard is reached through the Area11 wordmark.</summary>
+    /// <summary>Permission-filtered top-level destinations; Dashboard is reached through the Area11 wordmark.</summary>
     public ObservableCollection<NavItem> ModuleItems { get; } = new();
 
     /// <summary>Pages belonging to the open module in the contextual second row.</summary>
     public ObservableCollection<NavItem> SubNavItems { get; } = new();
 
-    /// <summary>The six existing Settings sections, presented by the shell instead of a tab strip.</summary>
+    /// <summary>The eight existing Settings sections, presented by the shell instead of a tab strip.</summary>
     public ObservableCollection<SettingsTabItem> SettingsTabItems { get; } = new();
 
     /// <summary>All/categories for the open Products page; the id is the only filter identity.</summary>
@@ -793,8 +793,6 @@ public sealed class ShellViewModel : ObservableObject
                 // (F-46) - so the page that proves it sits next to the page that configures it.
                 AddPage("system", "hardware", "Test it on this PC",
                     () => new HardwareViewModel(_services, _user));
-
-                AddPage("system", "settings", "Shop, printing, staff", CreateSettingsPage);
             }
 
             if (canBooks)
@@ -803,6 +801,14 @@ public sealed class ShellViewModel : ObservableObject
                 // itself sound?" rather than "what shall we do next?" (F-54).
                 AddPage("system", "books", "Do the totals add up?", CreateBookCheckPage);
             }
+        }
+
+        // Settings is a top-level destination immediately after System, not a System child. Keep
+        // the same permission gate, cached page and eight section indices; only its navigation
+        // placement changes.
+        if (canSettings)
+        {
+            AddPage("settings", "settings", "Shop, printing, staff", CreateSettingsPage, topLevel: true);
         }
 
         RefreshLabels();
@@ -862,16 +868,29 @@ public sealed class ShellViewModel : ObservableObject
         ModuleItems.Add(header);
     }
 
-    /// <summary>Adds one page under an existing heading; display text never identifies the page.</summary>
-    private void AddPage(string key, string labelKey, string subtitle, Func<ObservableObject> resolve)
+    /// <summary>
+    /// Adds one page under an existing heading, or as a top-level destination when requested.
+    /// Display text never identifies the page; stable keys remain unchanged.
+    /// </summary>
+    private void AddPage(string key, string labelKey, string subtitle, Func<ObservableObject> resolve,
+        bool topLevel = false)
     {
         var page = new NavItem(_services.AppLabels.Get(labelKey), subtitle, resolve)
         {
-            GroupKey = key,
+            // A top-level page owns its stable group key but has no NavGroup, so it opens itself
+            // and does not add an ordinary module page row beneath itself.
+            GroupKey = topLevel ? labelKey : key,
             LabelKey = labelKey
         };
-        var group = _groups.First(item => item.Key == key);
 
+        if (topLevel)
+        {
+            NavItems.Add(page);
+            ModuleItems.Add(page);
+            return;
+        }
+
+        var group = _groups.First(item => item.Key == key);
         group.Pages.Add(page);
         NavItems.Add(page);
     }
@@ -1030,9 +1049,9 @@ public sealed class ShellViewModel : ObservableObject
         SubNavItems.Clear();
         if (group is not null)
         {
-            // Keep the module's ordinary pages available even while Settings is open. Otherwise
-            // clicking SYSTEM would simply reselect Settings and the other owner pages would need
-            // a needless trip through Dashboard. Settings sections are a second contextual row.
+            // A grouped module keeps its ordinary pages available while its own page is open.
+            // Settings is top-level and has no NavGroup, so its existing section row is the only
+            // contextual row shown for it.
             foreach (var page in group.Pages)
             {
                 SubNavItems.Add(page);

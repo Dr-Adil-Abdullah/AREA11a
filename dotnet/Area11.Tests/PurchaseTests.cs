@@ -66,16 +66,22 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public void PayingMoreThanTheBillIsClampedToTheBill()
+    public void PayingMoreThanTheBillKeepsTheAdvanceVisible()
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
         var supplierId = TestData.AddSupplier(test);
 
-        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000, paid: 999999);
+        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000, paid: 12000);
 
         Assert.True(purchase.Ok, purchase.Error);
-        Assert.Equal(0, PayableOf(test, supplierId));
+        Assert.Equal(10000, purchase.Value!.TotalPaisa);
+        Assert.Equal(12000, purchase.Value.PaidPaisa);
+        Assert.Equal(0, purchase.Value.DuePaisa);
+        Assert.Equal(2000, purchase.Value.AdvancePaisa);
+        Assert.Equal(2000, purchase.Value.SupplierAdvancePaisa);
+        Assert.Equal(-2000, PayableOf(test, supplierId));
+        Assert.Contains(purchase.Value.Warnings, warning => warning.Contains("advance", StringComparison.OrdinalIgnoreCase));
     }
 
     // ============================== how the supplier was paid ==============================
@@ -98,7 +104,7 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public void AnUnknownPaidMethod_FallsBackToCash()
+    public void AnUnknownPaidMethod_IsRefusedWithoutCashFallback()
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
@@ -107,8 +113,10 @@ public sealed class PurchaseTests
         var purchase = Buy(test, supplierId, productId, unit: "base", qty: 10, cost: 1000,
             paid: 4000, paidMethod: "cheque");
 
-        Assert.True(purchase.Ok, purchase.Error);
-        Assert.Equal("cash", PaidMethodOf(test, purchase.Value!.PurchaseId));
+        Assert.False(purchase.Ok);
+        Assert.Contains("no cash fallback", purchase.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal(0, Count(test, "payments"));
     }
 
     // ============================== the bonus line ==============================
@@ -145,18 +153,29 @@ public sealed class PurchaseTests
         Assert.Equal("NO-BATCH", BatchNumberOf(test, productId));
     }
 
-    [Fact]
-    public void AnImpossibleExpiryWarnsAndLeavesTheBatchWithoutOne()
+    [Theory]
+    [InlineData("not-a-date")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void InvalidOrMissingExpiryIsRefusedWithoutPosting(string? expiry)
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test);
         var supplierId = TestData.AddSupplier(test);
 
-        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 5, cost: 1000, expiry: "not-a-date");
+        var purchase = Buy(test, supplierId, productId, unit: "base", qty: 5, cost: 1000, expiry: expiry);
 
-        Assert.True(purchase.Ok, purchase.Error);
-        Assert.Contains(purchase.Value!.Warnings, warning => warning.Contains("not valid"));
-        Assert.Equal(string.Empty, ExpiryOf(test, productId));
+        Assert.False(purchase.Ok);
+        if (expiry == "not-a-date")
+            Assert.Contains("not valid", purchase.Error!, StringComparison.OrdinalIgnoreCase);
+        else
+            Assert.Contains("required", purchase.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Count(test, "purchases"));
+        Assert.Equal(0, Count(test, "purchase_items"));
+        Assert.Equal(0, Count(test, "payments"));
+        Assert.Equal(0, Count(test, "document_drafts"));
+        Assert.Equal(0, StockOf(test, productId));
     }
 
     [Fact]
@@ -219,7 +238,7 @@ public sealed class PurchaseTests
                 PaidPaisa = 4000,
                 Lines = new List<PurchaseLineInput>
                 {
-                    new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000 }
+                    new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000, Expiry = "2027-06" }
                 }
             }, TestData.Owner);
 
@@ -273,7 +292,7 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public void ANewRetailPriceOnTheBillBecomesTheShopPrice()
+    public void ANewRetailPriceOnTheBillStaysOnTheBatchAndDoesNotChangeProductMaster()
     {
         using var test = new TestDatabase();
         var productId = NewProduct(test, retailPaisa: 30000);
@@ -284,10 +303,138 @@ public sealed class PurchaseTests
         Assert.True(purchase.Ok, purchase.Error);
 
         using var connection = test.Database.Open();
-        var retail = Convert.ToInt64(test.Database.Scalar(connection,
+        var masterRetail = Convert.ToInt64(test.Database.Scalar(connection,
             "SELECT retail_paisa FROM products WHERE id = @id;", new { id = productId }) ?? 0L);
+        var batchRetail = Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT retail_paisa FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL;", new { id = productId }) ?? 0L);
+        var itemRetail = Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT retail_paisa FROM purchase_items WHERE product_id = @id;", new { id = productId }) ?? 0L);
 
-        Assert.Equal(45000, retail);
+        Assert.Equal(30000, masterRetail);
+        Assert.Equal(20000, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT cost_paisa FROM products WHERE id = @id;", new { id = productId })));
+        Assert.Equal(45000, batchRetail);
+        Assert.Equal(45000, itemRetail);
+    }
+
+    // ============================== Purchase B rate evidence ==============================
+
+    [Fact]
+    public void LatestRatesComeFromTheNewestGenuinePurchase()
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test);
+        var supplierId = TestData.AddSupplier(test);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 2, cost: 1000, retail: 30000).Ok);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 3, cost: 2000, retail: 40000).Ok);
+
+        var rates = Purchases(test).GetLatestRates(TestData.Owner, productId);
+
+        Assert.True(rates.Ok, rates.Error);
+        Assert.NotNull(rates.Value);
+        Assert.Equal(2000, rates.Value!.CostPaisa);
+        Assert.Equal(40000, rates.Value.RetailPaisa);
+    }
+
+    [Fact]
+    public void SampleOnlyPurchaseDoesNotBecomeRateSuggestion()
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test);
+        var supplierId = TestData.AddSupplier(test);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 2, cost: 1000, retail: 30000).Ok);
+        var sample = Purchases(test).Create(new PurchaseInput
+        {
+            SupplierId = supplierId,
+            Lines = new List<PurchaseLineInput>
+            {
+                new() { ProductId = productId, Unit = "unit", Quantity = 4, CostPaisa = 9000,
+                    RetailPaisa = 90000, BatchNo = "SAMPLE-NEW", Expiry = "2099-06", IsSample = true }
+            }
+        }, TestData.Owner);
+        Assert.True(sample.Ok, sample.Error);
+
+        var rates = Purchases(test).GetLatestRates(TestData.Owner, productId);
+
+        Assert.True(rates.Ok, rates.Error);
+        Assert.Equal(1000, rates.Value!.CostPaisa);
+        Assert.Equal(30000, rates.Value.RetailPaisa);
+    }
+
+    [Theory]
+    [InlineData("void")]
+    [InlineData("voided")]
+    public void VoidedPurchaseIsNotRateSuggestion(string status)
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test);
+        var supplierId = TestData.AddSupplier(test);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 2, cost: 1000, retail: 30000).Ok);
+        var newest = Buy(test, supplierId, productId, unit: "unit", qty: 3, cost: 2000, retail: 40000);
+        Assert.True(newest.Ok, newest.Error);
+        test.Database.Tx(connection => test.Database.Execute(connection,
+            "UPDATE purchases SET status = @status WHERE id = @id;",
+            new { status, id = newest.Value!.PurchaseId }));
+
+        var rates = Purchases(test).GetLatestRates(TestData.Owner, productId);
+
+        Assert.True(rates.Ok, rates.Error);
+        Assert.Equal(1000, rates.Value!.CostPaisa);
+        Assert.Equal(30000, rates.Value.RetailPaisa);
+    }
+
+    [Fact]
+    public void EachBatchKeepsItsOwnCostAndRetail()
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test, retailPaisa: 25000);
+        var supplierId = TestData.AddSupplier(test);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 2, cost: 1000,
+            retail: 30000, batchNo: "RATE-A").Ok);
+        Assert.True(Buy(test, supplierId, productId, unit: "unit", qty: 3, cost: 2000,
+            retail: 40000, batchNo: "RATE-B").Ok);
+
+        using var connection = test.Database.Open();
+        var rows = test.Database.Query<(string Batch, long Cost, long Retail)>(connection, @"
+SELECT batch_no AS Batch, cost_paisa AS Cost, retail_paisa AS Retail
+FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", new { id = productId });
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(("RATE-A", 1000L, 30000L), rows[0]);
+        Assert.Equal(("RATE-B", 2000L, 40000L), rows[1]);
+        Assert.Equal(25000L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT retail_paisa FROM products WHERE id = @id;", new { id = productId })));
+        Assert.Equal(20000L, Convert.ToInt64(test.Database.Scalar(connection,
+            "SELECT cost_paisa FROM products WHERE id = @id;", new { id = productId })));
+    }
+
+    [Fact]
+    public void MissingUnitInALegacyPayloadRetainsBoxConversion()
+    {
+        using var test = new TestDatabase();
+        var productId = NewProduct(test);
+        var supplierId = TestData.AddSupplier(test);
+        var legacyLine = System.Text.Json.JsonSerializer.Deserialize<PurchaseLineInput>(
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                ProductId = productId, Quantity = 1, CostPaisa = 1000, RetailPaisa = 30000, Expiry = "2027-06"
+            }));
+
+        Assert.NotNull(legacyLine);
+        Assert.Equal("box", legacyLine!.Unit);
+        var purchase = Purchases(test).Create(new PurchaseInput
+        {
+            SupplierId = supplierId,
+            Lines = new List<PurchaseLineInput> { legacyLine }
+        }, TestData.Owner);
+
+        Assert.True(purchase.Ok, purchase.Error);
+        Assert.Equal(20000, purchase.Value!.TotalPaisa);
+        Assert.Equal(20, purchase.Value.Units);
+        Assert.Equal(20, StockOf(test, productId));
+        using var connection = test.Database.Open();
+        Assert.Equal("box", test.Database.Scalar(connection,
+            "SELECT unit FROM purchase_items WHERE product_id = @id;", new { id = productId })?.ToString());
     }
 
     // ============================== helpers ==============================
@@ -311,7 +458,7 @@ public sealed class PurchaseTests
         long paid = 0,
         string? paidMethod = null,
         string? batchNo = "B-9",
-        string expiry = "2027-06-30",
+        string? expiry = "2027-06-30",
         long retail = 0,
         long sampleCost = 0,
         double sampleQty = 0)
@@ -325,9 +472,10 @@ public sealed class PurchaseTests
         var input = new PurchaseInput
         {
             SupplierId = supplierId,
-            SupplierInvoiceNo = "SUP-77",
+            // Each delivery is a distinct paper bill; tests that need a duplicate use the dedicated C fixtures.
+            SupplierInvoiceNo = "SUP-" + Guid.NewGuid().ToString("N"),
             PaidPaisa = paid,
-            PaidMethod = paidMethod, WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
+            PaidMethod = paidMethod ?? "cash", WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
             Lines = new List<PurchaseLineInput>
             {
                 new()

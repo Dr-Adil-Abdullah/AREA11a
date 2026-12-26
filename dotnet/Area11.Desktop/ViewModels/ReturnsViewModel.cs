@@ -36,9 +36,16 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     private string _cashText = "Rs 0";
     private string _creditText = "Rs 0";
     private string _onlineText = "Rs 0";
+    private string _goodsText = "Rs 0";
+    private string _splitCashText = string.Empty;
+    private string _splitOnlineText = string.Empty;
+    private string _splitGoodsText = string.Empty;
+    private string? _splitInputError;
     private ReturnRefundMethodOption? _selectedRefundMethod;
     private string? _selectedRefundWallet;
     private bool _cashAccess;
+    private bool _splitAccess;
+    private bool _splitRevocationPending;
     private bool _pendingRefundsLoaded;
     private string _pendingRefundsCaption = "Pending online refunds have not been loaded.";
     private int _pendingDays = 30;
@@ -78,6 +85,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         RefreshQuarantineCommand = new RelayCommand(LoadQuarantine);
         RefreshPendingRefundsCommand = new RelayCommand(LoadPendingOnlineRefunds);
         ClearCommand = new RelayCommand(Clear);
+        _splitAccess = _services.Permissions.Can(user, Modules.ReturnsSplit);
         _selectedRefundMethod = RefundMethods.First(option => option.Method == "cash");
 
         LoadQuarantine();
@@ -97,12 +105,20 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<string> RefundWallets { get; } = new();
 
-    public IReadOnlyList<ReturnRefundMethodOption> RefundMethods { get; } = new[]
+    private static readonly ReturnRefundMethodOption[] AllRefundMethods =
     {
-        new ReturnRefundMethodOption("cash", "Cash from the drawer"),
-        new ReturnRefundMethodOption("online", "Online wallet (owed until payout)"),
-        new ReturnRefundMethodOption("product", "Product exchange (no money moves)")
+        new("cash", "Cash from the drawer"),
+        new("online", "Online wallet (owed until payout)"),
+        new("product", "Product exchange (no money moves)"),
+        new("split", "Split (Cash / Online / Credit / Goods)")
     };
+
+    private static readonly ReturnRefundMethodOption[] DirectRefundMethods =
+        AllRefundMethods.Where(option => option.Method != "split").ToArray();
+
+    /// <summary>Split is an owner-ticked action grant, not a role-default or a Credit/Advance grant.</summary>
+    public IReadOnlyList<ReturnRefundMethodOption> RefundMethods =>
+        _splitAccess ? AllRefundMethods : DirectRefundMethods;
 
     public IReadOnlyList<string> Reasons { get; } = ReturnService.Reasons;
 
@@ -184,10 +200,21 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         get => _selectedRefundMethod;
         set
         {
+            if (value?.Method == "split" && !CanUseSplit)
+            {
+                SetStatus("Return split access is required. Ask the owner to tick Split a customer return for this person.", true);
+                return;
+            }
+            // A combo-box may change ItemsSource during the access refresh. Only an operator's
+            // explicit choice outside that refresh clears the revocation guard.
+            if (!_checkingPostingAccess) _splitRevocationPending = false;
             if (!SetProperty(ref _selectedRefundMethod, value)) return;
             SelectedRefundWallet = null;
             OnPropertyChanged(nameof(IsOnlineRefund));
+            OnPropertyChanged(nameof(IsSplitRefund));
+            OnPropertyChanged(nameof(ShowSplitRefund));
             OnPropertyChanged(nameof(CanChooseRefundWallet));
+            OnPropertyChanged(nameof(RefundWalletLabel));
             if (_saleId > 0) Recalculate();
         }
     }
@@ -203,7 +230,12 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     }
 
     public bool IsOnlineRefund => SelectedRefundMethod?.Method == "online";
-    public bool CanChooseRefundWallet => HasBill && IsOnlineRefund;
+    public bool IsSplitRefund => SelectedRefundMethod?.Method == "split";
+    public bool CanUseSplit => _splitAccess && _postingAllowed;
+    public bool ShowSplitRefund => CanUseSplit && IsSplitRefund;
+    public bool CanChooseRefundWallet => HasBill && (IsOnlineRefund || ShowSplitRefund);
+    public string RefundWalletLabel => ShowSplitRefund ? "Wallet for the online split part" : "Refund wallet";
+    public bool CanConfirmKhataOffset => HasBill && _postingAllowed && _user.IsOwner;
     public bool CanPayOnlineRefunds => _postingAllowed && _cashAccess && _pendingRefundsLoaded;
     public bool HasPendingOnlineRefunds => PendingOnlineRefunds.Count > 0;
     public bool ShowNoPendingOnlineRefunds => _pendingRefundsLoaded && !HasPendingOnlineRefunds;
@@ -240,6 +272,42 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
     {
         get => _onlineText;
         private set => SetProperty(ref _onlineText, value);
+    }
+
+    public string GoodsText
+    {
+        get => _goodsText;
+        private set => SetProperty(ref _goodsText, value);
+    }
+
+    public string SplitCashText
+    {
+        get => _splitCashText;
+        set
+        {
+            if (SetProperty(ref _splitCashText, value ?? string.Empty) && _saleId > 0 && IsSplitRefund)
+                Recalculate();
+        }
+    }
+
+    public string SplitOnlineText
+    {
+        get => _splitOnlineText;
+        set
+        {
+            if (SetProperty(ref _splitOnlineText, value ?? string.Empty) && _saleId > 0 && IsSplitRefund)
+                Recalculate();
+        }
+    }
+
+    public string SplitGoodsText
+    {
+        get => _splitGoodsText;
+        set
+        {
+            if (SetProperty(ref _splitGoodsText, value ?? string.Empty) && _saleId > 0 && IsSplitRefund)
+                Recalculate();
+        }
     }
 
     public string StatusText
@@ -284,10 +352,20 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         {
             var access = _services.Returns.CheckPostingAccess(_user);
             var wasAllowed = _postingAllowed;
+            var splitWasSelected = IsSplitRefund;
             _postingAllowed = access.Ok;
             _cashAccess = access.Ok && _services.Permissions.Can(_user, Modules.Cash);
+            _splitAccess = access.Ok && _services.Permissions.Can(_user, Modules.ReturnsSplit);
+            var splitRevoked = splitWasSelected && !_splitAccess;
+            if (splitRevoked) _splitRevocationPending = true;
             OnPropertyChanged(nameof(CanWork));
             OnPropertyChanged(nameof(CanPayOnlineRefunds));
+            OnPropertyChanged(nameof(RefundMethods));
+            OnPropertyChanged(nameof(CanUseSplit));
+            OnPropertyChanged(nameof(ShowSplitRefund));
+            OnPropertyChanged(nameof(CanChooseRefundWallet));
+            OnPropertyChanged(nameof(RefundWalletLabel));
+            OnPropertyChanged(nameof(CanConfirmKhataOffset));
             foreach (var pending in PendingOnlineRefunds) pending.RefreshCommandState();
             if (!access.Ok)
             {
@@ -304,6 +382,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 PendingRefundsCaption = "Pending online refunds are hidden until current Returns access is confirmed.";
                 SetStatus(access.Error ?? "Current Returns access is required.", true);
             }
+            else if (splitRevoked)
+                SetStatus("Return split access was revoked. Choose another refund method before taking the return; split was not converted to cash.", true);
             else if (!wasAllowed)
                 SetStatus("Returns access is available. Find the bill or refresh quarantine again; old selections were cleared.", false);
             _decisionAllowed = access.Ok && _services.Quarantine.CheckDecisionAccess(_user).Ok;
@@ -375,6 +455,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         BillSummary = $"{BillCode.Trim().ToUpperInvariant()} · {Lines.Count} line(s) · " +
                       "enter quantities for the exact cash / khata refund";
         OnPropertyChanged(nameof(HasBill));
+        OnPropertyChanged(nameof(CanChooseRefundWallet));
 
         SetStatus(Lines.Count == 0
             ? "This bill has nothing left to return."
@@ -486,10 +567,21 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         _confirmKhataOffset = false;
         OnPropertyChanged(nameof(ConfirmKhataOffset));
         OnPropertyChanged(nameof(HasBill));
+        OnPropertyChanged(nameof(CanChooseRefundWallet));
+        OnPropertyChanged(nameof(ShowSplitRefund));
+        OnPropertyChanged(nameof(CanConfirmKhataOffset));
         RefundText = "Rs 0";
         CashText = "Rs 0";
         CreditText = "Rs 0";
         OnlineText = "Rs 0";
+        GoodsText = "Rs 0";
+        _splitCashText = string.Empty;
+        _splitOnlineText = string.Empty;
+        _splitGoodsText = string.Empty;
+        _splitInputError = null;
+        OnPropertyChanged(nameof(SplitCashText));
+        OnPropertyChanged(nameof(SplitOnlineText));
+        OnPropertyChanged(nameof(SplitGoodsText));
     }
 
     private void Clear()
@@ -513,6 +605,8 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     private ReturnInput BuildInput()
     {
+        _splitInputError = null;
+        var isSplit = IsSplitRefund;
         var input = new ReturnInput
         {
             SaleId = _saleId,
@@ -520,8 +614,10 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             Note = Note,
             Restock = Restock,
             RefundMethod = SelectedRefundMethod?.Method ?? "cash",
-            RefundTag = SelectedRefundWallet,
+            RefundTag = isSplit ? null : SelectedRefundWallet,
             ConfirmCustomerKhataOffset = ConfirmKhataOffset,
+            PaymentPlanIsExplicit = isSplit,
+            PaymentParts = new List<PaymentPart>(),
             Lines = new List<ReturnLineInput>()
         };
 
@@ -533,7 +629,66 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             }
         }
 
+        if (isSplit)
+        {
+            input.PaymentParts = BuildSplitParts();
+        }
+
         return input;
+    }
+
+    private List<PaymentPart> BuildSplitParts()
+    {
+        var parts = new List<PaymentPart>();
+        if (!TrySplitAmount(SplitCashText, "Cash", out var cash)
+            || !TrySplitAmount(SplitOnlineText, "Online", out var online)
+            || !TrySplitAmount(SplitGoodsText, "Goods", out var goods))
+        {
+            return parts;
+        }
+
+        if (cash > 0)
+            parts.Add(new PaymentPart { Route = PaymentRoutes.Cash, AmountPaisa = cash });
+        if (online > 0)
+        {
+            if (string.IsNullOrWhiteSpace(SelectedRefundWallet))
+            {
+                _splitInputError = "Select an explicit wallet for the online split part; no default wallet is used.";
+                return new List<PaymentPart>();
+            }
+            parts.Add(new PaymentPart
+            {
+                Route = PaymentRoutes.Online,
+                AmountPaisa = online,
+                WalletId = SelectedRefundWallet
+            });
+        }
+        if (goods > 0)
+            parts.Add(new PaymentPart { Route = ReturnPaymentRoutes.Goods, AmountPaisa = goods });
+
+        // Credit is deliberately not an input here: the Core planner fills only its remainder.
+        return parts;
+    }
+
+    private bool TrySplitAmount(string? text, string label, out long amount)
+    {
+        amount = 0;
+        if (!Money.TryParse(text, out var rupees) || rupees < 0 || rupees > long.MaxValue / 100m)
+        {
+            _splitInputError = label + " must be a valid non-negative amount.";
+            return false;
+        }
+
+        try
+        {
+            amount = Money.ToPaisa(rupees);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            _splitInputError = label + " is too large.";
+            return false;
+        }
     }
 
     private void Recalculate()
@@ -543,8 +698,23 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         {
             return;
         }
+        if (_splitRevocationPending || (IsSplitRefund && !CanUseSplit))
+        {
+            RefundText = "—";
+            CashText = "—";
+            CreditText = "—";
+            OnlineText = "—";
+            GoodsText = "—";
+            SetStatus("Return split access is required. Choose another refund method; split was not converted to cash.", true);
+            return;
+        }
 
         var input = BuildInput();
+        if (_splitInputError is not null)
+        {
+            SetStatus(_splitInputError, true);
+            return;
+        }
 
         if (input.Lines.Count == 0)
         {
@@ -552,6 +722,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             CashText = "Rs 0";
             CreditText = "Rs 0";
             OnlineText = "Rs 0";
+            GoodsText = "Rs 0";
             return;
         }
 
@@ -563,6 +734,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
             CashText = "—";
             CreditText = "—";
             OnlineText = "—";
+            GoodsText = "—";
             SetStatus(quote.Error ?? "The refund could not be calculated.", true);
             return;
         }
@@ -571,7 +743,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         CashText = Money.Format(quote.Value.CashPaisa);
         CreditText = Money.Format(quote.Value.CreditReducedPaisa);
         OnlineText = Money.Format(quote.Value.OnlinePaisa);
+        GoodsText = Money.Format(quote.Value.GoodsPaisa);
         SetStatus("Refund calculated from this bill. "
+            + (IsSplitRefund ? "Credit fills only the remaining amount; short or over splits are refused. " : string.Empty)
             + (quote.Value.OnlinePaisa > 0 ? "Online amount stays owed until it is actually sent and recorded in Pending online refunds. " : string.Empty)
             + "Press Take the return to save it. " + string.Join(" ", quote.Value.Warnings), false);
     }
@@ -588,7 +762,17 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 SetStatus("Find the bill first.", true);
                 return;
             }
+            if (_splitRevocationPending || (IsSplitRefund && !CanUseSplit))
+            {
+                SetStatus("Return split access is required. Choose another refund method; split was not converted to cash.", true);
+                return;
+            }
             var input = BuildInput();
+            if (_splitInputError is not null)
+            {
+                SetStatus(_splitInputError, true);
+                return;
+            }
             if (input.Lines.Count == 0)
             {
                 SetStatus("Type how many units are coming back.", true);
@@ -620,12 +804,14 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 {
                     "online" => "online payout pending",
                     "product" => "product exchange",
+                    "split" => "split return",
                     _ => "cash refund"
                 };
                 var message = $"SAVED. {saved.Code} · return value {Money.Format(saved.RefundPaisa)} · {methodLabel}"
                     + (saved.CashPaisa > 0 ? $" · cash {Money.Format(saved.CashPaisa)}" : string.Empty)
                     + (saved.OnlinePaisa > 0 ? $" · online owed {Money.Format(saved.OnlinePaisa)}" : string.Empty)
                     + (saved.CreditReducedPaisa > 0 ? $" · khata reduced {Money.Format(saved.CreditReducedPaisa)}" : string.Empty)
+                    + (saved.GoodsPaisa > 0 ? $" · goods exchange {Money.Format(saved.GoodsPaisa)}" : string.Empty)
                     + "." + where;
                 LoadQuarantine();
                 LoadPendingOnlineRefunds();
@@ -716,7 +902,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         foreach (var tag in tags) RefundWallets.Add(tag);
         _selectedRefundWallet = selected is not null && tags.Contains(selected, StringComparer.OrdinalIgnoreCase) ? selected : null;
         OnPropertyChanged(nameof(SelectedRefundWallet));
-        if (_saleId > 0 && IsOnlineRefund) Recalculate();
+        if (_saleId > 0 && (IsOnlineRefund || ShowSplitRefund)) Recalculate();
     }
 
     private void PayOnlineRefund(PendingOnlineRefundRow row)
