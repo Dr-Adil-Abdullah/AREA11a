@@ -1373,111 +1373,108 @@ public sealed class PurchasesViewModel : ObservableObject
         try
         {
             if (!RefreshEntryAccess()) return;
+            if (RefuseUnsafeEntry()) return;
+            if (SelectedSupplier is null)
+            {
+                SetStatus("Select or add a supplier first.", true);
+                return;
+            }
+
+            if (Lines.Count == 0)
+            {
+                SetStatus("Add at least one line.", true);
+                return;
+            }
+
+            if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
+            {
+                SetStatus("Supplier discount must be a non-negative number.", true);
+                return;
+            }
+            if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
+            {
+                SetStatus(paymentError ?? "Check the payment parts.", true);
+                return;
+            }
+
+            var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
+            var check = PurchaseCashConfirmation.Review(_services, _user, input);
+            if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
+            if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
+
+            var wasDraft = _openDraftId > 0;
+            if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
+            var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
+            if (!result.Ok)
+            {
+                if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;
+                RefreshEntryAccess();
+                SetStatus(result.Error ?? "The purchase could not be saved.", true);
+                return;
+            }
+
+            var purchase = result.Value;
+            _committedEntryNeedsReset = true;
+            // Consume the committed draft ID before any binding/receipt callback can reenter.
+            _openDraftId = 0;
+            _openDraftVersion = null;
+            _lastPurchaseId = 0;
+            _lastPurchaseCode = string.Empty;
+            if (purchase is null)
+            {
+                // The draft was consumed to prevent a duplicate, but no valid receipt came back.
+                // Keep the visible work and rate drafts for verification instead of erasing them.
+                SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
+                return;
+            }
+
             try
             {
-                if (RefuseUnsafeEntry()) return;
-                if (SelectedSupplier is null)
+                // Never leave the committed delivery available to resubmit after printer failure.
+                // Only an acknowledged save with a valid result clears manual rate drafts.
+                Lines.Clear();
+                _rateDrafts.Clear();
+                SelectedProduct = null;
+                SupplierInvoiceNo = string.Empty;
+                SupplierInvoiceDate = DateTime.Today;
+                DiscountText = string.Empty;
+                PurchaseNotes = string.Empty;
+                PaidText = string.Empty;
+                PaidMethod = "cash";
+                _lastPurchaseId = purchase.PurchaseId;
+                _lastPurchaseCode = purchase.Code;
+                OnPropertyChanged(nameof(HasOpenDraft));
+                OnPropertyChanged(nameof(CanSendLastOnWhatsApp));
+                OnPropertyChanged(nameof(TotalText));
+                OnPropertyChanged(nameof(NetTotalText));
+                OnPropertyChanged(nameof(PaymentPreviewText));
+                DocEditor.LoadNew();
+                LoadLookups();
+                if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())
                 {
-                    SetStatus("Select or add a supplier first.", true);
+                    SetStatus("SAVED. Purchase was stored, but the entry page could not refresh. Do not receive or post this delivery again; refresh and check purchase history.", true);
                     return;
                 }
+                _committedEntryNeedsReset = false;
 
-                if (Lines.Count == 0)
+                var (printOk, printStatus) = PrintInvoice(purchase.PurchaseId, purchase.Code);
+                var warnings = purchase.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", purchase.Warnings) : string.Empty;
+                SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}. {printStatus}{warnings}",
+                    purchase.Warnings.Count > 0 || !printOk);
+
+                // Only a clean post-commit path opens the confirmation. A replay or an
+                // unfinished draft marker is not a new completion, and a refresh/print
+                // exception above must not produce a success dialog.
+                if (PurchaseSuccessDoor.ShouldShow(purchase)
+                    && !PurchaseSuccessDoor.Show(_services, purchase, printStatus))
                 {
-                    SetStatus("Add at least one line.", true);
-                    return;
+                    SetStatus("SAVED. Purchase was stored, but its confirmation could not open. Do not post again; check purchase history. " + printStatus, true);
                 }
-
-                if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
-                {
-                    SetStatus("Supplier discount must be a non-negative number.", true);
-                    return;
-                }
-                if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
-                {
-                    SetStatus(paymentError ?? "Check the payment parts.", true);
-                    return;
-                }
-
-                var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
-                var check = PurchaseCashConfirmation.Review(_services, _user, input);
-                if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
-                if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
-
-                var wasDraft = _openDraftId > 0;
-                if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
-                var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
-                if (!result.Ok)
-                {
-                    if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;
-                    RefreshEntryAccess();
-                    SetStatus(result.Error ?? "The purchase could not be saved.", true);
-                    return;
-                }
-
-                var purchase = result.Value;
-                _committedEntryNeedsReset = true;
-                // Consume the committed draft ID before any binding/receipt callback can reenter.
-                _openDraftId = 0;
-                _openDraftVersion = null;
-                _lastPurchaseId = 0;
-                _lastPurchaseCode = string.Empty;
-                if (purchase is null)
-                {
-                    // The draft was consumed to prevent a duplicate, but no valid receipt came back.
-                    // Keep the visible work and rate drafts for verification instead of erasing them.
-                    SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
-                    return;
-                }
-
-                try
-                {
-                    // Never leave the committed delivery available to resubmit after printer failure.
-                    // Only an acknowledged save with a valid result clears manual rate drafts.
-                    Lines.Clear();
-                    _rateDrafts.Clear();
-                    SelectedProduct = null;
-                    SupplierInvoiceNo = string.Empty;
-                    SupplierInvoiceDate = DateTime.Today;
-                    DiscountText = string.Empty;
-                    PurchaseNotes = string.Empty;
-                    PaidText = string.Empty;
-                    PaidMethod = "cash";
-                    _lastPurchaseId = purchase.PurchaseId;
-                    _lastPurchaseCode = purchase.Code;
-                    OnPropertyChanged(nameof(HasOpenDraft));
-                    OnPropertyChanged(nameof(CanSendLastOnWhatsApp));
-                    OnPropertyChanged(nameof(TotalText));
-                    OnPropertyChanged(nameof(NetTotalText));
-                    OnPropertyChanged(nameof(PaymentPreviewText));
-                    DocEditor.LoadNew();
-                    LoadLookups();
-                    if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())
-                    {
-                        SetStatus("SAVED. Purchase was stored, but the entry page could not refresh. Do not receive or post this delivery again; refresh and check purchase history.", true);
-                        return;
-                    }
-                    _committedEntryNeedsReset = false;
-
-                    var (printOk, printStatus) = PrintInvoice(purchase.PurchaseId, purchase.Code);
-                    var warnings = purchase.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", purchase.Warnings) : string.Empty;
-                    SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}. {printStatus}{warnings}",
-                        purchase.Warnings.Count > 0 || !printOk);
-
-                    // Only a clean post-commit path opens the confirmation. A replay or an
-                    // unfinished draft marker is not a new completion, and a refresh/print
-                    // exception above must not produce a success dialog.
-                    if (PurchaseSuccessDoor.ShouldShow(purchase)
-                        && !PurchaseSuccessDoor.Show(_services, purchase, printStatus))
-                    {
-                        SetStatus("SAVED. Purchase was stored, but its confirmation could not open. Do not post again; check purchase history. " + printStatus, true);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    _services.Log.Error("Purchase was committed but its entry page or invoice could not finish.", exception);
-                    SetStatus("SAVED. Purchase was stored, but the page or invoice could not finish. Do not receive or post this delivery again; refresh and check purchase history before reprinting.", true);
-                }
+            }
+            catch (Exception exception)
+            {
+                _services.Log.Error("Purchase was committed but its entry page or invoice could not finish.", exception);
+                SetStatus("SAVED. Purchase was stored, but the page or invoice could not finish. Do not receive or post this delivery again; refresh and check purchase history before reprinting.", true);
             }
             // There is deliberately no popup finally here: it would run after a committed
             // refresh/cleanup failure and incorrectly present that failed path as complete.
