@@ -851,7 +851,8 @@
                         <TextBlock Text="{Binding ChangeText}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource BrandBrush}" />
                     </StackPanel>
                     <Button x:Name="CompleteSaleButton" Grid.Column="3" Content="Complete sale  (F4)"
-                            Command="{Binding CompleteCommand}" Style="{StaticResource PrimaryButton}" Height="42" Margin="8,0,0,0" />
+                            Command="{Binding CompleteCommand}" Style="{StaticResource PrimaryButton}" Height="42" Margin="8,0,0,0"
+                            ToolTip="Complete sale with F4 or Shift+Enter. Cash received must be entered first; blank is treated as Rs 0 and does not post a cash sale." />
                 </Grid>
                 <WrapPanel x:Name="CounterActions" Margin="0,5,0,0">
                     <Button Content="Park cart" Command="{Binding HoldCommand}" Style="{StaticResource CounterActionButton}" ToolTip="Nothing is sold. Keep this cart for later." />

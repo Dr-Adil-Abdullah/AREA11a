@@ -62,6 +62,7 @@ public partial class PosView : UserControl
         model.PropertyChanged += OnLayoutPropertyChanged;
         model.SearchLayoutChanged += ApplySearchLayout;
         model.PaymentReviewRequested += OnPaymentReviewRequested;
+        model.CashReceivedRequested += OnCashReceivedRequested;
         ApplySearchLayout();
     }
 
@@ -75,6 +76,7 @@ public partial class PosView : UserControl
         _layoutViewModel.PropertyChanged -= OnLayoutPropertyChanged;
         _layoutViewModel.SearchLayoutChanged -= ApplySearchLayout;
         _layoutViewModel.PaymentReviewRequested -= OnPaymentReviewRequested;
+        _layoutViewModel.CashReceivedRequested -= OnCashReceivedRequested;
         _layoutViewModel.DetachSearchLayout();
         _layoutViewModel = null;
     }
@@ -87,6 +89,20 @@ public partial class PosView : UserControl
             if (!IsLoaded || !IsVisible || DataContext is not PosViewModel model || model.IsBlocked) return;
             CompleteSaleButton.BringIntoView();
             CompleteSaleButton.Focus();
+        }));
+    }
+
+    private void OnCashReceivedRequested()
+    {
+        if (!IsLoaded || !IsVisible) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!IsLoaded || !IsVisible || DataContext is not PosViewModel model || model.IsBlocked) return;
+            CashReceivedBox.BringIntoView();
+            if (!CashReceivedBox.IsEnabled) return;
+            SystemSounds.Beep.Play();
+            CashReceivedBox.Focus();
+            CashReceivedBox.SelectAll();
         }));
     }
 
@@ -495,9 +511,11 @@ public partial class PosView : UserControl
             e.Handled = true;
             return;
         }
-        // Preview catches F4 before a focused ComboBox uses it to open its dropdown.
-        // This is only a shortcut to the existing guarded command, never another save path.
-        if (e.Key != Key.F4 || Keyboard.Modifiers != ModifierKeys.None)
+        // Preview catches F4 and Shift+Enter before a focused ComboBox uses either key.
+        // Both are only shortcuts to the same guarded command, never another save path.
+        var completeShortcut = (e.Key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None)
+            || (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (!completeShortcut)
         {
             return;
         }
