@@ -2108,22 +2108,19 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 return;
             }
         }
-        else if (IsCash)
+        else if (IsCash && !Money.TryParse(TenderedText, out _))
         {
-            if (!Money.TryParse(TenderedText, out var tendered))
-            {
-                SetStatus("Cash received must be a number.", true);
-                CashReceivedRequested?.Invoke();
-                return;
-            }
-            if (tendered <= 0)
-            {
-                const string message = "Cash received is not entered. It is treated as Rs 0; enter the amount before completing the sale. If no cash was received, choose Credit or Split instead.";
-                SetStatus(message, true);
-                MessageBox.Show(message, "Cash received required", MessageBoxButton.OK, MessageBoxImage.Warning);
-                CashReceivedRequested?.Invoke();
-                return;
-            }
+            SetStatus("Cash received must be a number.", true);
+            CashReceivedRequested?.Invoke();
+            return;
+        }
+        else if (IsCash && Money.TryParse(TenderedText, out var tendered) && tendered <= 0)
+        {
+            const string message = "Cash received is not entered. It is treated as Rs 0; enter the amount before completing the sale. If no cash was received, choose Credit or Split instead.";
+            SetStatus(message, true);
+            MessageBox.Show(message, "Cash received required", MessageBoxButton.OK, MessageBoxImage.Warning);
+            CashReceivedRequested?.Invoke();
+            return;
         }
 
         if (!RequireAppliedExtraEntry()) return;
