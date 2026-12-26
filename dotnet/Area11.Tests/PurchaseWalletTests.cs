@@ -12,6 +12,12 @@ public sealed class PurchaseWalletTests
         Lines = new() { new() { ProductId = TestData.AddProduct(t, batchQty: 0), Unit = "unit", Quantity = 4,
             CostPaisa = 10000, RetailPaisa = 15000, BatchNo = "TEST-W", Expiry = "2099-12" } }
     };
+    private static PurchaseInput SplitDelivery(TestDatabase t, long paid = 25000)
+    {
+        var input = Delivery(t, paid);
+        if (paid < 40000) TestData.ExplicitSplit(input, 40000);
+        return input;
+    }
     private static long Number(TestDatabase t, string sql) => t.Database.Read(c => Convert.ToInt64(t.Database.Scalar(c, sql)));
     private static long Balance(TestDatabase t, string tag) => t.Database.Read(c =>
         new OnlineLedgerService(t.Database, t.Audit, t.Log).BalancePaisa(c, tag));
@@ -19,10 +25,12 @@ public sealed class PurchaseWalletTests
     [Fact]
     public void ReopenedDraftPaysSelectedWalletOnceAndNeverSpendsDrawerCash()
     {
-        using var t = new TestDatabase(); var input = Delivery(t); TestData.FundWallet(t, 100000);
+        using var t = new TestDatabase(); var input = SplitDelivery(t); TestData.FundWallet(t, 100000);
         var shifts = TestData.Shifts(t); Assert.True(shifts.Open(TestData.Owner, 40000, "test").Ok);
         var id = TestData.Drafts(t).SavePurchaseDraft(TestData.Owner, input).Value!.Id;
-        var drafts = TestData.Drafts(t); Assert.Equal("bank", drafts.OpenPurchase(TestData.Owner, id).Value!.WalletTag);
+        var drafts = TestData.Drafts(t);
+        Assert.Equal("bank", drafts.OpenPurchase(TestData.Owner, id).Value!.PaymentParts
+            .Single(part => part.Route == "online").WalletId);
         var posted = drafts.PostPurchase(TestData.Owner, id); Assert.True(posted.Ok, posted.Error);
         Assert.False(drafts.PostPurchase(TestData.Owner, id).Ok);
         Assert.Equal(75000L, Balance(t, "bank"));
@@ -40,18 +48,31 @@ public sealed class PurchaseWalletTests
     [InlineData("other")]
     public void NoWalletOrInsufficientSelectedWalletLeavesWholeDeliveryUnposted(string? wallet)
     {
-        using var t = new TestDatabase(); var input = Delivery(t); TestData.FundWallet(t, 100000);
-        input.WalletTag = wallet; var drafts = TestData.Drafts(t);
+        using var t = new TestDatabase(); var input = SplitDelivery(t); TestData.FundWallet(t, 100000);
+        input.PaymentParts.Single(part => part.Route == "online").WalletId = wallet;
+        var drafts = TestData.Drafts(t);
         var id = drafts.SavePurchaseDraft(TestData.Owner, input).Value!.Id;
         var failed = drafts.PostPurchase(TestData.Owner, id);
         Assert.False(failed.Ok); Assert.True(failed.NoCommitConfirmed);
+        if (wallet is null)
+        {
+            Assert.Contains("explicitly selected wallet", failed.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            Assert.Contains("other", failed.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Rs 0", failed.Error ?? string.Empty);
+            Assert.Contains("Rs 250", failed.Error ?? string.Empty);
+            Assert.Contains("available", failed.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("required", failed.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
         foreach (var table in new[] { "purchases", "payments", "stock_movements", "operation_identity" })
             Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM " + table));
         Assert.Equal(0L, Number(t, "SELECT balance_paisa FROM suppliers"));
         Assert.Equal(0L, Number(t, "SELECT COUNT(*) FROM online_entries WHERE direction='out'"));
         Assert.Equal(100000L, Balance(t, "bank"));
         var reopened = drafts.OpenPurchase(TestData.Owner, id); Assert.True(reopened.Ok, reopened.Error);
-        reopened.Value!.WalletTag = "bank";
+        reopened.Value!.PaymentParts.Single(part => part.Route == "online").WalletId = "bank";
         var corrected = drafts.PostPurchase(TestData.Owner, id, reopened.Value, reopened.EditVersion);
         Assert.True(corrected.Ok, corrected.Error); Assert.Equal(75000L, Balance(t, "bank"));
     }
@@ -59,7 +80,7 @@ public sealed class PurchaseWalletTests
     [Fact]
     public void PaymentRowFailureAlsoUndoesTheWalletWithdrawalAndItsAudit()
     {
-        using var t = new TestDatabase(); var input = Delivery(t); TestData.FundWallet(t, 100000);
+        using var t = new TestDatabase(); var input = SplitDelivery(t); TestData.FundWallet(t, 100000);
         t.Database.Tx(c => t.Database.Execute(c, "CREATE TRIGGER fail_pay BEFORE INSERT ON payments BEGIN SELECT RAISE(ABORT,'test'); END;"));
         var service = TestData.Purchases(t); var failed = service.Create(input, TestData.Owner);
         Assert.False(failed.Ok); Assert.True(failed.NoCommitConfirmed);
@@ -93,6 +114,8 @@ public sealed class PurchaseWalletTests
     public void NonWalletPurchaseDoesNotNeedAWalletAndCardIsRefused(string method, long paid)
     {
         using var t = new TestDatabase(); var input = Delivery(t, paid); input.PaidMethod = method; input.WalletTag = null;
+        if ((method == "cash" || method == "online") && paid < 40000)
+            TestData.ExplicitSplit(input, 40000);
         if (method == "cash") TestData.EnsureDrawerOpen(t);
         var saved = TestData.Purchases(t).Create(input, TestData.Owner);
         if (method == "card")

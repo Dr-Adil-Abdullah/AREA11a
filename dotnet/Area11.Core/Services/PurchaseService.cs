@@ -289,6 +289,7 @@ LIMIT 1;", new { supplierId, invoiceNo = clean });
             PurchasePaymentSelection selection;
             try { selection = SelectPayment(input, total); }
             catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
+            RequireOnlineFunds(connection, selection);
             var paid = selection.PaidPaisa;
             var credit = ReviewSupplierCredit(supplier, total, paid);
             if (credit.Error is not null) return ServiceResult.Fail(credit.Error);
@@ -449,7 +450,7 @@ ORDER BY i.id;", new { id = purchaseId });
                 // The method comes from the payment row itself, so a reprint shows the same pocket
                 // the money left from. Historical Card rows remain readable here.
                 var paidMethod = Convert.ToString(_db.Scalar(connection,
-                    "SELECT method FROM payments WHERE purchase_id = @id LIMIT 1;",
+                    "SELECT method FROM payments WHERE purchase_id = @id ORDER BY id LIMIT 1;",
                     new { id = purchaseId })) ?? "cash";
                 Pair("Paid (" + paidMethod + ")", Money.Format(header.PaidPaisa));
                 Pair("Due", Money.Format(header.DuePaisa), header.DuePaisa > 0);
@@ -622,6 +623,7 @@ ORDER BY i.id;", new { id = purchaseId });
         var planned = PlanLines(connection, input, warnings);
         var (subtotalPaisa, totalPaisa) = ApplyDiscount(planned, input.DiscountPaisa);
         var selection = SelectPayment(input, totalPaisa);
+        RequireOnlineFunds(connection, selection);
 
         // The full amount actually paid is retained. Due and advance are separate, non-negative
         // parts of the header identity: paid + due - advance = total.
@@ -646,9 +648,9 @@ ORDER BY i.id;", new { id = purchaseId });
 
         _db.Execute(connection, @"
 INSERT INTO purchases(code, supplier_id, supplier_invoice_no, date, subtotal_paisa, discount_paisa,
-                      total_paisa, paid_paisa, due_paisa, advance_paisa, notes, user_id, created_at)
+                      total_paisa, paid_paisa, due_paisa, advance_paisa, payment_method, notes, user_id, created_at)
 VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @paid, @due, @advance,
-       @notes, @userId, @createdAt);",
+       @paymentMethod, @notes, @userId, @createdAt);",
             new
             {
                 code,
@@ -661,6 +663,7 @@ VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @pai
                 paid,
                 due = payment.DuePaisa,
                 advance = payment.AdvancePaisa,
+                paymentMethod = method,
                 notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
                 userId = user.Id,
                 createdAt = stamp
@@ -808,6 +811,24 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         {
             PurchaseId = purchaseId,
             Code = code,
+            SupplierName = supplier.Name,
+            PaymentMethod = method,
+            Lines = planned.Select(line => new PurchaseResultLine
+            {
+                ProductName = line.Product.Name,
+                Quantity = line.Input.Quantity,
+                Unit = line.Unit,
+                BatchNo = line.BatchNo,
+                ExpiryDate = line.ExpiryDate,
+                IsSample = line.Input.IsSample
+            }).ToList(),
+            PaymentParts = selection.Parts.Select(part => new PaymentPart
+            {
+                Route = part.Route,
+                AmountPaisa = part.AmountPaisa,
+                WalletId = part.WalletId,
+                TransactionRef = part.TransactionRef
+            }).ToList(),
             SubtotalPaisa = subtotalPaisa,
             DiscountPaisa = input.DiscountPaisa,
             TotalPaisa = totalPaisa,
@@ -831,9 +852,10 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
     }
 
     /// <summary>
-    /// Selects the actual purchase payment parts. Direct cash/online retains the existing partial
-    /// and advance behavior. A split must be an exact shared plan; its unpaid amount is an explicit
-    /// credit part, never an invented cash remainder.
+    /// Selects the actual purchase payment parts. Direct cash/online must cover this bill; an
+    /// excess keeps the existing advance behavior. A split uses the owner's rule: Cash and Online
+    /// stay manual, one wallet is required per split, and only a missing Credit remainder is filled
+    /// automatically. An entered Credit part is never rewritten.
     /// </summary>
     private static PurchasePaymentSelection SelectPayment(PurchaseInput input, long totalPaisa)
     {
@@ -854,9 +876,32 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
                 WalletId = input.WalletTag,
                 Parts = supplied
             };
-            var validation = PaymentPlanValidator.Validate(canonical);
+            var validation = PaymentPlanValidator.Validate(canonical, options: new PaymentPlanOptions
+            {
+                AutoFillCredit = true,
+                SingleWallet = true
+            });
             if (!validation.IsValid || !validation.CanPost)
-                throw new ValidationException(string.Join(Environment.NewLine, validation.Errors));
+            {
+                var errors = new List<string>(validation.Errors);
+                var hasEnteredCredit = supplied.Any(part => part is not null &&
+                    string.Equals(part.Route, PaymentRoutes.Credit, StringComparison.OrdinalIgnoreCase));
+                if (validation.RemainingPaisa > 0 && totalPaisa > 0)
+                {
+                    errors.Insert(0, "Split parts are short by " + Money.Format(validation.RemainingPaisa)
+                        + (hasEnteredCredit
+                            ? ". Increase the entered Credit part; it is never silently rewritten."
+                            : ". Leave Credit blank to fill the remainder automatically, or enter it explicitly."));
+                }
+                else if (validation.RemainingPaisa < 0)
+                {
+                    errors.Insert(0, "Split parts are over by " + Money.Format(-validation.RemainingPaisa)
+                        + ". Reduce the entered parts before saving.");
+                }
+                if (errors.Count == 0)
+                    errors.Add("Split parts must equal the bill total.");
+                throw new ValidationException(string.Join(Environment.NewLine, errors));
+            }
 
             var paid = validation.Parts
                 .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
@@ -892,6 +937,15 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
             };
         }
 
+        // A direct cash/online payment may cover or exceed this bill, but may not silently
+        // leave part of it on the supplier account. Use Split for partial credit or Credit
+        // for a full-credit purchase. The excess/advance behavior remains unchanged.
+        if ((route == PaymentRoutes.Cash || route == PaymentRoutes.Online) && input.PaidPaisa < totalPaisa)
+        {
+            throw new ValidationException(route + " payment is short by " + Money.Format(totalPaisa - input.PaidPaisa)
+                + ". Use Split for partial credit or Credit for a full-credit purchase; nothing was saved.");
+        }
+
         // A zero-paid direct purchase has no money movement and therefore needs no wallet row.
         // Positive cash/online payments go through the same direct validator as a sale.
         if (input.PaidPaisa == 0)
@@ -921,6 +975,32 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
             OnlinePaisa = route == PaymentRoutes.Online ? input.PaidPaisa : 0,
             Parts = new List<PaymentPart> { directPart }
         };
+    }
+
+    /// <summary>
+    /// Check every online part before the purchase writes anything. Multiple parts using one
+    /// wallet are checked together, so the second part cannot silently overdraw the wallet after
+    /// the first part has already been recorded. The final ledger write remains a second guard
+    /// against a concurrent balance change.
+    /// </summary>
+    private void RequireOnlineFunds(SqliteConnection connection, PurchasePaymentSelection selection)
+    {
+        var onlineParts = selection.Parts
+            .Where(part => part.Route == PaymentRoutes.Online && part.AmountPaisa > 0)
+            .GroupBy(part => (part.WalletId ?? string.Empty).Trim().ToLowerInvariant());
+        var book = new OnlineLedgerService(_db, _audit, _log);
+        foreach (var group in onlineParts)
+        {
+            if (group.Key.Length == 0) continue; // The payment validator names the missing wallet.
+            var required = group.Aggregate(0L, (sum, part) => checked(sum + part.AmountPaisa));
+            var available = book.BalancePaisa(connection, group.Key);
+            if (available >= required) continue;
+            var wallet = group.First().WalletId?.Trim() ?? group.Key;
+            throw new ValidationException("Wallet '" + wallet + "' has " + Money.Format(available)
+                + " available, but " + Money.Format(required) + " is required for this purchase. "
+                + "The shortfall is " + Money.Format(required - available)
+                + ". Move money into the wallet first; nothing was saved.");
+        }
     }
 
     private sealed class PurchasePaymentSelection

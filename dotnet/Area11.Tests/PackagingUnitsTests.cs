@@ -146,6 +146,8 @@ VALUES(@productId, 'P7-1', '2027-06-30', '2027-06', @quantity, 100, 200, 0, 1, @
         {
             SupplierId = supplierId,
             SupplierInvoiceNo = "SUP-P7",
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 400 } },
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = id, Unit = "box", Quantity = 1, BatchNo = "P7-A", Expiry = "2027-06-30", CostPaisa = 100 },

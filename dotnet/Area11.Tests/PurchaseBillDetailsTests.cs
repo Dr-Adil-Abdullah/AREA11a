@@ -31,9 +31,26 @@ public sealed class PurchaseBillDetailsTests
     private static PurchaseInput Bill(int supplier, params PurchaseLineInput[] lines) => new()
     {
         SupplierId = supplier,
-        PaidMethod = "cash",
         Lines = lines.ToList()
     };
+
+    private static ServiceResult<PurchaseResult> CreateBill(TestDatabase test, PurchaseInput input)
+    {
+        FinalizeBillPayment(input);
+        return TestData.Purchases(test).Create(input, TestData.Owner);
+    }
+
+    private static void FinalizeBillPayment(PurchaseInput input)
+    {
+        // Every Line in this fixture is a base-unit line. Finalize after the test has assigned
+        // its discount, so the explicit Credit remainder is the actual final bill total.
+        var subtotal = input.Lines.Where(line => !line.IsSample).Sum(line =>
+            Calc.Round(Math.Max(0, line.CostPaisa) * line.Quantity));
+        var total = subtotal - input.DiscountPaisa;
+        var route = input.PaidMethod?.Trim().ToLowerInvariant();
+        if (total > input.PaidPaisa && route is "cash" or "online")
+            TestData.ExplicitSplit(input, total);
+    }
 
     private static long Number(TestDatabase test, string sql)
     {
@@ -66,7 +83,7 @@ public sealed class PurchaseBillDetailsTests
         input.SupplierInvoiceDate = new DateTime(2026, 12, 1);
         input.DiscountPaisa = 1000;
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(4500L, saved.Value!.SubtotalPaisa);
@@ -98,7 +115,7 @@ public sealed class PurchaseBillDetailsTests
         var input = Bill(supplier, Line(product, 1000));
         input.DiscountPaisa = discount;
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.False(saved.Ok);
         Assert.True(saved.NoCommitConfirmed);
@@ -116,11 +133,11 @@ public sealed class PurchaseBillDetailsTests
         var supplier = TestData.AddSupplier(test, name: "First supplier");
         var first = Bill(supplier, Line(product, 1000));
         first.SupplierInvoiceNo = "  SAME-1  ";
-        Assert.True(TestData.Purchases(test).Create(first, TestData.Owner).Ok);
+        Assert.True(CreateBill(test, first).Ok);
 
         var duplicate = Bill(supplier, Line(product, 1000));
         duplicate.SupplierInvoiceNo = "SAME-1";
-        var refused = TestData.Purchases(test).Create(duplicate, TestData.Owner);
+        var refused = CreateBill(test, duplicate);
         Assert.False(refused.Ok);
         Assert.Contains("already used", refused.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1L, Number(test, "SELECT COUNT(*) FROM purchases;"));
@@ -128,7 +145,7 @@ public sealed class PurchaseBillDetailsTests
         var otherSupplier = TestData.AddSupplier(test, name: "Second supplier");
         var other = Bill(otherSupplier, Line(product, 1000));
         other.SupplierInvoiceNo = "SAME-1";
-        Assert.True(TestData.Purchases(test).Create(other, TestData.Owner).Ok);
+        Assert.True(CreateBill(test, other).Ok);
         Assert.Equal(2L, Number(test, "SELECT COUNT(*) FROM purchases;"));
     }
 
@@ -144,7 +161,7 @@ public sealed class PurchaseBillDetailsTests
         var input = Bill(supplier, Line(product, 1000));
         input.SupplierInvoiceNo = invoiceNo;
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(1L, Number(test, "SELECT COUNT(*) FROM purchases;"));
@@ -159,7 +176,7 @@ public sealed class PurchaseBillDetailsTests
         var supplier = TestData.AddSupplier(test);
         var first = Bill(supplier, Line(product, 1000));
         first.SupplierInvoiceNo = "RAW-1";
-        Assert.True(TestData.Purchases(test).Create(first, TestData.Owner).Ok);
+        Assert.True(CreateBill(test, first).Ok);
 
         var duplicate = Assert.Throws<SqliteException>(() => test.Database.Tx(connection =>
             test.Database.Execute(connection, @"
@@ -188,10 +205,11 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         input.SupplierInvoiceNo = "PAPER-ADV";
         input.SupplierInvoiceDate = new DateTime(2026, 12, 2);
         input.DiscountPaisa = 1000;
+        input.PaidMethod = "cash";
         input.PaidPaisa = 11000;
         TestData.EnsureDrawerOpen(test);
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(9000L, saved.Value!.TotalPaisa);
@@ -226,10 +244,11 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         var product = Product(test, "Old payable product");
         var supplier = TestData.AddSupplier(test, openingPaisa: 5000);
         var input = Bill(supplier, Line(product, 10000));
+        input.PaidMethod = "cash";
         input.PaidPaisa = 15000;
         TestData.EnsureDrawerOpen(test);
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.True(saved.Ok, saved.Error);
         Assert.Equal(5000L, saved.Value!.AdvancePaisa);
@@ -246,7 +265,7 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         var supplier = TestData.AddSupplier(test);
         var purchase = Bill(supplier, Line(product, 10000, quantity: 2, batch: "PROFIT-1"));
         purchase.DiscountPaisa = 1000;
-        Assert.True(TestData.Purchases(test).Create(purchase, TestData.Owner).Ok);
+        Assert.True(CreateBill(test, purchase).Ok);
         Assert.Equal(9500L, Number(test, "SELECT cost_paisa FROM batches WHERE batch_no='PROFIT-1';"));
 
         var sale = TestData.Sales(test).Create(new SaleInput
@@ -278,6 +297,7 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         input.DiscountPaisa = 100;
         var drafts = TestData.Drafts(test);
 
+        FinalizeBillPayment(input);
         var savedDraft = drafts.SavePurchaseDraft(TestData.Owner, input);
         Assert.True(savedDraft.Ok, savedDraft.Error);
         var opened = drafts.OpenPurchase(TestData.Owner, savedDraft.Value!.Id);
@@ -301,9 +321,10 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         var product = Product(test, "Disabled advance product");
         var supplier = TestData.AddSupplier(test);
         var input = Bill(supplier, Line(product, 10000));
+        input.PaidMethod = "cash";
         input.PaidPaisa = 12000;
 
-        var saved = TestData.Purchases(test).Create(input, TestData.Owner);
+        var saved = CreateBill(test, input);
 
         Assert.False(saved.Ok);
         Assert.Contains("advances are disabled", saved.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);

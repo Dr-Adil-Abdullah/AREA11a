@@ -30,6 +30,7 @@ public sealed class AppLabelService
         new AppLabelDefinition("products", "Products"),
         new AppLabelDefinition("reorder", "Reorder pad"),
         new AppLabelDefinition("purchases", "Purchases"),
+        new AppLabelDefinition("purchaseBills", "Purchase Bills"),
         new AppLabelDefinition("writeOff", "Write-off"),
         new AppLabelDefinition("stockMinus", "Stock minus"),
         new AppLabelDefinition("stockTake", "Stock-take"),

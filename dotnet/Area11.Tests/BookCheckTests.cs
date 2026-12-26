@@ -105,6 +105,12 @@ public sealed class BookCheckTests
         {
             SupplierId = supplierId,
             PaidPaisa = 5000,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "cash", AmountPaisa = 5000 },
+                new() { Route = "credit", AmountPaisa = 15000 }
+            },
             Lines = new List<PurchaseLineInput>
             {
                 new()
@@ -195,6 +201,11 @@ public sealed class BookCheckTests
         var purchase = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplierId,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "credit", AmountPaisa = 30000 }
+            },
             Lines = new List<PurchaseLineInput>
             {
                 new()
@@ -248,6 +259,11 @@ WHERE code = @code;", new { code = purchase.Value!.Code }));
         var purchase = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplierId,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "credit", AmountPaisa = 20000 }
+            },
             Lines = new List<PurchaseLineInput>
             {
                 new()

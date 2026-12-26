@@ -25,19 +25,22 @@ public sealed class PurchaseReadVisibilityTests
     private static Seeded Seed(TestDatabase t, long cost = 12345)
     {
         var product = TestData.AddProduct(t, costPaisa: cost, batchQty: 0, name: "Boundary medicine");
-        var paid = cost == 0 ? 0 : Math.Min(10000L, cost * 3);
-        TestData.FundWallet(t, paid);
-        var purchase = TestData.Purchases(t).Create(new PurchaseInput
+        var total = cost * 3;
+        var paid = cost == 0 ? 0 : Math.Min(10000L, total);
+        if (paid > 0) TestData.FundWallet(t, paid);
+        var input = new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t, name: "Boundary depot"), SupplierInvoiceNo = "PAPER-9",
             PaidPaisa = paid, PaidMethod = "online", WalletTag = OnlineLedgerService.Bank,
             Lines = new List<PurchaseLineInput> { new() { ProductId = product, Unit = "base", Quantity = 3,
                 CostPaisa = cost, RetailPaisa = 30000, BatchNo = "P9", Expiry = "2027-06" } }
-        }, TestData.Owner);
+        };
+        if (total > paid) TestData.ExplicitSplit(input, total);
+        var purchase = TestData.Purchases(t).Create(input, TestData.Owner);
         Assert.True(purchase.Ok, purchase.Error);
         var batch = (int)Number(t, "SELECT id FROM batches WHERE batch_no='P9';");
         Execute(t, "UPDATE batches SET expiry_date='2000-01-31',expiry_ym='2000-01' WHERE batch_no='P9';");
-        return new Seeded(purchase.Value!.PurchaseId, product, batch, cost, cost * 3, paid);
+        return new Seeded(purchase.Value!.PurchaseId, product, batch, cost, total, paid);
     }
     private static ReceiptDocument Invoice(TestDatabase t, User user, Seeded seed)
     {

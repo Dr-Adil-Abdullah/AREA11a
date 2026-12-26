@@ -25,7 +25,9 @@ public sealed class DraftHeldCurrentAccessTests
             TestData.SeedRawSetting(T, MasterFoundationSettings.ProfitShowMargins, true);
             Grant("purchasecost", true);
             var product = TestData.AddProduct(T); Sale = TestData.Cart(product, qty: 1);
-            Purchase = new PurchaseInput { SupplierId = TestData.AddSupplier(T), Lines = new List<PurchaseLineInput>
+            Purchase = new PurchaseInput { SupplierId = TestData.AddSupplier(T), PaidMethod = "split",
+                PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 20000 } },
+                Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "base", Quantity = 1, CostPaisa = 20000, RetailPaisa = 30000, BatchNo = "SYNTHETIC", Expiry = "2099-06" }
             }};

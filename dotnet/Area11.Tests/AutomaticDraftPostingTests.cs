@@ -19,10 +19,19 @@ public sealed class AutomaticDraftPostingTests
         public AutoPostingFixture()
         {
             var product = TestData.AddProduct(T); Sale = TestData.Cart(product);
-            Purchase = new PurchaseInput { SupplierId = TestData.AddSupplier(T), PaidPaisa = 10000, Lines = new List<PurchaseLineInput>
+            Purchase = new PurchaseInput
             {
-                new() { ProductId = product, Unit = "base", Quantity = 1, CostPaisa = 20000, RetailPaisa = 30000, BatchNo = "SYN-AUTO", Expiry = "2099-06" }
-            }};
+                SupplierId = TestData.AddSupplier(T), PaidPaisa = 10000, PaidMethod = "split",
+                PaymentParts = new List<PaymentPart>
+                {
+                    new() { Route = "cash", AmountPaisa = 10000 },
+                    new() { Route = "credit", AmountPaisa = 10000 }
+                },
+                Lines = new List<PurchaseLineInput>
+                {
+                    new() { ProductId = product, Unit = "base", Quantity = 1, CostPaisa = 20000, RetailPaisa = 30000, BatchNo = "SYN-AUTO", Expiry = "2099-06" }
+                }
+            };
             D = TestData.Drafts(T); H = TestData.Holds(T);
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });
@@ -76,6 +85,12 @@ public sealed class AutomaticDraftPostingTests
         using var f = new AutoPostingFixture(); var id = 0;
         if (update) { var saved = f.Save(purchase); Assert.True(saved.Ok, saved.Error); id = saved.Value!.Id; }
         f.Sale.Lines[0].Quantity = 2; f.Purchase.Lines[0].Quantity = 2;
+        if (purchase)
+        {
+            // The bill is now Rs400; retain the original Rs100 cash part and make the new
+            // payable explicit instead of leaving the old Rs100 Credit remainder.
+            f.Purchase.PaymentParts.Single(part => part.Route == "credit").AmountPaisa = 30000;
+        }
         var timing = stage.EndsWith("before", StringComparison.Ordinal) ? "BEFORE" : "AFTER";
         var target = stage.StartsWith("audit", StringComparison.Ordinal)
             ? "IN" + "SERT ON audit_logs WHEN NEW.action='" + (update ? "draft_updated" : "draft_saved") + "'"
@@ -137,6 +152,12 @@ public sealed class AutomaticDraftPostingTests
     public void OrdinarySaveSequenceIsSharedRecoverableAndPostsTheSameDraftOnlyOnce(bool purchase, string method)
     {
         using var f = new AutoPostingFixture(); f.Sale.PaymentMethod = method; f.Purchase.PaidMethod = method;
+        if (purchase)
+        {
+            f.Purchase.PaidPaisa = 20000; // full direct bill for the ordinary cash/online posting cases
+            f.Purchase.PaymentParts.Clear();
+            f.Purchase.WalletTag = null;
+        }
         if (!purchase && method == "online") f.Sale.OnlineWalletTag = OnlineLedgerService.Bank;
         if (purchase && method == "online") { f.Purchase.WalletTag = OnlineLedgerService.Bank; TestData.FundWallet(f.T, f.Purchase.PaidPaisa); }
         var money = f.Money(); var saved = f.Save(purchase); Assert.True(saved.Ok, saved.Error); var id = saved.Value!.Id;

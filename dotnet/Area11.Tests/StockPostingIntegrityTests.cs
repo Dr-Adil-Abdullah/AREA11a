@@ -21,15 +21,31 @@ public sealed class StockPostingIntegrityTests
                 new PermissionService(T.Database, T.Log, T.Audit), T.Log);
             Assert.True(TestData.Shifts(T).Open(TestData.Owner, 500000, "Synthetic stock-post drawer").Ok);
         }
-        public PurchaseInput Delivery(string method = "cash", bool sample = false) => new()
+        public PurchaseInput Delivery(string method = "cash", bool sample = false)
         {
-            SupplierId = Supplier, PaidPaisa = 4000, PaidMethod = method,
-            Lines = new List<PurchaseLineInput>
+            var totalPaisa = sample ? 20000 : 40000;
+            var input = new PurchaseInput
             {
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", Expiry = "2099-12", IsSample = sample },
-                new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B", Expiry = "2099-12" }
+                SupplierId = Supplier, PaidPaisa = 4000, PaidMethod = method,
+                Lines = new List<PurchaseLineInput>
+                {
+                    new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1600, BatchNo = "SYN-A", Expiry = "2099-12", IsSample = sample },
+                    new() { ProductId = Product, Unit = "base", Quantity = 20, CostPaisa = 1000, RetailPaisa = 1700, BatchNo = "SYN-B", Expiry = "2099-12" }
+                }
+            };
+            if (method is "cash" or "online")
+            {
+                // Keep the original Rs40 actual payment and payable, but make the unpaid part explicit.
+                input.PaidMethod = "split";
+                input.PaymentParts = new List<PaymentPart>
+                {
+                    new() { Route = method, AmountPaisa = 4000,
+                        WalletId = method == "online" ? OnlineLedgerService.Bank : null },
+                    new() { Route = "credit", AmountPaisa = totalPaisa - 4000 }
+                };
             }
-        };
+            return input;
+        }
         public SupplierReturnInput GoodsBack(bool cash) => new()
         {
             SupplierId = Supplier, CashReceived = cash,
@@ -158,7 +174,7 @@ public sealed class StockPostingIntegrityTests
     public void DeliveryPaymentMethodAndCashGoodsBackMatchBooksWhileCardIsRefused(string method)
     {
         using var f = new StockPostingFixture(); var input = f.Delivery(method);
-        if (method == "online") { input.WalletTag = OnlineLedgerService.Bank; TestData.FundWallet(f.T, input.PaidPaisa); }
+        if (method == "online") { TestData.FundWallet(f.T, input.PaidPaisa); }
         if (method == "card")
         {
             var before = f.Snapshot();

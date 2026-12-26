@@ -341,6 +341,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// <summary>Requests keyboard focus on the explicit Complete sale button after payment review.</summary>
     public event Action? PaymentReviewRequested;
 
+    /// <summary>Requests focus on Cash received when an incomplete cash entry blocks posting.</summary>
+    public event Action? CashReceivedRequested;
+
     /// <summary>
     /// True while no shift is open (v0.35.0, D-92). The owner's rule: **no work happens before the
     /// drawer is counted** - a bill made outside a drawer is money nobody counted at closing time,
@@ -2108,6 +2111,15 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         else if (IsCash && !Money.TryParse(TenderedText, out _))
         {
             SetStatus("Cash received must be a number.", true);
+            CashReceivedRequested?.Invoke();
+            return;
+        }
+        else if (IsCash && Money.TryParse(TenderedText, out var tendered) && tendered <= 0)
+        {
+            const string message = "Cash received is not entered. It is treated as Rs 0; enter the amount before completing the sale. If no cash was received, choose Credit or Split instead.";
+            SetStatus(message, true);
+            MessageBox.Show(message, "Cash received required", MessageBoxButton.OK, MessageBoxImage.Warning);
+            CashReceivedRequested?.Invoke();
             return;
         }
 

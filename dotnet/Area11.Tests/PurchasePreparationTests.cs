@@ -34,7 +34,10 @@ public sealed class PurchasePreparationTests
                     RetailPaisa = 30000, BatchNo = "SYN-P13", Expiry = "2099-06", IsSample = sample }
             }
         };
-        TestData.FundWallet(t, input.PaidPaisa);
+        var totalPaisa = sample || cost == 0 ? 0 : checked(cost * 3);
+        if (totalPaisa > input.PaidPaisa) TestData.ExplicitSplit(input, totalPaisa);
+        // A zero-paid bill has no wallet movement; do not create a zero opening row.
+        if (input.PaidPaisa > 0) TestData.FundWallet(t, input.PaidPaisa);
         var drafts = TestData.Drafts(t);
         var saved = drafts.SavePurchaseDraft(TestData.Owner, input);
         Assert.True(saved.Ok, saved.Error); return new Fixture(input, saved.Value!.Id, drafts);
@@ -242,7 +245,9 @@ public sealed class PurchasePreparationTests
     public void AuthorizedDraftUpdateAndPostKeepActualValues()
     {
         using var t = new TestDatabase(); var f = Seed(t); var u = Staff(t, true); var service = TestData.Drafts(t);
-        f.Input.Lines[0].Quantity = 4; Assert.True(service.SavePurchaseDraft(u, f.Input, f.Draft).Ok);
+        f.Input.Lines[0].Quantity = 4;
+        f.Input.PaymentParts.Single(part => part.Route == "credit").AmountPaisa = 39380;
+        Assert.True(service.SavePurchaseDraft(u, f.Input, f.Draft).Ok);
         var posted = service.PostPurchase(u, f.Draft); Assert.True(posted.Ok, posted.Error);
         Assert.True(posted.Value!.CostKnown); Assert.Equal(49380L, posted.Value.TotalPaisa);
         Assert.Equal("posted", Text(t, "SELECT status FROM document_drafts;"));

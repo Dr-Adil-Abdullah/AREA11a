@@ -269,6 +269,8 @@ public sealed class ProductHistoryLiveStateTests
         var buy = TestData.Purchases(t).Create(new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t),
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 100000 } },
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = id, Unit = "base", Quantity = 10, CostPaisa = 10000,

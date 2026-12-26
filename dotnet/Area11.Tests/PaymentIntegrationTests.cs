@@ -86,7 +86,7 @@ public sealed class PaymentIntegrationTests
     }
 
     [Fact]
-    public void PurchaseIncompleteSplit_IsRefusedWithoutCashRemainderOrWrites()
+    public void PurchaseIncompleteSplitWithEnteredCredit_IsRefusedWithoutCashRemainderOrWrites()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 0);
@@ -101,7 +101,10 @@ public sealed class PaymentIntegrationTests
             {
                 new() { Route = PaymentRoutes.Cash, AmountPaisa = 200000 },
                 new() { Route = PaymentRoutes.Online, AmountPaisa = 200000,
-                    WalletId = OnlineLedgerService.Bank }
+                    WalletId = OnlineLedgerService.Bank },
+                // An entered Credit part is never rewritten. This leaves Rs500 short even
+                // though a wholly missing Credit remainder would be filled automatically.
+                new() { Route = PaymentRoutes.Credit, AmountPaisa = 50000 }
             },
             Lines = new List<PurchaseLineInput>
             {
@@ -113,7 +116,8 @@ public sealed class PaymentIntegrationTests
         var result = TestData.Purchases(test).Create(input, TestData.Owner);
 
         Assert.False(result.Ok);
-        Assert.Contains("not assigned to cash", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("short", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Credit", result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, Count(test, "purchases"));
         Assert.Equal(0, Count(test, "payments"));
         Assert.Equal(0, Count(test, "stock_movements"));

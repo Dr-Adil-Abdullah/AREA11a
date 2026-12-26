@@ -262,6 +262,8 @@ public sealed class PurchaseTests
             new PurchaseInput
             {
                 SupplierId = supplierId,
+                PaidMethod = "split",
+                PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 1000 } },
                 Lines = new List<PurchaseLineInput>
                 {
                     new() { ProductId = productId, Unit = "base", Quantity = 1, CostPaisa = 1000 }
@@ -425,6 +427,11 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         var purchase = Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplierId,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "credit", AmountPaisa = 20000 }
+            },
             Lines = new List<PurchaseLineInput> { legacyLine }
         }, TestData.Owner);
 
@@ -475,7 +482,8 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
             // Each delivery is a distinct paper bill; tests that need a duplicate use the dedicated C fixtures.
             SupplierInvoiceNo = "SUP-" + Guid.NewGuid().ToString("N"),
             PaidPaisa = paid,
-            PaidMethod = paidMethod ?? "cash", WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
+            PaidMethod = paidMethod ?? "cash",
+            WalletTag = paidMethod == "online" ? OnlineLedgerService.Bank : null,
             Lines = new List<PurchaseLineInput>
             {
                 new()
@@ -506,6 +514,21 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
             });
         }
 
+        // TestData.AddProduct uses two strips of ten tablets. Keep the original paid amount and
+        // represent any underpayment as an explicit Split plan with the exact Credit remainder.
+        var totalPaisa = input.Lines.Where(line => !line.IsSample).Sum(line =>
+        {
+            var baseQuantity = line.Unit switch
+            {
+                "box" => line.Quantity * 20d,
+                "strip" => line.Quantity * 10d,
+                _ => line.Quantity
+            };
+            return Calc.Round(Math.Max(0, line.CostPaisa) * baseQuantity);
+        }) - input.DiscountPaisa;
+        if (totalPaisa > paid && normalizedMethod is "cash" or "online")
+            TestData.ExplicitSplit(input, totalPaisa);
+
         return Purchases(test).Create(input, TestData.Owner);
     }
 
@@ -531,7 +554,7 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         using var connection = test.Database.Open();
 
         return test.Database.Scalar(connection,
-            "SELECT method FROM payments WHERE purchase_id = @id LIMIT 1;",
+            "SELECT method FROM payments WHERE purchase_id = @id ORDER BY id LIMIT 1;",
             new { id = purchaseId })?.ToString() ?? string.Empty;
     }
 

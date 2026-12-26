@@ -352,6 +352,11 @@ WHERE product_id = @productId;",
         var purchase = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = supplier,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "credit", AmountPaisa = 20000 }
+            },
             Lines = new List<PurchaseLineInput>
             {
                 new()

@@ -32,6 +32,17 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _newSupplierName = string.Empty;
     private string _newSupplierPhone = string.Empty;
     private string _newSupplierAgency = string.Empty;
+    private string _newSupplierAddress = string.Empty;
+    private string _newSupplierLimitText = string.Empty;
+    private string _newSupplierNoteText = string.Empty;
+    private bool _isNewSupplierPopupOpen;
+    private bool _isBillDetailsPopupOpen;
+    private string _purchaseNotes = string.Empty;
+    private string _billInvoiceNoBeforeEdit = string.Empty;
+    private DateTime? _billInvoiceDateBeforeEdit;
+    private string _billDiscountBeforeEdit = string.Empty;
+    private string _purchaseNotesBeforeEdit = string.Empty;
+    private Dictionary<int, string?>? _billCustomAnswersBeforeEdit;
     private string _newSupplierPlaceText = string.Empty;
     private string _newSupplierPlaceStatus = string.Empty;
     private Place? _newSupplierPlace;
@@ -76,6 +87,8 @@ public sealed class PurchasesViewModel : ObservableObject
         AddLineCommand = new RelayCommand(AddLine);
         RemoveLineCommand = new RelayCommand(RemoveLast);
         ReviewCommand = new RelayCommand(Review);
+        SelectCreditCommand = new RelayCommand(() => PaidMethod = "credit");
+        SelectSplitCommand = new RelayCommand(() => PaidMethod = "split");
         SaveCommand = new RelayCommand(Save);
         SaveDraftCommand = new RelayCommand(SavePurchaseDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
@@ -83,6 +96,11 @@ public sealed class PurchasesViewModel : ObservableObject
         WhatsAppCommand = new RelayCommand(SendLastOnWhatsApp);
         AddSupplierCommand = new RelayCommand(AddSupplier);
         AddSupplierPlaceCommand = new RelayCommand(AddNewSupplierPlace);
+        OpenNewSupplierPopupCommand = new RelayCommand(OpenNewSupplierPopup);
+        CancelNewSupplierPopupCommand = new RelayCommand(CancelNewSupplierPopup);
+        OpenBillDetailsPopupCommand = new RelayCommand(OpenBillDetailsPopup);
+        SaveBillDetailsPopupCommand = new RelayCommand(SaveBillDetailsPopup);
+        CancelBillDetailsPopupCommand = new RelayCommand(CancelBillDetailsPopup);
         RefreshCommand = new RelayCommand(LoadLookups);
 
         foreach (var month in Area11.Core.Utils.Expiry.MonthOptions()) ExpiryMonths.Add(month);
@@ -114,6 +132,11 @@ public sealed class PurchasesViewModel : ObservableObject
     /// <summary>Read-only purchase checks for the OK button; it never saves or posts.</summary>
     public RelayCommand ReviewCommand { get; }
 
+    /// <summary>Visible shortcuts for full supplier credit and explicit partial-credit parts.</summary>
+    public RelayCommand SelectCreditCommand { get; }
+
+    public RelayCommand SelectSplitCommand { get; }
+
     public RelayCommand SaveCommand { get; }
 
     public RelayCommand SaveDraftCommand { get; }
@@ -132,6 +155,12 @@ public sealed class PurchasesViewModel : ObservableObject
     public RelayCommand AddSupplierCommand { get; }
 
     public RelayCommand AddSupplierPlaceCommand { get; }
+
+    public RelayCommand OpenNewSupplierPopupCommand { get; }
+    public RelayCommand CancelNewSupplierPopupCommand { get; }
+    public RelayCommand OpenBillDetailsPopupCommand { get; }
+    public RelayCommand SaveBillDetailsPopupCommand { get; }
+    public RelayCommand CancelBillDetailsPopupCommand { get; }
 
     // ------------- owner's point F: the supplier's city on the purchase page too -------------
 
@@ -225,6 +254,42 @@ public sealed class PurchasesViewModel : ObservableObject
     {
         get => _newSupplierAgency;
         set => SetProperty(ref _newSupplierAgency, value);
+    }
+
+    public string NewSupplierAddress
+    {
+        get => _newSupplierAddress;
+        set => SetProperty(ref _newSupplierAddress, value);
+    }
+
+    public string NewSupplierLimitText
+    {
+        get => _newSupplierLimitText;
+        set => SetProperty(ref _newSupplierLimitText, value);
+    }
+
+    public string NewSupplierNoteText
+    {
+        get => _newSupplierNoteText;
+        set => SetProperty(ref _newSupplierNoteText, value);
+    }
+
+    public bool IsNewSupplierPopupOpen
+    {
+        get => _isNewSupplierPopupOpen;
+        private set => SetProperty(ref _isNewSupplierPopupOpen, value);
+    }
+
+    public bool IsBillDetailsPopupOpen
+    {
+        get => _isBillDetailsPopupOpen;
+        private set => SetProperty(ref _isBillDetailsPopupOpen, value);
+    }
+
+    public string PurchaseNotes
+    {
+        get => _purchaseNotes;
+        set => SetProperty(ref _purchaseNotes, value);
     }
 
     public string ProductSearch
@@ -590,10 +655,20 @@ public sealed class PurchasesViewModel : ObservableObject
     public string SplitPaidText => TrySplitAmounts(out var cash, out var online, out _)
         ? Money.Format(cash + online) : "Check split amounts";
 
-    public string SplitPaymentSummary => !IsSplitPayment ? string.Empty
-        : "Cash " + (string.IsNullOrWhiteSpace(SplitCashText) ? "0" : SplitCashText)
-          + " · Online " + (string.IsNullOrWhiteSpace(SplitOnlineText) ? "0" : SplitOnlineText)
-          + " · Credit " + (string.IsNullOrWhiteSpace(SplitCreditText) ? "0" : SplitCreditText);
+    public string SplitPaymentSummary
+    {
+        get
+        {
+            if (!IsSplitPayment) return string.Empty;
+            if (!TryBuildPayment(out _, out var parts, out _)) return "Check split amounts";
+            var cash = parts.Where(part => part.Route == PaymentRoutes.Cash).Sum(part => part.AmountPaisa);
+            var online = parts.Where(part => part.Route == PaymentRoutes.Online).Sum(part => part.AmountPaisa);
+            var credit = parts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa);
+            var automatic = string.IsNullOrWhiteSpace(SplitCreditText) && credit > 0;
+            return "Cash " + Money.Format(cash) + " · Online " + Money.Format(online)
+                + " · Credit " + Money.Format(credit) + (automatic ? " (automatic)" : string.Empty);
+        }
+    }
 
     private void NotifySplitPaymentChanged()
     {
@@ -620,7 +695,36 @@ public sealed class PurchasesViewModel : ObservableObject
                && TryAmount(SplitCreditText, out credit);
     }
 
-    /// <summary>Builds the exact input shared by Save and Save-as-draft; no implicit cash remainder.</summary>
+    private bool TryBillTotal(out long total)
+    {
+        total = 0;
+        if (!Money.TryParse(DiscountText, out var discount) || discount < 0) return false;
+        try
+        {
+            var subtotal = Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa);
+            var discountPaisa = Money.ToPaisa(discount);
+            if (discountPaisa > subtotal) return false;
+            total = subtotal - discountPaisa;
+            return true;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static string DirectPartialPaymentError(string method, long shortPaisa) =>
+        method + " payment is short by " + Money.Format(shortPaisa)
+        + ". Use Split for partial credit or Credit for a full-credit purchase; nothing was saved.";
+
+    private static string SplitMismatchError(long totalPaisa, long partsTotalPaisa) =>
+        partsTotalPaisa < totalPaisa
+            ? "Split parts are short by " + Money.Format(totalPaisa - partsTotalPaisa)
+              + ". Add Credit for the remainder; Cash and Online are not filled automatically."
+            : "Split parts are over by " + Money.Format(partsTotalPaisa - totalPaisa)
+              + ". Reduce the entered parts before saving.";
+
+    /// <summary>Builds the exact input shared by Save and Save-as-draft using the same Split rules as Core.</summary>
     private bool TryBuildPayment(out long paid, out List<PaymentPart> parts, out string? error)
     {
         paid = 0;
@@ -628,30 +732,68 @@ public sealed class PurchasesViewModel : ObservableObject
         error = null;
         if (IsSplitPayment)
         {
+            if (!TryBillTotal(out var splitTotal))
+            {
+                error = "Check the delivery lines and supplier discount before entering a split payment.";
+                return false;
+            }
             if (!TrySplitAmounts(out var cash, out var online, out var credit))
             {
                 error = "Split cash, online and credit amounts must be valid non-negative numbers.";
                 return false;
             }
-            if (online > 0 && string.IsNullOrWhiteSpace(SplitOnlineWalletTag))
+
+            // A blank part is not an entered zero. In particular, blank Credit lets Core fill only
+            // the missing remainder; an explicitly entered zero is rejected by the shared validator.
+            var supplied = new List<PaymentPart>();
+            if (!string.IsNullOrWhiteSpace(SplitCashText))
+                supplied.Add(new PaymentPart { Route = PaymentRoutes.Cash, AmountPaisa = cash });
+            if (!string.IsNullOrWhiteSpace(SplitOnlineText))
+                supplied.Add(new PaymentPart
+                {
+                    Route = PaymentRoutes.Online,
+                    AmountPaisa = online,
+                    WalletId = SplitOnlineWalletTag?.Trim(),
+                    TransactionRef = string.IsNullOrWhiteSpace(SplitOnlineTxnRef) ? null : SplitOnlineTxnRef.Trim()
+                });
+            if (!string.IsNullOrWhiteSpace(SplitCreditText))
+                supplied.Add(new PaymentPart { Route = PaymentRoutes.Credit, AmountPaisa = credit });
+
+            var validation = PaymentPlanValidator.Validate(new PaymentPlan
             {
-                error = "Select an explicit wallet for the online part; no default wallet is used.";
+                Route = PaymentRoutes.Split,
+                TotalPaisa = splitTotal,
+                Parts = supplied
+            }, options: new PaymentPlanOptions { AutoFillCredit = true, SingleWallet = true });
+            if (!validation.IsValid || !validation.CanPost)
+            {
+                var errors = new List<string>(validation.Errors);
+                if (validation.RemainingPaisa < 0)
+                    errors.Insert(0, SplitMismatchError(splitTotal, validation.PartsTotalPaisa));
+                else if (validation.RemainingPaisa > 0 && supplied.Any(part => part.Route == PaymentRoutes.Credit))
+                    errors.Insert(0, SplitMismatchError(splitTotal, validation.PartsTotalPaisa));
+                error = string.Join(" ", errors);
                 return false;
             }
-            try { paid = checked(cash + online); }
+
+            try
+            {
+                paid = validation.Parts
+                    .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
+                    .Aggregate(0L, (sum, part) => checked(sum + part.AmountPaisa));
+            }
             catch (OverflowException)
             {
                 error = "The split payment total is too large.";
                 return false;
             }
-            if (cash > 0) parts.Add(new PaymentPart { Route = "cash", AmountPaisa = cash });
-            if (online > 0) parts.Add(new PaymentPart
+            parts = validation.Parts.Select(part => new PaymentPart
             {
-                Route = "online", AmountPaisa = online,
-                WalletId = SplitOnlineWalletTag?.Trim(),
-                TransactionRef = string.IsNullOrWhiteSpace(SplitOnlineTxnRef) ? null : SplitOnlineTxnRef.Trim()
-            });
-            if (credit > 0) parts.Add(new PaymentPart { Route = "credit", AmountPaisa = credit });
+                Route = part.Route,
+                AmountPaisa = part.AmountPaisa,
+                WalletId = part.WalletId,
+                TransactionRef = part.TransactionRef
+            }).ToList();
             return true;
         }
 
@@ -663,9 +805,10 @@ public sealed class PurchasesViewModel : ObservableObject
             return true;
         }
 
-        if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0)
+        if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0
+            || directPaid > long.MaxValue / 100m)
         {
-            error = "Paid amount must be a non-negative number.";
+            error = "Paid amount must be a non-negative number within the supported range.";
             return false;
         }
         if (IsOnlinePayment && directPaid > 0 && string.IsNullOrWhiteSpace(WalletTag))
@@ -674,6 +817,12 @@ public sealed class PurchasesViewModel : ObservableObject
             return false;
         }
         paid = Money.ToPaisa(directPaid);
+        if ((string.Equals(PaidMethod, "cash", StringComparison.OrdinalIgnoreCase) || IsOnlinePayment)
+            && TryBillTotal(out var directTotal) && paid < directTotal)
+        {
+            error = DirectPartialPaymentError(PaidMethod, directTotal - paid);
+            return false;
+        }
         return true;
     }
 
@@ -683,6 +832,7 @@ public sealed class PurchasesViewModel : ObservableObject
         SupplierInvoiceNo = SupplierInvoiceNo,
         SupplierInvoiceDate = SupplierInvoiceDate,
         DiscountPaisa = discountPaisa,
+        Notes = PurchaseNotes,
         PaidPaisa = paid,
         PaidMethod = PaidMethod,
         WalletTag = IsOnlinePayment ? WalletTag : null,
@@ -926,9 +1076,101 @@ public sealed class PurchasesViewModel : ObservableObject
         }
     }
 
+    private void OpenNewSupplierPopup()
+    {
+        if (!RefreshEntryAccess()) return;
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("Verify the previous supplier creation before reopening the form. Do not add it again.", true);
+            return;
+        }
+
+        ResetNewSupplierForm();
+        if (!NewSupplierEditor.LoadedSuccessfully)
+        {
+            SetStatus("Supplier extra fields could not be loaded. Reopen the purchase page.", true);
+            return;
+        }
+        IsNewSupplierPopupOpen = true;
+    }
+
+    private void CancelNewSupplierPopup()
+    {
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("The previous supplier save needs verification. Cancel did not undo it; do not add it again.", true);
+            return;
+        }
+        IsNewSupplierPopupOpen = false;
+        ResetNewSupplierForm();
+        SetStatus("No supplier was added.", false);
+    }
+
+    private void ResetNewSupplierForm()
+    {
+        NewSupplierName = string.Empty;
+        NewSupplierPhone = string.Empty;
+        NewSupplierAgency = string.Empty;
+        NewSupplierAddress = string.Empty;
+        NewSupplierLimitText = Money.Edit(PartnerService.DefaultNewSupplierCreditLimitPaisa);
+        NewSupplierNoteText = string.Empty;
+        NewSupplierPlace = null;
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = string.Empty;
+        NewSupplierEditor.LoadNew();
+    }
+
+    private void OpenBillDetailsPopup()
+    {
+        if (!RefreshEntryAccess() || !CanPrepare)
+        {
+            SetStatus("Purchase entry is not available.", true);
+            return;
+        }
+
+        _billInvoiceNoBeforeEdit = SupplierInvoiceNo;
+        _billInvoiceDateBeforeEdit = SupplierInvoiceDate;
+        _billDiscountBeforeEdit = DiscountText;
+        _purchaseNotesBeforeEdit = PurchaseNotes;
+        _billCustomAnswersBeforeEdit = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value);
+        IsBillDetailsPopupOpen = true;
+    }
+
+    private void SaveBillDetailsPopup()
+    {
+        if (!RefreshEntryAccess() || !CanPrepare)
+        {
+            SetStatus("Purchase entry is not available.", true);
+            return;
+        }
+        IsBillDetailsPopupOpen = false;
+        SetStatus("Bill details kept. Save the purchase to post them.", false);
+    }
+
+    private void CancelBillDetailsPopup()
+    {
+        SupplierInvoiceNo = _billInvoiceNoBeforeEdit;
+        SupplierInvoiceDate = _billInvoiceDateBeforeEdit;
+        DiscountText = _billDiscountBeforeEdit;
+        PurchaseNotes = _purchaseNotesBeforeEdit;
+        if (_billCustomAnswersBeforeEdit is not null) DocEditor.SetAnswers(_billCustomAnswersBeforeEdit);
+        IsBillDetailsPopupOpen = false;
+        SetStatus("Bill details changes cancelled.", false);
+    }
+
     private void AddSupplier()
     {
         if (!RefreshEntryAccess()) return;
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
         if (!NewSupplierEditor.LoadedSuccessfully)
         {
             SetStatus("Supplier extra fields could not be loaded. Reopen the purchase page.", true);
@@ -941,9 +1183,23 @@ public sealed class PurchasesViewModel : ObservableObject
         }
         try
         {
+            long? limit = null;
+            if (!string.IsNullOrWhiteSpace(NewSupplierLimitText))
+            {
+                if (!Money.TryParse(NewSupplierLimitText, out var rupees) || rupees < 0)
+                {
+                    _newSupplierSave.ObserveFailure(new ServiceResult { Error = "limit" });
+                    SetStatus("The credit limit must be a non-negative number. Use 0 to block new credit.", true);
+                    return;
+                }
+                limit = Money.ToPaisa(rupees);
+            }
+
             var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
                 NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
-                placeId: NewSupplierPlace?.Id);
+                placeId: NewSupplierPlace?.Id, creditLimitPaisa: limit,
+                notes: string.IsNullOrWhiteSpace(NewSupplierNoteText) ? null : NewSupplierNoteText.Trim(),
+                address: NewSupplierAddress);
             if (!result.Ok)
             {
                 _newSupplierSave.ObserveFailure(result);
@@ -951,15 +1207,19 @@ public sealed class PurchasesViewModel : ObservableObject
                 return;
             }
             _newSupplierSave.AcknowledgeCommit();
+            IsNewSupplierPopupOpen = false;
+            LoadLookups();
+            SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
             NewSupplierName = string.Empty;
             NewSupplierPhone = string.Empty;
             NewSupplierAgency = string.Empty;
+            NewSupplierAddress = string.Empty;
+            NewSupplierLimitText = Money.Edit(PartnerService.DefaultNewSupplierCreditLimitPaisa);
+            NewSupplierNoteText = string.Empty;
             NewSupplierPlace = null;
             NewSupplierPlaceText = string.Empty;
             NewSupplierPlaceStatus = string.Empty;
             NewSupplierEditor.LoadNew();
-            LoadLookups();
-            SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
             if (!_lastLookupsSucceeded || SelectedSupplier?.Id != result.Value || !NewSupplierEditor.LoadedSuccessfully)
             {
                 SetStatus("SAVED. Supplier #" + result.Value + " was created, but could not be selected. Verify the list before reopening Purchases; do not add it again. Purchase lines were not cleared.", true);
@@ -971,6 +1231,7 @@ public sealed class PurchasesViewModel : ObservableObject
         catch (Exception exception)
         {
             _newSupplierSave.ObserveException();
+            if (_newSupplierSave.WasAcknowledged) IsNewSupplierPopupOpen = false;
             _services.Log.Error("Purchase supplier creation did not finish its UI flow.", exception);
             SetStatus(_newSupplierSave.WasAcknowledged
                 ? "SAVED. The supplier was created, but Purchases did not finish refreshing. Verify before reopening; do not add it again. Purchase lines were not cleared."
@@ -1137,10 +1398,10 @@ public sealed class PurchasesViewModel : ObservableObject
             }
 
             var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
-
             var check = PurchaseCashConfirmation.Review(_services, _user, input);
             if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
             if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
+
             var wasDraft = _openDraftId > 0;
             if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
             var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
@@ -1166,6 +1427,7 @@ public sealed class PurchasesViewModel : ObservableObject
                 SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
                 return;
             }
+
             try
             {
                 // Never leave the committed delivery available to resubmit after printer failure.
@@ -1176,6 +1438,7 @@ public sealed class PurchasesViewModel : ObservableObject
                 SupplierInvoiceNo = string.Empty;
                 SupplierInvoiceDate = DateTime.Today;
                 DiscountText = string.Empty;
+                PurchaseNotes = string.Empty;
                 PaidText = string.Empty;
                 PaidMethod = "cash";
                 _lastPurchaseId = purchase.PurchaseId;
@@ -1193,17 +1456,28 @@ public sealed class PurchasesViewModel : ObservableObject
                     return;
                 }
                 _committedEntryNeedsReset = false;
+
+                var (printOk, printStatus) = PrintInvoice(purchase.PurchaseId, purchase.Code);
                 var warnings = purchase.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", purchase.Warnings) : string.Empty;
-                SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}.{warnings}", purchase.Warnings.Count > 0);
-                PrintInvoice(purchase.PurchaseId, purchase.Code);
-                if (warnings.Length > 0 && !StatusMessage.Contains(warnings, StringComparison.Ordinal))
-                    SetStatus(StatusMessage + warnings, true);
+                SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}. {printStatus}{warnings}",
+                    purchase.Warnings.Count > 0 || !printOk);
+
+                // Only a clean post-commit path opens the confirmation. A replay or an
+                // unfinished draft marker is not a new completion, and a refresh/print
+                // exception above must not produce a success dialog.
+                if (PurchaseSuccessDoor.ShouldShow(purchase)
+                    && !PurchaseSuccessDoor.Show(_services, purchase, printStatus))
+                {
+                    SetStatus("SAVED. Purchase was stored, but its confirmation could not open. Do not post again; check purchase history. " + printStatus, true);
+                }
             }
             catch (Exception exception)
             {
                 _services.Log.Error("Purchase was committed but its entry page or invoice could not finish.", exception);
                 SetStatus("SAVED. Purchase was stored, but the page or invoice could not finish. Do not receive or post this delivery again; refresh and check purchase history before reprinting.", true);
             }
+            // There is deliberately no popup finally here: it would run after a committed
+            // refresh/cleanup failure and incorrectly present that failed path as complete.
         }
         finally { _saveInProgress = false; }
     }
@@ -1232,25 +1506,21 @@ public sealed class PurchasesViewModel : ObservableObject
         SetStatus(sent.Message, !sent.Ok);
     }
 
-    private void PrintInvoice(int purchaseId, string code)
+    private (bool Ok, string Text) PrintInvoice(int purchaseId, string code)
     {
         if (!_services.Settings.GetBool("printer.autoPrint", true))
-        {
-            return;
-        }
+            return (true, "Automatic printing is off. Use Last invoice if you need to print again.");
 
         var document = _services.Purchases.BuildInvoiceDocument(purchaseId, _user);
         if (!document.Ok || document.Value is null)
-        {
-            SetStatus("SAVED. " + code + " invoice could not be prepared. Do not post the delivery again: " + (document.Error ?? "unknown reason"), true);
-            return;
-        }
+            return (false, "Invoice could not be prepared: " + (document.Error ?? "unknown reason")
+                + ". Do not post the delivery again; use purchase history to reprint.");
 
         var printed = _services.Printer.Print(document.Value);
-        if (!printed.Ok)
-        {
-            SetStatus($"SAVED. {code}. Do not post the delivery again. The printer did not answer: {printed.Error}", true);
-        }
+        return printed.Ok
+            ? (true, "Receipt sent to the printer.")
+            : (false, "Receipt could not be printed: " + printed.Error
+                + ". The purchase is saved; use Last invoice again if needed.");
     }
 
     /// <summary>
@@ -1360,6 +1630,7 @@ public sealed class PurchasesViewModel : ObservableObject
             SupplierInvoiceNo = input.SupplierInvoiceNo ?? string.Empty;
             SupplierInvoiceDate = input.SupplierInvoiceDate;
             DiscountText = input.DiscountPaisa > 0 ? Money.Edit(input.DiscountPaisa) : string.Empty;
+            PurchaseNotes = input.Notes ?? string.Empty;
             var draftParts = input.PaymentParts ?? new List<PaymentPart>();
             var onlineParts = draftParts.Where(part => part.Route == PaymentRoutes.Online).ToList();
             if (onlineParts.Count > 1)

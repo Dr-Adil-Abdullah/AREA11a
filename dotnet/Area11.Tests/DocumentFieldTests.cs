@@ -30,6 +30,8 @@ public sealed class DocumentFieldTests
     private static PurchaseInput Delivery(int productId, int supplierId) => new()
     {
         SupplierId = supplierId,
+        PaidMethod = "split",
+        PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 20000 } },
         Lines = new List<PurchaseLineInput>
         {
             new()

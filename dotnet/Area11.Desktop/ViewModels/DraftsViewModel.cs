@@ -200,11 +200,23 @@ public sealed class DraftsViewModel : ObservableObject
                 return;
             }
             saved = true;
+            var committedPurchase = posted.Purchase;
             Selected = null;
             Drafts.Remove(draft);
             Refresh();
             SetStatus("SAVED. Posted as " + posted.Code + ". Do not post this draft again."
                 + (_listLoaded ? string.Empty : " Drafts were not reloaded; refresh.") + posted.Warning, !_listLoaded || posted.Warning.Length > 0);
+
+            if (_listLoaded && _type == DraftType.Purchase && committedPurchase is not null)
+            {
+                const string printStatus = "Draft posted. Use Last invoice if you need to print again.";
+                if (PurchaseSuccessDoor.ShouldShow(committedPurchase)
+                    && !PurchaseSuccessDoor.Show(_services, committedPurchase, printStatus))
+                {
+                    SetStatus("SAVED. " + posted.Code + " was stored, but its confirmation could not open. "
+                        + "Do not post again; check purchase history. " + printStatus, true);
+                }
+            }
         }
         catch (Exception exception)
         {
@@ -216,24 +228,25 @@ public sealed class DraftsViewModel : ObservableObject
         finally { _busy = false; }
     }
 
-    private (bool Ok, string? Error, string Code, string Warning) PostSale(DraftSummary draft)
+    private (bool Ok, string? Error, string Code, string Warning, PurchaseResult? Purchase) PostSale(DraftSummary draft)
     {
         var result = _services.Drafts.PostSale(_user, draft.Id, expected: draft.EditVersion);
         return result.Ok && result.Value is not null
-            ? (true, null, result.Value.Code, (result.Value.Warnings.Count > 0 ? " " + string.Join(" ", result.Value.Warnings) : string.Empty))
-            : (false, result.Error, string.Empty, string.Empty);
+            ? (true, null, result.Value.Code, result.Value.Warnings.Count > 0 ? " " + string.Join(" ", result.Value.Warnings) : string.Empty, null)
+            : (false, result.Error, string.Empty, string.Empty, null);
     }
 
-    private (bool Ok, string? Error, string Code, string Warning) PostPurchase(DraftSummary draft)
+    private (bool Ok, string? Error, string Code, string Warning, PurchaseResult? Purchase) PostPurchase(DraftSummary draft)
     {
         var stored = _services.Drafts.OpenPurchase(_user, draft.Id);
-        if (!stored.Ok || stored.Value is null) return (false, stored.Error, string.Empty, string.Empty);
+        if (!stored.Ok || stored.Value is null) return (false, stored.Error, string.Empty, string.Empty, null);
         var check = PurchaseCashConfirmation.Review(_services, _user, stored.Value);
-        if (!check.Ok) return (false, check.Error, string.Empty, string.Empty);
+        if (!check.Ok) return (false, check.Error, string.Empty, string.Empty, null);
         var result = _services.Drafts.PostPurchase(_user, draft.Id, expected: draft.EditVersion);
         return result.Ok && result.Value is not null
-            ? (true, null, result.Value.Code, (result.Value.Warnings.Count > 0 ? " " + string.Join(" ", result.Value.Warnings) : string.Empty))
-            : (false, result.Error, string.Empty, string.Empty);
+            ? (true, null, result.Value.Code,
+                result.Value.Warnings.Count > 0 ? " " + string.Join(" ", result.Value.Warnings) : string.Empty, result.Value)
+            : (false, result.Error, string.Empty, string.Empty, null);
     }
 
     private void Discard()

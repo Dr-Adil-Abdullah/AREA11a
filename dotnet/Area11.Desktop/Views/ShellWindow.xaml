@@ -56,6 +56,9 @@
         <DataTemplate DataType="{x:Type vm:PurchasesViewModel}">
             <views:PurchasesView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:PurchaseHistoryViewModel}">
+            <views:PurchaseHistoryView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:ProductsViewModel}">
             <views:ProductsView />
         </DataTemplate>

@@ -16,7 +16,7 @@ public sealed class PurchaseCreditLimitTests
         string method = "cash", string? wallet = null)
     {
         var product = TestData.AddProduct(test, batchQty: 0);
-        return new PurchaseInput
+        var input = new PurchaseInput
         {
             SupplierId = supplierId,
             PaidPaisa = paidPaisa,
@@ -36,6 +36,11 @@ public sealed class PurchaseCreditLimitTests
                 }
             }
         };
+        // The bill is Rs100. Preserve the original paid amount and wallet, and make the
+        // payable an explicit Credit part instead of leaving a direct underpayment.
+        if ((method == "cash" || method == "online") && paidPaisa < 10000)
+            TestData.ExplicitSplit(input, 10000);
+        return input;
     }
 
     private static long Number(TestDatabase test, string sql, object? args = null) =>
