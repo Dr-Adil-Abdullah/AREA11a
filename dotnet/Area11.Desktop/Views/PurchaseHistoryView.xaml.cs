@@ -13,12 +13,12 @@ public partial class PurchaseHistoryView : UserControl
     {
         InitializeComponent();
         _accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        _accessTimer.Tick += (_, _) => CheckAccess();
-        Loaded += (_, _) => { CheckAccess(); _accessTimer.Start(); };
+        _accessTimer.Tick += (_, _) => RefreshCurrentAccess();
+        Loaded += (_, _) => { RefreshCurrentAccess(); _accessTimer.Start(); };
         Unloaded += (_, _) => _accessTimer.Stop();
     }
 
-    private void CheckAccess()
+    private void RefreshCurrentAccess()
     {
         if (DataContext is PurchaseHistoryViewModel model) model.RefreshReadAccess();
     }
