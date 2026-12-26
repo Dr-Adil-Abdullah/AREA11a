@@ -51,6 +51,7 @@ public sealed class AppServices
         Pricing = new PricingAllowanceService(Database, Audit, Log);
         Sales = new SaleService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
         Purchases = new PurchaseService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
+        PurchaseHistory = new PurchaseHistoryService(Database, Settings, Permissions, Log);
         Holds = new HoldCartService(Database, Audit, Numbering, Permissions, Sales, Log);
         Drafts = new DraftService(Database, Audit, Sales, Purchases, Permissions, Log);
         Returns = new ReturnService(Database, Audit, Numbering, Settings, Permissions, Log, identity: OperationIdentity);
@@ -172,6 +173,9 @@ public sealed class AppServices
     public SaleService Sales { get; }
 
     public PurchaseService Purchases { get; }
+
+    /// <summary>Read-only Stock → Purchase Bills history; it never posts or settles a supplier.</summary>
+    public PurchaseHistoryService PurchaseHistory { get; }
 
     public HoldCartService Holds { get; }
     public DraftService Drafts { get; }

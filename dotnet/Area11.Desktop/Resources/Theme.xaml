@@ -53,6 +53,7 @@
     <sys:String x:Key="AppLabel.products">Products</sys:String>
     <sys:String x:Key="AppLabel.reorder">Reorder pad</sys:String>
     <sys:String x:Key="AppLabel.purchases">Purchases</sys:String>
+    <sys:String x:Key="AppLabel.purchaseBills">Purchase Bills</sys:String>
     <sys:String x:Key="AppLabel.writeOff">Write-off</sys:String>
     <sys:String x:Key="AppLabel.stockMinus">Stock minus</sys:String>
     <sys:String x:Key="AppLabel.stockTake">Stock-take</sys:String>

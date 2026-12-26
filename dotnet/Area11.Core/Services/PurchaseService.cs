@@ -646,9 +646,9 @@ ORDER BY i.id;", new { id = purchaseId });
 
         _db.Execute(connection, @"
 INSERT INTO purchases(code, supplier_id, supplier_invoice_no, date, subtotal_paisa, discount_paisa,
-                      total_paisa, paid_paisa, due_paisa, advance_paisa, notes, user_id, created_at)
+                      total_paisa, paid_paisa, due_paisa, advance_paisa, payment_method, notes, user_id, created_at)
 VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @paid, @due, @advance,
-       @notes, @userId, @createdAt);",
+       @paymentMethod, @notes, @userId, @createdAt);",
             new
             {
                 code,
@@ -661,6 +661,7 @@ VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @pai
                 paid,
                 due = payment.DuePaisa,
                 advance = payment.AdvancePaisa,
+                paymentMethod = method,
                 notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim(),
                 userId = user.Id,
                 createdAt = stamp

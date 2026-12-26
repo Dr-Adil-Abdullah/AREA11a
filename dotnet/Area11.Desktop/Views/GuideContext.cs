@@ -20,7 +20,7 @@ public static class GuideContext
             {
                 "sell" => "sales", "counter" => "sales.pos", "bills" => "sales.bills",
                 "returns" => "sales.returns", "provisional" => "sales.no-bill", "stock" => "stock",
-                "products" => "stock.products", "reorder" => "stock.reorder", "purchases" => "stock.purchases",
+                "products" => "stock.products", "reorder" => "stock.reorder", "purchases" or "purchaseBills" => "stock.purchases",
                 "writeOff" => "stock.writeoff", "stockMinus" => "stock.minus", "stockTake" => "stock.count",
                 "people" or "partners" => "customers", "doctors" => "customers.doctors", "money" => "money",
                 "shift" => "money.shift", "expenses" => "money.expenses", "reports" => "money.reports", "tax" => "money.tax",

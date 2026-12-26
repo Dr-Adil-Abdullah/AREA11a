@@ -680,6 +680,8 @@ public sealed class ShellViewModel : ObservableObject
             if (canPurchase)
             {
                 AddPage("stock", "purchases", "Stock-in (PINV)", () => new PurchasesViewModel(_services, _user));
+                AddPage("stock", "purchaseBills", "Saved purchase bills, newest first",
+                    () => new PurchaseHistoryViewModel(_services, _user));
             }
 
             if (canWriteOff)

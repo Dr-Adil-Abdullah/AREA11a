@@ -80,6 +80,9 @@ public static class EmptyPage
         ["Bills"] =
             "A bill appears here the moment the counter makes one. Nothing was deleted - a shop "
             + "that has just been installed has not billed yet.",
+        ["Purchase Bills"] =
+            "A purchase appears here after Stock-in saves a delivery. Use All or widen the entered dates "
+            + "if an earlier supplier bill is not in this range.",
         ["Returns"] =
             "A return appears here when something comes back to the shelf or to quarantine. New "
             + "bills are on Bills.",

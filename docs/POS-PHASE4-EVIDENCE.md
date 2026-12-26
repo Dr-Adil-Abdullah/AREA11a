@@ -131,7 +131,7 @@ Receipt/return builders require current actor; explicit Counter purpose retains 
 
 **Date:** 2026-11-10. **Status: IN PROGRESS, not a full audit PASS.** No .NET SDK / Windows runtime on this machine. F = focused source review + bounded fix + written, UNEXECUTED C# regressions. T = route/call/data/gate trace only; not all methods or all 15 dimensions reviewed. Prior phase evidence is explicitly inherited, not rerun C# evidence.
 
-## Navigation inventory — 27 routes (26 AddPage + wordmark Dashboard)
+## Navigation inventory — 28 routes (27 AddPage + wordmark Dashboard)
 
 Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, `AppServices.cs` wiring, corresponding Views/ViewModels; Core paths below are `dotnet/Area11.Core/Services/*Service.cs`. View stems are `<stem>View.xaml`, VM stems `<stem>ViewModel.cs`. Partners delegates Customers/Recovery/Suppliers; Settings/Backup/Books use factories. Route visibility is not service authorization. Table data column names the affected data families, not an exhaustive SQL inventory.
 
@@ -145,6 +145,7 @@ Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, 
 | products | Products | Product/Photo/Barcode/CustomField | products/batches/photos/catalogs | Products; Product.Create uses actor.CanManage | 04–07 | F shared photo paths + portion4 catalog + portion5 approved history purchase-cost/print/CSV masks; other methods/lifecycle/Windows pending |
 | reorder | Reorder | Reorder/Photo | products/batches/reorder orders | Reorder | 19 | T; photo bulk cover now shares safe resolver; order duplication pending |
 | purchases | Purchases | Purchase/Draft | purchases/items/batches/supplier ledger | Purchases | 08,11 | T; receiving totals/mixed-payment fault review pending |
+| purchaseBills | PurchaseHistory | PurchaseHistory/Purchase | saved purchases/items/posting payments | Purchases; cost visibility separate | 08,11 | Read-only list/detail; no new reprint or supplier-settlement allocation; Windows acceptance pending |
 | writeOff | WriteOff | Stock | batches/stock movements | Stock + role/policy caps | 20 | T; allocation and race tests pending |
 | stockMinus | StockMinus | StockMinus | negative-stock review records/batches | Stock | 20 | T; review acknowledgement mutation pending |
 | stockTake | StockTake | StockTake | count sessions/lines/movements/batches | StockTake | 21 | T; multi-window stale count apply pending |
