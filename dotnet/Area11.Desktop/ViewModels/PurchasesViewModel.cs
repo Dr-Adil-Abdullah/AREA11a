@@ -32,6 +32,17 @@ public sealed class PurchasesViewModel : ObservableObject
     private string _newSupplierName = string.Empty;
     private string _newSupplierPhone = string.Empty;
     private string _newSupplierAgency = string.Empty;
+    private string _newSupplierAddress = string.Empty;
+    private string _newSupplierLimitText = string.Empty;
+    private string _newSupplierNoteText = string.Empty;
+    private bool _isNewSupplierPopupOpen;
+    private bool _isBillDetailsPopupOpen;
+    private string _purchaseNotes = string.Empty;
+    private string _billInvoiceNoBeforeEdit = string.Empty;
+    private DateTime? _billInvoiceDateBeforeEdit;
+    private string _billDiscountBeforeEdit = string.Empty;
+    private string _purchaseNotesBeforeEdit = string.Empty;
+    private Dictionary<int, string?>? _billCustomAnswersBeforeEdit;
     private string _newSupplierPlaceText = string.Empty;
     private string _newSupplierPlaceStatus = string.Empty;
     private Place? _newSupplierPlace;
@@ -83,6 +94,11 @@ public sealed class PurchasesViewModel : ObservableObject
         WhatsAppCommand = new RelayCommand(SendLastOnWhatsApp);
         AddSupplierCommand = new RelayCommand(AddSupplier);
         AddSupplierPlaceCommand = new RelayCommand(AddNewSupplierPlace);
+        OpenNewSupplierPopupCommand = new RelayCommand(OpenNewSupplierPopup);
+        CancelNewSupplierPopupCommand = new RelayCommand(CancelNewSupplierPopup);
+        OpenBillDetailsPopupCommand = new RelayCommand(OpenBillDetailsPopup);
+        SaveBillDetailsPopupCommand = new RelayCommand(SaveBillDetailsPopup);
+        CancelBillDetailsPopupCommand = new RelayCommand(CancelBillDetailsPopup);
         RefreshCommand = new RelayCommand(LoadLookups);
 
         foreach (var month in Area11.Core.Utils.Expiry.MonthOptions()) ExpiryMonths.Add(month);
@@ -132,6 +148,12 @@ public sealed class PurchasesViewModel : ObservableObject
     public RelayCommand AddSupplierCommand { get; }
 
     public RelayCommand AddSupplierPlaceCommand { get; }
+
+    public RelayCommand OpenNewSupplierPopupCommand { get; }
+    public RelayCommand CancelNewSupplierPopupCommand { get; }
+    public RelayCommand OpenBillDetailsPopupCommand { get; }
+    public RelayCommand SaveBillDetailsPopupCommand { get; }
+    public RelayCommand CancelBillDetailsPopupCommand { get; }
 
     // ------------- owner's point F: the supplier's city on the purchase page too -------------
 
@@ -225,6 +247,42 @@ public sealed class PurchasesViewModel : ObservableObject
     {
         get => _newSupplierAgency;
         set => SetProperty(ref _newSupplierAgency, value);
+    }
+
+    public string NewSupplierAddress
+    {
+        get => _newSupplierAddress;
+        set => SetProperty(ref _newSupplierAddress, value);
+    }
+
+    public string NewSupplierLimitText
+    {
+        get => _newSupplierLimitText;
+        set => SetProperty(ref _newSupplierLimitText, value);
+    }
+
+    public string NewSupplierNoteText
+    {
+        get => _newSupplierNoteText;
+        set => SetProperty(ref _newSupplierNoteText, value);
+    }
+
+    public bool IsNewSupplierPopupOpen
+    {
+        get => _isNewSupplierPopupOpen;
+        private set => SetProperty(ref _isNewSupplierPopupOpen, value);
+    }
+
+    public bool IsBillDetailsPopupOpen
+    {
+        get => _isBillDetailsPopupOpen;
+        private set => SetProperty(ref _isBillDetailsPopupOpen, value);
+    }
+
+    public string PurchaseNotes
+    {
+        get => _purchaseNotes;
+        set => SetProperty(ref _purchaseNotes, value);
     }
 
     public string ProductSearch
@@ -683,6 +741,7 @@ public sealed class PurchasesViewModel : ObservableObject
         SupplierInvoiceNo = SupplierInvoiceNo,
         SupplierInvoiceDate = SupplierInvoiceDate,
         DiscountPaisa = discountPaisa,
+        Notes = PurchaseNotes,
         PaidPaisa = paid,
         PaidMethod = PaidMethod,
         WalletTag = IsOnlinePayment ? WalletTag : null,
@@ -926,9 +985,101 @@ public sealed class PurchasesViewModel : ObservableObject
         }
     }
 
+    private void OpenNewSupplierPopup()
+    {
+        if (!RefreshEntryAccess()) return;
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("Verify the previous supplier creation before reopening the form. Do not add it again.", true);
+            return;
+        }
+
+        ResetNewSupplierForm();
+        if (!NewSupplierEditor.LoadedSuccessfully)
+        {
+            SetStatus("Supplier extra fields could not be loaded. Reopen the purchase page.", true);
+            return;
+        }
+        IsNewSupplierPopupOpen = true;
+    }
+
+    private void CancelNewSupplierPopup()
+    {
+        if (!_newSupplierSave.Ready)
+        {
+            SetStatus("The previous supplier save needs verification. Cancel did not undo it; do not add it again.", true);
+            return;
+        }
+        IsNewSupplierPopupOpen = false;
+        ResetNewSupplierForm();
+        SetStatus("No supplier was added.", false);
+    }
+
+    private void ResetNewSupplierForm()
+    {
+        NewSupplierName = string.Empty;
+        NewSupplierPhone = string.Empty;
+        NewSupplierAgency = string.Empty;
+        NewSupplierAddress = string.Empty;
+        NewSupplierLimitText = Money.Edit(PartnerService.DefaultNewSupplierCreditLimitPaisa);
+        NewSupplierNoteText = string.Empty;
+        NewSupplierPlace = null;
+        NewSupplierPlaceText = string.Empty;
+        NewSupplierPlaceStatus = string.Empty;
+        NewSupplierEditor.LoadNew();
+    }
+
+    private void OpenBillDetailsPopup()
+    {
+        if (!RefreshEntryAccess() || !CanPrepare)
+        {
+            SetStatus("Purchase entry is not available.", true);
+            return;
+        }
+
+        _billInvoiceNoBeforeEdit = SupplierInvoiceNo;
+        _billInvoiceDateBeforeEdit = SupplierInvoiceDate;
+        _billDiscountBeforeEdit = DiscountText;
+        _purchaseNotesBeforeEdit = PurchaseNotes;
+        _billCustomAnswersBeforeEdit = DocEditor.AnswerValues().ToDictionary(pair => pair.Key, pair => pair.Value);
+        IsBillDetailsPopupOpen = true;
+    }
+
+    private void SaveBillDetailsPopup()
+    {
+        if (!RefreshEntryAccess() || !CanPrepare)
+        {
+            SetStatus("Purchase entry is not available.", true);
+            return;
+        }
+        IsBillDetailsPopupOpen = false;
+        SetStatus("Bill details kept. Save the purchase to post them.", false);
+    }
+
+    private void CancelBillDetailsPopup()
+    {
+        SupplierInvoiceNo = _billInvoiceNoBeforeEdit;
+        SupplierInvoiceDate = _billInvoiceDateBeforeEdit;
+        DiscountText = _billDiscountBeforeEdit;
+        PurchaseNotes = _purchaseNotesBeforeEdit;
+        if (_billCustomAnswersBeforeEdit is not null) DocEditor.SetAnswers(_billCustomAnswersBeforeEdit);
+        IsBillDetailsPopupOpen = false;
+        SetStatus("Bill details changes cancelled.", false);
+    }
+
     private void AddSupplier()
     {
         if (!RefreshEntryAccess()) return;
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add suppliers.", true);
+            return;
+        }
         if (!NewSupplierEditor.LoadedSuccessfully)
         {
             SetStatus("Supplier extra fields could not be loaded. Reopen the purchase page.", true);
@@ -941,9 +1092,23 @@ public sealed class PurchasesViewModel : ObservableObject
         }
         try
         {
+            long? limit = null;
+            if (!string.IsNullOrWhiteSpace(NewSupplierLimitText))
+            {
+                if (!Money.TryParse(NewSupplierLimitText, out var rupees) || rupees < 0)
+                {
+                    _newSupplierSave.ObserveFailure(new ServiceResult { Error = "limit" });
+                    SetStatus("The credit limit must be a non-negative number. Use 0 to block new credit.", true);
+                    return;
+                }
+                limit = Money.ToPaisa(rupees);
+            }
+
             var result = _services.Partners.CreateSupplier(_user, NewSupplierName, NewSupplierPhone, NewSupplierAgency,
                 NewSupplierEditor.AnswerValues(), NewSupplierEditor.StagedPhotoForSave(),
-                placeId: NewSupplierPlace?.Id);
+                placeId: NewSupplierPlace?.Id, creditLimitPaisa: limit,
+                notes: string.IsNullOrWhiteSpace(NewSupplierNoteText) ? null : NewSupplierNoteText.Trim(),
+                address: NewSupplierAddress);
             if (!result.Ok)
             {
                 _newSupplierSave.ObserveFailure(result);
@@ -951,15 +1116,19 @@ public sealed class PurchasesViewModel : ObservableObject
                 return;
             }
             _newSupplierSave.AcknowledgeCommit();
+            IsNewSupplierPopupOpen = false;
+            LoadLookups();
+            SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
             NewSupplierName = string.Empty;
             NewSupplierPhone = string.Empty;
             NewSupplierAgency = string.Empty;
+            NewSupplierAddress = string.Empty;
+            NewSupplierLimitText = Money.Edit(PartnerService.DefaultNewSupplierCreditLimitPaisa);
+            NewSupplierNoteText = string.Empty;
             NewSupplierPlace = null;
             NewSupplierPlaceText = string.Empty;
             NewSupplierPlaceStatus = string.Empty;
             NewSupplierEditor.LoadNew();
-            LoadLookups();
-            SelectedSupplier = Suppliers.FirstOrDefault(supplier => supplier.Id == result.Value);
             if (!_lastLookupsSucceeded || SelectedSupplier?.Id != result.Value || !NewSupplierEditor.LoadedSuccessfully)
             {
                 SetStatus("SAVED. Supplier #" + result.Value + " was created, but could not be selected. Verify the list before reopening Purchases; do not add it again. Purchase lines were not cleared.", true);
@@ -971,6 +1140,7 @@ public sealed class PurchasesViewModel : ObservableObject
         catch (Exception exception)
         {
             _newSupplierSave.ObserveException();
+            if (_newSupplierSave.WasAcknowledged) IsNewSupplierPopupOpen = false;
             _services.Log.Error("Purchase supplier creation did not finish its UI flow.", exception);
             SetStatus(_newSupplierSave.WasAcknowledged
                 ? "SAVED. The supplier was created, but Purchases did not finish refreshing. Verify before reopening; do not add it again. Purchase lines were not cleared."
@@ -1176,6 +1346,7 @@ public sealed class PurchasesViewModel : ObservableObject
                 SupplierInvoiceNo = string.Empty;
                 SupplierInvoiceDate = DateTime.Today;
                 DiscountText = string.Empty;
+                PurchaseNotes = string.Empty;
                 PaidText = string.Empty;
                 PaidMethod = "cash";
                 _lastPurchaseId = purchase.PurchaseId;
@@ -1360,6 +1531,7 @@ public sealed class PurchasesViewModel : ObservableObject
             SupplierInvoiceNo = input.SupplierInvoiceNo ?? string.Empty;
             SupplierInvoiceDate = input.SupplierInvoiceDate;
             DiscountText = input.DiscountPaisa > 0 ? Money.Edit(input.DiscountPaisa) : string.Empty;
+            PurchaseNotes = input.Notes ?? string.Empty;
             var draftParts = input.PaymentParts ?? new List<PaymentPart>();
             var onlineParts = draftParts.Where(part => part.Route == PaymentRoutes.Online).ToList();
             if (onlineParts.Count > 1)
