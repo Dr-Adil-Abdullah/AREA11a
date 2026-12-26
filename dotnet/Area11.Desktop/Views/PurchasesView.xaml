@@ -236,7 +236,7 @@
                                    Visibility="{Binding IsCreditPayment, Converter={StaticResource BoolToVis}}" />
 
                         <StackPanel Margin="0,8,0,0" Visibility="{Binding IsSplitPayment, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="Split parts — cash + online + credit must equal the final bill"
+                            <TextBlock Text="Split parts — enter Cash and Online; blank Credit fills only the remaining bill"
                                        Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -269,10 +269,12 @@
                             <TextBlock Text="{Binding SplitPaidText}" FontWeight="SemiBold" />
                         </StackPanel>
 
+                        <TextBlock Text="Credit and Split are available: Credit puts the full bill on the supplier khata; Split allows partial credit with explicit parts."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0" />
                         <DockPanel Margin="0,8,0,0">
                             <TextBlock DockPanel.Dock="Right" Width="125" Text="Source wallet" Style="{StaticResource FieldLabel}"
                                        Visibility="{Binding IsOnlinePayment, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Text="Paid how (cash / online / credit / split)" Style="{StaticResource FieldLabel}" />
+                            <TextBlock Text="Paid how — Cash / Online / Credit / Split" Style="{StaticResource FieldLabel}" />
                         </DockPanel>
                         <DockPanel LastChildFill="True">
                             <ComboBox DockPanel.Dock="Right" Width="125" Margin="6,0,0,0"
@@ -280,8 +282,17 @@
                                       ItemsSource="{Binding WalletTags}" SelectedItem="{Binding WalletTag, Mode=TwoWay}"
                                       AutomationProperties.Name="Source wallet" ToolTip="Select the wallet paying this supplier; no default wallet." />
                             <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding PaidMethod, Mode=TwoWay}" IsEnabled="{Binding CanPrepare}"
-                                      ToolTip="Cash leaves the drawer; online needs an explicit wallet; credit is unpaid supplier payable; split needs exact explicit parts." />
+                                      Width="190" AutomationProperties.Name="Purchase payment method"
+                                      ToolTip="Cash leaves the drawer; online needs an explicit wallet; Credit is the full supplier payable; Split needs exact explicit parts and allows partial credit." />
                         </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Content="Credit — full bill" Style="{StaticResource GhostButton}"
+                                    Command="{Binding SelectCreditCommand}" IsEnabled="{Binding CanPrepare}"
+                                    ToolTip="Put the full bill on the supplier khata; no cash or online money moves." />
+                            <Button Content="Split — partial credit" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                    Command="{Binding SelectSplitCommand}" IsEnabled="{Binding CanPrepare}"
+                                    ToolTip="Enter exact Cash, Online and Credit parts; the parts must equal the bill total." />
+                        </StackPanel>
 
                         <Button Content="Open drafts" Style="{StaticResource GhostButton}"
                                 Margin="0,6,0,0" Command="{Binding DraftsCommand}"

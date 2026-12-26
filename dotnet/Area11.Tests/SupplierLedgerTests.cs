@@ -1,4 +1,4 @@
-﻿using Area11.Core.Models;
+using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
 using Xunit;
@@ -29,11 +29,13 @@ public sealed class SupplierLedgerTests
         TestDatabase test, int supplierId, int productId, double boxes = 2, long paidPaisa = 0)
     {
         if (paidPaisa > 0) TestData.EnsureDrawerOpen(test);
-        var purchase = TestData.Purchases(test).Create(new PurchaseInput
+        var totalPaisa = checked((long)(boxes * 20 * 20000));
+        var input = new PurchaseInput
         {
             SupplierId = supplierId,
             SupplierInvoiceNo = "INV-77",
             PaidPaisa = paidPaisa,
+            PaidMethod = "cash",
             Lines = new List<PurchaseLineInput>
             {
                 new()
@@ -47,8 +49,9 @@ public sealed class SupplierLedgerTests
                     RetailPaisa = 30000
                 }
             }
-        }, TestData.Owner);
-
+        };
+        if (paidPaisa < totalPaisa) TestData.ExplicitSplit(input, totalPaisa);
+        var purchase = TestData.Purchases(test).Create(input, TestData.Owner);
         Assert.True(purchase.Ok, purchase.Error);
         return purchase.Value!;
     }

@@ -107,6 +107,8 @@ VALUES(@productId, @batchNo, @expiry, @expiryYm, @quantity, 20000, 30000, 0, 1, 
             SupplierId = supplierId,
             SupplierInvoiceNo = "D93-SUPPLIER",
             PaidPaisa = 0,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 800000 } },
             Lines = new List<PurchaseLineInput>
             {
                 new()

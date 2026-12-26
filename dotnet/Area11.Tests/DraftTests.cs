@@ -28,6 +28,12 @@ public sealed class DraftTests
     {
         SupplierId = supplierId,
         PaidPaisa = 5000,
+        PaidMethod = "split",
+        PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "cash", AmountPaisa = 5000 },
+            new() { Route = "credit", AmountPaisa = 15000 }
+        },
         Lines = new List<PurchaseLineInput>
         {
             new()

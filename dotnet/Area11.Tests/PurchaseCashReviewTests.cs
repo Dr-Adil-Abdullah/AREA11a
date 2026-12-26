@@ -34,28 +34,25 @@ public sealed class PurchaseCashReviewTests
         }.Select(sql => t.Database.Scalar(connection, sql)?.ToString() ?? string.Empty)));
 
     [Theory]
-    [InlineData("cash", 700000, true)]
-    [InlineData("cash", 500000, false)]
-    [InlineData("cash", 0, false)]
-    [InlineData("card", 700000, false)]
-    [InlineData("online", 700000, false)]
-    public void ReviewChecksCashOnlyAndRejectsCardWithoutPosting(string method, long paid, bool warn)
+    [InlineData("cash", 700000, "short by Rs 3,000")]
+    [InlineData("cash", 500000, "short by Rs 5,000")]
+    [InlineData("cash", 0, "short by Rs 10,000")]
+    [InlineData("card", 700000, "Card is no longer accepted")]
+    [InlineData("online", 700000, "short by Rs 3,000")]
+    public void ReviewRejectsInvalidDirectPaymentsWithoutPosting(string method, long paid, string expected)
     {
         using var t = new TestDatabase();
         var delivery = Delivery(t, paid, method);
         var shifts = TestData.Shifts(t);
         Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
         var review = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
-        if (method == "card")
+        Assert.False(review.Ok);
+        Assert.Contains(expected, review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(review.Warnings);
+        if (method != "card")
         {
-            Assert.False(review.Ok);
-            Assert.Contains("Card is no longer accepted", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-            Assert.Empty(review.Warnings);
-        }
-        else
-        {
-            Assert.True(review.Ok, review.Error);
-            Assert.Equal(warn, review.Warnings.Count != 0);
+            Assert.Contains("Split", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Credit", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         }
         using var db = t.Database.Open();
         Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM purchases;")));
@@ -68,11 +65,41 @@ public sealed class PurchaseCashReviewTests
         Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
     }
 
+    [Theory]
+    [InlineData(400000, 594000, "short by Rs 60")]
+    [InlineData(1400000, 0, "over by Rs 4,000")]
+    public void SplitMismatchNamesShortOrOverWithoutPosting(long paid, long credit, string expected)
+    {
+        using var t = new TestDatabase();
+        var delivery = Delivery(t, paid, "split");
+        delivery.PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "cash", AmountPaisa = paid }
+        };
+        if (credit > 0) delivery.PaymentParts.Add(new PaymentPart { Route = "credit", AmountPaisa = credit });
+        var shifts = TestData.Shifts(t);
+        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+
+        var review = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
+
+        Assert.False(review.Ok);
+        Assert.Contains(expected, review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM purchases;"))));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM payments;"))));
+    }
+
     [Fact]
     public void ReadOnlyReviewDoesNotSaveADraftPostOrChangeTheInput()
     {
         using var t = new TestDatabase();
-        var delivery = Delivery(t, 700000, "cash");
+        var delivery = Delivery(t, 700000, "split");
+        delivery.PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "cash", AmountPaisa = 700000 },
+            new() { Route = "credit", AmountPaisa = 300000 }
+        };
         var shifts = TestData.Shifts(t);
         Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
         var before = Snapshot(t);
@@ -122,7 +149,13 @@ public sealed class PurchaseCashReviewTests
     public void OnlyImmediatePaymentIsListedAndStockPurchaseIsNotAnOperatingExpense(long paid)
     {
         using var t = new TestDatabase();
-        var delivery = Delivery(t, paid, "cash");
+        var delivery = Delivery(t, paid, paid == 1000000 ? "cash" : "split");
+        if (paid < 1000000)
+        {
+            delivery.PaymentParts = new List<PaymentPart>();
+            if (paid > 0) delivery.PaymentParts.Add(new PaymentPart { Route = "cash", AmountPaisa = paid });
+            delivery.PaymentParts.Add(new PaymentPart { Route = "credit", AmountPaisa = 1000000 - paid });
+        }
         var shifts = TestData.Shifts(t);
         Assert.True(shifts.Open(TestData.Owner, 1200000, "start").Ok);
         var posted = TestData.Purchases(t).Create(delivery, TestData.Owner);

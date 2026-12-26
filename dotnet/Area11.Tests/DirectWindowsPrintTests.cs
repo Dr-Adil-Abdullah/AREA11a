@@ -36,6 +36,11 @@ public sealed class DirectWindowsPrintTests
         var result = TestData.Purchases(t).Create(new PurchaseInput
         {
             SupplierId = supplier,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "credit", AmountPaisa = 100000 }
+            },
             Lines = new() { new() { ProductId = product, Unit = "base", Quantity = 10, CostPaisa = 10000,
                 RetailPaisa = 30000, BatchNo = supplierName, Expiry = "2027-06" } }
         }, TestData.Owner);
@@ -198,7 +203,8 @@ public sealed class DirectWindowsPrintTests
     public void RealCurrentDocumentReaderRefusesModuleRevokedWhileDialogOpen(string route)
     {
         using var t = new TestDatabase(); var id = TestData.AddProduct(t); var actor = TestData.AddUser(t, "manager");
-        var purchase = TestData.Purchases(t).Create(new PurchaseInput { SupplierId = TestData.AddSupplier(t),
+        var purchase = TestData.Purchases(t).Create(new PurchaseInput { SupplierId = TestData.AddSupplier(t), PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 10000 } },
             Lines = new() { new() { ProductId = id, Unit = "base", Quantity = 1, CostPaisa = 10000,
                 RetailPaisa = 30000, BatchNo = "DIRECT", Expiry = "2027-06" } } }, TestData.Owner);
         Assert.True(purchase.Ok, purchase.Error);

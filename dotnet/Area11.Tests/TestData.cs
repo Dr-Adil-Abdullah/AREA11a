@@ -182,6 +182,47 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
             new PermissionService(test.Database, test.Log, test.Audit), test.Log);
 
     /// <summary>
+    /// Represents a legacy direct Cash/Online underpayment as an explicit Split plan without
+    /// changing the amount paid, wallet, supplier payable, or bill total. The Credit part is
+    /// written explicitly; a zero-paid fixture therefore becomes a Credit-only Split plan.
+    /// Full payments and every other route are left for their own tests to exercise directly.
+    /// </summary>
+    public static PurchaseInput ExplicitSplit(PurchaseInput input, long totalPaisa)
+    {
+        var route = input.PaidMethod?.Trim().ToLowerInvariant();
+        if (route is not ("cash" or "online"))
+            throw new ArgumentException("ExplicitSplit is only for a direct cash/online fixture.", nameof(input));
+        if (input.PaidPaisa < 0 || input.PaidPaisa >= totalPaisa)
+            throw new ArgumentException("ExplicitSplit requires a positive bill and a direct underpayment.", nameof(input));
+        if (input.PaymentParts.Count != 0)
+            throw new ArgumentException("The fixture already has payment parts.", nameof(input));
+        if (route == PaymentRoutes.Cash && !string.IsNullOrWhiteSpace(input.WalletTag))
+            throw new ArgumentException("A cash fixture with a wallet must be corrected explicitly.", nameof(input));
+        if (route == PaymentRoutes.Online && input.PaidPaisa == 0 && !string.IsNullOrWhiteSpace(input.WalletTag))
+            throw new ArgumentException("A zero-paid online fixture cannot retain a wallet in a Credit-only Split plan.", nameof(input));
+
+        var parts = new List<PaymentPart>();
+        if (input.PaidPaisa > 0)
+        {
+            parts.Add(new PaymentPart
+            {
+                Route = route,
+                AmountPaisa = input.PaidPaisa,
+                WalletId = route == PaymentRoutes.Online ? input.WalletTag : null
+            });
+        }
+        parts.Add(new PaymentPart
+        {
+            Route = PaymentRoutes.Credit,
+            AmountPaisa = checked(totalPaisa - input.PaidPaisa)
+        });
+        input.PaidMethod = PaymentRoutes.Split;
+        input.WalletTag = null;
+        input.PaymentParts = parts;
+        return input;
+    }
+
+    /// <summary>
     /// The alert board. One factory, so a service constructor that gains a dependency is fixed here
     /// and not in three test files (CS7036 at v0.4.3 came from exactly that copy-paste).
     /// </summary>

@@ -45,15 +45,19 @@ public sealed class ExternalDocumentTests
         new(t.Database, t.Audit, new NumberingService(t.Settings), t.Settings, TestData.Permissions(t), t.Log);
     private static PurchaseResult Purchase(TestDatabase t, int supplier, int product, int day, long paid = 0)
     {
-        // This helper uses the default cash tender whenever money is paid now.
+        // Keep the original paid amount. Every underpayment, including zero, becomes an
+        // explicit Split plan with the exact Credit remainder; full/overpayments stay Cash.
         if (paid > 0) TestData.EnsureDrawerOpen(t);
-        var result = TestData.Purchases(t).Create(new PurchaseInput
+        var input = new PurchaseInput
         {
-            SupplierId = supplier, PaidPaisa = paid, Lines = new List<PurchaseLineInput>
+            SupplierId = supplier, PaidPaisa = paid, PaidMethod = "cash",
+            Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "base", Quantity = 2, CostPaisa = 10000, RetailPaisa = 20000, BatchNo = "EXT", Expiry = "2027-06" }
             }
-        }, TestData.Owner);
+        };
+        if (paid < 20000) TestData.ExplicitSplit(input, 20000);
+        var result = TestData.Purchases(t).Create(input, TestData.Owner);
         Assert.True(result.Ok, result.Error); DateRow(t, "purchases", result.Value!.PurchaseId, day); return result.Value;
     }
     private static void NoSensitiveFields(object value)

@@ -209,6 +209,8 @@ VALUES('2000-01-01 00:00:00', 'cash', 10000, @saleId, NULL);", new { saleId = sa
         {
             SupplierId = supplier,
             PaidPaisa = 0,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 800000 } },
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "box", Quantity = 2, BatchNo = "B-9", Expiry = "2027-06",
@@ -272,7 +274,12 @@ VALUES('2000-01-01 00:00:00', 'cash', 10000, @saleId, NULL);", new { saleId = sa
         {
             SupplierId = supplier,
             PaidPaisa = 4000,
-            PaidMethod = "online", WalletTag = OnlineLedgerService.Bank,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "online", AmountPaisa = 4000, WalletId = OnlineLedgerService.Bank },
+                new() { Route = "credit", AmountPaisa = 796000 }
+            },
             Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "box", Quantity = 2, BatchNo = "B-9", Expiry = "2027-06",

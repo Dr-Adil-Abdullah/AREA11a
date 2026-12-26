@@ -34,6 +34,18 @@ public sealed class PurchaseHistoryTests
         }
     };
 
+    private static PurchaseInput SplitCashInput(int supplierId, int productId, long paid,
+        long cost = 10000, double quantity = 1, string invoiceNo = "SUP-100")
+    {
+        var input = Input(supplierId, productId, cost, quantity, paid, "split");
+        input.SupplierInvoiceNo = invoiceNo;
+        var totalPaisa = Calc.Round(cost * quantity);
+        input.PaymentParts = new List<PaymentPart>();
+        if (paid > 0) input.PaymentParts.Add(new PaymentPart { Route = "cash", AmountPaisa = paid });
+        input.PaymentParts.Add(new PaymentPart { Route = "credit", AmountPaisa = totalPaisa - paid });
+        return input;
+    }
+
     private static PurchaseResult Post(TestDatabase test, PurchaseInput input)
     {
         if ((input.PaidMethod == "cash" && input.PaidPaisa > 0)
@@ -73,8 +85,7 @@ public sealed class PurchaseHistoryTests
         var secondProduct = TestData.AddProduct(test, name: "Second medicine");
         var supplier = TestData.AddSupplier(test, name: "Ordered depot");
         var first = Post(test, Input(supplier, firstProduct));
-        var secondInput = Input(supplier, secondProduct, cost: 20000, quantity: 2, paid: 5000, method: "cash");
-        secondInput.SupplierInvoiceNo = "SUP-200";
+        var secondInput = SplitCashInput(supplier, secondProduct, 5000, cost: 20000, quantity: 2, invoiceNo: "SUP-200");
         var second = Post(test, secondInput);
         Execute(test, "UPDATE purchases SET created_at='2026-12-01 09:00:00',date='2026-11-01' WHERE id=@id;", new { id = first.PurchaseId });
         Execute(test, "UPDATE purchases SET created_at='2026-12-03 10:30:00',date='2026-11-02' WHERE id=@id;", new { id = second.PurchaseId });
@@ -90,7 +101,7 @@ public sealed class PurchaseHistoryTests
         Assert.Equal("Ordered depot", row.SupplierLabel);
         Assert.Equal(Money.Format(40000), row.TotalLabel);
         Assert.Equal(Money.Format(35000), row.DueLabel);
-        Assert.Equal("Cash", row.MethodLabel);
+        Assert.Equal("Split", row.MethodLabel);
         Assert.Equal("Part paid", row.StatusLabel);
         Assert.Contains("Second medicine", row.ItemDetailsLabel);
         Assert.Contains("2 base", row.ItemDetailsLabel);
@@ -128,8 +139,7 @@ public sealed class PurchaseHistoryTests
         var full = Input(supplier, product, paid: 10000, method: "cash");
         full.SupplierInvoiceNo = "FULL";
         Post(test, full);
-        var partial = Input(supplier, product, paid: 4000, method: "cash");
-        partial.SupplierInvoiceNo = "PARTIAL";
+        var partial = SplitCashInput(supplier, product, 4000, invoiceNo: "PARTIAL");
         Post(test, partial);
         var credit = Input(supplier, product);
         credit.SupplierInvoiceNo = "CREDIT";
@@ -144,8 +154,8 @@ public sealed class PurchaseHistoryTests
         Post(test, split);
 
         var service = History(test);
-        Assert.Equal(2, service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "cash" }).Value!.Rows.Count);
-        Assert.Single(service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "split" }).Value!.Rows);
+        Assert.Equal(1, service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "cash" }).Value!.Rows.Count);
+        Assert.Equal(2, service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "split" }).Value!.Rows.Count);
         Assert.Single(service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "credit" }).Value!.Rows);
         Assert.Equal(2, service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Status = "partial" }).Value!.Rows.Count);
         Assert.Single(service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Status = "unpaid" }).Value!.Rows);
@@ -161,7 +171,7 @@ public sealed class PurchaseHistoryTests
         var fields = new CustomFieldService(test.Database, test.Audit, TestData.Permissions(test), test.Log);
         var driver = fields.Add(TestData.Owner, CustomFieldEntity.Purchase, "Driver name", "text", null, false);
         Assert.True(driver.Ok, driver.Error);
-        var input = Input(supplier, product, quantity: 2, paid: 4000, method: "cash");
+        var input = SplitCashInput(supplier, product, 4000, quantity: 2);
         input.Notes = "Urgent delivery";
         input.CustomAnswers[driver.Value!.Id] = "Nadeem";
         var saved = Post(test, input);
@@ -189,15 +199,19 @@ public sealed class PurchaseHistoryTests
     }
 
     [Fact]
-    public void OlderRowsStayHonestAndZeroPaidCashKeepsItsChosenMethod()
+    public void OlderRowsStayHonestAndZeroPaidSplitKeepsItsPlan()
     {
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var supplier = TestData.AddSupplier(test);
-        var older = Post(test, Input(supplier, product, paid: 4000, method: "cash"));
+        var older = Post(test, SplitCashInput(supplier, product, 4000));
         Execute(test, "UPDATE purchases SET payment_method=NULL WHERE id=@id;", new { id = older.PurchaseId });
-        var zero = Input(supplier, product, paid: 0, method: "cash");
-        zero.SupplierInvoiceNo = "ZERO-CASH";
+        var zero = Input(supplier, product, paid: 0, method: "split");
+        zero.SupplierInvoiceNo = "ZERO-SPLIT";
+        zero.PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "credit", AmountPaisa = 10000 }
+        };
         var zeroSaved = Post(test, zero);
 
         var service = History(test);
@@ -209,12 +223,12 @@ public sealed class PurchaseHistoryTests
         Assert.Contains("no stored payment plan", legacyDetail.PaymentNote);
         using (var connection = test.Database.Open())
         {
-            Assert.Equal("cash", test.Database.QuerySingle<string>(connection,
+            Assert.Equal("split", test.Database.QuerySingle<string>(connection,
                 "SELECT payment_method FROM purchases WHERE id=@id;", new { id = zeroSaved.PurchaseId }));
         }
-        var zeroRow = Assert.Single(service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "cash" }).Value!.Rows);
+        var zeroRow = Assert.Single(service.Search(TestData.Owner, new PurchaseHistoryFilter { From = "1900-01-01", To = "2099-12-31", Method = "split" }).Value!.Rows);
         Assert.Equal(zeroSaved.PurchaseId, zeroRow.Id);
-        Assert.Equal("Cash", zeroRow.MethodLabel);
+        Assert.Equal("Split", zeroRow.MethodLabel);
         Assert.Equal("Unpaid", zeroRow.StatusLabel);
         var detail = service.Open(TestData.Owner, zeroSaved.PurchaseId).Value!;
         Assert.Empty(detail.Payments);
@@ -227,7 +241,7 @@ public sealed class PurchaseHistoryTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, name: "Visible item");
         var supplier = TestData.AddSupplier(test);
-        var saved = Post(test, Input(supplier, product, paid: 4000, method: "cash"));
+        var saved = Post(test, SplitCashInput(supplier, product, 4000));
         var staff = TestData.Cashier(test);
         Grant(test, staff, Modules.Purchases);
         var service = History(test);
@@ -323,7 +337,7 @@ public sealed class PurchaseHistoryTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test);
         var supplier = TestData.AddSupplier(test);
-        var saved = Post(test, Input(supplier, product, paid: 4000, method: "cash"));
+        var saved = Post(test, SplitCashInput(supplier, product, 4000));
         TestData.EnsureDrawerOpen(test);
         var ledger = new SupplierLedgerService(test.Database, test.Audit, new NumberingService(test.Settings),
             test.Settings, TestData.Permissions(test), test.Log);

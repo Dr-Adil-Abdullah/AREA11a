@@ -23,7 +23,7 @@ public sealed class SnapshotReadBoundaryTests
     private static int Seed(TestDatabase t, bool sell = true, long cost = Cost)
     {
         var id = TestData.AddProduct(t, batchQty: 0, name: "Med");
-        var buy = TestData.Purchases(t).Create(new PurchaseInput
+        var input = new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t),
             Lines = new List<PurchaseLineInput>
@@ -31,7 +31,9 @@ public sealed class SnapshotReadBoundaryTests
                 new() { ProductId = id, Unit = "base", Quantity = 10, CostPaisa = cost,
                     RetailPaisa = 30000, BatchNo = "H5", Expiry = "2027-06", IsSample = cost == 0 }
             }
-        }, TestData.Owner);
+        };
+        if (cost > 0) TestData.ExplicitSplit(input, cost * 10);
+        var buy = TestData.Purchases(t).Create(input, TestData.Owner);
         Assert.True(buy.Ok, buy.Error);
         Execute(t, "UPDATE products SET reorder_level=20;");
         if (sell)

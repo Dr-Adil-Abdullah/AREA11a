@@ -27,7 +27,9 @@ public sealed class DraftEditConcurrencyTests
         {
             Purchase = purchase; ProductId = TestData.AddProduct(T);
             Sale = TestData.Cart(ProductId, qty: 1);
-            Delivery = new PurchaseInput { SupplierId = TestData.AddSupplier(T), Lines = new List<PurchaseLineInput>
+            Delivery = new PurchaseInput { SupplierId = TestData.AddSupplier(T), PaidMethod = "split",
+                PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 20000 } },
+                Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = ProductId, Unit = "base", Quantity = 1, CostPaisa = 20000,
                     RetailPaisa = 30000, BatchNo = "SYN-CAS", Expiry = "2099-06" }
@@ -48,7 +50,12 @@ public sealed class DraftEditConcurrencyTests
         public ServiceResult Post(EditVersion? expected = null, bool stored = false) => Purchase
             ? Drafts.PostPurchase(Actor, Id, stored ? null : Delivery, expected)
             : Drafts.PostSale(Actor, Id, stored ? null : Sale, expected);
-        public void Quantity(double qty) { Sale.Lines[0].Quantity = qty; Delivery.Lines[0].Quantity = qty; }
+        public void Quantity(double qty)
+        {
+            Sale.Lines[0].Quantity = qty;
+            Delivery.Lines[0].Quantity = qty;
+            Delivery.PaymentParts.Single(part => part.Route == "credit").AmountPaisa = Calc.Round(20000 * qty);
+        }
         public void Product(int id) { Sale.Lines[0].ProductId = id; Delivery.Lines[0].ProductId = id; }
         public void Execute(string sql) => T.Database.Tx(c => T.Database.Execute(c, sql));
         public string Text(string column) => T.Database.Read(c => Convert.ToString(T.Database.Scalar(c,

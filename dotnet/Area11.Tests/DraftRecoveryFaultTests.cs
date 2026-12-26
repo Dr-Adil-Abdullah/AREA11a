@@ -26,7 +26,9 @@ public sealed class DraftRecoveryFaultTests
         {
             var product = TestData.AddProduct(T);
             Sale = TestData.Cart(product, qty: 1);
-            Purchase = new PurchaseInput { SupplierId = TestData.AddSupplier(T), Lines = new List<PurchaseLineInput>
+            Purchase = new PurchaseInput { SupplierId = TestData.AddSupplier(T), PaidMethod = "split",
+                PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 20000 } },
+                Lines = new List<PurchaseLineInput>
             {
                 new() { ProductId = product, Unit = "base", Quantity = 1, CostPaisa = 20000, RetailPaisa = 30000, BatchNo = "SYN-REC", Expiry = "2099-06" }
             }};
@@ -76,6 +78,7 @@ public sealed class DraftRecoveryFaultTests
     {
         using var f = new RecoveryFaultFixture(purchase); var money = f.Money();
         f.Sale.Lines[0].Quantity = 2; f.Purchase.Lines[0].Quantity = 2;
+        if (purchase) f.Purchase.PaymentParts.Single(part => part.Route == "credit").AmountPaisa = 40000;
         if (fault == "restore-fault") f.Execute("CREATE TRIGGER synthetic_restore BEFORE UPDATE ON document_drafts WHEN NEW.status='draft' BEGIN SELECT RAISE(ABORT,'synthetic'); END;");
         if (fault == "restore-noop") f.Execute("CREATE TRIGGER synthetic_restore BEFORE UPDATE ON document_drafts WHEN NEW.status='draft' BEGIN SELECT RAISE(IGNORE); END;");
         ServiceResult<T> Answer<T>(Func<ServiceResult<T>> commit) where T : class

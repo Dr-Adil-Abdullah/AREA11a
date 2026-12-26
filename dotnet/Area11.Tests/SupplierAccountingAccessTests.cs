@@ -99,6 +99,12 @@ public sealed class SupplierAccountingAccessTests
         var buy = TestData.Purchases(t).Create(new PurchaseInput
         {
             SupplierId = supplier, SupplierInvoiceNo = "SYN-ACCOUNTING-EXCEPTION", PaidPaisa = 50000,
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "cash", AmountPaisa = 50000 },
+                new() { Route = "credit", AmountPaisa = 150000 }
+            },
             Lines = new List<PurchaseLineInput> { new() { ProductId = p, Unit = "base", Quantity = 10,
                 BatchNo = "SYN-PURCHASE", Expiry = "2027-06", CostPaisa = 20000, RetailPaisa = 30000 } }
         }, TestData.Owner);

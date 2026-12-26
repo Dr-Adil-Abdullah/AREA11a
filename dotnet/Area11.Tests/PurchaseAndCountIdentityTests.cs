@@ -13,7 +13,12 @@ public sealed class PurchaseAndCountIdentityTests
         TestData.EnsureDrawerOpen(t);
         return new PurchaseInput
         {
-            SupplierId = TestData.AddSupplier(t), PaidPaisa = 250,
+            SupplierId = TestData.AddSupplier(t), PaidPaisa = 250, PaidMethod = "split",
+            PaymentParts = new List<PaymentPart>
+            {
+                new() { Route = "cash", AmountPaisa = 250 },
+                new() { Route = "credit", AmountPaisa = 150 }
+            },
             Lines = new() { new() { ProductId = TestData.AddProduct(t, batchQty: 0), Unit = "unit",
                 Quantity = 4, CostPaisa = 100, RetailPaisa = 200, BatchNo = "Delivery-A", Expiry = "2099-12" } }
         };
@@ -70,7 +75,8 @@ WHEN NEW.status='committed' BEGIN SELECT RAISE(ABORT,'receipt failure'); END;";
     public void IdenticalNewDeliveriesHaveDistinctIdsAndBothCanPost()
     {
         using var t = new TestDatabase(); var first = Delivery(t);
-        var second = new PurchaseInput { SupplierId = first.SupplierId, Lines = first.Lines, PaidPaisa = first.PaidPaisa };
+        var second = new PurchaseInput { SupplierId = first.SupplierId, Lines = first.Lines, PaidPaisa = first.PaidPaisa,
+            PaidMethod = first.PaidMethod, PaymentParts = first.PaymentParts };
         Assert.NotEqual(first.RequestId, second.RequestId);
         Assert.True(TestData.Purchases(t).Create(first, TestData.Owner).Ok);
         Assert.True(TestData.Purchases(t).Create(second, TestData.Owner).Ok);

@@ -87,6 +87,8 @@ public sealed class PurchasesViewModel : ObservableObject
         AddLineCommand = new RelayCommand(AddLine);
         RemoveLineCommand = new RelayCommand(RemoveLast);
         ReviewCommand = new RelayCommand(Review);
+        SelectCreditCommand = new RelayCommand(() => PaidMethod = "credit");
+        SelectSplitCommand = new RelayCommand(() => PaidMethod = "split");
         SaveCommand = new RelayCommand(Save);
         SaveDraftCommand = new RelayCommand(SavePurchaseDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
@@ -129,6 +131,11 @@ public sealed class PurchasesViewModel : ObservableObject
 
     /// <summary>Read-only purchase checks for the OK button; it never saves or posts.</summary>
     public RelayCommand ReviewCommand { get; }
+
+    /// <summary>Visible shortcuts for full supplier credit and explicit partial-credit parts.</summary>
+    public RelayCommand SelectCreditCommand { get; }
+
+    public RelayCommand SelectSplitCommand { get; }
 
     public RelayCommand SaveCommand { get; }
 
@@ -648,10 +655,20 @@ public sealed class PurchasesViewModel : ObservableObject
     public string SplitPaidText => TrySplitAmounts(out var cash, out var online, out _)
         ? Money.Format(cash + online) : "Check split amounts";
 
-    public string SplitPaymentSummary => !IsSplitPayment ? string.Empty
-        : "Cash " + (string.IsNullOrWhiteSpace(SplitCashText) ? "0" : SplitCashText)
-          + " · Online " + (string.IsNullOrWhiteSpace(SplitOnlineText) ? "0" : SplitOnlineText)
-          + " · Credit " + (string.IsNullOrWhiteSpace(SplitCreditText) ? "0" : SplitCreditText);
+    public string SplitPaymentSummary
+    {
+        get
+        {
+            if (!IsSplitPayment) return string.Empty;
+            if (!TryBuildPayment(out _, out var parts, out _)) return "Check split amounts";
+            var cash = parts.Where(part => part.Route == PaymentRoutes.Cash).Sum(part => part.AmountPaisa);
+            var online = parts.Where(part => part.Route == PaymentRoutes.Online).Sum(part => part.AmountPaisa);
+            var credit = parts.Where(part => part.Route == PaymentRoutes.Credit).Sum(part => part.AmountPaisa);
+            var automatic = string.IsNullOrWhiteSpace(SplitCreditText) && credit > 0;
+            return "Cash " + Money.Format(cash) + " · Online " + Money.Format(online)
+                + " · Credit " + Money.Format(credit) + (automatic ? " (automatic)" : string.Empty);
+        }
+    }
 
     private void NotifySplitPaymentChanged()
     {
@@ -678,7 +695,36 @@ public sealed class PurchasesViewModel : ObservableObject
                && TryAmount(SplitCreditText, out credit);
     }
 
-    /// <summary>Builds the exact input shared by Save and Save-as-draft; no implicit cash remainder.</summary>
+    private bool TryBillTotal(out long total)
+    {
+        total = 0;
+        if (!Money.TryParse(DiscountText, out var discount) || discount < 0) return false;
+        try
+        {
+            var subtotal = Lines.Where(line => !line.IsSample).Sum(line => line.LineTotalPaisa);
+            var discountPaisa = Money.ToPaisa(discount);
+            if (discountPaisa > subtotal) return false;
+            total = subtotal - discountPaisa;
+            return true;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static string DirectPartialPaymentError(string method, long shortPaisa) =>
+        method + " payment is short by " + Money.Format(shortPaisa)
+        + ". Use Split for partial credit or Credit for a full-credit purchase; nothing was saved.";
+
+    private static string SplitMismatchError(long totalPaisa, long partsTotalPaisa) =>
+        partsTotalPaisa < totalPaisa
+            ? "Split parts are short by " + Money.Format(totalPaisa - partsTotalPaisa)
+              + ". Add Credit for the remainder; Cash and Online are not filled automatically."
+            : "Split parts are over by " + Money.Format(partsTotalPaisa - totalPaisa)
+              + ". Reduce the entered parts before saving.";
+
+    /// <summary>Builds the exact input shared by Save and Save-as-draft using the same Split rules as Core.</summary>
     private bool TryBuildPayment(out long paid, out List<PaymentPart> parts, out string? error)
     {
         paid = 0;
@@ -686,30 +732,68 @@ public sealed class PurchasesViewModel : ObservableObject
         error = null;
         if (IsSplitPayment)
         {
+            if (!TryBillTotal(out var splitTotal))
+            {
+                error = "Check the delivery lines and supplier discount before entering a split payment.";
+                return false;
+            }
             if (!TrySplitAmounts(out var cash, out var online, out var credit))
             {
                 error = "Split cash, online and credit amounts must be valid non-negative numbers.";
                 return false;
             }
-            if (online > 0 && string.IsNullOrWhiteSpace(SplitOnlineWalletTag))
+
+            // A blank part is not an entered zero. In particular, blank Credit lets Core fill only
+            // the missing remainder; an explicitly entered zero is rejected by the shared validator.
+            var supplied = new List<PaymentPart>();
+            if (!string.IsNullOrWhiteSpace(SplitCashText))
+                supplied.Add(new PaymentPart { Route = PaymentRoutes.Cash, AmountPaisa = cash });
+            if (!string.IsNullOrWhiteSpace(SplitOnlineText))
+                supplied.Add(new PaymentPart
+                {
+                    Route = PaymentRoutes.Online,
+                    AmountPaisa = online,
+                    WalletId = SplitOnlineWalletTag?.Trim(),
+                    TransactionRef = string.IsNullOrWhiteSpace(SplitOnlineTxnRef) ? null : SplitOnlineTxnRef.Trim()
+                });
+            if (!string.IsNullOrWhiteSpace(SplitCreditText))
+                supplied.Add(new PaymentPart { Route = PaymentRoutes.Credit, AmountPaisa = credit });
+
+            var validation = PaymentPlanValidator.Validate(new PaymentPlan
             {
-                error = "Select an explicit wallet for the online part; no default wallet is used.";
+                Route = PaymentRoutes.Split,
+                TotalPaisa = splitTotal,
+                Parts = supplied
+            }, options: new PaymentPlanOptions { AutoFillCredit = true, SingleWallet = true });
+            if (!validation.IsValid || !validation.CanPost)
+            {
+                var errors = new List<string>(validation.Errors);
+                if (validation.RemainingPaisa < 0)
+                    errors.Insert(0, SplitMismatchError(splitTotal, validation.PartsTotalPaisa));
+                else if (validation.RemainingPaisa > 0 && supplied.Any(part => part.Route == PaymentRoutes.Credit))
+                    errors.Insert(0, SplitMismatchError(splitTotal, validation.PartsTotalPaisa));
+                error = string.Join(" ", errors);
                 return false;
             }
-            try { paid = checked(cash + online); }
+
+            try
+            {
+                paid = validation.Parts
+                    .Where(part => part.Route == PaymentRoutes.Cash || part.Route == PaymentRoutes.Online)
+                    .Aggregate(0L, (sum, part) => checked(sum + part.AmountPaisa));
+            }
             catch (OverflowException)
             {
                 error = "The split payment total is too large.";
                 return false;
             }
-            if (cash > 0) parts.Add(new PaymentPart { Route = "cash", AmountPaisa = cash });
-            if (online > 0) parts.Add(new PaymentPart
+            parts = validation.Parts.Select(part => new PaymentPart
             {
-                Route = "online", AmountPaisa = online,
-                WalletId = SplitOnlineWalletTag?.Trim(),
-                TransactionRef = string.IsNullOrWhiteSpace(SplitOnlineTxnRef) ? null : SplitOnlineTxnRef.Trim()
-            });
-            if (credit > 0) parts.Add(new PaymentPart { Route = "credit", AmountPaisa = credit });
+                Route = part.Route,
+                AmountPaisa = part.AmountPaisa,
+                WalletId = part.WalletId,
+                TransactionRef = part.TransactionRef
+            }).ToList();
             return true;
         }
 
@@ -721,9 +805,10 @@ public sealed class PurchasesViewModel : ObservableObject
             return true;
         }
 
-        if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0)
+        if (!Money.TryParse(PaidText, out var directPaid) || directPaid < 0
+            || directPaid > long.MaxValue / 100m)
         {
-            error = "Paid amount must be a non-negative number.";
+            error = "Paid amount must be a non-negative number within the supported range.";
             return false;
         }
         if (IsOnlinePayment && directPaid > 0 && string.IsNullOrWhiteSpace(WalletTag))
@@ -732,6 +817,12 @@ public sealed class PurchasesViewModel : ObservableObject
             return false;
         }
         paid = Money.ToPaisa(directPaid);
+        if ((string.Equals(PaidMethod, "cash", StringComparison.OrdinalIgnoreCase) || IsOnlinePayment)
+            && TryBillTotal(out var directTotal) && paid < directTotal)
+        {
+            error = DirectPartialPaymentError(PaidMethod, directTotal - paid);
+            return false;
+        }
         return true;
     }
 
@@ -1282,99 +1373,114 @@ public sealed class PurchasesViewModel : ObservableObject
         try
         {
             if (!RefreshEntryAccess()) return;
-            if (RefuseUnsafeEntry()) return;
-            if (SelectedSupplier is null)
-            {
-                SetStatus("Select or add a supplier first.", true);
-                return;
-            }
-
-            if (Lines.Count == 0)
-            {
-                SetStatus("Add at least one line.", true);
-                return;
-            }
-
-            if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
-            {
-                SetStatus("Supplier discount must be a non-negative number.", true);
-                return;
-            }
-            if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
-            {
-                SetStatus(paymentError ?? "Check the payment parts.", true);
-                return;
-            }
-
-            var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
-
-            var check = PurchaseCashConfirmation.Review(_services, _user, input);
-            if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
-            if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
-            var wasDraft = _openDraftId > 0;
-            if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
-            var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
-            if (!result.Ok)
-            {
-                if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;
-                RefreshEntryAccess();
-                SetStatus(result.Error ?? "The purchase could not be saved.", true);
-                return;
-            }
-
-            var purchase = result.Value;
-            _committedEntryNeedsReset = true;
-            // Consume the committed draft ID before any binding/receipt callback can reenter.
-            _openDraftId = 0;
-            _openDraftVersion = null;
-            _lastPurchaseId = 0;
-            _lastPurchaseCode = string.Empty;
-            if (purchase is null)
-            {
-                // The draft was consumed to prevent a duplicate, but no valid receipt came back.
-                // Keep the visible work and rate drafts for verification instead of erasing them.
-                SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
-                return;
-            }
             try
             {
-                // Never leave the committed delivery available to resubmit after printer failure.
-                // Only an acknowledged save with a valid result clears manual rate drafts.
-                Lines.Clear();
-                _rateDrafts.Clear();
-                SelectedProduct = null;
-                SupplierInvoiceNo = string.Empty;
-                SupplierInvoiceDate = DateTime.Today;
-                DiscountText = string.Empty;
-                PurchaseNotes = string.Empty;
-                PaidText = string.Empty;
-                PaidMethod = "cash";
-                _lastPurchaseId = purchase.PurchaseId;
-                _lastPurchaseCode = purchase.Code;
-                OnPropertyChanged(nameof(HasOpenDraft));
-                OnPropertyChanged(nameof(CanSendLastOnWhatsApp));
-                OnPropertyChanged(nameof(TotalText));
-                OnPropertyChanged(nameof(NetTotalText));
-                OnPropertyChanged(nameof(PaymentPreviewText));
-                DocEditor.LoadNew();
-                LoadLookups();
-                if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())
+                if (RefuseUnsafeEntry()) return;
+                if (SelectedSupplier is null)
                 {
-                    SetStatus("SAVED. Purchase was stored, but the entry page could not refresh. Do not receive or post this delivery again; refresh and check purchase history.", true);
+                    SetStatus("Select or add a supplier first.", true);
                     return;
                 }
-                _committedEntryNeedsReset = false;
-                var warnings = purchase.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", purchase.Warnings) : string.Empty;
-                SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}.{warnings}", purchase.Warnings.Count > 0);
-                PrintInvoice(purchase.PurchaseId, purchase.Code);
-                if (warnings.Length > 0 && !StatusMessage.Contains(warnings, StringComparison.Ordinal))
-                    SetStatus(StatusMessage + warnings, true);
+
+                if (Lines.Count == 0)
+                {
+                    SetStatus("Add at least one line.", true);
+                    return;
+                }
+
+                if (!Money.TryParse(DiscountText, out var discount) || discount < 0)
+                {
+                    SetStatus("Supplier discount must be a non-negative number.", true);
+                    return;
+                }
+                if (!TryBuildPayment(out var paid, out var paymentParts, out var paymentError))
+                {
+                    SetStatus(paymentError ?? "Check the payment parts.", true);
+                    return;
+                }
+
+                var input = BuildPurchaseInput(SelectedSupplier.Id, paid, paymentParts, Money.ToPaisa(discount));
+                var check = PurchaseCashConfirmation.Review(_services, _user, input);
+                if (!check.Ok) { SetStatus(check.Error ?? "Purchase not posted.", true); return; }
+                if (!RefreshEntryAccess() || RefuseUnsafeEntry()) return;
+
+                var wasDraft = _openDraftId > 0;
+                if (_openDraftId <= 0 && !StorePurchaseDraft(input)) return;
+                var result = _services.Drafts.PostPurchase(_user, _openDraftId, input, _openDraftVersion);
+                if (!result.Ok)
+                {
+                    if (result.EditVersion is not null) _openDraftVersion = result.EditVersion;
+                    RefreshEntryAccess();
+                    SetStatus(result.Error ?? "The purchase could not be saved.", true);
+                    return;
+                }
+
+                var purchase = result.Value;
+                _committedEntryNeedsReset = true;
+                // Consume the committed draft ID before any binding/receipt callback can reenter.
+                _openDraftId = 0;
+                _openDraftVersion = null;
+                _lastPurchaseId = 0;
+                _lastPurchaseCode = string.Empty;
+                if (purchase is null)
+                {
+                    // The draft was consumed to prevent a duplicate, but no valid receipt came back.
+                    // Keep the visible work and rate drafts for verification instead of erasing them.
+                    SetStatus("SAVED. Purchase was stored, but its result document is missing. Do not post again; verify purchase history and refresh.", true);
+                    return;
+                }
+
+                try
+                {
+                    // Never leave the committed delivery available to resubmit after printer failure.
+                    // Only an acknowledged save with a valid result clears manual rate drafts.
+                    Lines.Clear();
+                    _rateDrafts.Clear();
+                    SelectedProduct = null;
+                    SupplierInvoiceNo = string.Empty;
+                    SupplierInvoiceDate = DateTime.Today;
+                    DiscountText = string.Empty;
+                    PurchaseNotes = string.Empty;
+                    PaidText = string.Empty;
+                    PaidMethod = "cash";
+                    _lastPurchaseId = purchase.PurchaseId;
+                    _lastPurchaseCode = purchase.Code;
+                    OnPropertyChanged(nameof(HasOpenDraft));
+                    OnPropertyChanged(nameof(CanSendLastOnWhatsApp));
+                    OnPropertyChanged(nameof(TotalText));
+                    OnPropertyChanged(nameof(NetTotalText));
+                    OnPropertyChanged(nameof(PaymentPreviewText));
+                    DocEditor.LoadNew();
+                    LoadLookups();
+                    if (!_lastLookupsSucceeded || !DocEditor.LoadedSuccessfully || !RefreshEntryAccess())
+                    {
+                        SetStatus("SAVED. Purchase was stored, but the entry page could not refresh. Do not receive or post this delivery again; refresh and check purchase history.", true);
+                        return;
+                    }
+                    _committedEntryNeedsReset = false;
+
+                    var (printOk, printStatus) = PrintInvoice(purchase.PurchaseId, purchase.Code);
+                    var warnings = purchase.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", purchase.Warnings) : string.Empty;
+                    SetStatus($"SAVED. {purchase.Code}{(wasDraft ? " - its draft is posted" : string.Empty)} — {purchase.TotalLabel}. {printStatus}{warnings}",
+                        purchase.Warnings.Count > 0 || !printOk);
+
+                    // Only a clean post-commit path opens the confirmation. A replay or an
+                    // unfinished draft marker is not a new completion, and a refresh/print
+                    // exception above must not produce a success dialog.
+                    if (PurchaseSuccessDoor.ShouldShow(purchase)
+                        && !PurchaseSuccessDoor.Show(_services, purchase, printStatus))
+                    {
+                        SetStatus("SAVED. Purchase was stored, but its confirmation could not open. Do not post again; check purchase history. " + printStatus, true);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    _services.Log.Error("Purchase was committed but its entry page or invoice could not finish.", exception);
+                    SetStatus("SAVED. Purchase was stored, but the page or invoice could not finish. Do not receive or post this delivery again; refresh and check purchase history before reprinting.", true);
+                }
             }
-            catch (Exception exception)
-            {
-                _services.Log.Error("Purchase was committed but its entry page or invoice could not finish.", exception);
-                SetStatus("SAVED. Purchase was stored, but the page or invoice could not finish. Do not receive or post this delivery again; refresh and check purchase history before reprinting.", true);
-            }
+            // There is deliberately no popup finally here: it would run after a committed
+            // refresh/cleanup failure and incorrectly present that failed path as complete.
         }
         finally { _saveInProgress = false; }
     }
@@ -1403,25 +1509,21 @@ public sealed class PurchasesViewModel : ObservableObject
         SetStatus(sent.Message, !sent.Ok);
     }
 
-    private void PrintInvoice(int purchaseId, string code)
+    private (bool Ok, string Text) PrintInvoice(int purchaseId, string code)
     {
         if (!_services.Settings.GetBool("printer.autoPrint", true))
-        {
-            return;
-        }
+            return (true, "Automatic printing is off. Use Last invoice if you need to print again.");
 
         var document = _services.Purchases.BuildInvoiceDocument(purchaseId, _user);
         if (!document.Ok || document.Value is null)
-        {
-            SetStatus("SAVED. " + code + " invoice could not be prepared. Do not post the delivery again: " + (document.Error ?? "unknown reason"), true);
-            return;
-        }
+            return (false, "Invoice could not be prepared: " + (document.Error ?? "unknown reason")
+                + ". Do not post the delivery again; use purchase history to reprint.");
 
         var printed = _services.Printer.Print(document.Value);
-        if (!printed.Ok)
-        {
-            SetStatus($"SAVED. {code}. Do not post the delivery again. The printer did not answer: {printed.Error}", true);
-        }
+        return printed.Ok
+            ? (true, "Receipt sent to the printer.")
+            : (false, "Receipt could not be printed: " + printed.Error
+                + ". The purchase is saved; use Last invoice again if needed.");
     }
 
     /// <summary>

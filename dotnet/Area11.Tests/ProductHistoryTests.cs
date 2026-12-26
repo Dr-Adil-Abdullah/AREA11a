@@ -237,6 +237,8 @@ public sealed class ProductHistoryTests
         var created = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(test),
+            PaidMethod = "split",
+            PaymentParts = new List<PaymentPart> { new() { Route = "credit", AmountPaisa = 100000 } },
             Lines = new List<PurchaseLineInput>
             {
                 new()

@@ -66,7 +66,7 @@ public sealed class PurchaseInput
     /// <summary>Explicit source of an online payment. Older drafts have no wallet; never guess one.</summary>
     public string? WalletTag { get; set; }
 
-    /// <summary>Explicit parts for a split purchase. The unpaid balance must be an explicit credit part.</summary>
+    /// <summary>Explicit parts for a split purchase. Cash/Online are manual; only a missing Credit remainder is filled.</summary>
     public List<PaymentPart> PaymentParts { get; set; } = new();
 
     public string? Notes { get; set; }
@@ -83,6 +83,15 @@ public sealed class PurchaseResult
     public int PurchaseId { get; init; }
 
     public string Code { get; init; } = string.Empty;
+
+    /// <summary>The committed supplier and payment projection used by the confirmation window.</summary>
+    public string SupplierName { get; init; } = string.Empty;
+
+    public string PaymentMethod { get; init; } = string.Empty;
+
+    public List<PurchaseResultLine> Lines { get; init; } = new();
+
+    public List<PaymentPart> PaymentParts { get; init; } = new();
 
     public long SubtotalPaisa { get; init; }
 
@@ -107,6 +116,22 @@ public sealed class PurchaseResult
     public double Units { get; init; }
 
     public List<string> Warnings { get; init; } = new();
+}
+
+/// <summary>The committed line identity returned with a purchase, before the entry form resets.</summary>
+public sealed class PurchaseResultLine
+{
+    public string ProductName { get; init; } = string.Empty;
+
+    public double Quantity { get; init; }
+
+    public string Unit { get; init; } = string.Empty;
+
+    public string? BatchNo { get; init; }
+
+    public string? ExpiryDate { get; init; }
+
+    public bool IsSample { get; init; }
 }
 
 /// <summary>One line of a saved purchase invoice, for the printed copy.</summary>
