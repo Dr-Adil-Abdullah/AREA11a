@@ -154,8 +154,8 @@ public partial class PhysicalAuditView : UserControl
             ToolTip = bin.HoverSummary, Background = colors.Background, Foreground = colors.Foreground,
             BorderBrush = colors.Border, BorderThickness = new Thickness(1), Margin = new Thickness(3),
             Padding = new Thickness(5), MinWidth = 112, MinHeight = 82,
-            HorizontalContentAlignment = HorizontalContentAlignment.Stretch,
-            VerticalContentAlignment = VerticalContentAlignment.Stretch
+            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
+            VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch
         };
     }
 

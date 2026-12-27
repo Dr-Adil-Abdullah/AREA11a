@@ -230,7 +230,7 @@ UPDATE physical_audit_bins SET checked=@checked,checked_at=@at,checked_by=@by,no
                 {
                     var hasInput = byLocation.TryGetValue(location.LocationId, out var input);
                     var previousCounted = location.CountedQtyBase;
-                    var counted = hasInput ? input.CountedQtyBase : location.CountedQtyBase;
+                    var counted = hasInput ? input!.CountedQtyBase : location.CountedQtyBase;
                     if (counted is null) allCounted = false;
                     if (hasInput)
                     {
@@ -239,12 +239,12 @@ UPDATE physical_audit_locations
 SET counted_qty_base=@counted,counted_at=@at,counted_by=@by,note=@note,updated_at=@at WHERE id=@id;",
                             new { counted, at = counted is null ? (string?)null : stamp,
                                 by = counted is null ? (int?)null : actor.Id,
-                                note = NullIfEmpty(CleanText(input.Note, 500)), id = location.LocationId });
+                                note = NullIfEmpty(CleanText(input!.Note, 500)), id = location.LocationId });
                         location.CountedQtyBase = counted;
                         location.VarianceQtyBase = counted is null ? null : counted.Value - location.BookQtyBase;
                         location.CountedAt = counted is null ? null : stamp;
                         location.CountedBy = counted is null ? null : actor.Name;
-                        location.Note = NullIfEmpty(CleanText(input.Note, 500));
+                        location.Note = NullIfEmpty(CleanText(input!.Note, 500));
                         _audit.Record(connection, actor, "PhysicalAudit", "location_counted", "products",
                             location.ProductId.ToString(CultureInfo.InvariantCulture),
                             oldValue: previousCounted?.ToString("0.##", CultureInfo.InvariantCulture),
@@ -252,7 +252,7 @@ SET counted_qty_base=@counted,counted_at=@at,counted_by=@by,note=@note,updated_a
                             details: "Run " + run.Code + " · " + bin.FullLabel + " · batch " + location.BatchNo);
                     }
                     UpsertRunItem(connection, run, bin, location, counted, stamp, actor.Id,
-                        hasInput ? CleanText(input.Note, 500) : location.Note);
+                        hasInput ? CleanText(input!.Note, 500) : location.Note);
                 }
                 // Counting every assigned location also ticks the bin, but an empty bin cannot be
                 // "all counted": it still needs its own explicit tick command. The current bin and
