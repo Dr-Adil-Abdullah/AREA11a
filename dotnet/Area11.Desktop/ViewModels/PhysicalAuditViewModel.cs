@@ -217,7 +217,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public string AssignmentNote { get => _assignmentNote; set => SetProperty(ref _assignmentNote, value); }
     public string BatchSearchText { get => _batchSearchText; set => SetProperty(ref _batchSearchText, value); }
 
-    public PhysicalAuditItem? SelectedBatch { get => _selectedBatch; private set => SetProperty(ref _selectedBatch, value); }
+    public PhysicalAuditItem? SelectedBatch { get => _selectedBatch; set => SetProperty(ref _selectedBatch, value); }
     public PhysicalAuditBin? SelectedBin { get => _selectedBin; private set { if (SetProperty(ref _selectedBin, value)) RaiseDetailProperties(); } }
     public PhysicalAuditMedicineDetail? MedicineDetail { get => _medicineDetail; private set { if (SetProperty(ref _medicineDetail, value)) RaiseDetailProperties(); } }
     public PhysicalAuditRun? SelectedRun { get => _selectedRun; private set => SetProperty(ref _selectedRun, value); }
