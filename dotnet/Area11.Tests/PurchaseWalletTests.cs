@@ -116,7 +116,7 @@ public sealed class PurchaseWalletTests
         using var t = new TestDatabase(); var input = Delivery(t, paid); input.PaidMethod = method; input.WalletTag = null;
         if ((method == "cash" || method == "online") && paid < 40000)
             TestData.ExplicitSplit(input, 40000);
-        if (method == "cash") TestData.EnsureDrawerOpen(t);
+        if (method == "cash") TestData.EnsureDrawerOpen(t, paid);
         var saved = TestData.Purchases(t).Create(input, TestData.Owner);
         if (method == "card")
         {

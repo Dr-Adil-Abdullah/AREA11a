@@ -47,7 +47,7 @@ public sealed class PaymentIntegrationTests
         using var test = new TestDatabase();
         var product = TestData.AddProduct(test, batchQty: 0);
         var supplier = TestData.AddSupplier(test);
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, 200000);
         TestData.FundWallet(test, 200000, OnlineLedgerService.Bank);
         var input = new PurchaseInput
         {

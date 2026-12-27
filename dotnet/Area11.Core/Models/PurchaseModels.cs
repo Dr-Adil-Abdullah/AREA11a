@@ -121,6 +121,8 @@ public sealed class PurchaseResult
 /// <summary>The committed line identity returned with a purchase, before the entry form resets.</summary>
 public sealed class PurchaseResultLine
 {
+    public int ProductId { get; init; }
+
     public string ProductName { get; init; } = string.Empty;
 
     public double Quantity { get; init; }

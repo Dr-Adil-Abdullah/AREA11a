@@ -51,7 +51,8 @@ public sealed class PurchaseHistoryTests
         if ((input.PaidMethod == "cash" && input.PaidPaisa > 0)
             || (input.PaidMethod == "split" && input.PaymentParts.Any(part => part.Route == "cash" && part.AmountPaisa > 0)))
         {
-            TestData.EnsureDrawerOpen(test);
+            // Several purchases can share this synthetic shift; fund it for the whole test.
+            TestData.EnsureDrawerOpen(test, 1_000_000);
         }
         var saved = TestData.Purchases(test).Create(input, TestData.Owner);
         Assert.True(saved.Ok, saved.Error);

@@ -1,5 +1,6 @@
 using Area11.Core.Models;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 using Xunit;
 
 namespace Area11.Tests;
@@ -53,6 +54,7 @@ public sealed class PurchaseCashReviewTests
         {
             Assert.Contains("Split", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Credit", review.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.EndsWith(". For part credit use Split. For full credit use Credit. Nothing was saved.", review.Error);
         }
         using var db = t.Database.Open();
         Assert.Equal(0L, Convert.ToInt64(t.Database.Scalar(db, "SELECT COUNT(*) FROM purchases;")));
@@ -101,14 +103,14 @@ public sealed class PurchaseCashReviewTests
             new() { Route = "credit", AmountPaisa = 300000 }
         };
         var shifts = TestData.Shifts(t);
-        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+        Assert.True(shifts.Open(TestData.Owner, 700000, "start").Ok);
         var before = Snapshot(t);
         var inputBefore = System.Text.Json.JsonSerializer.Serialize(delivery);
 
         var review = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
 
         Assert.True(review.Ok, review.Error);
-        Assert.NotEmpty(review.Warnings);
+        Assert.Empty(review.Warnings);
         Assert.Equal(before, Snapshot(t));
         Assert.Equal(inputBefore, System.Text.Json.JsonSerializer.Serialize(delivery));
         Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
@@ -121,11 +123,11 @@ public sealed class PurchaseCashReviewTests
             "SELECT COUNT(*) FROM stock_movements;"))));
         Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
             "SELECT COUNT(*) FROM document_drafts;"))));
-        Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
+        Assert.Equal(700000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
     }
 
     [Fact]
-    public void ReviewKeepsOverpaymentAndNamesTheAdvanceAndCashShortage()
+    public void ReviewKeepsOverpaymentAndNamesTheAdvance()
     {
         using var t = new TestDatabase();
         var delivery = Delivery(t, 900000, "cash");
@@ -133,13 +135,66 @@ public sealed class PurchaseCashReviewTests
         delivery.Lines.Add(new PurchaseLineInput { ProductId = delivery.Lines[0].ProductId, Unit = "unit",
             Quantity = 1, CostPaisa = 800000, Expiry = "2099-12", IsSample = true });
         var shifts = TestData.Shifts(t);
-        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+        Assert.True(shifts.Open(TestData.Owner, 900000, "start").Ok);
         var check = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
         Assert.True(check.Ok, check.Error);
         Assert.Contains(check.Warnings, warning => warning.Contains("advance", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(check.Warnings, warning => warning.Contains("drawer has", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(check.Warnings, warning => warning.Contains("drawer has", StringComparison.OrdinalIgnoreCase));
         // “Nothing was clamped” is a truthful warning, not evidence of clamping.
         Assert.DoesNotContain(check.Warnings, warning => warning.Contains("clamped to", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ReviewRejectsInsufficientCashWithBalanceAndRequiredAmount()
+    {
+        using var t = new TestDatabase();
+        var delivery = Delivery(t, 900000, "split");
+        delivery.PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "cash", AmountPaisa = 900000 },
+            new() { Route = "credit", AmountPaisa = 100000 }
+        };
+        var shifts = TestData.Shifts(t);
+        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+
+        var check = TestData.Purchases(t).CheckCashBeforePosting(TestData.Owner, delivery, shifts);
+
+        Assert.False(check.Ok);
+        Assert.Contains("Cash wallet", check.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Money.Format(500000), check.Error ?? string.Empty);
+        Assert.Contains(Money.Format(900000), check.Error ?? string.Empty);
+        Assert.Contains(Money.Format(400000), check.Error ?? string.Empty);
+        Assert.Empty(check.Warnings);
+        Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM purchases;"))));
+    }
+
+    [Fact]
+    public void CreateRejectsInsufficientCashBeforeSupplierCreditAndWritesNothing()
+    {
+        using var t = new TestDatabase();
+        var delivery = Delivery(t, 900000, "split");
+        delivery.PaymentParts = new List<PaymentPart>
+        {
+            new() { Route = "cash", AmountPaisa = 900000 },
+            new() { Route = "credit", AmountPaisa = 100000 }
+        };
+        t.Database.Tx(connection => t.Database.Execute(connection,
+            "UPDATE suppliers SET credit_limit_paisa=0 WHERE id=@id;", new { id = delivery.SupplierId }));
+        var shifts = TestData.Shifts(t);
+        Assert.True(shifts.Open(TestData.Owner, 500000, "start").Ok);
+        var before = Snapshot(t);
+
+        var saved = TestData.Purchases(t).Create(delivery, TestData.Owner);
+
+        Assert.False(saved.Ok);
+        Assert.Contains("Cash wallet", saved.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("credit limit", saved.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, Snapshot(t));
+        Assert.Equal(0L, t.Database.Read(connection => Convert.ToInt64(t.Database.Scalar(connection,
+            "SELECT COUNT(*) FROM operation_identity;"))));
+        Assert.Equal(500000L, shifts.Page(TestData.Owner).Value!.Current!.ExpectedPaisa);
     }
 
     [Theory]

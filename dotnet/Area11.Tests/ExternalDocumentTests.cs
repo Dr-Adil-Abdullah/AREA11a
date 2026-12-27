@@ -47,7 +47,7 @@ public sealed class ExternalDocumentTests
     {
         // Keep the original paid amount. Every underpayment, including zero, becomes an
         // explicit Split plan with the exact Credit remainder; full/overpayments stay Cash.
-        if (paid > 0) TestData.EnsureDrawerOpen(t);
+        if (paid > 0) TestData.EnsureDrawerOpen(t, paid);
         var input = new PurchaseInput
         {
             SupplierId = supplier, PaidPaisa = paid, PaidMethod = "cash",

@@ -309,7 +309,7 @@ public sealed class BulkPrintTests
 
     private static PurchaseResult Purchase(TestDatabase test)
     {
-        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 0, "bulk-print purchase").Ok);
+        Assert.True(TestData.Shifts(test).Open(TestData.Owner, 5000, "bulk-print purchase").Ok);
         var created = TestData.Purchases(test).Create(new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(test),

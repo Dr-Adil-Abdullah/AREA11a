@@ -272,11 +272,11 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
 
     /// <summary>
     /// A shop that is allowed to make a bill. Since v0.35.0 a bill needs an **open drawer** - the
-    /// owner's rule - so the factories below open one with a zero float when the test has not. The
-    /// bill is still what the test is about; the drawer is only the door it now goes through, and
-    /// the zero float keeps every cash total exactly where the test expects it.
+    /// owner's rule - so the factories below open one when the test has not. The default zero float
+    /// keeps older cash-total assertions unchanged; purchase fixtures can supply the opening float
+    /// needed by the new non-negative cash guard without changing production arithmetic.
     /// </summary>
-    public static void EnsureDrawerOpen(TestDatabase test)
+    public static void EnsureDrawerOpen(TestDatabase test, long openingPaisa = 0)
     {
         var shifts = Shifts(test);
 
@@ -284,7 +284,7 @@ INSERT INTO users(name, role, active, created_at) VALUES(@name, @role, 1, @at);"
         if (!page.Ok || page.Value is null) throw new InvalidOperationException(page.Error);
         if (page.Value.Current is null)
         {
-            var opened = shifts.Open(Owner, 0, "synthetic cash fixture");
+            var opened = shifts.Open(Owner, openingPaisa, "synthetic cash fixture");
             if (!opened.Ok) throw new InvalidOperationException(opened.Error);
         }
     }

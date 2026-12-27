@@ -290,38 +290,20 @@ LIMIT 1;", new { supplierId, invoiceNo = clean });
             try { selection = SelectPayment(input, total); }
             catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
             RequireOnlineFunds(connection, selection);
+            // Funds are checked before the supplier credit ceiling. The same guard runs in Save,
+            // inside the posting transaction, so a stale OK review cannot authorize an overdraw.
+            var cashWarning = RequireCashFunds(connection, selection, reader, shifts);
             var paid = selection.PaidPaisa;
             var credit = ReviewSupplierCredit(supplier, total, paid);
             if (credit.Error is not null) return ServiceResult.Fail(credit.Error);
             var payment = PaymentAmounts(supplier, total, paid);
-            AdvancePolicy.RequireSupplierAdvance(_settings, payment.AdvanceIncrease);
+            AdvancePolicy.RequireSupplierPurchaseAdvance(_settings, payment.AdvanceIncrease,
+                Math.Max(0, -supplier.BalancePaisa));
 
             var warnings = new List<string>();
             if (credit.Warning is not null) warnings.Add(credit.Warning);
             AddAdvanceWarning(warnings, supplier, payment);
-
-            if (selection.CashPaisa <= 0)
-                return ServiceResult.Success(warnings.ToArray());
-
-            // Do not disclose a shortage (or even that the till is open) to a purchase-only operator.
-            if (!_permissions.Can(reader, Modules.Cash))
-            {
-                warnings.Add("Drawer balance is not visible. Confirm the cash payment before continuing.");
-                return ServiceResult.Success(warnings.ToArray());
-            }
-
-            var shift = shifts.OpenDrawerFor(connection);
-            if (shift is null)
-            {
-                warnings.Add("There is no open drawer. Continue with this cash purchase?");
-            }
-            else
-            {
-                var available = shifts.ExpectedFor(connection, shift);
-                if (selection.CashPaisa > available)
-                    warnings.Add("Cash paid now is " + Money.Format(selection.CashPaisa)
-                        + ", but the drawer has " + Money.Format(available) + ". Continue with this purchase?");
-            }
+            if (cashWarning is not null) warnings.Add(cashWarning);
             return ServiceResult.Success(warnings.ToArray());
         }
         catch (ValidationException ex) { return ServiceResult.Fail(ex.Message); }
@@ -624,6 +606,8 @@ ORDER BY i.id;", new { id = purchaseId });
         var (subtotalPaisa, totalPaisa) = ApplyDiscount(planned, input.DiscountPaisa);
         var selection = SelectPayment(input, totalPaisa);
         RequireOnlineFunds(connection, selection);
+        var shifts = new ShiftService(_db, _audit, _permissions, _log, settings: _settings);
+        var cashWarning = RequireCashFunds(connection, selection, user, shifts);
 
         // The full amount actually paid is retained. Due and advance are separate, non-negative
         // parts of the header identity: paid + due - advance = total.
@@ -631,9 +615,15 @@ ORDER BY i.id;", new { id = purchaseId });
         var payment = PaymentAmounts(supplier, totalPaisa, paid);
         var creditReview = ReviewSupplierCredit(supplier, totalPaisa, paid);
         if (creditReview.Error is not null) throw new ValidationException(creditReview.Error);
-        AdvancePolicy.RequireSupplierAdvance(_settings, payment.AdvanceIncrease);
+        AdvancePolicy.RequireSupplierPurchaseAdvance(_settings, payment.AdvanceIncrease,
+            Math.Max(0, -supplier.BalancePaisa));
         if (creditReview.Warning is not null) warnings.Add(creditReview.Warning);
         AddAdvanceWarning(warnings, supplier, payment);
+        if (cashWarning is not null) warnings.Add(cashWarning);
+
+        // Re-read the drawer immediately before the first purchase/payment write. The write
+        // transaction is immediate, but this keeps the final cash-write door guarded as well.
+        RequireCashFunds(connection, selection, user, shifts);
 
         var method = selection.Method;
         var cashShiftId = selection.CashPaisa > 0
@@ -815,6 +805,7 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
             PaymentMethod = method,
             Lines = planned.Select(line => new PurchaseResultLine
             {
+                ProductId = line.Product.Id,
                 ProductName = line.Product.Name,
                 Quantity = line.Input.Quantity,
                 Unit = line.Unit,
@@ -943,7 +934,7 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
         if ((route == PaymentRoutes.Cash || route == PaymentRoutes.Online) && input.PaidPaisa < totalPaisa)
         {
             throw new ValidationException(route + " payment is short by " + Money.Format(totalPaisa - input.PaidPaisa)
-                + ". Use Split for partial credit or Credit for a full-credit purchase; nothing was saved.");
+                + ". For part credit use Split. For full credit use Credit. Nothing was saved.");
         }
 
         // A zero-paid direct purchase has no money movement and therefore needs no wallet row.
@@ -975,6 +966,52 @@ VALUES(@at, @method, @amount, @purchaseId, @supplierId, @userId, @note, @shiftId
             OnlinePaisa = route == PaymentRoutes.Online ? input.PaidPaisa : 0,
             Parts = new List<PaymentPart> { directPart }
         };
+    }
+
+    /// <summary>
+    /// Refuse a cash purchase that would take the drawer below zero. The check uses the same
+    /// ShiftService arithmetic as the drawer page and is repeated in the posting transaction.
+    /// A purchase-only operator is never given the drawer amount; if access is insufficient, the
+    /// refusal asks an authorized Cash user to check it instead of disclosing the balance.
+    /// </summary>
+    private string? RequireCashFunds(
+        SqliteConnection connection,
+        PurchasePaymentSelection selection,
+        User user,
+        ShiftService shifts)
+    {
+        if (selection.CashPaisa <= 0) return null;
+
+        const string confirmationError = "The cash payment could not be confirmed with the current Cash / shifts access. "
+            + "Ask an authorized user to check the drawer; nothing was saved.";
+        var canReadCash = _permissions.Can(user, Modules.Cash);
+        long available;
+        try
+        {
+            CashShiftGuard.RequireOpenShift(_db, connection, "cash-paid purchase", selection.CashPaisa);
+            var shift = shifts.OpenDrawerFor(connection)
+                ?? throw new ValidationException("The open cash drawer could not be read. Nothing was saved.");
+            available = shifts.ExpectedFor(connection, shift);
+        }
+        catch (ValidationException) when (!canReadCash)
+        {
+            // Do not disclose the drawer state, its owner, or its balance to a purchase-only user.
+            throw new ValidationException(confirmationError);
+        }
+
+        if (selection.CashPaisa > available)
+        {
+            if (!canReadCash) throw new ValidationException(confirmationError);
+            throw new ValidationException(
+                "Cash wallet has " + Money.Format(available) + " available, but "
+                + Money.Format(selection.CashPaisa) + " is required for this purchase. "
+                + "The shortfall is " + Money.Format(selection.CashPaisa - available)
+                + ". Cash can never become negative; nothing was saved.");
+        }
+
+        return canReadCash
+            ? null
+            : "Drawer balance is not visible. Confirm the cash payment before continuing.";
     }
 
     /// <summary>

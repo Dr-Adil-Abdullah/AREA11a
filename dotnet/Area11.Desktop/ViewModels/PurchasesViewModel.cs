@@ -715,7 +715,7 @@ public sealed class PurchasesViewModel : ObservableObject
 
     private static string DirectPartialPaymentError(string method, long shortPaisa) =>
         method + " payment is short by " + Money.Format(shortPaisa)
-        + ". Use Split for partial credit or Credit for a full-credit purchase; nothing was saved.";
+        + ". For part credit use Split. For full credit use Credit. Nothing was saved.";
 
     private static string SplitMismatchError(long totalPaisa, long partsTotalPaisa) =>
         partsTotalPaisa < totalPaisa

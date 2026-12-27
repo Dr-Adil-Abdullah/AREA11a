@@ -32,6 +32,8 @@ public sealed class AutomaticDraftPostingTests
                     new() { ProductId = product, Unit = "base", Quantity = 1, CostPaisa = 20000, RetailPaisa = 30000, BatchNo = "SYN-AUTO", Expiry = "2099-06" }
                 }
             };
+            // Purchase posting may use either the initial Rs100 cash part or a full Rs200 cash bill.
+            TestData.EnsureDrawerOpen(T, 20000);
             D = TestData.Drafts(T); H = TestData.Holds(T);
         }
         public void Execute(string sql) => T.Database.Tx(c => { T.Database.Execute(c, sql); });

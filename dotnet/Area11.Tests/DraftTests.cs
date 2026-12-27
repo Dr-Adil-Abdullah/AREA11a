@@ -327,6 +327,7 @@ public sealed class DraftTests
         var supplier = TestData.AddSupplier(test);
         var manager = TestData.AddUser(test, "manager");
         Assert.True(TestData.Permissions(test).Set(TestData.Owner, manager.Id, Modules.PurchaseCost, true).Ok);
+        TestData.EnsureDrawerOpen(test, 5000);
         var drafts = TestData.Drafts(test);
 
         var saved = drafts.SavePurchaseDraft(TestData.Owner, Delivery(product, 0));
