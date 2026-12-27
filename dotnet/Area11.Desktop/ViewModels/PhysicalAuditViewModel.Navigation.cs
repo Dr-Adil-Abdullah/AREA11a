@@ -233,7 +233,7 @@ public sealed partial class PhysicalAuditViewModel
     private void LoadMedicineCore(PhysicalAuditItem item, int? runId)
     {
         MedicineDetail = null;
-        var result = _services.PhysicalAudit.MedicineDetail(_user, item.ProductId, item.BatchId, runId,
+        var result = _physicalAudit.MedicineDetail(_user, item.ProductId, item.BatchId, runId,
             _showRunDetail ? null : _asOfDate);
         if (!result.Ok || result.Value is null)
         {
@@ -267,7 +267,7 @@ public sealed partial class PhysicalAuditViewModel
 
     private void LoadRunDetailCore(int runId, string origin, int? cabinetId = null, int? binId = null)
     {
-        var result = _services.PhysicalAudit.LoadBoard(_user, runId);
+        var result = _physicalAudit.LoadBoard(_user, runId);
         if (!result.Ok || result.Value is null || result.Value.Run is null)
         {
             SetStatus(result.Error ?? "That audit run could not be opened.", true);
@@ -355,7 +355,7 @@ public sealed partial class PhysicalAuditViewModel
         if (!CanEditLayout) { SetStatus("Only the owner can add cabinets.", true); return; }
         if (!TryPositiveInt(RowsText, out var rows) || !TryPositiveInt(ColumnsText, out var columns))
         { SetStatus("Rows and columns must be positive whole numbers.", true); return; }
-        var result = _services.PhysicalAudit.CreateCabinet(_user, CabinetNameText, rows, columns);
+        var result = _physicalAudit.CreateCabinet(_user, CabinetNameText, rows, columns);
         if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be created.", true); return; }
         ReloadAfterWrite();
         var cabinet = _board.Cabinets.FirstOrDefault(item => item.DisplayName == CabinetNameText.Trim());
@@ -369,7 +369,7 @@ public sealed partial class PhysicalAuditViewModel
         if (_selectedCabinetId is not int id) { SetStatus("Open a cabinet first.", true); return; }
         if (!TryPositiveInt(RowsText, out var rows) || !TryPositiveInt(ColumnsText, out var columns))
         { SetStatus("Rows and columns must be positive whole numbers.", true); return; }
-        var result = _services.PhysicalAudit.UpdateCabinet(_user, id, CabinetNameText, rows, columns);
+        var result = _physicalAudit.UpdateCabinet(_user, id, CabinetNameText, rows, columns);
         if (!result.Ok) { SetStatus(result.Error ?? "The layout could not be saved.", true); return; }
         ReloadAfterWrite(_selectedBin?.Id);
         SetStatus("Layout saved. Existing ticks, dates, bins and history were retained.", false);
@@ -379,7 +379,7 @@ public sealed partial class PhysicalAuditViewModel
     {
         if (!CanEditLayout) { SetStatus("Only the owner can remove cabinets.", true); return; }
         if (_selectedCabinetId is not int id) { SetStatus("Open a cabinet first.", true); return; }
-        var result = _services.PhysicalAudit.SetCabinetActive(_user, id, false);
+        var result = _physicalAudit.SetCabinetActive(_user, id, false);
         if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be removed.", true); return; }
         _selectedCabinetId = null;
         SelectedBin = null;
@@ -391,7 +391,7 @@ public sealed partial class PhysicalAuditViewModel
     private void RestoreCabinet(PhysicalAuditCabinet? cabinet)
     {
         if (cabinet is null || !CanEditLayout) { SetStatus("Only the owner can restore cabinets.", true); return; }
-        var result = _services.PhysicalAudit.SetCabinetActive(_user, cabinet.Id, true);
+        var result = _physicalAudit.SetCabinetActive(_user, cabinet.Id, true);
         if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be restored.", true); return; }
         ReloadAfterWrite();
         _selectedCabinetId = cabinet.Id;
@@ -401,7 +401,7 @@ public sealed partial class PhysicalAuditViewModel
 
     private void StartRun()
     {
-        var result = _services.PhysicalAudit.StartRun(_user, new PhysicalAuditRunInput
+        var result = _physicalAudit.StartRun(_user, new PhysicalAuditRunInput
         {
             RunDate = _runDateText, Note = _runNote
         });
@@ -415,7 +415,7 @@ public sealed partial class PhysicalAuditViewModel
     private void CompleteRun()
     {
         if (_currentRun is null) { SetStatus("There is no open run to complete.", true); return; }
-        var result = _services.PhysicalAudit.CompleteRun(_user, _currentRun.Id);
+        var result = _physicalAudit.CompleteRun(_user, _currentRun.Id);
         if (!result.Ok) { SetStatus(result.Error ?? "The run could not be completed.", true); return; }
         ReloadAfterWrite();
         SetStatus("Audit run completed. Its snapshots remain available in History and Reports.", false);

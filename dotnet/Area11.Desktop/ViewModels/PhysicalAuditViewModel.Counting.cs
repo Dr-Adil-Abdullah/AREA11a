@@ -92,7 +92,7 @@ public sealed partial class PhysicalAuditViewModel
     {
         bin = _selectedBin ?? throw new InvalidOperationException("No bin is selected.");
         if (bin.IsPersistent) return true;
-        var result = _services.PhysicalAudit.EnsureBin(_user, bin.CabinetId, bin.RowNumber, bin.ColumnNumber);
+        var result = _physicalAudit.EnsureBin(_user, bin.CabinetId, bin.RowNumber, bin.ColumnNumber);
         if (!result.Ok)
         {
             SetStatus(result.Error ?? "The bin could not be prepared.", true);
@@ -129,7 +129,7 @@ public sealed partial class PhysicalAuditViewModel
                 LocationId = row.LocationId, CountedQtyBase = counted, Note = row.Note
             });
         }
-        var result = _services.PhysicalAudit.SaveBinCounts(_user, bin.Id, inputs,
+        var result = _physicalAudit.SaveBinCounts(_user, bin.Id, inputs,
             runId: _currentRun?.Id, runDate: _currentRun is null ? _runDateText : null);
         if (!result.Ok) { SetStatus(result.Error ?? "The counts could not be saved.", true); return; }
         ReloadAfterWrite(bin.Id);
@@ -142,7 +142,7 @@ public sealed partial class PhysicalAuditViewModel
         if (!CanEditCurrentBin) { SetStatus("Historical runs are read-only.", true); return; }
         if (!EnsureSelectedBin(out var bin)) return;
         var checkedNow = !bin.Checked;
-        var result = _services.PhysicalAudit.SetBinChecked(_user, bin.Id, checkedNow,
+        var result = _physicalAudit.SetBinChecked(_user, bin.Id, checkedNow,
             runId: _currentRun?.Id, runDate: _currentRun is null ? _runDateText : null);
         if (!result.Ok) { SetStatus(result.Error ?? "The bin tick could not be saved.", true); return; }
         ReloadAfterWrite(bin.Id);
@@ -151,7 +151,7 @@ public sealed partial class PhysicalAuditViewModel
 
     private void SearchBatches()
     {
-        var result = _services.PhysicalAudit.BatchChoices(_user, _batchSearchText);
+        var result = _physicalAudit.BatchChoices(_user, _batchSearchText);
         if (!result.Ok || result.Value is null) { SetStatus(result.Error ?? "The batch picker could not be read.", true); return; }
         BatchChoices.Clear();
         foreach (var batch in result.Value) BatchChoices.Add(batch);
@@ -172,7 +172,7 @@ public sealed partial class PhysicalAuditViewModel
         { SetStatus("Book quantity: " + error, true); return; }
         else if (!string.IsNullOrWhiteSpace(_bookQtyText)) book = parsed;
         var assignedProductName = SelectedBatch.ProductName;
-        var result = _services.PhysicalAudit.AssignStock(_user, new PhysicalAuditLocationInput
+        var result = _physicalAudit.AssignStock(_user, new PhysicalAuditLocationInput
         {
             BinId = bin.Id, BatchId = SelectedBatch.BatchId, BookQtyBase = book, Note = _assignmentNote
         });

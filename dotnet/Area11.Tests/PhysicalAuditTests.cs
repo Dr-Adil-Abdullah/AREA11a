@@ -70,6 +70,8 @@ public sealed class PhysicalAuditTests
         Assert.True(service.CreateCabinet(TestData.Owner, "Cabinet A", 2, 2).Ok);
         var cabinetId = service.Layout(TestData.Owner).Value!.Single().Id;
         Assert.True(service.EnsureBin(TestData.Owner, cabinetId, 1, 1).Ok);
+        var manager = TestData.AddUser(test, "manager");
+        Assert.False(service.EnsureBin(manager, cabinetId, 1, 2).Ok);
         var board = service.LoadBoard(TestData.Owner, asOfDate: "2026-12-18").Value!;
         var bin = Bin(board, cabinetId, 1, 1);
         Assert.True(bin.Id > 0);
@@ -145,7 +147,29 @@ public sealed class PhysicalAuditTests
         Assert.Equal(0, emptyReports.PageCount);
         Assert.Empty(emptyReports.Items);
 
-        // Shrinking the owner grid deactivates dimensions without deleting the bin or either run.
+        // A bin prepared after a run starts must still receive its assigned batch in that run's
+        // snapshot, rather than leaving an item without its run-bin record.
+        var third = service.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = "2026-12-20" });
+        Assert.True(third.Ok, third.Error);
+        var secondProductId = TestData.AddProduct(test, batchQty: 40, name: "Second synthetic medicine");
+        var secondBatch = service.BatchChoices(TestData.Owner).Value!.Single(row => row.ProductId == secondProductId);
+        // StartRun snapshots the existing 2x2 grid. Add a new cell afterwards so this write
+        // exercises the open-run assignment path instead of an already-snapshotted bin.
+        Assert.True(service.UpdateCabinet(TestData.Owner, cabinetId, "Cabinet A", 3, 3).Ok);
+        Assert.True(service.EnsureBin(TestData.Owner, cabinetId, 3, 3).Ok);
+        var openBoard = service.LoadBoard(TestData.Owner, asOfDate: "2026-12-20").Value!;
+        var secondBin = Bin(openBoard, cabinetId, 3, 3);
+        Assert.True(secondBin.Id > 0);
+        Assert.True(service.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
+        {
+            BinId = secondBin.Id, BatchId = secondBatch.BatchId, BookQtyBase = 40
+        }).Ok);
+        Assert.Equal(1, test.Database.Read(connection => test.Database.QuerySingle<int?>(connection,
+            "SELECT COUNT(1) FROM physical_audit_run_bins WHERE run_id=@runId AND bin_id=@binId;",
+            new { runId = third.Value!.Id, binId = secondBin.Id }) ?? 0));
+        Assert.True(service.CompleteRun(TestData.Owner, third.Value.Id).Ok);
+
+        // Shrinking the owner grid deactivates dimensions without deleting the bin or any run.
         Assert.True(service.UpdateCabinet(TestData.Owner, cabinetId, "Cabinet A", 1, 1).Ok);
         var current = service.LoadBoard(TestData.Owner, asOfDate: "2026-12-19").Value!;
         Assert.Equal(bin.Id, Bin(current, cabinetId, 1, 1).Id);

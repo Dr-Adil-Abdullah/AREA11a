@@ -110,7 +110,7 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                WriteUser(connection, user);
+                OwnerOnly(WriteUser(connection, user));
                 EnsureBinByCoordinates(connection, cabinetId, rowNumber, columnNumber);
                 return ServiceResult.Success();
             });
@@ -156,6 +156,8 @@ VALUES(@binId,@batchId,@book,@note,@at,@at);",
                     var locations = ReadLocations(connection, " WHERE l.id=@locationId", new { locationId });
                     if (locations.Count != 1)
                         throw new ValidationException("The new batch location could not be verified.");
+                    UpsertRunBin(connection, run, bin, bin.Checked, bin.Note,
+                        bin.CheckedAt ?? stamp, bin.CheckedById);
                     UpsertRunItem(connection, run, bin, locations[0], null, stamp, null, note);
                 }
                 _audit.Record(connection, actor, "PhysicalAudit", "stock_assigned", "products",

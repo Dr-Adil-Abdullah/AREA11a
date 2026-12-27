@@ -9,7 +9,7 @@ namespace Area11.Desktop.ViewModels;
 /// <summary>The three-tab physical audit area. The old black-box Audit page is a separate route.</summary>
 public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPage
 {
-    private readonly AppServices _services;
+    private readonly PhysicalAuditService _physicalAudit;
     private readonly User _user;
     private readonly List<NavigationState> _navigation = new();
 
@@ -60,9 +60,15 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     private DateTime? _reportToDate;
 
     public PhysicalAuditViewModel(AppServices services, User user)
+        : this(services?.PhysicalAudit ?? throw new ArgumentNullException(nameof(services)), user)
     {
-        _services = services;
-        _user = user;
+    }
+
+    /// <summary>Service-level construction keeps isolated rendering tests off a shop database.</summary>
+    public PhysicalAuditViewModel(PhysicalAuditService physicalAudit, User user)
+    {
+        _physicalAudit = physicalAudit ?? throw new ArgumentNullException(nameof(physicalAudit));
+        _user = user ?? throw new ArgumentNullException(nameof(user));
 
         RefreshCommand = new RelayCommand(Load);
         BackCommand = new RelayCommand(Back);
@@ -225,11 +231,14 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     /// <summary>A verified empty state, never a failed read presented as an empty shop.</summary>
     public EmptyHint? EmptyHint => EmptyPage.When(
         !IsDetailVisible && (
-            (_selectedTab == 0 && _boardLoaded && Cabinets.Count == 0)
+            (_selectedTab == 0 && _boardLoaded && (
+                _board.Cabinets.Count == 0
+                || (!Cabinets.SelectMany(cabinet => cabinet.Bins).Any()
+                    && (_selectedFilter != Filters[0] || _selectedCabinetId is not null))))
             || (_selectedTab == 1 && _historyLoaded && HistoryRows.Count == 0)
             || (_selectedTab == 2 && _reportLoaded && ReportRows.Count == 0)),
         "Audit",
-        searched: (_selectedTab == 0 && (_selectedFilter != "All" || _selectedCabinetId is not null))
+        searched: (_selectedTab == 0 && (_selectedFilter != Filters[0] || _selectedCabinetId is not null))
             || (_selectedTab == 1 && (HistoryFromDate is not null || HistoryToDate is not null
                 || !string.IsNullOrWhiteSpace(HistorySearchText)))
             || (_selectedTab == 2 && (ReportFromDate is not null || ReportToDate is not null
@@ -291,7 +300,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     private void LoadBoardCore(int? runId, string? date)
     {
-        var result = _services.PhysicalAudit.LoadBoard(_user, runId, date);
+        var result = _physicalAudit.LoadBoard(_user, runId, date);
         if (!result.Ok || result.Value is null)
         {
             _boardLoaded = false;
@@ -309,7 +318,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     private void LoadCurrentRunCore()
     {
-        var result = _services.PhysicalAudit.CurrentRun(_user);
+        var result = _physicalAudit.CurrentRun(_user);
         if (!result.Ok)
         {
             SetStatus(result.Error ?? "The current audit run could not be read.", true);
@@ -323,7 +332,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     private void LoadHistoryCore()
     {
-        var result = _services.PhysicalAudit.History(_user, DateText(_historyFromDate), DateText(_historyToDate),
+        var result = _physicalAudit.History(_user, DateText(_historyFromDate), DateText(_historyToDate),
             _historyPage, _pageSize, _historySearchText);
         if (!result.Ok || result.Value is null)
         {
@@ -351,7 +360,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     private void LoadReportsCore()
     {
-        var result = _services.PhysicalAudit.Reports(_user, DateText(_reportFromDate), DateText(_reportToDate),
+        var result = _physicalAudit.Reports(_user, DateText(_reportFromDate), DateText(_reportToDate),
             _reportPage, _pageSize, _reportSearchText);
         if (!result.Ok || result.Value is null)
         {
@@ -379,7 +388,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     private void LoadLayoutCore()
     {
-        var result = _services.PhysicalAudit.Layout(_user);
+        var result = _physicalAudit.Layout(_user);
         if (!result.Ok || result.Value is null) return;
         InactiveCabinets.Clear();
         foreach (var cabinet in result.Value.Where(item => !item.Active)) InactiveCabinets.Add(cabinet);

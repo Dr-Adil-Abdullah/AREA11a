@@ -16,10 +16,13 @@ internal static class Program
     }
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         try
         {
+            if (args.Length == 1 && string.Equals(args[0], "--physical-audit", StringComparison.Ordinal))
+                return PhysicalAuditSmoke.Run();
+
             var source = new ReceiptDocument
             {
                 Copies = 2,
