@@ -57,6 +57,7 @@
     <sys:String x:Key="AppLabel.writeOff">Write-off</sys:String>
     <sys:String x:Key="AppLabel.stockMinus">Stock minus</sys:String>
     <sys:String x:Key="AppLabel.stockTake">Stock-take</sys:String>
+    <sys:String x:Key="AppLabel.physicalAudit">Audit</sys:String>
     <sys:String x:Key="AppLabel.partners">Customers &amp; suppliers</sys:String>
     <sys:String x:Key="AppLabel.doctors">Doctors &amp; reps</sys:String>
     <sys:String x:Key="AppLabel.shift">Shift (galla)</sys:String>

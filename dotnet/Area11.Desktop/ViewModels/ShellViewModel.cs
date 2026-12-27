@@ -697,6 +697,8 @@ public sealed class ShellViewModel : ObservableObject
             if (canCount)
             {
                 AddPage("stock", "stockTake", "Count the shelves", () => new StockTakeViewModel(_services, _user));
+                AddPage("stock", "physicalAudit", "Visual cabinets, audit history and reports",
+                    () => new PhysicalAuditViewModel(_services, _user));
             }
         }
 

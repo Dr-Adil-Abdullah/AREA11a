@@ -1651,7 +1651,14 @@ def check_service_methods() -> None:
         text = mask_csharp_noise(source.read_text(encoding="utf-8-sig"))
 
         for match in re.finditer(r"\b(?:class|record)\s+(\w+(?:Service|Services))\b", text):
-            bodies.setdefault(match.group(1), text[match.start():])
+            name = match.group(1)
+            # A partial service's public methods live in separate files. Index every declaration;
+            # keeping only the first file would report false CS1061 errors for a valid partial API.
+            prefix = text[max(0, match.start() - 40):match.start()]
+            if "partial" in prefix:
+                bodies[name] = bodies.get(name, "") + "\n" + text[match.start():]
+            else:
+                bodies.setdefault(name, text[match.start():])
 
     def has_method(owner: str | None, method: str) -> bool:
         body = bodies.get(owner) if owner is not None else None

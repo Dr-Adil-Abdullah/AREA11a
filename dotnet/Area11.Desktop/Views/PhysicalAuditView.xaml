@@ -1,0 +1,364 @@
+<UserControl x:Class="Area11.Desktop.Views.PhysicalAuditView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,10">
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="{DynamicResource AppLabel.physicalAudit}" Style="{StaticResource PageTitle}" />
+                    <TextBlock Text="Physical cabinets, stable bins, historical counts and reports."
+                               Style="{StaticResource PageSubtitle}" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Back" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                            Command="{Binding BackCommand}" />
+                    <Button Content="Refresh" Style="{StaticResource PrimaryButton}"
+                            Command="{Binding RefreshCommand}" />
+                </StackPanel>
+            </DockPanel>
+
+            <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource FieldHint}" Margin="0,0,0,8" />
+
+            <TabControl SelectedIndex="{Binding SelectedTab, Mode=TwoWay}" MinHeight="360">
+                <!-- ============================== AUDIT ============================== -->
+                <TabItem Header="Audit">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="12">
+                            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <TextBlock Text="FILTER" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ComboBox ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
+                                                  Width="130" Margin="0,0,12,0" />
+                                        <CheckBox Content="Problems First" IsChecked="{Binding ProblemsFirst, Mode=TwoWay}"
+                                                  VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Button Content="Show all cabinets" Style="{StaticResource GhostButton}"
+                                                Command="{Binding ShowAllCabinetsCommand}" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <TextBlock Text="LEGEND" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="White = unchecked" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Background="#DCFCE7" BorderBrush="#16A34A" BorderThickness="1" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="Green = checked and matched" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Background="#FDBA74" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="Near Expiry = orange" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Background="#FCA5A5" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="Expired / shortage = red" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Background="#93C5FD" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="Excess = blue" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Background="#E5E7EB" Width="18" Height="18" Margin="0,0,4,0" />
+                                        <TextBlock Text="Pending = gray" VerticalAlignment="Center" />
+                                    </WrapPanel>
+                                    <TextBlock Text="Severity uses both issue count and quantity: Medium starts at 2 items or quantity 25; Dark starts at 4 items or quantity 100. Every problem bin shows item counts and a hover summary; category strips keep their own shade."
+                                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Audit run" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="{Binding CurrentRunCaption}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Run date" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Text="{Binding RunDateText, UpdateSourceTrigger=PropertyChanged}" Width="120" Margin="0,0,8,0" />
+                                        <TextBlock Text="Note" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Text="{Binding RunNote, UpdateSourceTrigger=PropertyChanged}" Width="220" Margin="0,0,8,0" />
+                                        <Button Content="Start run" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Command="{Binding StartRunCommand}" />
+                                        <Button Content="Complete run" Style="{StaticResource GhostButton}" Command="{Binding CompleteRunCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Owner cabinet layout" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Rows and columns are owner-editable. Removing a dimension deactivates it; bins, ticks, dates and history are not deleted."
+                                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Cabinet" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Text="{Binding CabinetNameText, UpdateSourceTrigger=PropertyChanged}" Width="150" Margin="0,0,8,0"
+                                                 IsEnabled="{Binding CanEditLayout}" />
+                                        <TextBlock Text="Rows" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Text="{Binding RowsText, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,8,0"
+                                                 IsEnabled="{Binding CanEditLayout}" />
+                                        <TextBlock Text="Columns" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Text="{Binding ColumnsText, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,8,0"
+                                                 IsEnabled="{Binding CanEditLayout}" />
+                                        <Button Content="New cabinet" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                                                Command="{Binding NewCabinetCommand}" IsEnabled="{Binding CanEditLayout}" />
+                                        <Button Content="Save layout" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                                                Command="{Binding SaveLayoutCommand}" IsEnabled="{Binding CanEditLayout}" />
+                                        <Button Content="Remove cabinet" Style="{StaticResource GhostButton}"
+                                                Command="{Binding RemoveCabinetCommand}" IsEnabled="{Binding CanEditLayout}" />
+                                    </WrapPanel>
+                                    <Expander Header="Removed cabinets — restore" Margin="0,8,0,0"
+                                              Visibility="{Binding CanEditLayout, Converter={StaticResource BoolToVis}}">
+                                        <DataGrid ItemsSource="{Binding InactiveCabinets}" IsReadOnly="True" MaxHeight="140" AutoGenerateColumns="False">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Cabinet" Binding="{Binding DisplayName, Mode=OneWay}" Width="*" />
+                                                <DataGridTemplateColumn Header="Restore" Width="90">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Button Content="Restore" Command="{Binding DataContext.RestoreCabinetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}" />
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </Expander>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{Binding BoardCaption}" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                            <TextBlock Text="The whole cabinet is shown. Scroll a large grid; individual bins are never paginated."
+                                       Style="{StaticResource FieldHint}" Margin="0,0,0,6" />
+                            <ScrollViewer x:Name="CabinetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="CabinetHost" />
+                            </ScrollViewer>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ========================== AUDIT HISTORY ========================== -->
+                <TabItem Header="Audit History">
+                    <StackPanel Margin="12">
+                        <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="From" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <DatePicker SelectedDate="{Binding HistoryFromDate, Mode=TwoWay}" Width="130" Margin="0,0,8,0" />
+                                    <TextBlock Text="To" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <DatePicker SelectedDate="{Binding HistoryToDate, Mode=TwoWay}" Width="130" Margin="0,0,8,0" />
+                                    <TextBox Text="{Binding HistorySearchText, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
+                                             ToolTip="Search run code or note" />
+                                    <TextBlock Text="Lines" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox ItemsSource="{Binding PageSizes}" SelectedItem="{Binding PageSize, Mode=TwoWay}" Width="70" Margin="0,0,8,0" />
+                                    <Button Content="Apply" Style="{StaticResource PrimaryButton}" Command="{Binding ApplyHistoryCommand}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <DataGrid ItemsSource="{Binding HistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="330">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Date" Binding="{Binding DateLabel, Mode=OneWay}" Width="110" />
+                                <DataGridTextColumn Header="Run" Binding="{Binding Code, Mode=OneWay}" Width="90" />
+                                <DataGridTextColumn Header="State" Binding="{Binding StatusLabel, Mode=OneWay}" Width="80" />
+                                <DataGridTextColumn Header="Items" Binding="{Binding ItemCount, Mode=OneWay}" Width="65" />
+                                <DataGridTextColumn Header="Problems" Binding="{Binding ProblemCount, Mode=OneWay}" Width="75" />
+                                <DataGridTextColumn Header="Bins checked" Binding="{Binding CheckedBinCount, Mode=OneWay}" Width="90" />
+                                <DataGridTemplateColumn Header="Detail" Width="80">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="Open" Command="{Binding DataContext.OpenHistoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Text="{Binding HistoryPageLabel}" Style="{StaticResource FieldHint}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Previous" Command="{Binding PreviousHistoryCommand}" Margin="0,0,6,0" />
+                                <Button Content="Next" Command="{Binding NextHistoryCommand}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ============================= REPORTS ============================= -->
+                <TabItem Header="Reports">
+                    <StackPanel Margin="12">
+                        <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                            <WrapPanel>
+                                <TextBlock Text="From" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <DatePicker SelectedDate="{Binding ReportFromDate, Mode=TwoWay}" Width="130" Margin="0,0,8,0" />
+                                <TextBlock Text="To" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <DatePicker SelectedDate="{Binding ReportToDate, Mode=TwoWay}" Width="130" Margin="0,0,8,0" />
+                                <TextBox Text="{Binding ReportSearchText, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
+                                         ToolTip="Search run code or note" />
+                                <TextBlock Text="Lines" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox ItemsSource="{Binding PageSizes}" SelectedItem="{Binding PageSize, Mode=TwoWay}" Width="70" Margin="0,0,8,0" />
+                                <Button Content="Apply" Style="{StaticResource PrimaryButton}" Command="{Binding ApplyReportsCommand}" />
+                            </WrapPanel>
+                        </Border>
+                        <DataGrid ItemsSource="{Binding ReportRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="330">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Report" Binding="{Binding Title, Mode=OneWay}" Width="*" />
+                                <DataGridTextColumn Header="Expired" Binding="{Binding ExpiredCount, Mode=OneWay}" Width="70" />
+                                <DataGridTextColumn Header="Near expiry" Binding="{Binding NearExpiryCount, Mode=OneWay}" Width="90" />
+                                <DataGridTextColumn Header="Shortage" Binding="{Binding ShortageCount, Mode=OneWay}" Width="75" />
+                                <DataGridTextColumn Header="Excess" Binding="{Binding ExcessCount, Mode=OneWay}" Width="65" />
+                                <DataGridTextColumn Header="Pending" Binding="{Binding PendingCount, Mode=OneWay}" Width="70" />
+                                <DataGridTextColumn Header="Severity" Binding="{Binding Severity, Mode=OneWay}" Width="75" />
+                                <DataGridTemplateColumn Header="Detail" Width="80">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="Open" Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Text="{Binding ReportPageLabel}" Style="{StaticResource FieldHint}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Previous" Command="{Binding PreviousReportsCommand}" Margin="0,0,6,0" />
+                                <Button Content="Next" Command="{Binding NextReportsCommand}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+
+            <!-- Exact run detail shared by History and Reports. -->
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,10,0,0"
+                    Visibility="{Binding IsRunDetailVisible, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding BoardCaption}" Style="{StaticResource FieldHint}" Margin="0,4,0,8" />
+                    <DataGrid ItemsSource="{Binding DetailBins}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="260">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Cabinet" Binding="{Binding CabinetName, Mode=OneWay}" Width="*" />
+                            <DataGridTextColumn Header="Location" Binding="{Binding LocationLabel, Mode=OneWay}" Width="150" />
+                            <DataGridTextColumn Header="State" Binding="{Binding StateLabel, Mode=OneWay}" Width="130" />
+                            <DataGridTextColumn Header="Problems" Binding="{Binding ProblemSummary, Mode=OneWay}" Width="*" />
+                            <DataGridTemplateColumn Header="Open" Width="70">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Open" Command="{Binding DataContext.OpenBinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- Bin detail and editable current counts. -->
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,10,0,0"
+                    Visibility="{Binding IsBinVisible, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SelectedBin.ProblemSummary}" Style="{StaticResource FieldHint}" Margin="0,4,0,8" />
+                    <DataGrid ItemsSource="{Binding CountRows}" AutoGenerateColumns="False" MaxHeight="300">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Medicine" Binding="{Binding ProductName, Mode=OneWay}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" IsReadOnly="True" Width="90" />
+                            <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" IsReadOnly="True" Width="100" />
+                            <DataGridTextColumn Header="Book" Binding="{Binding BookLabel, Mode=OneWay}" IsReadOnly="True" Width="65" />
+                            <DataGridTemplateColumn Header="Counted" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding CountedText, UpdateSourceTrigger=PropertyChanged}" MinWidth="70" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Variance" Binding="{Binding VarianceLabel, Mode=OneWay}" IsReadOnly="True" Width="75" />
+                            <DataGridTemplateColumn Header="Note" Width="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" MinWidth="110" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Medicine detail" Width="105">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Open" Command="{Binding DataContext.OpenMedicineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Item}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Visibility="{Binding CanEditCurrentBin, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Save counts" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Command="{Binding SaveCountsCommand}" />
+                            <Button Content="Toggle checked" Style="{StaticResource GhostButton}" Command="{Binding ToggleCheckedCommand}" />
+                        </StackPanel>
+                        <Expander Header="Assign a batch to this bin" Margin="0,8,0,0">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchBatchesCommand}" Margin="6,0,0,0" />
+                                    <TextBox Text="{Binding BatchSearchText, UpdateSourceTrigger=PropertyChanged}" />
+                                </DockPanel>
+                                <ComboBox ItemsSource="{Binding BatchChoices}" SelectedItem="{Binding SelectedBatch, Mode=TwoWay}" MinHeight="34">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding ProductName}" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding BatchNo}" Foreground="{StaticResource MutedBrush}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <TextBlock Text="Book qty" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Text="{Binding BookQtyText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,8,0" />
+                                    <TextBlock Text="Note" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Text="{Binding AssignmentNote, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0" />
+                                    <Button Content="Assign batch" Style="{StaticResource GhostButton}" Command="{Binding AssignStockCommand}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <TextBlock Text="Historical run detail is read-only. Open a new run to make another count."
+                               Style="{StaticResource FieldHint}" Visibility="{Binding IsHistoricalDetail, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Medicine click: every location and earlier discrepancy/expiry events. -->
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,10,0,0"
+                    Visibility="{Binding IsMedicineVisible, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding MedicineDetail.ProductName}" Style="{StaticResource SectionTitle}" Margin="0,6,0,0" />
+                    <TextBlock Text="{Binding MedicineDetail.BatchNo}" Style="{StaticResource FieldHint}" />
+                    <TextBlock Text="All bin locations" Style="{StaticResource SectionTitle}" Margin="0,10,0,4" />
+                    <DataGrid ItemsSource="{Binding MedicineDetail.Locations}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="190">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Cabinet / bin" Binding="{Binding CabinetName, Mode=OneWay}" Width="*" />
+                            <DataGridTextColumn Header="Row / column" Binding="{Binding RowNumber, Mode=OneWay}" Width="70" />
+                            <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="90" />
+                            <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="100" />
+                            <DataGridTextColumn Header="Book" Binding="{Binding BookQtyBase, Mode=OneWay}" Width="70" />
+                            <DataGridTextColumn Header="Counted" Binding="{Binding CountedQtyBase, Mode=OneWay}" Width="75" />
+                            <DataGridTextColumn Header="Variance" Binding="{Binding VarianceLabel, Mode=OneWay}" Width="75" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="Earlier discrepancy and expiry events" Style="{StaticResource SectionTitle}" Margin="0,10,0,4" />
+                    <DataGrid ItemsSource="{Binding MedicineDetail.Events}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="190">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Run date" Binding="{Binding RunDate, Mode=OneWay}" Width="105" />
+                            <DataGridTextColumn Header="Run" Binding="{Binding RunCode, Mode=OneWay}" Width="85" />
+                            <DataGridTextColumn Header="Event" Binding="{Binding EventType, Mode=OneWay}" Width="150" />
+                            <DataGridTextColumn Header="Bin" Binding="{Binding BinLabel, Mode=OneWay}" Width="*" />
+                            <DataGridTextColumn Header="Detail" Binding="{Binding Description, Mode=OneWay}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="12,8" Margin="0,10,0,0">
+                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontSize" Value="12" />
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

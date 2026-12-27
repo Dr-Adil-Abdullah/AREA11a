@@ -72,6 +72,7 @@ public sealed class AppServices
         Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log, Settings);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
+        PhysicalAudit = new PhysicalAuditService(Database, Audit, Settings, Permissions, Log);
         Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth, Settings);
         SafeCash = new SafeCashService(Database, Audit, Permissions, Log, OperationIdentity);
         WalletTransfers = new OnlineTransferService(Database, Audit, Log,
@@ -196,6 +197,8 @@ public sealed class AppServices
     public StockService Stock { get; }
 
     public StockTakeService StockTake { get; }
+
+    public PhysicalAuditService PhysicalAudit { get; }
 
     public OnlineTransferService WalletTransfers { get; }
     public ShiftService Shifts { get; }

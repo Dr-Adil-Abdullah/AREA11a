@@ -1,0 +1,546 @@
+using Area11.Core.Models;
+using Area11.Core.Utils;
+using Microsoft.Data.Sqlite;
+using System.Globalization;
+
+namespace Area11.Core.Services;
+
+public sealed partial class PhysicalAuditService
+{
+    private const string LocationSelect = @"
+SELECT l.id AS LocationId,l.bin_id AS BinId,bin.cabinet_id AS CabinetId,c.name AS CabinetName,
+       br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
+       l.book_qty_base AS BookQtyBase,l.counted_qty_base AS CountedQtyBase,
+       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.book_qty_base END AS VarianceQtyBase,
+       l.counted_at AS CountedAt,l.counted_by AS CountedById,u.name AS CountedBy,l.note AS Note
+FROM physical_audit_locations l
+JOIN physical_audit_bins bin ON bin.id=l.bin_id
+JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
+JOIN physical_audit_rows br ON br.id=bin.row_id
+JOIN physical_audit_columns bc ON bc.id=bin.column_id
+JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
+LEFT JOIN users u ON u.id=l.counted_by";
+
+    public ServiceResult CreateCabinet(User? user, string name, int rows, int columns)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                OwnerOnly(actor);
+                var cleanName = CleanText(name, 100);
+                if (cleanName.Length == 0) throw new ValidationException("Give the cabinet a name.");
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_cabinets WHERE name=@name COLLATE NOCASE;", new { name = cleanName }) is not null)
+                    throw new ValidationException("A cabinet with that name already exists.");
+                ValidateDimensions(rows, columns);
+                var stamp = Clock.Now();
+                _db.Execute(connection, @"
+INSERT INTO physical_audit_cabinets(name,sort_order,active,created_at,updated_at)
+VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),1,@at,@at);",
+                    new { name = cleanName, at = stamp });
+                var cabinetId = (int)_db.NextId(connection);
+                InsertDimensions(connection, cabinetId, rows, columns);
+                _audit.Record(connection, actor, "PhysicalAudit", "cabinet_created", "physical_audit_cabinets",
+                    cabinetId.ToString(CultureInfo.InvariantCulture), newValue: cleanName + " · " + rows + " rows × " + columns + " columns");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be created.", exception); }
+    }
+
+    public ServiceResult UpdateCabinet(User? user, int cabinetId, string? name, int rows, int columns)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                OwnerOnly(actor);
+                if (cabinetId <= 0 || _db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId }) is null)
+                    throw new ValidationException("That cabinet no longer exists.");
+                var cleanName = CleanText(name, 100);
+                if (cleanName.Length == 0) throw new ValidationException("Give the cabinet a name.");
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_cabinets WHERE name=@name COLLATE NOCASE AND id<>@id;",
+                        new { name = cleanName, id = cabinetId }) is not null)
+                    throw new ValidationException("Another cabinet already uses that name.");
+                ValidateDimensions(rows, columns);
+                var stamp = Clock.Now();
+                _db.Execute(connection,
+                    "UPDATE physical_audit_cabinets SET name=@name,updated_at=@at WHERE id=@id;",
+                    new { name = cleanName, at = stamp, id = cabinetId });
+                SyncDimensions(connection, cabinetId, rows, columns);
+                _audit.Record(connection, actor, "PhysicalAudit", "cabinet_layout_changed", "physical_audit_cabinets",
+                    cabinetId.ToString(CultureInfo.InvariantCulture), newValue: cleanName + " · " + rows + " rows × " + columns + " columns",
+                    details: "Removed dimensions are deactivated, not deleted; existing bins, ticks, dates and run snapshots are retained.");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit cabinet layout could not be changed.", exception); }
+    }
+
+    public ServiceResult SetCabinetActive(User? user, int cabinetId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                OwnerOnly(actor);
+                if (_db.Execute(connection, "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id;",
+                        new { active = active ? 1 : 0, at = Clock.Now(), id = cabinetId }) != 1)
+                    throw new ValidationException("That cabinet no longer exists.");
+                _audit.Record(connection, actor, "PhysicalAudit", active ? "cabinet_restored" : "cabinet_removed",
+                    "physical_audit_cabinets", cabinetId.ToString(CultureInfo.InvariantCulture),
+                    newValue: active ? "active" : "removed from the current board; history retained");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be changed.", exception); }
+    }
+
+    /// <summary>Materialize a blank cell only when the owner first uses it.</summary>
+    public ServiceResult EnsureBin(User? user, int cabinetId, int rowNumber, int columnNumber)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                WriteUser(connection, user);
+                EnsureBinByCoordinates(connection, cabinetId, rowNumber, columnNumber);
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit bin could not be prepared.", exception); }
+    }
+
+    public ServiceResult AssignStock(User? user, PhysicalAuditLocationInput input)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                if (input is null) throw new ValidationException("Choose a batch and bin first.");
+                if (input.BatchId <= 0) throw new ValidationException("Choose a medicine batch first.");
+                var bin = EnsureBinById(connection, input.BinId);
+                var batch = _db.QuerySingle<PhysicalAuditItem>(connection, @"
+SELECT b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
+       b.qty_base AS BookQtyBase
+FROM batches b JOIN products p ON p.id=b.product_id
+WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
+                    ?? throw new ValidationException("That medicine batch is not active.");
+                var book = input.BookQtyBase ?? batch.BookQtyBase;
+                if (!double.IsFinite(book) || book < 0) throw new ValidationException("Book quantity must be zero or more.");
+                var note = CleanText(input.Note, 500);
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
+                        new { binId = bin.Id, batchId = input.BatchId }) is not null)
+                    throw new ValidationException("That batch is already assigned to this bin.");
+                var stamp = Clock.Now();
+                _db.Execute(connection, @"
+INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,note,created_at,updated_at)
+VALUES(@binId,@batchId,@book,@note,@at,@at);",
+                    new { binId = bin.Id, batchId = input.BatchId, book, note = NullIfEmpty(note), at = stamp });
+                var locationId = (int)_db.NextId(connection);
+                var openRunId = _db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;");
+                if (openRunId.HasValue)
+                {
+                    var run = LoadRun(connection, openRunId.Value)
+                        ?? throw new ValidationException("The open audit run could not be read.");
+                    var locations = ReadLocations(connection, " WHERE l.id=@locationId", new { locationId });
+                    if (locations.Count != 1)
+                        throw new ValidationException("The new batch location could not be verified.");
+                    UpsertRunItem(connection, run, bin, locations[0], null, stamp, null, note);
+                }
+                _audit.Record(connection, actor, "PhysicalAudit", "stock_assigned", "products",
+                    batch.ProductId.ToString(CultureInfo.InvariantCulture),
+                    newValue: batch.BatchNo + " · " + book.ToString("0.##", CultureInfo.InvariantCulture),
+                    details: "Bin " + bin.FullLabel + "; location " + locationId.ToString(CultureInfo.InvariantCulture)
+                        + ". This assignment does not move stock.");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The batch could not be assigned to the bin.", exception); }
+    }
+
+    public ServiceResult SetBinChecked(
+        User? user, int binId, bool @checked, string? note = null, int? runId = null, string? runDate = null)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                var bin = EnsureBinById(connection, binId);
+                var cleanNote = CleanText(note, 500);
+                var run = ResolveRun(connection, actor, runId, runDate);
+                var stamp = Clock.Now();
+                _db.Execute(connection, @"
+UPDATE physical_audit_bins SET checked=@checked,checked_at=@at,checked_by=@by,note=@note,updated_at=@at WHERE id=@id;",
+                    new { @checked = @checked ? 1 : 0, at = @checked ? stamp : (string?)null,
+                        by = @checked ? actor.Id : (int?)null, note = NullIfEmpty(cleanNote), id = bin.Id });
+                UpsertRunBin(connection, run, bin, @checked, cleanNote, stamp, actor.Id);
+                _audit.Record(connection, actor, "PhysicalAudit", @checked ? "bin_checked" : "bin_unchecked",
+                    "physical_audit_bins", bin.Id.ToString(CultureInfo.InvariantCulture),
+                    newValue: (@checked ? "checked" : "unchecked") + " · " + bin.FullLabel,
+                    details: "Run " + run.Code + " · " + run.RunDate);
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The bin tick could not be saved.", exception); }
+    }
+
+    public ServiceResult SaveBinCounts(
+        User? user, int binId, IReadOnlyList<PhysicalAuditCountInput>? counts, string? note = null,
+        int? runId = null, string? runDate = null)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                var bin = EnsureBinById(connection, binId);
+                var inputs = counts ?? new List<PhysicalAuditCountInput>();
+                var byLocation = new Dictionary<int, PhysicalAuditCountInput>();
+                foreach (var input in inputs)
+                {
+                    if (input is null || input.LocationId <= 0) throw new ValidationException("A count row is missing its location.");
+                    if (!byLocation.TryAdd(input.LocationId, input)) throw new ValidationException("A location was submitted twice.");
+                    if (input.CountedQtyBase is { } quantity
+                        && (!double.IsFinite(quantity) || quantity < 0))
+                        throw new ValidationException("A physical count must be zero or more.");
+                }
+                var cleanNote = CleanText(note, 500);
+                var run = ResolveRun(connection, actor, runId, runDate);
+                if (!string.Equals(run.Status, "open", StringComparison.OrdinalIgnoreCase))
+                    throw new ValidationException("This audit run is completed; open a new run for a new count.");
+                var locations = ReadLocations(connection, " WHERE c.active=1 AND l.bin_id=@binId", new { binId = bin.Id });
+                var knownIds = locations.Select(location => location.LocationId).ToHashSet();
+                if (byLocation.Keys.Any(id => !knownIds.Contains(id)))
+                    throw new ValidationException("A count row does not belong to this bin. Refresh and review it.");
+                var stamp = Clock.Now();
+                var allCounted = locations.Count > 0;
+                foreach (var location in locations)
+                {
+                    var hasInput = byLocation.TryGetValue(location.LocationId, out var input);
+                    var previousCounted = location.CountedQtyBase;
+                    var counted = hasInput ? input.CountedQtyBase : location.CountedQtyBase;
+                    if (counted is null) allCounted = false;
+                    if (hasInput)
+                    {
+                        _db.Execute(connection, @"
+UPDATE physical_audit_locations
+SET counted_qty_base=@counted,counted_at=@at,counted_by=@by,note=@note,updated_at=@at WHERE id=@id;",
+                            new { counted, at = counted is null ? (string?)null : stamp,
+                                by = counted is null ? (int?)null : actor.Id,
+                                note = NullIfEmpty(CleanText(input.Note, 500)), id = location.LocationId });
+                        location.CountedQtyBase = counted;
+                        location.VarianceQtyBase = counted is null ? null : counted.Value - location.BookQtyBase;
+                        location.CountedAt = counted is null ? null : stamp;
+                        location.CountedBy = counted is null ? null : actor.Name;
+                        location.Note = NullIfEmpty(CleanText(input.Note, 500));
+                        _audit.Record(connection, actor, "PhysicalAudit", "location_counted", "products",
+                            location.ProductId.ToString(CultureInfo.InvariantCulture),
+                            oldValue: previousCounted?.ToString("0.##", CultureInfo.InvariantCulture),
+                            newValue: counted?.ToString("0.##", CultureInfo.InvariantCulture),
+                            details: "Run " + run.Code + " · " + bin.FullLabel + " · batch " + location.BatchNo);
+                    }
+                    UpsertRunItem(connection, run, bin, location, counted, stamp, actor.Id,
+                        hasInput ? CleanText(input.Note, 500) : location.Note);
+                }
+                // Counting every assigned location also ticks the bin, but an empty bin cannot be
+                // "all counted": it still needs its own explicit tick command. The current bin and
+                // the run snapshot are separate records: persist the automatic tick in both, rather
+                // than making the next current-board read look unchecked again.
+                var ticked = allCounted || bin.Checked;
+                if (allCounted && !bin.Checked)
+                {
+                    _db.Execute(connection, @"
+UPDATE physical_audit_bins
+SET checked=1,checked_at=@at,checked_by=@by,updated_at=@at WHERE id=@id;",
+                        new { at = stamp, by = actor.Id, id = bin.Id });
+                    bin.Checked = true;
+                    bin.CheckedAt = stamp;
+                    bin.CheckedById = actor.Id;
+                }
+                UpsertRunBin(connection, run, bin, ticked, cleanNote, stamp, actor.Id);
+                _audit.Record(connection, actor, "PhysicalAudit", "bin_counts_saved", "physical_audit_bins",
+                    bin.Id.ToString(CultureInfo.InvariantCulture), newValue: bin.FullLabel + " · " + run.Code,
+                    details: cleanNote);
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The bin counts could not be saved.", exception); }
+    }
+
+    public ServiceResult<PhysicalAuditRun> StartRun(User? user, PhysicalAuditRunInput input)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult<PhysicalAuditRun>>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                if (input is null) throw new ValidationException("Choose an audit date first.");
+                var run = StartRunInside(connection, actor, input);
+                return ServiceResult<PhysicalAuditRun>.Success(run);
+            });
+        }
+        catch (Exception exception) { return WriteFailure<PhysicalAuditRun>(_log, "The audit run could not be started.", exception); }
+    }
+
+    public ServiceResult CompleteRun(User? user, int runId)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                var run = LoadRun(connection, runId) ?? throw new ValidationException("That audit run no longer exists.");
+                if (!string.Equals(run.Status, "open", StringComparison.OrdinalIgnoreCase))
+                    throw new ValidationException("This audit run is already completed.");
+                _db.Execute(connection, "UPDATE physical_audit_runs SET status='completed' WHERE id=@id;", new { id = runId });
+                _audit.Record(connection, actor, "PhysicalAudit", "run_completed", "physical_audit_runs",
+                    runId.ToString(CultureInfo.InvariantCulture), oldValue: "open", newValue: "completed · " + run.Code);
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit run could not be completed.", exception); }
+    }
+
+    private static void ValidateDimensions(int rows, int columns)
+    {
+        if (rows < 1 || columns < 1) throw new ValidationException("Rows and columns must both be at least 1.");
+        // These are resource guards, not a prescribed cabinet shape. The owner may choose any
+        // practical dimensions; blank cells are created only when used (or when a run starts).
+        if (rows > 1000 || columns > 1000 || (long)rows * columns > 100000)
+            throw new ValidationException("That grid is too large for one cabinet. Use smaller rows or columns.");
+    }
+
+    private void InsertDimensions(SqliteConnection connection, int cabinetId, int rows, int columns)
+    {
+        for (var number = 1; number <= rows; number++)
+            _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number) VALUES(@cabinetId,@number);",
+                new { cabinetId, number });
+        for (var number = 1; number <= columns; number++)
+            _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number) VALUES(@cabinetId,@number);",
+                new { cabinetId, number });
+    }
+
+    private void SyncDimensions(SqliteConnection connection, int cabinetId, int rows, int columns)
+    {
+        for (var number = 1; number <= rows; number++)
+        {
+            var existing = _db.QuerySingle<int?>(connection,
+                "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number;",
+                new { cabinetId, number });
+            if (existing is null)
+                _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number,active) VALUES(@cabinetId,@number,1);",
+                    new { cabinetId, number });
+            else
+                _db.Execute(connection, "UPDATE physical_audit_rows SET active=1 WHERE id=@id;", new { id = existing });
+        }
+        for (var number = 1; number <= columns; number++)
+        {
+            var existing = _db.QuerySingle<int?>(connection,
+                "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number;",
+                new { cabinetId, number });
+            if (existing is null)
+                _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number,active) VALUES(@cabinetId,@number,1);",
+                    new { cabinetId, number });
+            else
+                _db.Execute(connection, "UPDATE physical_audit_columns SET active=1 WHERE id=@id;", new { id = existing });
+        }
+        _db.Execute(connection, "UPDATE physical_audit_rows SET active=0 WHERE cabinet_id=@cabinetId AND row_number>@rows;",
+            new { cabinetId, rows });
+        _db.Execute(connection, "UPDATE physical_audit_columns SET active=0 WHERE cabinet_id=@cabinetId AND column_number>@columns;",
+            new { cabinetId, columns });
+    }
+
+    private PhysicalAuditRun StartRunInside(SqliteConnection connection, User actor, PhysicalAuditRunInput input)
+    {
+        var date = DateText(input.RunDate);
+        var note = CleanText(input.Note, 500);
+        var openId = _db.QuerySingle<int?>(connection,
+            "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;");
+        if (openId.HasValue)
+            throw new ValidationException("Complete the open audit run before starting another one.");
+        var stamp = Clock.Now();
+        _db.Execute(connection, @"
+INSERT INTO physical_audit_runs(code,run_date,status,note,created_by,created_at)
+VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
+            new { date, note = NullIfEmpty(note), by = actor.Id, at = stamp });
+        var id = (int)_db.NextId(connection);
+        var code = "PA-" + id.ToString("D4", CultureInfo.InvariantCulture);
+        _db.Execute(connection, "UPDATE physical_audit_runs SET code=@code WHERE id=@id;", new { code, id });
+        SnapshotRunLayout(connection, id);
+        SnapshotRunItems(connection, id);
+        var run = LoadRun(connection, id) ?? throw new ValidationException("The new audit run could not be verified.");
+        _audit.Record(connection, actor, "PhysicalAudit", "run_started", "physical_audit_runs",
+            id.ToString(CultureInfo.InvariantCulture), newValue: code + " · " + date, details: note);
+        return run;
+    }
+
+    private PhysicalAuditRun ResolveRun(SqliteConnection connection, User actor, int? runId, string? runDate)
+    {
+        if (runId.HasValue)
+        {
+            var selected = LoadRun(connection, runId.Value) ?? throw new ValidationException("That audit run no longer exists.");
+            if (!string.Equals(selected.Status, "open", StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException("This audit run is completed; open a new run for a new count.");
+            return selected;
+        }
+        var requestedDate = string.IsNullOrWhiteSpace(runDate) ? null : DateText(runDate);
+        var openId = _db.QuerySingle<int?>(connection,
+            "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;");
+        if (openId.HasValue)
+        {
+            var open = LoadRun(connection, openId.Value)!;
+            if (requestedDate is null || string.Equals(open.RunDate, requestedDate, StringComparison.Ordinal)) return open;
+        }
+        return StartRunInside(connection, actor, new PhysicalAuditRunInput { RunDate = requestedDate ?? Clock.Today() });
+    }
+
+    private void SnapshotRunLayout(SqliteConnection connection, int runId)
+    {
+        var cabinets = _db.Query<PhysicalAuditCabinet>(connection,
+            "SELECT id,name,sort_order AS SortOrder,active FROM physical_audit_cabinets WHERE active=1 ORDER BY sort_order,id;");
+        foreach (var cabinet in cabinets)
+        {
+            var rows = _db.Query<PhysicalAuditDimension>(connection,
+                "SELECT id,row_number AS Number,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
+                new { id = cabinet.Id });
+            var columns = _db.Query<PhysicalAuditDimension>(connection,
+                "SELECT id,column_number AS Number,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
+                new { id = cabinet.Id });
+            foreach (var row in rows)
+            foreach (var column in columns)
+            {
+                var binId = EnsureBinByCoordinates(connection, cabinet.Id, row.Number, column.Number);
+                var bin = BinById(connection, binId)
+                    ?? throw new ValidationException("The physical bin could not be verified for the run snapshot.");
+                UpsertRunBin(connection, new PhysicalAuditRun { Id = runId }, bin, bin.Checked, bin.Note,
+                    bin.CheckedAt ?? Clock.Now(), bin.CheckedById);
+            }
+        }
+    }
+
+    private void SnapshotRunItems(SqliteConnection connection, int runId)
+    {
+        var run = LoadRun(connection, runId) ?? throw new ValidationException("The audit run could not be read.");
+        foreach (var location in ReadLocations(connection, " WHERE c.active=1 AND br.active=1 AND bc.active=1", null))
+        {
+            var bin = EnsureBinById(connection, location.BinId);
+            UpsertRunItem(connection, run, bin, location, location.CountedQtyBase, location.CountedAt ?? Clock.Now(),
+                location.CountedById, location.Note);
+        }
+    }
+
+    private List<PhysicalAuditItem> ReadLocations(SqliteConnection connection, string where, object? parameters) =>
+        _db.Query<PhysicalAuditItem>(connection, LocationSelect + where + " ORDER BY c.name,br.row_number,bc.column_number,l.id;", parameters);
+
+    private PhysicalAuditBin EnsureBinById(SqliteConnection connection, int binId)
+    {
+        if (binId <= 0) throw new ValidationException("Save or choose a physical bin first.");
+        return BinById(connection, binId) ?? throw new ValidationException("That bin is not active in the current layout.");
+    }
+
+    private int EnsureBinByCoordinates(SqliteConnection connection, int cabinetId, int rowNumber, int columnNumber)
+    {
+        if (cabinetId <= 0 || rowNumber < 1 || columnNumber < 1)
+            throw new ValidationException("Choose a valid cabinet, row and column.");
+        if (_db.QuerySingle<int?>(connection,
+                "SELECT id FROM physical_audit_cabinets WHERE id=@id AND active=1;", new { id = cabinetId }) is null)
+            throw new ValidationException("That cabinet is not active.");
+        var rowId = _db.QuerySingle<int?>(connection,
+            "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number AND active=1;",
+            new { cabinetId, number = rowNumber });
+        if (rowId is null)
+        {
+            if (_db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number;",
+                    new { cabinetId, number = rowNumber }) is not null)
+                throw new ValidationException("That row was removed from the layout. Save the layout again before using it.");
+            _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number,active) VALUES(@cabinetId,@number,1);",
+                new { cabinetId, number = rowNumber });
+            rowId = (int)_db.NextId(connection);
+        }
+        var columnId = _db.QuerySingle<int?>(connection,
+            "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number AND active=1;",
+            new { cabinetId, number = columnNumber });
+        if (columnId is null)
+        {
+            if (_db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number;",
+                    new { cabinetId, number = columnNumber }) is not null)
+                throw new ValidationException("That column was removed from the layout. Save the layout again before using it.");
+            _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number,active) VALUES(@cabinetId,@number,1);",
+                new { cabinetId, number = columnNumber });
+            columnId = (int)_db.NextId(connection);
+        }
+        var existing = _db.QuerySingle<int?>(connection,
+            "SELECT id FROM physical_audit_bins WHERE cabinet_id=@cabinetId AND row_id=@rowId AND column_id=@columnId;",
+            new { cabinetId, rowId, columnId });
+        if (existing is null)
+        {
+            _db.Execute(connection, @"
+INSERT INTO physical_audit_bins(cabinet_id,row_id,column_id) VALUES(@cabinetId,@rowId,@columnId);",
+                new { cabinetId, rowId, columnId });
+            existing = (int)_db.NextId(connection);
+        }
+        return existing.Value;
+    }
+
+    private PhysicalAuditBin? BinById(SqliteConnection connection, int binId) =>
+        _db.QuerySingle<PhysicalAuditBin>(connection, @"
+SELECT b.id,b.cabinet_id AS CabinetId,c.name AS CabinetName,b.row_id AS RowId,b.column_id AS ColumnId,
+       br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
+FROM physical_audit_bins b
+JOIN physical_audit_cabinets c ON c.id=b.cabinet_id AND c.active=1
+JOIN physical_audit_rows br ON br.id=b.row_id AND br.active=1
+JOIN physical_audit_columns bc ON bc.id=b.column_id AND bc.active=1
+WHERE b.id=@id;", new { id = binId });
+
+    private void UpsertRunBin(SqliteConnection connection, PhysicalAuditRun run, PhysicalAuditBin bin,
+        bool @checked, string? note, string stamp, int? userId)
+    {
+        _db.Execute(connection, @"
+INSERT INTO physical_audit_run_bins(run_id,bin_id,cabinet_id,cabinet_name,row_number,column_number,
+       checked,checked_at,checked_by,note)
+VALUES(@runId,@binId,@cabinetId,@cabinetName,@row,@column,@checked,@at,@by,@note)
+ON CONFLICT(run_id,bin_id) DO UPDATE SET checked=excluded.checked,checked_at=excluded.checked_at,
+       checked_by=excluded.checked_by,note=excluded.note;",
+            new { runId = run.Id, binId = bin.Id, cabinetId = bin.CabinetId, cabinetName = bin.CabinetName,
+                row = bin.RowNumber, column = bin.ColumnNumber, @checked = @checked ? 1 : 0,
+                at = @checked ? stamp : (string?)null, by = @checked ? userId : null, note = NullIfEmpty(note) });
+    }
+
+    private void UpsertRunItem(SqliteConnection connection, PhysicalAuditRun run, PhysicalAuditBin bin,
+        PhysicalAuditItem location, double? counted, string stamp, int? userId, string? note)
+    {
+        var variance = counted is null ? (double?)null : counted.Value - location.BookQtyBase;
+        _db.Execute(connection, @"
+INSERT INTO physical_audit_run_items(run_id,location_id,bin_id,batch_id,product_id,product_name,batch_no,
+       expiry_date,book_qty_base,counted_qty_base,variance_qty_base,counted_at,counted_by,note,
+       cabinet_id,cabinet_name,row_number,column_number)
+VALUES(@runId,@locationId,@binId,@batchId,@productId,@productName,@batchNo,@expiry,@book,@counted,
+       @variance,@countedAt,@countedBy,@note,@cabinetId,@cabinetName,@row,@column)
+ON CONFLICT(run_id,location_id) DO UPDATE SET counted_qty_base=excluded.counted_qty_base,
+       variance_qty_base=excluded.variance_qty_base,counted_at=excluded.counted_at,
+       counted_by=excluded.counted_by,note=excluded.note;",
+            new { runId = run.Id, locationId = location.LocationId, binId = bin.Id, batchId = location.BatchId,
+                productId = location.ProductId, productName = location.ProductName, batchNo = location.BatchNo,
+                expiry = location.ExpiryDate, book = location.BookQtyBase, counted, variance,
+                countedAt = counted is null ? (string?)null : stamp, countedBy = counted is null ? null : userId,
+                note = NullIfEmpty(note), cabinetId = bin.CabinetId, cabinetName = bin.CabinetName,
+                row = bin.RowNumber, column = bin.ColumnNumber });
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}

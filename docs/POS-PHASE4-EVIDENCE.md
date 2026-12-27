@@ -149,6 +149,7 @@ Source: `dotnet/Area11.Desktop/ViewModels/ShellViewModel.cs` `BuildNavigation`, 
 | writeOff | WriteOff | Stock | batches/stock movements | Stock + role/policy caps | 20 | T; allocation and race tests pending |
 | stockMinus | StockMinus | StockMinus | negative-stock review records/batches | Stock | 20 | T; review acknowledgement mutation pending |
 | stockTake | StockTake | StockTake | count sessions/lines/movements/batches | StockTake | 21 | T; multi-window stale count apply pending |
+| physicalAudit | PhysicalAudit | PhysicalAudit | owner cabinets/bins/counts/run snapshots/history/reports | StockTake; owner-only layout writes | 21 | T: separate three-tab route; C#/Windows/runtime proof pending |
 | partners | Partners | CustomerLedger/Recovery/SupplierLedger/Partner | customers/suppliers/ledger/payments/returns | Customers and Suppliers tabs independently gated | 15–17 | T: container verified; Partner.CreateCustomer validation read, not full write authorization audit |
 | doctors | Doctors | Rep | doctors/reps/sales profit | Products or Customers navigation; each block separately gated; profit visibility separate | 18 | T; direct profit query projection pending |
 | shift | Shift | Shift/HandoverSlip | shifts/payments/handovers | Cash + per-operation role rules | 03 | T; transaction/race and drawer report failure review pending |
