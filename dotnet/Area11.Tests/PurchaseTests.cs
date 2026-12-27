@@ -474,7 +474,7 @@ FROM batches WHERE product_id = @id AND purchase_id IS NOT NULL ORDER BY id;", n
         // A test for the no-shift guard must call Create directly instead of using this helper.
         var normalizedMethod = (paidMethod ?? "cash").Trim().ToLowerInvariant();
         if (paid > 0 && normalizedMethod != "online")
-            TestData.EnsureDrawerOpen(test);
+            TestData.EnsureDrawerOpen(test, paid);
 
         var input = new PurchaseInput
         {

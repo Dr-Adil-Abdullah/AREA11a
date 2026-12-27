@@ -96,6 +96,8 @@ public sealed class BookCheckTests
     {
         using var test = new TestDatabase();
 
+        // The cash sale and the cash part below share this drawer: Rs300 + Rs50.
+        TestData.EnsureDrawerOpen(test, 35000);
         var code = MakeBill(test, out _);
 
         var supplierId = TestData.AddSupplier(test);

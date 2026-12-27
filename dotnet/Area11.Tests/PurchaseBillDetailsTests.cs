@@ -207,7 +207,7 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         input.DiscountPaisa = 1000;
         input.PaidMethod = "cash";
         input.PaidPaisa = 11000;
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, input.PaidPaisa);
 
         var saved = CreateBill(test, input);
 
@@ -246,7 +246,7 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         var input = Bill(supplier, Line(product, 10000));
         input.PaidMethod = "cash";
         input.PaidPaisa = 15000;
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, input.PaidPaisa);
 
         var saved = CreateBill(test, input);
 
@@ -314,6 +314,28 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
     }
 
     [Fact]
+    public void PurchaseAdvanceCannotExceedTheRemainingSupplierLimit()
+    {
+        using var test = new TestDatabase();
+        var product = Product(test, "Remaining advance product");
+        var supplier = TestData.AddSupplier(test, openingPaisa: -400000, creditLimitPaisa: long.MaxValue);
+        TestData.FundWallet(test, 130000, OnlineLedgerService.Bank);
+        var input = Bill(supplier, Line(product, 10000));
+        input.PaidMethod = "online";
+        input.PaidPaisa = 130000;
+        input.WalletTag = OnlineLedgerService.Bank;
+
+        var saved = CreateBill(test, input);
+
+        Assert.False(saved.Ok);
+        Assert.Contains("remaining supplier advance limit", saved.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Money.Format(100000), saved.Error ?? string.Empty);
+        Assert.Equal(-400000L, Number(test, $"SELECT balance_paisa FROM suppliers WHERE id={supplier};"));
+        Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM purchases;"));
+        Assert.Equal(0L, Number(test, "SELECT COUNT(*) FROM online_entries WHERE direction='out';"));
+    }
+
+    [Fact]
     public void DisabledAdvancePolicyStillRefusesWithoutPosting()
     {
         using var test = new TestDatabase();
@@ -323,6 +345,7 @@ VALUES('RAW-OTHER', @supplier, 'OTHER', 1);", new { supplier }));
         var input = Bill(supplier, Line(product, 10000));
         input.PaidMethod = "cash";
         input.PaidPaisa = 12000;
+        TestData.EnsureDrawerOpen(test, input.PaidPaisa);
 
         var saved = CreateBill(test, input);
 

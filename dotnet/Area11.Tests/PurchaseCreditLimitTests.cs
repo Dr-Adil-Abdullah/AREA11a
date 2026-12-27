@@ -70,7 +70,7 @@ public sealed class PurchaseCreditLimitTests
         var input = Delivery(test, supplier, paidPaisa: 2000);
         var actor = Actor(test, role);
         // This case proves the supplier ceiling, not the separate physical-cash shift gate.
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, 2000);
 
         // Existing rows from older shops are not an override, even if they say "off" / "true".
         test.Database.Tx(connection => test.Database.Execute(connection, @"
@@ -131,7 +131,7 @@ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
         if (method == "online") TestData.FundWallet(test, 10000);
         var input = Delivery(test, supplier, paidPaisa: 10000, method,
             method == "online" ? "bank" : null);
-        if (method == "cash") TestData.EnsureDrawerOpen(test);
+        if (method == "cash") TestData.EnsureDrawerOpen(test, 10000);
 
         var service = TestData.Purchases(test);
         var review = service.CheckCashBeforePosting(TestData.Owner, input, TestData.Shifts(test));
@@ -168,7 +168,7 @@ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
         var supplier = TestData.AddSupplier(test, openingPaisa: 12000);
         SetLimit(test, supplier, 10000);
         var input = Delivery(test, supplier, paidPaisa: 10000);
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, 10000);
 
         var service = TestData.Purchases(test);
         var review = service.CheckCashBeforePosting(TestData.Owner, input, TestData.Shifts(test));
@@ -186,7 +186,7 @@ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES
     {
         using var test = new TestDatabase();
         var supplier = TestData.AddSupplier(test, creditLimitPaisa: 0);
-        TestData.EnsureDrawerOpen(test);
+        TestData.EnsureDrawerOpen(test, 10000);
 
         var service = TestData.Purchases(test);
         var review = service.CheckCashBeforePosting(TestData.Owner, Delivery(test, supplier), TestData.Shifts(test));

@@ -94,7 +94,7 @@ public sealed class SupplierAccountingAccessTests
     [Fact]
     public void SupplierOnlyCanReadAccountingAndBothStatementRoutes()
     {
-        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t); var u = Staff(t); var supplier = TestData.AddSupplier(t); var s = Ledger(t);
+        using var t = new TestDatabase(); TestData.EnsureDrawerOpen(t, 50000); var u = Staff(t); var supplier = TestData.AddSupplier(t); var s = Ledger(t);
         var p = TestData.AddProduct(t, batchQty: 0);
         var buy = TestData.Purchases(t).Create(new PurchaseInput
         {

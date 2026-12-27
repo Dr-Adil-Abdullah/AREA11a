@@ -28,7 +28,7 @@ public sealed class SupplierLedgerTests
     private static PurchaseResult Buy(
         TestDatabase test, int supplierId, int productId, double boxes = 2, long paidPaisa = 0)
     {
-        if (paidPaisa > 0) TestData.EnsureDrawerOpen(test);
+        if (paidPaisa > 0) TestData.EnsureDrawerOpen(test, paidPaisa);
         var totalPaisa = checked((long)(boxes * 20 * 20000));
         var input = new PurchaseInput
         {

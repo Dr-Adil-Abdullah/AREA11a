@@ -14,7 +14,22 @@ internal static class AdvancePolicy
     public static void RequireSupplierAdvance(SettingsService settings, long advancePaisa) =>
         Require(settings, "supplier", "Supplier", advancePaisa);
 
-    private static void Require(SettingsService settings, string partyKey, string partyLabel, long advancePaisa)
+    /// <summary>
+    /// Purchase overpayments use the supplier's remaining advance allowance. The existing
+    /// standalone account payments keep their per-transaction rule; this method is deliberately
+    /// Purchase-specific so the two account flows do not silently change one another.
+    /// </summary>
+    public static void RequireSupplierPurchaseAdvance(
+        SettingsService settings, long advancePaisa, long currentAdvancePaisa) =>
+        Require(settings, "supplier", "Supplier", advancePaisa, currentAdvancePaisa, remainingLimit: true);
+
+    private static void Require(
+        SettingsService settings,
+        string partyKey,
+        string partyLabel,
+        long advancePaisa,
+        long currentAdvancePaisa = 0,
+        bool remainingLimit = false)
     {
         if (advancePaisa <= 0) return;
 
@@ -42,8 +57,20 @@ internal static class AdvancePolicy
         }
 
         var capPaisa = Money.ToPaisa(capRupees);
-        if (advancePaisa > capPaisa)
+        var currentAdvance = Math.Max(0, currentAdvancePaisa);
+        var allowedPaisa = remainingLimit && currentAdvance >= capPaisa
+            ? 0
+            : remainingLimit ? capPaisa - currentAdvance : capPaisa;
+        if (advancePaisa > allowedPaisa)
         {
+            if (remainingLimit)
+            {
+                throw new ValidationException(
+                    partyLabel + " advance of " + Money.Format(advancePaisa)
+                    + " exceeds the remaining supplier advance limit of " + Money.Format(allowedPaisa)
+                    + ". Current supplier advance: " + Money.Format(currentAdvance)
+                    + ". Nothing was saved.");
+            }
             throw new ValidationException(
                 partyLabel + " advance of " + Money.Format(advancePaisa) + " exceeds the per-transaction cap of "
                 + Money.Format(capPaisa) + ". Nothing was saved.");

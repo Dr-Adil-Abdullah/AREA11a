@@ -10,7 +10,7 @@ public sealed class PurchaseAndCountIdentityTests
 {
     private static PurchaseInput Delivery(TestDatabase t)
     {
-        TestData.EnsureDrawerOpen(t);
+        TestData.EnsureDrawerOpen(t, 500);
         return new PurchaseInput
         {
             SupplierId = TestData.AddSupplier(t), PaidPaisa = 250, PaidMethod = "split",
@@ -49,6 +49,11 @@ WHEN NEW.status='committed' BEGIN SELECT RAISE(ABORT,'receipt failure'); END;";
         var reopened = Reopen(t); var retry = JsonSerializer.Deserialize<PurchaseInput>(packed)!;
         var replay = reopened.Create(retry, TestData.Owner); Assert.True(replay.Ok, replay.Error);
         Assert.Equal(saved.Value!.PurchaseId, replay.Value!.PurchaseId); Assert.Equal(saved.Value.Code, replay.Value.Code);
+        Assert.Equal(input.Lines[0].ProductId, replay.Value.Lines.Single().ProductId);
+        var legacy = JsonSerializer.Deserialize<PurchaseResult>(
+            "{\"PurchaseId\":1,\"Code\":\"PINV-0001\",\"CostKnown\":true,\"Lines\":[{\"ProductName\":\"Legacy product\"}]}");
+        Assert.NotNull(legacy);
+        Assert.Equal(0, legacy!.Lines.Single().ProductId);
         Assert.Equal(400, replay.Value.TotalPaisa);
         retry.PaidPaisa++; Assert.False(reopened.Create(retry, TestData.Owner).Ok);
         Assert.Equal(1, Number(t, "SELECT COUNT(*) FROM purchases"));
