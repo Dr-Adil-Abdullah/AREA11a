@@ -125,10 +125,12 @@ jobs:
       - name: Physical Audit WPF renderer and screenshots (isolated database)
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path TestResults | Out-Null
           dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release -- --physical-audit 2>&1 | Tee-Object -Variable report
+          $report | Out-File -FilePath TestResults/physical-audit-smoke.log -Encoding utf8
           $code = $LASTEXITCODE
           if ($code -ne 0) {
-            $diagnostics = @($report | Select-Object -Last 32) -join "`n"
+            $diagnostics = @($report | Select-Object -Last 100) -join "`n"
             $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=Physical_Audit_WPF_smoke_failure::$message"
           }
@@ -153,5 +155,13 @@ jobs:
         with:
           name: physical-audit-wpf-screenshots
           path: TestResults/physical-audit/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain Physical Audit smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physical-audit-smoke-log
+          path: TestResults/physical-audit-smoke.log
           if-no-files-found: warn
           retention-days: 14

@@ -152,7 +152,7 @@ VALUES(@productId, 'SMOKE-1', @expiry, @expiryYm, 100, 20000, 30000, 0, 1, @at);
         view.Height = Height;
         view.Measure(new Size(Width, Height));
         view.Arrange(new Rect(0, 0, Width, Height));
-        view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
         view.UpdateLayout();
     }
 
