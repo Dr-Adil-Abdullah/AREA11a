@@ -227,15 +227,14 @@ END;"));
             Line(layout.CabinetId, layout.FirstBinId, batchId, 2));
         Assert.Contains("Cabinet A", products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
 
-        Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false).Ok);
-        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
-        Assert.Equal("Rack R-9 · Back almari",
-            products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
-        Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, true).Ok);
-        Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
-
         var line = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
         var locations = new LocationManagementService(test.Database, test.Audit, test.Log);
+        var refusedClose = audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false);
+        Assert.False(refusedClose.Ok);
+        Assert.Contains("quantity", refusedClose.Error, StringComparison.OrdinalIgnoreCase);
+
+        // Lifecycle closure never removes a positive assignment implicitly. Use the same explicit
+        // preview/confirmation workflow as the owner, then prove a reopen does not resurrect it.
         var unassigned = locations.Execute(TestData.Owner, new ManualUnassignInput
         {
             Reason = "Synthetic legacy fallback setup",
@@ -247,6 +246,11 @@ END;"));
             }
         });
         Assert.True(unassigned.Ok, unassigned.Error);
+        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
+        Assert.Equal("Rack R-9 · Back almari",
+            products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
+        Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false).Ok);
+        Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, true).Ok);
         Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal("Rack R-9 · Back almari",
             products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);

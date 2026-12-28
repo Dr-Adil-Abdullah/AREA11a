@@ -96,6 +96,30 @@
                                 </StackPanel>
                             </Border>
 
+                            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10"
+                                    Visibility="{Binding CanChangeLayout, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="Closed bin recovery" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Owner only. Closed bins stay out of the active map. Open one to read retained history and explicitly reopen it; old product-to-bin assignments are never restored automatically."
+                                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                    <DataGrid ItemsSource="{Binding ClosedBins}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="180" Margin="0,8,0,0"
+                                              AutomationProperties.Name="Closed bin recovery">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Cabinet" Binding="{Binding CabinetName, Mode=OneWay}" Width="*" />
+                                            <DataGridTextColumn Header="Location" Binding="{Binding LocationLabel, Mode=OneWay}" Width="180" />
+                                            <DataGridTemplateColumn Header="Recovery" Width="130">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Open details" Command="{Binding DataContext.OpenBinDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" AutomationProperties.Name="Open closed bin recovery details" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
                             <TextBlock Text="{Binding BoardCaption}" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
                             <TextBlock Text="Single-click selects a bin; double-click opens its large read-only/details popup. Right-click opens Rename Bin. The original cabinet map stays behind the popup; scroll a large grid; individual bins are never paginated."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />

@@ -15,6 +15,14 @@
                     <TextBlock Text="{Binding BinLabel}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
                     <TextBlock Text="Cabinet and bin names are read-only here. Orange = near expiry; red = expired."
                                Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <DockPanel Margin="0,6,0,0">
+                        <TextBlock Text="{Binding BinStateLabel}" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Content="{Binding ToggleBinStateText}"
+                                Command="{Binding ToggleBinStateCommand}" IsEnabled="{Binding CanChangeBinState}"
+                                Style="{StaticResource GhostButton}" Padding="8,2"
+                                AutomationProperties.Name="Close or reopen current bin"
+                                ToolTip="Owner only. Closing requires an empty bin; reopening does not reactivate old assignments." />
+                    </DockPanel>
                     <TextBlock Text="{Binding ReadOnlyReason}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
                         <TextBlock.Style>

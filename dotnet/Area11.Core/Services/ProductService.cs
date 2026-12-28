@@ -156,7 +156,8 @@ WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@id
         bool lowStockOnly = false,
         string? strength = null,
         int? supplierId = null,
-        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog,
+        bool closedOnly = false)
     {
         try
         {
@@ -175,9 +176,9 @@ WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@id
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, settings, reader);
             var tokens = PackagingPolicy.Tokens(text);
             var products = tokens.Length > 1
-                ? SearchTokenized(connection, tokens, categoryId, companyId, lowStockOnly, strengthText, supplierId)
+                ? SearchTokenized(connection, tokens, categoryId, companyId, lowStockOnly, strengthText, supplierId, closedOnly)
                 : _db.Query<Product>(connection, SelectSql + @"
-WHERE p.active = 1
+WHERE p.active = @productActive
   AND (@term = '' OR p.name LIKE @like OR IFNULL(p.generic, '') LIKE @like
        OR IFNULL(p.brand, '') LIKE @like OR IFNULL(p.barcode, '') LIKE @like
        OR IFNULL(p.rack_no, '') LIKE @like OR IFNULL(p.room, '') LIKE @like
@@ -208,7 +209,8 @@ WHERE p.active = 1
                     companyId,
                     supplierId,
                     strength = strengthText,
-                    lowStock = lowStockOnly ? 1 : 0
+                    lowStock = lowStockOnly ? 1 : 0,
+                    productActive = closedOnly ? 0 : 1
                 });
 
             DecorateProductLocations(connection, products);
@@ -241,9 +243,10 @@ WHERE p.active = 1
         int? companyId,
         bool lowStockOnly,
         string strengthText,
-        int? supplierId)
+        int? supplierId,
+        bool closedOnly)
     {
-        var where = new StringBuilder("WHERE p.active = 1\n");
+        var where = new StringBuilder("WHERE p.active = @productActive\n");
         IDictionary<string, object?> args = new ExpandoObject();
         for (var i = 0; i < tokens.Length; i++)
         {
@@ -275,6 +278,7 @@ WHERE p.active = 1
         args["supplierId"] = supplierId;
         args["strength"] = strengthText;
         args["lowStock"] = lowStockOnly ? 1 : 0;
+        args["productActive"] = closedOnly ? 0 : 1;
         return _db.Query<Product>(connection, SelectSql + where.ToString(), args);
     }
 
@@ -297,11 +301,14 @@ WHERE p.active = 1
         bool lowStockOnly = false,
         string? strength = null,
         int? supplierId = null,
-        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog,
+        bool closedOnly = false)
     {
         var typed = (term ?? string.Empty).Trim();
 
-        var exact = Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
+        var exact = closedOnly
+            ? Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose, closedOnly: true)
+            : Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
 
         if (!exact.Ok || exact.Value is null)
         {
@@ -318,7 +325,9 @@ WHERE p.active = 1
 
         // Nothing exact: look for the neighbourhood. The filters still apply, because a person who
         // narrowed the list to one company does not want a suggestion from another one.
-        var all = Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
+        var all = closedOnly
+            ? Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose, closedOnly: true)
+            : Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
 
         if (!all.Ok || all.Value is null)
         {
@@ -735,6 +744,10 @@ VALUES
                 {
                     throw new ValidationException("That product no longer exists.");
                 }
+                if (patch.Active is bool requestedActive && requestedActive != before.Active)
+                    throw new ValidationException("Use the owner close or reopen command for product lifecycle. Ordinary product edits cannot change its active state.");
+                if (before.Active != 1)
+                    throw new ValidationException("That product is closed. Use the owner reopen command before editing it; no product fields or locations were changed.");
 
                 // Do not strand old records that already lack a newly required field. Reject only
                 // an explicit attempt to clear a value that already existed.
@@ -970,11 +983,6 @@ VALUES
                     Set("is_prescription", patch.IsPrescription.Value ? 1 : 0, "isPrescription");
                 }
 
-                if (patch.Active is not null)
-                {
-                    Set("active", patch.Active.Value ? 1 : 0, "active");
-                }
-
                 if (patch.CategoryTagIds is not null)
                 {
                     SaveCategoryTags(connection, id, effectiveCategoryId, patch.CategoryTagIds);
@@ -1046,7 +1054,7 @@ VALUES
     {
         if (actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage)
         {
-            return ServiceResult.Fail("Only the owner or a manager can remove products.");
+            return ServiceResult.Fail("Only the owner can close a product.");
         }
 
         try
@@ -1054,25 +1062,111 @@ VALUES
             _db.Tx(connection =>
             {
                 actor = RequireProductWriter(connection, actor);
-                if (id <= 0) throw new ValidationException("Choose an existing product to put away.");
+                if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");
+                if (id <= 0) throw new ValidationException("Choose an existing product to close.");
                 var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
                 if (active is null) throw new ValidationException("That product no longer exists.");
-                if (Convert.ToInt64(active) == 0) return; // Authorized idempotent hide, no invented audit.
-                _db.Execute(connection, "UPDATE products SET active = 0, updated_at = @at WHERE id = @id;",
+                if (Convert.ToInt64(active) == 0) return; // Authorized idempotent close, no invented audit.
+                LocationCloseGuard.RequireProductClose(_db, connection, id);
+                LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                    "AND b.product_id=@productId", new { productId = id }, actor,
+                    "Product closed; zero-quantity assignments retained as inactive evidence.");
+                var changed = _db.Execute(connection, "UPDATE products SET active = 0, updated_at = @at WHERE id = @id AND active = 1;",
                     new { at = Clock.Now(), id });
-
+                if (changed != 1) throw new ValidationException("The product changed before it could be closed; no close was committed.");
                 _audit.Record(connection, actor, "Inventory", "product_deactivate", "products", id.ToString(),
-                    oldValue: "active: 1", newValue: "active: 0");
+                    oldValue: "active: 1", newValue: "active: 0",
+                    details: "History and old assignments are retained; no stock was moved automatically.");
             });
-
             return ServiceResult.Success();
         }
         catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"Product {id} could not be deactivated.", exception);
-            return ServiceResult.Fail("The product could not be removed.");
+            return ServiceResult.Fail("The product could not be closed; no stock or history was changed.");
         }
+    }
+
+    /// <summary>Owner-only product close/reopen. Reopening never reactivates old batches or locations.</summary>
+    public ServiceResult SetProductActive(User actor, int id, bool active)
+    {
+        if (!active) return Deactivate(actor, id);
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                if (!writer.IsOwner) throw new ValidationException("Only the owner can reactivate a product.");
+                if (id <= 0) throw new ValidationException("Choose an existing product.");
+                var current = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
+                if (current is null) throw new ValidationException("That product no longer exists.");
+                if (Convert.ToInt64(current) == 1) return ServiceResult.Success();
+                var changed = _db.Execute(connection,
+                    "UPDATE products SET active = 1, updated_at = @at WHERE id = @id;",
+                    new { at = Clock.Now(), id });
+                if (changed != 1) throw new ValidationException("The product changed before it could be reopened.");
+                _audit.Record(connection, writer, "Inventory", "product_restore", "products", id.ToString(),
+                    oldValue: "active: 0", newValue: "active: 1",
+                    details: "Old batches and location assignments keep their own state; none were reactivated automatically.");
+                return ServiceResult.Success();
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error($"Product {id} could not be reactivated.", exception);
+            return ServiceResult.Fail("The product could not be reopened; no product or location state was changed.");
+        }
+    }
+
+    /// <summary>Owner-only batch close/reopen. Quantity and location evidence are not rewritten.</summary>
+    public ServiceResult SetBatchActive(User? actor, int batchId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                if (!writer.IsOwner) throw new ValidationException("Only the owner can close or reactivate a batch.");
+                var batch = _db.QuerySingle<BatchCloseRow>(connection, @"
+SELECT b.id AS BatchId,b.product_id AS ProductId,b.active AS Active,p.name AS ProductName,p.active AS ProductActive
+FROM batches b JOIN products p ON p.id=b.product_id WHERE b.id=@batchId;", new { batchId })
+                    ?? throw new ValidationException("That batch no longer exists.");
+                var wanted = active ? 1 : 0;
+                if (batch.Active == wanted) return ServiceResult.Success();
+                if (active && batch.ProductActive != 1)
+                    throw new ValidationException("The parent product is closed. Reopen the product before reopening this batch; no batch or location state was changed.");
+                if (!active)
+                {
+                    LocationCloseGuard.RequireBatchClose(_db, connection, batchId);
+                    LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                        "AND l.batch_id=@batchId", new { batchId }, writer,
+                        "Batch closed; zero-quantity assignments retained as inactive evidence.");
+                }
+                StockPolicy.SetActive(_db, connection, batchId, active);
+                _audit.Record(connection, writer, "Inventory", active ? "batch_restored" : "batch_closed", "batches",
+                    batchId.ToString(), oldValue: batch.Active == 1 ? "active" : "closed",
+                    newValue: active ? "active; old bin assignments were not restored" : "closed; history retained",
+                    details: batch.ProductName);
+                return ServiceResult.Success();
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The batch state could not be changed.", exception);
+            return ServiceResult.Fail("The batch state could not be changed; no batch was closed or reopened.");
+        }
+    }
+
+    private sealed class BatchCloseRow
+    {
+        public int BatchId { get; set; }
+        public int ProductId { get; set; }
+        public int Active { get; set; }
+        public int ProductActive { get; set; }
+        public string ProductName { get; set; } = string.Empty;
     }
 
     /// <summary>Modal preflight only; current supplied ID is not authenticated session proof.</summary>

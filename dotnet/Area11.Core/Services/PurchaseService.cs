@@ -681,6 +681,7 @@ VALUES(@code, @supplierId, @invoiceNo, @date, @subtotal, @discount, @total, @pai
         {
             var inputLine = line.Input;
             var product = line.Product;
+            StockPolicy.RequireProductActive(_db, connection, product.Id);
             var costPaisa = line.EffectiveCostPaisa;
             var retailPaisa = line.RetailPaisa;
 

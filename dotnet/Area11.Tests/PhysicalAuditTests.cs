@@ -185,6 +185,19 @@ public sealed class PhysicalAuditTests
         var emptyCabinet = emptyCurrent.Cabinets.Single(cabinet => cabinet.Id == emptyCabinetId);
         Assert.Equal(1, emptyCabinet.RowCount);
         Assert.Equal(1, emptyCabinet.ColumnCount);
+        // Counting does not change stock. Explicitly unassign the current 100-base assignment before
+        // the lifecycle close; the completed run's immutable 80-base snapshot remains historical evidence.
+        var unassign = new LocationManagementService(test.Database, test.Audit, test.Log).Execute(TestData.Owner,
+            new ManualUnassignInput
+            {
+                Reason = "Synthetic cabinet lifecycle setup",
+                Confirm = true,
+                Lines = new List<ManualUnassignLineInput>
+                {
+                    new() { LocationId = location.LocationId, QuantityBase = 100, ExpectedQtyBase = 100 }
+                }
+            });
+        Assert.True(unassign.Ok, unassign.Error);
         Assert.True(service.SetCabinetActive(TestData.Owner, cabinetId, false).Ok);
         var afterRemoval = service.LoadBoard(TestData.Owner, second.Value.Id).Value!;
         Assert.Equal(80, Bin(afterRemoval, cabinetId, 1, 1).Items.Single().CountedQtyBase);

@@ -30,6 +30,7 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
     private Product? _selectedProduct;
 
     private bool _showAsBoxes;
+    private bool _showClosedProducts;
     private int? _editingId;
     private bool _editorAccessLost;
     private bool _lastProductLoadSucceeded;
@@ -98,6 +99,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         NewCommand = new RelayCommand(BeginNewProduct);
         EditCommand = new RelayCommand(BeginEditProduct);
         DeleteCommand = new RelayCommand(DeactivateSelected);
+        ToggleClosedProductsCommand = new RelayCommand(ToggleClosedProducts);
+        ToggleSelectedProductStateCommand = new RelayCommand(ToggleSelectedProductState);
         RefreshCommand = new RelayCommand(Load);
         AddCategoryCommand = new RelayCommand(AddCategory);
         AddCompanyCommand = new RelayCommand(AddCompany);
@@ -146,6 +149,20 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
     }
 
     public ObservableCollection<Product> Items { get; } = new();
+
+    public RelayCommand ToggleClosedProductsCommand { get; }
+
+    public RelayCommand ToggleSelectedProductStateCommand { get; }
+
+    public bool ShowClosedProducts => _showClosedProducts;
+
+    public string ClosedProductsButtonText => _showClosedProducts ? "Active products" : "Closed products";
+
+    public string ListModeLabel => _showClosedProducts ? "All closed medicines" : "All active medicines";
+
+    public string SelectedProductStateButtonText => SelectedProduct?.Active == false ? "Reopen selected" : "Close selected";
+
+    public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;
 
     public ObservableCollection<Category> Categories { get; } = new();
 
@@ -255,7 +272,11 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         get => _selectedProduct;
         set
         {
-            SetProperty(ref _selectedProduct, value);
+            if (SetProperty(ref _selectedProduct, value))
+            {
+                OnPropertyChanged(nameof(SelectedProductStateButtonText));
+                OnPropertyChanged(nameof(CanToggleSelectedProductState));
+            }
         }
     }
 
@@ -443,7 +464,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
             {
                 parts.Add("strength: " + _strengthFilter);
             }
-            return parts.Count == 0 ? "All active medicines" : "Filtered — " + string.Join(" · ", parts);
+            var mode = _showClosedProducts ? "All closed medicines" : "All active medicines";
+            return parts.Count == 0 ? mode : "Filtered — " + string.Join(" · ", parts);
         }
     }
 
@@ -782,11 +804,23 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(FilterText));
     }
 
+    private void ToggleClosedProducts()
+    {
+        _showClosedProducts = !_showClosedProducts;
+        SelectedProduct = null;
+        OnPropertyChanged(nameof(ShowClosedProducts));
+        OnPropertyChanged(nameof(ClosedProductsButtonText));
+        OnPropertyChanged(nameof(ListModeLabel));
+        OnPropertyChanged(nameof(FilterText));
+        Load();
+    }
+
     private void Load()
     {
         _lastProductLoadSucceeded = false;
         // F-50: exact first; when nothing matches, the closest medicines with a sentence saying so.
-        var result = _services.Products.SearchSmart(_user, SearchText, _categoryFilter, _companyFilter, _lowStockOnly, _strengthFilter, _supplierFilter);
+        var result = _services.Products.SearchSmart(_user, SearchText, _categoryFilter, _companyFilter,
+            _lowStockOnly, _strengthFilter, _supplierFilter, closedOnly: _showClosedProducts);
 
         if (!result.Ok || result.Value is null)
         {
@@ -1519,6 +1553,39 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         EditorSaved?.Invoke();
     }
 
+    private void ToggleSelectedProductState()
+    {
+        var product = SelectedProduct;
+        if (product is null)
+        {
+            SetStatus("Select a product first.", true);
+            return;
+        }
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can close or reopen a product.", true);
+            return;
+        }
+        var closing = product.Active;
+        var message = closing
+            ? "Close this product? Every active assigned bin quantity must be zero. History and old assignments are retained; Unassigned stock and Total Stock are not moved automatically."
+            : "Reopen this product? Old batches and location assignments keep their own state and are not reactivated automatically.";
+        if (MessageBox.Show(message, closing ? "Close product" : "Reopen product", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var result = _services.Products.SetProductActive(_user, product.Id, !closing);
+        if (!result.Ok)
+        {
+            SetStatus(result.Error ?? "The product state could not be changed.", true);
+            Load();
+            return;
+        }
+        SelectedProduct = null;
+        Load();
+        SetStatus(closing
+            ? product.Name + " was closed. History is retained; no stock was moved."
+            : product.Name + " was reopened. Old batches and assignments were not automatically reactivated.", false);
+    }
+
     private void DeactivateSelected()
     {
         if (!RefreshEditorAccess()) return;
@@ -1529,8 +1596,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         }
 
         var name = Name;
-        if (MessageBox.Show("Put away this product? Unsaved form and extra-field changes will be discarded. History is kept.",
-                "Remove product", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (MessageBox.Show("Close this product? Every active assigned bin quantity must be zero. Unsaved form and extra-field changes will be discarded. History and old assignments are kept; Unassigned stock and Total Stock are not moved automatically.",
+                "Close product", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -1552,7 +1619,7 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
                 return;
             }
             NewProduct();
-            SetStatus($"{name} was removed from the list (history is kept).", false);
+            SetStatus($"{name} was closed and hidden from the active list (history is kept; no stock was moved).", false);
             EditorSaved?.Invoke();
         }
         catch (Exception exception)

@@ -798,6 +798,10 @@ VALUES(@operationId, @returnId, @returnCode, @saleId, @customerId, @amount, @rea
     {
         var allocation = line.RestockAllocation;
         int? movementBatchId = line.Item.BatchId;
+        StockPolicy.RequireProductActive(_db, connection, line.Item.ProductId);
+        var requestedBatchId = allocation?.BatchId ?? line.Item.BatchId;
+        if (requestedBatchId is int selectedBatchId)
+            StockPolicy.RequireBatchActive(_db, connection, line.Item.ProductId, selectedBatchId);
         if (allocation is not null)
         {
             movementBatchId = allocation.BatchId;
@@ -811,9 +815,11 @@ VALUES(@operationId, @returnId, @returnCode, @saleId, @customerId, @amount, @rea
         }
         else if (line.Item.BatchId is int batchId)
         {
-            _db.Execute(connection,
-                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+            var changed = _db.Execute(connection,
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                 new { qty = line.QtyBase, id = batchId });
+            if (changed != 1)
+                throw new ValidationException("The return batch changed before restocking; nothing was committed.");
         }
         else
         {
@@ -828,9 +834,11 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date DESC, id DES
             if (fallback is int fallbackId)
             {
                 movementBatchId = fallbackId;
-                _db.Execute(connection,
-                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+                var changed = _db.Execute(connection,
+                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                     new { qty = line.QtyBase, id = fallbackId });
+                if (changed != 1)
+                    throw new ValidationException("The return batch changed before restocking; nothing was committed.");
             }
         }
 

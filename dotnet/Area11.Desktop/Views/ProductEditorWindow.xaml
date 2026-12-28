@@ -364,6 +364,25 @@
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <TextBlock Text="Batch close / reopen (independent of location assignments)" Style="{StaticResource SectionTitle}" Margin="0,12,0,4" />
+                            <TextBlock Text="Closing requires every active assigned bin quantity to be zero. Reopening never reactivates old bin assignments; Unassigned stock and Total Stock are unchanged. Closed batches stay here as history." Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <DataGrid ItemsSource="{Binding LocationBatches}" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                                      MaxHeight="210" AutomationProperties.Name="Product batch lifecycle">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="110" />
+                                    <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryLabel, Mode=OneWay}" Width="120" />
+                                    <DataGridTextColumn Header="Total Stock" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="90" />
+                                    <DataGridTextColumn Header="State" Binding="{Binding StateLabel, Mode=OneWay}" Width="160" />
+                                    <DataGridTemplateColumn Header="Owner action" Width="120">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <Button Content="{Binding ActionLabel}" Command="{Binding DataContext.ToggleBatchStateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding DataContext.CanManageLocationLifecycle, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    Style="{StaticResource GhostButton}" Padding="6,2"
+                                                    AutomationProperties.Name="Close or reopen batch" />
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
                             <TextBlock Text="Changing Cabinet clears the old Bin. Only existing database IDs are accepted; typed text cannot create a Cabinet or Bin. A product and a batch may each occupy multiple bins. Assigned can never exceed Total Stock."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0" />
                         </StackPanel>

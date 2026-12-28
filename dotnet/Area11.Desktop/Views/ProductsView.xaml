@@ -147,10 +147,17 @@
                                 Command="{Binding BackToAlertsCommand}"
                                 ToolTip="Returns to the alert board you came from." />
                     </Border>
+                    <Button Content="{Binding ClosedProductsButtonText}" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleClosedProductsCommand}" Margin="8,0,0,0"
+                            ToolTip="Switch between the active catalog and closed-product history. Reopening is explicit and never restores old assignments automatically." />
+                    <Button Content="{Binding SelectedProductStateButtonText}" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleSelectedProductStateCommand}"
+                            IsEnabled="{Binding CanToggleSelectedProductState}" Margin="8,0,0,0"
+                            ToolTip="Owner only. Closing requires zero active assigned bin quantities; reopening does not reactivate old batches or locations, and Total Stock is unchanged." />
                     <Button Content="New product" Style="{StaticResource GhostButton}" Command="{Binding NewCommand}"
                             Margin="8,0,0,0" />
                     <Button Content="Edit product" Style="{StaticResource GhostButton}" Command="{Binding EditCommand}"
-                            Margin="8,0,0,0" ToolTip="Select a medicine, then edit it" />
+                            Margin="8,0,0,0" ToolTip="Select an active medicine, then edit it" />
                     <Button Content="Refresh" Style="{StaticResource GhostButton}" Command="{Binding RefreshCommand}"
                             Margin="8,0,0,0" />
                     <!-- The owner's table/box choice, kept in Settings so it survives a restart. -->

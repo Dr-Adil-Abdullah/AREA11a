@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Windows;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -131,6 +132,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         CancelCommand = new RelayCommand(Cancel);
         TransferCommand = new RelayCommand(RequestTransfer);
         AdjustmentCommand = new RelayCommand(RequestAdjustment);
+        ToggleBinStateCommand = new RelayCommand(ToggleBinState);
         SearchProductsCommand = new RelayCommand(SearchProducts);
         SearchBatchesCommand = new RelayCommand(SearchBatchOptions);
         ChooseProductCommand = new RelayCommand<PhysicalAuditProductChoice>(ChooseProduct);
@@ -160,6 +162,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public RelayCommand CancelCommand { get; }
     public RelayCommand TransferCommand { get; }
     public RelayCommand AdjustmentCommand { get; }
+    public RelayCommand ToggleBinStateCommand { get; }
     public RelayCommand SearchProductsCommand { get; }
     public RelayCommand SearchBatchesCommand { get; }
     public RelayCommand<PhysicalAuditProductChoice> ChooseProductCommand { get; }
@@ -172,7 +175,10 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public string WindowTitle => "Bin details — " + CabinetName + " / " + _bin.LocationLabel;
     public bool IsReadOnly { get; private set; }
     public bool CanManageStock { get; private set; }
+    public bool CanChangeBinState { get; private set; }
     public bool IsHistorical { get; private set; }
+    public string BinStateLabel => _bin.Active ? "Active bin" : "Closed bin — stock editing is disabled";
+    public string ToggleBinStateText => _bin.Active ? "Close bin" : "Reopen bin";
     public string ReadOnlyReason { get; private set; } = string.Empty;
     public string StockOperationHint => CanManageStock
         ? "Transfer and Adjustment open separate popups; the main map stays clean. Preview first; Cancel writes nothing."
@@ -225,6 +231,37 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         set => SetProperty(ref _documentReferenceText, value ?? string.Empty);
     }
 
+    private void ToggleBinState()
+    {
+        if (!CanChangeBinState)
+        {
+            Fail(ReadOnlyReason.Length > 0
+                ? ReadOnlyReason
+                : "Only the owner can close or reopen a current bin while no audit is open and its parent layout is usable.");
+            return;
+        }
+        var closing = _bin.Active;
+        var message = closing
+            ? "Close this bin? Every active assigned quantity must be zero. History and old assignments are retained; Unassigned stock and Total Stock are not moved automatically."
+            : "Reopen this bin? Old location assignments stay inactive until you deliberately assign them again.";
+        if (MessageBox.Show(message, closing ? "Close bin" : "Reopen bin", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var result = _service.SetBinActive(_user, _bin.Id, !closing);
+        if (!result.Ok)
+        {
+            Fail(result.Error ?? "The bin state could not be changed.");
+            return;
+        }
+        LoadDetail();
+        StatusText = closing
+            ? "Bin closed. History is retained; reopen it explicitly when needed. No stock was moved."
+            : "Bin reopened. Old assignments remain inactive until deliberately assigned again.";
+        IsStatusError = false;
+        SavedSuccessfully = true;
+        // Return a true result so the existing window refreshes the cabinet map after the state write.
+        SaveCompleted?.Invoke();
+    }
+
     private void RequestTransfer()
     {
         if (!CanManageStock)
@@ -257,6 +294,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         _bin = result.Value.Bin;
         IsReadOnly = result.Value.IsReadOnly;
         CanManageStock = result.Value.CanManageStock && !result.Value.IsReadOnly;
+        CanChangeBinState = result.Value.CanChangeBinState;
         IsHistorical = result.Value.IsHistorical;
         ReadOnlyReason = result.Value.ReadOnlyReason;
         DraftRows.Clear();
@@ -277,6 +315,9 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         OnPropertyChanged(nameof(BinLabel));
         OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(CanManageStock));
+        OnPropertyChanged(nameof(CanChangeBinState));
+        OnPropertyChanged(nameof(BinStateLabel));
+        OnPropertyChanged(nameof(ToggleBinStateText));
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(IsHistorical));
         OnPropertyChanged(nameof(ReadOnlyReason));

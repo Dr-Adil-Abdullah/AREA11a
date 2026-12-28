@@ -109,6 +109,9 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                     ? board.AllBins.FirstOrDefault(item => item.Id == binId)
                     : board.AllBins.FirstOrDefault(item => item.CabinetId == cabinetId
                         && item.RowNumber == rowNumber && item.ColumnNumber == columnNumber);
+                // A closed persisted bin is deliberately absent from the current board. Keep a
+                // read-only recovery path by stable id; it can never be used as a stock write target.
+                if (bin is null && !runId.HasValue && binId > 0) bin = BinByIdAny(connection, binId);
                 if (bin is null) throw new ValidationException("That bin is not in the current or selected historical layout.");
                 if (!runId.HasValue)
                 {
@@ -117,7 +120,9 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
 
                 var openRunId = runId.HasValue ? null : _db.QuerySingle<int?>(connection,
                     "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;");
-                var canManage = openRunId is null && (actor.IsOwner
+                var parentUsable = runId.HasValue || bin.Id <= 0 || BinParentIsUsable(connection, bin.Id);
+                var usableLocation = runId.HasValue || bin.Id <= 0 || BinById(connection, bin.Id) is not null;
+                var canManage = openRunId is null && usableLocation && bin.Active && (actor.IsOwner
                     || string.Equals(actor.Role, "manager", StringComparison.OrdinalIgnoreCase)
                     || _permissions.Can(actor, Modules.LocationManage));
                 var historical = runId.HasValue;
@@ -126,9 +131,15 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                     ? "Historical audit details are read-only. Open the current board to relocate quantities."
                     : openRunId is not null
                         ? OpenAuditQuantityMessage
-                        : !canManage
-                            ? "Your role does not have permission to add or remove bin quantities. Ask the owner or a location manager."
-                            : string.Empty;
+                        : !parentUsable
+                            ? "This bin's cabinet, row, or column is closed. Reopen that parent before changing this bin or its stock."
+                            : !bin.Active
+                                ? "This bin is closed. Reopen it explicitly before adding or changing stock; its history and old assignments were not reactivated."
+                                : !usableLocation
+                                    ? "This bin's cabinet, row, or column is closed. Reopen that owner lifecycle control before adding or changing stock."
+                                    : !canManage
+                                    ? "Your role does not have permission to add or remove bin quantities. Ask the owner or a location manager."
+                                    : string.Empty;
                 return ServiceResult<PhysicalAuditBinStockDetail>.Success(new PhysicalAuditBinStockDetail
                 {
                     Bin = bin,
@@ -142,6 +153,7 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                     IsHistorical = historical,
                     IsReadOnly = readOnly,
                     CanManageStock = canManage && !historical,
+                    CanChangeBinState = actor.IsOwner && !historical && openRunId is null && bin.Id > 0 && parentUsable,
                     ReadOnlyReason = reason
                 });
             });
@@ -149,6 +161,38 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
         catch (Exception exception)
         {
             return ReadFailure<PhysicalAuditBinStockDetail>(_log, "The bin stock detail could not be read.", exception);
+        }
+    }
+
+    /// <summary>
+    /// Owner-only recovery entries for soft-closed bins. These bins are deliberately not in the
+    /// current board; this list is only a route back to their read-only history and lifecycle control.
+    /// </summary>
+    public ServiceResult<List<PhysicalAuditBin>> ClosedBinRecovery(User? user)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                OwnerOnly(ReadUser(connection, user));
+                var rows = _db.Query<PhysicalAuditBin>(connection, @"
+SELECT b.id,b.cabinet_id AS CabinetId,c.name AS CabinetName,b.row_id AS RowId,b.column_id AS ColumnId,
+       br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       br.custom_name AS RowName,bc.custom_name AS ColumnName,b.custom_name AS CustomName,
+       b.active AS Active,b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
+FROM physical_audit_bins b
+JOIN physical_audit_cabinets c ON c.id=b.cabinet_id
+JOIN physical_audit_rows br ON br.id=b.row_id
+JOIN physical_audit_columns bc ON bc.id=b.column_id
+WHERE b.active=0
+ORDER BY c.name COLLATE NOCASE,c.id,br.row_number,bc.column_number,b.id;");
+                foreach (var row in rows) DecorateBin(row);
+                return ServiceResult<List<PhysicalAuditBin>>.Success(rows);
+            });
+        }
+        catch (Exception exception)
+        {
+            return ReadFailure<List<PhysicalAuditBin>>(_log, "Closed-bin recovery could not be read.", exception);
         }
     }
 

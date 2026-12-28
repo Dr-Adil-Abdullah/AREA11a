@@ -285,5 +285,6 @@ public sealed class ProductPatch
 
     public bool? TrackExpiry { get; set; }
 
+    /// <summary>Legacy payload field. Lifecycle changes are refused here; use ProductService.SetProductActive.</summary>
     public bool? Active { get; set; }
 }

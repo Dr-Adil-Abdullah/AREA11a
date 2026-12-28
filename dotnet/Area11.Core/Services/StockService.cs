@@ -355,6 +355,9 @@ FROM products WHERE id = @id AND active = 1;", new { id = input.ProductId });
             throw new ValidationException("That medicine is not in the list any more.");
         }
 
+        if (input.BatchId is int requestedBatchId)
+            StockPolicy.RequireBatchActive(_db, connection, product.Id, requestedBatchId);
+
         var perUnit = PerUnit(product, input.Unit);
         var qtyBase = Calc.ToBase(input.QtyEntered, perUnit);
 
@@ -412,9 +415,11 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date ASC, id ASC 
             }
             else
             {
-                _db.Execute(connection,
-                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+                var changed = _db.Execute(connection,
+                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                     new { qty = qtyBase, id = realBatchId });
+                if (changed != 1)
+                    throw new ValidationException("The selected batch changed or closed; nothing was received.");
                 stockAfter = stockBefore + qtyBase;
             }
         }

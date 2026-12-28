@@ -745,7 +745,8 @@ VALUES
 
                     // Opening stock is a real batch, not a number on the card: the expiry screen, the
                     // shelf count and every report read batches, and a product with stock but no batch
-                    // would look empty everywhere.
+                    // A closed product cannot receive a new active batch through opening stock import.
+                    StockPolicy.RequireProductActive(_db, connection, productId);
                     var expiry = item.Expiry ?? string.Empty;
                     var expiryYm = expiry.Length >= 7 ? expiry[..7] : null;
 

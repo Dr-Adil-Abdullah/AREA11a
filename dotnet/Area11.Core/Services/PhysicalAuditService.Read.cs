@@ -336,6 +336,7 @@ SELECT id,cabinet_id AS CabinetId,row_id AS RowId,column_id AS ColumnId,
        custom_name AS CustomName,active AS Active,checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
 FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
             var coordinates = new Dictionary<(int Row, int Column), PhysicalAuditBin>();
+            var closedCoordinates = new HashSet<(int Row, int Column)>();
             foreach (var bin in stored)
             {
                 var row = cabinet.Rows.FirstOrDefault(item => item.Id == bin.RowId);
@@ -348,6 +349,14 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
                 bin.RowName = row.CustomName;
                 bin.ColumnName = column.CustomName;
                 DecorateBin(bin);
+                if (!bin.Active)
+                {
+                    // Do not turn a closed persisted cell into a transient blank cell. The bin is
+                    // omitted from the current board, but remains available through BinByIdAny for
+                    // the owner's explicit recovery view.
+                    closedCoordinates.Add((row.Number, column.Number));
+                    continue;
+                }
                 coordinates[(row.Number, column.Number)] = bin;
                 binsById[bin.Id] = bin;
             }
@@ -356,7 +365,8 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
             foreach (var row in cabinet.Rows)
             foreach (var column in cabinet.Columns)
             {
-                if (coordinates.TryGetValue((row.Number, column.Number), out var bin)) continue;
+                if (coordinates.TryGetValue((row.Number, column.Number), out var bin)
+                    || closedCoordinates.Contains((row.Number, column.Number))) continue;
                 bin = new PhysicalAuditBin
                 {
                     CabinetId = cabinet.Id, CabinetName = cabinet.DisplayName,
@@ -515,7 +525,7 @@ JOIN physical_audit_columns bc ON bc.id=bin.column_id
 JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
 WHERE p.id=@productId AND b.id=@batchId AND l.active=1
-  AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1
+  AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1 AND bin.active=1
 ORDER BY c.sort_order,c.name COLLATE NOCASE,br.sort_order,bc.sort_order,l.id;", new { productId, batchId });
         foreach (var row in rows)
         {

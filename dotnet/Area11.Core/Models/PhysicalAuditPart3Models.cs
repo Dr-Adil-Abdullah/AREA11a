@@ -44,6 +44,8 @@ public sealed class PhysicalAuditBinStockDetail
     public bool IsHistorical { get; set; }
     public bool IsReadOnly { get; set; }
     public bool CanManageStock { get; set; }
+    /// <summary>Owner-only current-bin lifecycle control; independent of quantity permission.</summary>
+    public bool CanChangeBinState { get; set; }
     public string ReadOnlyReason { get; set; } = string.Empty;
 }
 

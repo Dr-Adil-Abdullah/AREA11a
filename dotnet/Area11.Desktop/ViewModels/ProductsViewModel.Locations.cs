@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -19,6 +20,12 @@ public sealed partial class ProductsViewModel
     private string _locationEditorHint = "Open Product Edit → Locations to assign existing cabinets, bins and batches.";
 
     public ObservableCollection<ProductLocationLineViewModel> LocationLines { get; } = new();
+
+    public ObservableCollection<ProductLocationBatchOption> LocationBatches { get; } = new();
+
+    public bool CanManageLocationLifecycle => _user.IsOwner && _locationEditorLoaded;
+
+    public RelayCommand ToggleBatchStateCommand { get; private set; } = null!;
 
     public RelayCommand AddLocationLineCommand { get; private set; } = null!;
     public RelayCommand<ProductLocationLineViewModel> RemoveLocationLineCommand { get; private set; } = null!;
@@ -60,6 +67,7 @@ public sealed partial class ProductsViewModel
 
     private void InitializeLocationCommands()
     {
+        ToggleBatchStateCommand = new RelayCommand<ProductLocationBatchOption>(ToggleBatchState);
         AddLocationLineCommand = new RelayCommand(AddLocationLine);
         RemoveLocationLineCommand = new RelayCommand<ProductLocationLineViewModel>(RemoveLocationLine);
     }
@@ -67,9 +75,11 @@ public sealed partial class ProductsViewModel
     private void LoadLocationEditor(int? productId)
     {
         LocationLines.Clear();
+        LocationBatches.Clear();
         _locationCabinets.Clear();
         _locationBatches.Clear();
         _locationEditorLoaded = false;
+        OnPropertyChanged(nameof(CanManageLocationLifecycle));
         _locationTotalStockBase = 0d;
         LocationSearchText = string.Empty;
         if (productId is null)
@@ -90,9 +100,11 @@ public sealed partial class ProductsViewModel
 
         var data = result.Value;
         _locationEditorLoaded = true;
+        OnPropertyChanged(nameof(CanManageLocationLifecycle));
         _locationTotalStockBase = data.TotalStockBase;
         _locationCabinets.AddRange(data.Cabinets);
         _locationBatches.AddRange(data.Batches);
+        foreach (var batch in data.Batches) LocationBatches.Add(batch);
         foreach (var line in data.Lines) LocationLines.Add(CreateLocationLine(line));
         LocationEditorHint = productId.Value == 0
             ? "Save the product first. Then choose Receive in Purchase to enter its batch, quantity, rate and Cabinet → Bin. Locations never creates stock."
@@ -113,6 +125,38 @@ public sealed partial class ProductsViewModel
         });
         row.Load(line, _locationCabinets, _locationBatches);
         return row;
+    }
+
+    private void ToggleBatchState(ProductLocationBatchOption? batch)
+    {
+        if (batch is null || !_locationEditorLoaded || _editingId is not int productId || productId <= 0)
+        {
+            SetStatus("Open a saved product’s Locations tab before changing a batch.", true);
+            return;
+        }
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can close or reopen a batch.", true);
+            return;
+        }
+        var closing = batch.Active;
+        var message = closing
+            ? "Close batch " + batch.BatchNo + "? Every active assigned bin quantity must be zero. History and old assignments are retained; Unassigned stock and Total Stock are not moved automatically."
+            : "Reopen batch " + batch.BatchNo + "? Old location assignments remain inactive until deliberately assigned again.";
+        if (MessageBox.Show(message, closing ? "Close batch" : "Reopen batch", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!RefreshEditorAccess()) return;
+        var result = _services.Products.SetBatchActive(_user, batch.Id, !closing);
+        if (!result.Ok)
+        {
+            SetStatus(result.Error ?? "The batch state could not be changed.", true);
+            LoadLocationEditor(productId);
+            return;
+        }
+        LoadLocationEditor(productId);
+        SetStatus(closing
+            ? "Batch " + batch.BatchNo + " was closed. History is retained; no stock was moved."
+            : "Batch " + batch.BatchNo + " was reopened. Old assignments were not reactivated.", false);
     }
 
     private void AddLocationLine()

@@ -298,7 +298,7 @@ public sealed class SupplierLinkTests
             test.Database.Execute(connection, "UPDATE suppliers SET active = 0 WHERE id = @id;", new { id = quiet });
             return 0;
         });
-        Assert.True(products.Update(TestData.Owner, first, new ProductPatch { Active = false }).Ok);
+        Assert.True(products.Deactivate(TestData.Owner, first).Ok);
 
         var options = products.GetProductSupplierOptions().Value!;
 

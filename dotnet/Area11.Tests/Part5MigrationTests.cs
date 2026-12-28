@@ -77,6 +77,12 @@ public sealed class Part5MigrationTests
                 "SELECT COUNT(1) FROM physical_audit_movements;"));
             Assert.Equal(1L, database.QuerySingle<long>(connection,
                 "SELECT COUNT(1) FROM _migrations WHERE id='075_part5_stock_locations';"));
+            Assert.Equal(1L, database.QuerySingle<long>(connection,
+                "SELECT COUNT(1) FROM _migrations WHERE id='076_lifecycle_close';"));
+            // This legacy folder applied 076 before 075. The additive migration must not require
+            // active or turn an unknown old close into a cabinet-caused restoration.
+            Assert.Null(database.QuerySingle<string>(connection,
+                "SELECT close_reason FROM physical_audit_bins WHERE id=1;"));
         }
         finally
         {

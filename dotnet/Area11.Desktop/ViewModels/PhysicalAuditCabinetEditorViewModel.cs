@@ -100,7 +100,7 @@ public sealed class PhysicalAuditCabinetEditorViewModel : ObservableObject
         StatusText = IsNewCabinet
             ? "Enter a name and the initial rows/columns. Save creates a new cabinet; existing bins are never reused by name."
             : _cabinet?.Active == false
-                ? "This cabinet is removed from the current board. Restore it, or edit its name after restoring it."
+                ? "This cabinet is closed and hidden from the current board. Reopen it explicitly; only bins closed because of this cabinet reopen. Independently closed bins and old assignments stay closed."
                 : "Rename the cabinet here. Use Edit Columns & Rows for row/column names, display order, additions and soft removal.";
         IsStatusError = !_canEdit || _cabinet?.Active == false;
         _dirty = false;
@@ -149,7 +149,7 @@ public sealed class PhysicalAuditCabinetEditorViewModel : ObservableObject
         var result = _service.SetCabinetActive(_user, CabinetId, false);
         if (!result.Ok) { Fail(result.Error ?? "The cabinet could not be removed."); return; }
         if (_cabinet is not null) _cabinet.Active = false;
-        Complete("Cabinet removed from the current board. Its bins and history are retained; Restore is available.");
+        Complete("Cabinet closed and hidden from the current board. Its bins, quantities and history are retained; Reopen is available.");
     }
 
     private void Restore()
@@ -158,7 +158,7 @@ public sealed class PhysicalAuditCabinetEditorViewModel : ObservableObject
         var result = _service.SetCabinetActive(_user, CabinetId, true);
         if (!result.Ok) { Fail(result.Error ?? "The cabinet could not be restored."); return; }
         if (_cabinet is not null) _cabinet.Active = true;
-        Complete("Cabinet restored with its previous bins, counts and history.");
+        Complete("Cabinet reopened. Only cabinet-caused bin closures were restored; independently closed bins and old location assignments were not restored. Counts and history were retained.");
     }
 
     private void Complete(string message)
@@ -198,7 +198,7 @@ public sealed class PhysicalAuditCabinetEditorViewModel : ObservableObject
         CabinetSummary = IsNewCabinet || _cabinet is null
             ? "New cabinet · initial grid size is chosen below"
             : $"{_cabinet.RowCount} rows × {_cabinet.ColumnCount} columns · stable bins and history retained · "
-              + (_cabinet.Active ? "active" : "removed from current board");
+              + (_cabinet.Active ? "active" : "closed; reopen explicitly without restoring old assignments");
     }
 
     private void RaiseStateProperties()

@@ -112,6 +112,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public ObservableCollection<PhysicalAuditCabinet> Cabinets { get; } = new();
     public ObservableCollection<PhysicalAuditCabinet> CabinetChoices { get; } = new();
     public ObservableCollection<PhysicalAuditBin> DetailBins { get; } = new();
+    public ObservableCollection<PhysicalAuditBin> ClosedBins { get; } = new();
     public ObservableCollection<PhysicalAuditRun> HistoryRows { get; } = new();
     public ObservableCollection<PhysicalAuditReportRow> ReportRows { get; } = new();
     public ObservableCollection<PhysicalAuditCountRow> CountRows { get; } = new();
@@ -157,7 +158,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public bool IsMedicineVisible => _medicineDetail is not null;
     public bool IsRunDetailVisible => _showRunDetail && _selectedRun is not null;
     public bool IsDetailVisible => IsBinVisible || IsMedicineVisible || IsRunDetailVisible;
-    public bool CanEditCurrentBin => _selectedBin is not null && !_showRunDetail;
+    public bool CanEditCurrentBin => _selectedBin is { Active: true } && !_showRunDetail;
     public bool CanAssign => CanEditCurrentBin && _currentRun is null;
     public bool IsAuditOpen => _currentRun is not null;
     public bool IsHistoricalDetail => _showRunDetail;
@@ -344,8 +345,22 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         _boardLoaded = true;
         _activeRunId = runId;
         _asOfDate = _board.AsOfDate;
+        LoadClosedBinsCore();
         ApplyFilters();
         OnPropertyChanged(nameof(EmptyHint));
+    }
+
+    private void LoadClosedBinsCore()
+    {
+        ClosedBins.Clear();
+        if (!_user.IsOwner || _currentRun is not null) return;
+        var result = _physicalAudit.ClosedBinRecovery(_user);
+        if (!result.Ok || result.Value is null)
+        {
+            SetStatus(result.Error ?? "Closed-bin recovery could not be read.", true);
+            return;
+        }
+        foreach (var bin in result.Value) ClosedBins.Add(bin);
     }
 
     private void LoadCurrentRunCore()

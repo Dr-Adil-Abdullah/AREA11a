@@ -90,7 +90,9 @@ public sealed class ProductLocationBatchOption
     public bool Active { get; set; } = true;
     public string ExpiryLabel => string.IsNullOrWhiteSpace(ExpiryDate) ? "no expiry date" : ExpiryDate;
     public string DisplayName => BatchNo + " · " + ExpiryLabel
-        + (Active ? string.Empty : " (inactive)");
+        + (Active ? string.Empty : " (closed)");
+    public string StateLabel => Active ? "Active" : "Closed — reopen explicitly";
+    public string ActionLabel => Active ? "Close batch" : "Reopen batch";
     public string TotalStockLabel => Qty.Format(TotalStockBase);
     public string UnassignedLabel => Qty.Format(UnassignedStockBase);
     public string RetailText => Money.Format(RetailPaisa);

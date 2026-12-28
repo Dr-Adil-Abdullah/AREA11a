@@ -495,8 +495,14 @@ VALUES(@productId, @batchNo, NULL, NULL, 0,
                 newBatches++;
             }
 
-            _db.Execute(connection, "UPDATE batches SET qty_base = @qty WHERE id = @id;",
+            StockPolicy.RequireProductActive(_db, connection, line.ProductId);
+            if (batchId is int selectedBatchId)
+                StockPolicy.RequireBatchActive(_db, connection, line.ProductId, selectedBatchId);
+            var changedBatch = _db.Execute(connection,
+                "UPDATE batches SET qty_base = @qty WHERE id = @id AND active = 1;",
                 new { qty = counted, id = batchId.Value });
+            if (changedBatch != 1)
+                throw new ValidationException("The counted batch changed or closed before the stock-take could be applied; nothing was applied.");
 
             _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)

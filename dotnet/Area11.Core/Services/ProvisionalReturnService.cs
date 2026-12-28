@@ -774,12 +774,15 @@ VALUES(@code, @date, @phone, @name, @reason, @notes, @refund, 'pending',
 
         foreach (var line in prepared)
         {
+            StockPolicy.RequireProductActive(_db, connection, line.Product.Id);
             var batch = FindOrOpenBatch(connection, line.Product, stamp);
             var batchId = batch.Id;
 
-            _db.Execute(connection,
-                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+            var changed = _db.Execute(connection,
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                 new { qty = line.QtyBase, id = batchId });
+            if (changed != 1)
+                throw new ValidationException("The return batch changed before restocking; nothing was committed.");
 
             _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)

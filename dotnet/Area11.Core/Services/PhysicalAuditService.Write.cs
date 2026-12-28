@@ -177,6 +177,11 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         catch (Exception exception) { return WriteFailure(_log, "The cabinet name could not be changed.", exception); }
     }
 
+    /// <summary>
+    /// Owner-only cabinet close/reopen. Closing deactivates exact-zero current assignments and
+    /// marks only active bins as cabinet-caused closes. Reopening restores just that subset;
+    /// independently closed bins and every old product-to-bin assignment remain untouched.
+    /// </summary>
     public ServiceResult SetCabinetActive(User? user, int cabinetId, bool active)
     {
         try
@@ -186,16 +191,147 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                 var actor = WriteUser(connection, user);
                 OwnerOnly(actor);
                 RequireNoOpenAudit(connection);
-                if (_db.Execute(connection, "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id;",
-                        new { active = active ? 1 : 0, at = Clock.Now(), id = cabinetId }) != 1)
-                    throw new ValidationException("That cabinet no longer exists.");
+                var current = _db.QuerySingle<int?>(connection,
+                    "SELECT active FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
+                    ?? throw new ValidationException("That cabinet no longer exists.");
+                var wanted = active ? 1 : 0;
+                if (current == wanted) return ServiceResult.Success();
+
+                var stamp = Clock.Now();
+                if (!active)
+                {
+                    LocationCloseGuard.RequireCabinetClose(_db, connection, cabinetId);
+                    LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                        "AND bin.cabinet_id=@cabinetId", new { cabinetId }, actor,
+                        "Cabinet closed; zero-quantity assignments retained as inactive evidence.");
+                }
+
+                var bins = _db.Query<int>(connection,
+                    "SELECT id FROM physical_audit_bins WHERE cabinet_id=@id ORDER BY id;",
+                    new { id = cabinetId })
+                    .Select(id => BinByIdAny(connection, id))
+                    .Where(bin => bin is not null).Cast<PhysicalAuditBin>().ToList();
+                var changed = _db.Execute(connection,
+                    "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id AND active=@current;",
+                    new { active = wanted, current, at = stamp, id = cabinetId });
+                if (changed != 1) throw new ValidationException("That cabinet changed before its state could be saved.");
+
+                if (!active)
+                {
+                    foreach (var bin in bins.Where(bin => bin.Active))
+                    {
+                        var binChanged = _db.Execute(connection, @"
+UPDATE physical_audit_bins SET active=0,close_reason='cabinet',updated_at=@at
+WHERE id=@id AND active=1;", new { at = stamp, id = bin.Id });
+                        if (binChanged != 1) throw new ValidationException("A cabinet bin changed before its state could be saved.");
+                        var after = BinByIdAny(connection, bin.Id) ?? bin;
+                        RecordLocationHistory(connection, actor, after, "bin_closed_by_cabinet", "bin", bin.Id,
+                            bin.LocationLabel, after.LocationLabel,
+                            reason: "Closed because its cabinet closed; reopening the cabinet may restore this bin state only. Old assignments remain inactive.");
+                    }
+                }
+                else
+                {
+                    // Only bins closed solely by this cabinet are eligible. A bin marked 'bin'
+                    // was independently closed and stays closed across cabinet reopening.
+                    var restored = _db.Query<int>(connection, @"
+SELECT id FROM physical_audit_bins
+WHERE cabinet_id=@id AND active=0 AND close_reason='cabinet' ORDER BY id;", new { id = cabinetId });
+                    foreach (var binId in restored)
+                    {
+                        var before = BinByIdAny(connection, binId)
+                            ?? throw new ValidationException("A cabinet bin changed before it could be reopened.");
+                        if (!BinParentIsUsable(connection, binId))
+                            throw new ValidationException("A cabinet-caused bin still has a closed row or column. Restore that parent first; the cabinet and all bin states remain unchanged.");
+                        var binChanged = _db.Execute(connection, @"
+UPDATE physical_audit_bins SET active=1,close_reason=NULL,updated_at=@at
+WHERE id=@id AND active=0 AND close_reason='cabinet';", new { at = stamp, id = binId });
+                        if (binChanged != 1) throw new ValidationException("A cabinet bin changed before it could be reopened.");
+                        var after = BinByIdAny(connection, binId) ?? before;
+                        RecordLocationHistory(connection, actor, after, "bin_reopened_with_cabinet", "bin", binId,
+                            before.LocationLabel, after.LocationLabel,
+                            reason: "Reopened with its cabinet. Old product-to-bin assignments were not reactivated.");
+                    }
+                }
+
                 _audit.Record(connection, actor, "PhysicalAudit", active ? "cabinet_restored" : "cabinet_removed",
                     "physical_audit_cabinets", cabinetId.ToString(CultureInfo.InvariantCulture),
-                    newValue: active ? "active" : "removed from the current board; history retained");
+                    oldValue: current == 1 ? "active" : "closed",
+                    newValue: active
+                        ? "active; cabinet-caused bins reopened; independent bin closures and old assignments retained"
+                        : "closed; zero-quantity evidence retained and active bins marked cabinet-caused",
+                    details: "Closing is not deletion. Reopening never restores old location assignments automatically.");
                 return ServiceResult.Success();
             });
         }
         catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be changed.", exception); }
+    }
+
+    /// <summary>Owner-only bin close/reopen. No stock or old location row is reactivated.</summary>
+    public ServiceResult SetBinActive(User? user, int binId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = WriteUser(connection, user);
+                OwnerOnly(actor);
+                RequireNoOpenAudit(connection);
+                var bin = BinByIdAny(connection, binId)
+                    ?? throw new ValidationException("That bin no longer exists.");
+                var wanted = active ? 1 : 0;
+                var parentUsable = BinParentIsUsable(connection, binId);
+                if (!bin.Active && active && !parentUsable)
+                    throw new ValidationException("That bin's cabinet, row, or column is closed. Reopen the parent before reopening this bin; no state or stock was changed.");
+                var closeReason = _db.QuerySingle<string?>(connection,
+                    "SELECT close_reason FROM physical_audit_bins WHERE id=@id;", new { id = binId });
+                if (!bin.Active && !active && string.Equals(closeReason, "cabinet", StringComparison.Ordinal))
+                {
+                    // An explicit second close is the owner's choice to keep this bin closed even
+                    // after its cabinet reopens. Do not let the old cabinet reason restore it.
+                    var reasonChanged = _db.Execute(connection, @"
+UPDATE physical_audit_bins SET close_reason='bin',updated_at=@at
+WHERE id=@id AND active=0 AND close_reason='cabinet';", new { at = Clock.Now(), id = binId });
+                    if (reasonChanged != 1) throw new ValidationException("That bin changed before its independent closure could be saved.");
+                    var independent = BinByIdAny(connection, binId) ?? bin;
+                    RecordLocationHistory(connection, actor, independent, "bin_closed_independently", "bin", binId,
+                        bin.LocationLabel, independent.LocationLabel,
+                        reason: "Owner explicitly kept this bin closed independently; cabinet reopening will not reopen it. Old assignments remain inactive.");
+                    _audit.Record(connection, actor, "PhysicalAudit", "bin_closed", "physical_audit_bins",
+                        binId.ToString(CultureInfo.InvariantCulture), oldValue: "closed by cabinet",
+                        newValue: "closed independently; cabinet reopening will not restore it");
+                    return ServiceResult.Success();
+                }
+                if ((bin.Active ? 1 : 0) == wanted) return ServiceResult.Success();
+
+                var stamp = Clock.Now();
+                if (!active)
+                {
+                    LocationCloseGuard.RequireBinClose(_db, connection, binId);
+                    LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                        "AND bin.id=@binId", new { binId }, actor,
+                        "Bin closed independently; zero-quantity assignments retained as inactive evidence.");
+                }
+                var changed = _db.Execute(connection, @"
+UPDATE physical_audit_bins SET active=@active,
+    close_reason=CASE WHEN @active=0 THEN 'bin' ELSE NULL END,updated_at=@at
+WHERE id=@id AND active=@current;", new { active = wanted, current = bin.Active ? 1 : 0, at = stamp, id = binId });
+                if (changed != 1) throw new ValidationException("That bin changed before its state could be saved.");
+                var after = BinByIdAny(connection, binId) ?? bin;
+                RecordLocationHistory(connection, actor, after, active ? "bin_restored" : "bin_closed", "bin", binId,
+                    bin.LocationLabel, after.LocationLabel,
+                    reason: active
+                        ? "Owner explicitly reopened this bin; old location assignments were not restored."
+                        : "Owner explicitly closed this empty bin; zero-quantity evidence and history retained.");
+                _audit.Record(connection, actor, "PhysicalAudit", active ? "bin_restored" : "bin_closed",
+                    "physical_audit_bins", binId.ToString(CultureInfo.InvariantCulture),
+                    oldValue: bin.Active ? "active" : "closed",
+                    newValue: active ? "active; old location assignments were not restored" : "closed independently; history retained",
+                    details: "Closing is not deletion. Reopening does not restore old location assignments.");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit bin could not be changed.", exception); }
     }
 
     /// <summary>Materialize a blank cell only when the owner first uses it.</summary>
@@ -709,6 +845,15 @@ INSERT INTO physical_audit_bins(cabinet_id,row_id,column_id) VALUES(@cabinetId,@
         }
         return existing.Value;
     }
+
+    private bool BinParentIsUsable(SqliteConnection connection, int binId) =>
+        _db.QuerySingle<int?>(connection, @"
+SELECT (c.active=1 AND br.active=1 AND bc.active=1)
+FROM physical_audit_bins b
+JOIN physical_audit_cabinets c ON c.id=b.cabinet_id
+JOIN physical_audit_rows br ON br.id=b.row_id
+JOIN physical_audit_columns bc ON bc.id=b.column_id
+WHERE b.id=@id;", new { id = binId }) == 1;
 
     private PhysicalAuditBin? BinById(SqliteConnection connection, int binId)
     {
