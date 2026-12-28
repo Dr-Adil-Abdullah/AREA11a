@@ -1601,6 +1601,21 @@ public sealed class SettingsViewModel : ObservableObject
         var fullscreenChoice = FullscreenEnabled;
         var canChangeStartup = CanChangeStartup;
 
+        // Do not commit the ordinary Settings transaction and then fail a later startup stage.
+        // In TEST DATA mode those protected choices are refused up front, with no partial save.
+        if (TestDataRuntime.IsActive)
+        {
+            var startupChanged = startupChoice is not null
+                && startupChoice.Key != form.GetString(StartupService.ModeKey);
+            var focusChanged = focusChoice != form.GetBool(FocusGuardService.GuardKey);
+            var fullscreenChanged = fullscreenChoice != form.GetBool(FocusGuardService.FullscreenKey);
+            if (startupChanged || focusChanged || fullscreenChanged)
+            {
+                SetStatus("TEST DATA mode never changes startup, screen-lock or fullscreen settings. No settings were saved.", true);
+                return;
+            }
+        }
+
         var paper = SelectedPaper;
         if (paper is null)
         {

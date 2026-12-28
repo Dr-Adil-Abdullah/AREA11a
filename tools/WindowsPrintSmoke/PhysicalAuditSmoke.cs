@@ -174,13 +174,31 @@ internal static class PhysicalAuditSmoke
         Check(restoreCabinetEditor.SavedSuccessfully, "Cabinet Settings popup restored a cabinet");
         model.RefreshAfterCabinetEditor(secondCabinetId);
 
-        // The editor's default cabinet choice must not filter the board, and an explicit Show All
-        // must survive a later layout reload when more than one cabinet exists.
+        // The editor selector and the board have independent selection and search state.
         var selectionModel = new PhysicalAuditViewModel(physicalAudit, owner);
         Check(selectionModel.Cabinets.Count == 2, "initial board keeps every active cabinet visible");
+        var firstCabinet = selectionModel.LocationCabinets.First(cabinet => cabinet.Active);
+        var otherCabinet = selectionModel.LocationCabinets.First(cabinet =>
+            cabinet.Active && cabinet.Id != firstCabinet.Id);
+        selectionModel.OpenCabinetCommand.Execute(firstCabinet);
+        selectionModel.SelectedLocationCabinet = otherCabinet;
+        Check(selectionModel.Cabinets.Count == 1 && selectionModel.Cabinets[0].Id == firstCabinet.Id,
+            "editor choice does not change the board selection");
+        selectionModel.CabinetSearchText = "second";
+        Check(selectionModel.Cabinets.Count == 1 && selectionModel.Cabinets[0].Id == firstCabinet.Id,
+            "editor search does not filter the board");
+        selectionModel.RefreshCommand.Execute(null);
+        Check(selectionModel.Cabinets.Count == 1 && selectionModel.Cabinets[0].Id == firstCabinet.Id
+            && selectionModel.SelectedLocationCabinet?.Id == otherCabinet.Id,
+            "reload preserves independent board and editor choices");
         selectionModel.ShowAllCabinetsCommand.Execute(null);
         selectionModel.RefreshCommand.Execute(null);
         Check(selectionModel.Cabinets.Count == 2, "Show All survives a layout reload");
+        selectionModel.BackCommand.Execute(null);
+        Check(selectionModel.Cabinets.Count == 1 && selectionModel.Cabinets[0].Id == firstCabinet.Id
+            && selectionModel.SelectedLocationCabinet?.Id == otherCabinet.Id
+            && selectionModel.CabinetSearchText == "second",
+            "Back restores board selection, editor choice and editor search");
 
         Console.WriteLine($"PHYSICAL AUDIT WPF SMOKE: {_checks} PASS, 0 FAIL; screenshots: {output}");
         return 0;

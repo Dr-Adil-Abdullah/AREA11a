@@ -332,6 +332,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         }
     }
 
+    private static bool IsSessionTelemetryKey(string key) => key is
+        "session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"
+        or "session.handoverAt" or "session.handoverBy";
+
     private static bool IsRuntimePreference(string key) => key is
         "session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"
         or "session.handoverAt" or "session.handoverBy"
@@ -587,6 +591,12 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
             return new ServiceResult
             {
                 Error = "TEST DATA mode never changes startup, screen-lock or fullscreen settings.",
+                NoCommitConfirmed = true
+            };
+        if (TestDataRuntime.IsActive && values.Keys.Any(IsSessionTelemetryKey))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode does not write session telemetry.",
                 NoCommitConfirmed = true
             };
         if (values.ContainsKey(AuthService.RecoveryWordKey))

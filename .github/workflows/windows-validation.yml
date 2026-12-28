@@ -10,6 +10,8 @@ on:
       - 'Area11.sln'
       - 'dotnet/**'
       - 'tools/WindowsPrintSmoke/**'
+      - 'tools/TEST-DATA/**'
+      - 'tools/RUN-TESTS.cmd'
       - 'tools/check_repo.py'
       - 'tools/build_rules_matrix.py'
   workflow_dispatch:
@@ -69,6 +71,47 @@ jobs:
           }
           python tools/build_rules_matrix.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test TEST DATA launcher without starting Area11
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools/TEST-DATA/New-Test-Data.ps1'
+          $suffix = [Guid]::NewGuid().ToString('N')
+          $folder = Join-Path $env:TEMP ("area11-launcher-valid-" + $suffix)
+          $invalidFolder = Join-Path $env:TEMP ("area11-launcher-invalid-" + $suffix)
+          try {
+            & $script -Folder $folder
+            $entries = @(Get-ChildItem -LiteralPath $folder -Force)
+            if ($entries.Count -ne 2
+                -or -not (Test-Path -LiteralPath (Join-Path $folder 'AREA11-TEST-DATA.txt') -PathType Leaf)
+                -or -not (Test-Path -LiteralPath (Join-Path $folder 'test-data.id') -PathType Leaf)
+                -or (Test-Path -LiteralPath (Join-Path $folder 'area11.db'))
+                -or (Test-Path -LiteralPath (Join-Path $folder 'shop.ini'))) {
+              throw 'The launcher did not create exactly the two synthetic sentinels.'
+            }
+
+            $missingExe = Join-Path $env:TEMP ("missing-area11-" + $suffix + '.exe')
+            $failure = $null
+            $completed = $false
+            try {
+              & $script -Folder $invalidFolder -Launch -ExePath $missingExe
+              $completed = $true
+            }
+            catch { $failure = $_.Exception.Message }
+            if ($completed -or $failure -notlike '*Area11.exe was not found*') {
+              throw "The launcher did not return the expected missing-executable refusal: $failure"
+            }
+            if (Test-Path -LiteralPath $invalidFolder) {
+              throw 'The missing executable check ran after creating the TEST DATA folder.'
+            }
+            Write-Host 'PASS TEST DATA launcher: sentinels only; missing executable refused before writes.'
+          }
+          finally {
+            foreach ($path in @($folder, $invalidFolder)) {
+              if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+              }
+            }
+          }
       - name: Restore solution
         shell: pwsh
         run: |

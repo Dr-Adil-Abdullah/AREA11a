@@ -25,6 +25,8 @@ public sealed partial class PhysicalAuditViewModel
         public string HistorySearch { get; set; } = string.Empty;
         public string ReportSearch { get; set; } = string.Empty;
         public int? SelectedCabinetId { get; set; }
+        public int? SelectedLocationCabinetId { get; set; }
+        public string CabinetSearch { get; set; } = string.Empty;
         public int? SelectedBinId { get; set; }
         public int? SelectedBinCabinetId { get; set; }
         public int SelectedBinRow { get; set; }
@@ -49,6 +51,8 @@ public sealed partial class PhysicalAuditViewModel
         ReportFromDate = _reportFromDate, ReportToDate = _reportToDate,
         HistorySearch = _historySearchText, ReportSearch = _reportSearchText,
         SelectedCabinetId = _selectedCabinetId,
+        SelectedLocationCabinetId = _selectedLocationCabinet?.Id,
+        CabinetSearch = _cabinetSearchText,
         SelectedBinId = _selectedBin?.Id, SelectedBinCabinetId = _selectedBin?.CabinetId,
         SelectedBinRow = _selectedBin?.RowNumber ?? 0, SelectedBinColumn = _selectedBin?.ColumnNumber ?? 0,
         MedicineProductId = _medicineDetail?.ProductId, MedicineBatchId = _medicineDetail?.BatchId,
@@ -85,6 +89,7 @@ public sealed partial class PhysicalAuditViewModel
             _historySearchText = state.HistorySearch;
             _reportSearchText = state.ReportSearch;
             _selectedCabinetId = state.SelectedCabinetId;
+            _cabinetSearchText = state.CabinetSearch;
             _detailOrigin = state.DetailOrigin;
 
             LoadBoardCore(state.ActiveRunId, state.AsOfDate);
@@ -92,6 +97,11 @@ public sealed partial class PhysicalAuditViewModel
             LoadHistoryCore();
             LoadReportsCore();
             LoadLayoutCore();
+            _selectedLocationCabinet = state.SelectedLocationCabinetId is int locationId
+                ? LocationCabinets.FirstOrDefault(cabinet => cabinet.Id == locationId)
+                : null;
+            OnPropertyChanged(nameof(SelectedLocationCabinet));
+            ApplyCabinetChoices();
             _runDateText = state.RunDateText;
             _runNote = state.RunNote;
             _bookQtyText = state.BookQty;
@@ -139,6 +149,7 @@ public sealed partial class PhysicalAuditViewModel
         OnPropertyChanged(nameof(ReportToDate));
         OnPropertyChanged(nameof(HistorySearchText));
         OnPropertyChanged(nameof(ReportSearchText));
+        OnPropertyChanged(nameof(CabinetSearchText));
         OnPropertyChanged(nameof(BookQtyText));
         OnPropertyChanged(nameof(AssignmentNote));
         OnPropertyChanged(nameof(BatchSearchText));
@@ -300,9 +311,6 @@ public sealed partial class PhysicalAuditViewModel
     {
         Cabinets.Clear();
         IEnumerable<PhysicalAuditCabinet> source = _board.Cabinets;
-        if (!string.IsNullOrWhiteSpace(_cabinetSearchText))
-            source = source.Where(cabinet => cabinet.DisplayName.Contains(_cabinetSearchText,
-                StringComparison.OrdinalIgnoreCase));
         if (_selectedCabinetId is int id) source = source.Where(cabinet => cabinet.Id == id);
         var projected = source.Select(cabinet => new PhysicalAuditCabinet
         {

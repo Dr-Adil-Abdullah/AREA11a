@@ -225,9 +225,9 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         set
         {
             if (!SetProperty(ref _cabinetSearchText, value ?? string.Empty)) return;
+            // This box searches the editor selector only. It must not silently change or clear
+            // the board's explicit cabinet selection.
             ApplyCabinetChoices();
-            // Searching the editor choices must not silently clear an explicit board selection.
-            ApplyFilters();
         }
     }
 

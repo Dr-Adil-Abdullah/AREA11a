@@ -56,6 +56,10 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be created.", exception); }
     }
 
+    /// <summary>
+    /// Legacy contiguous resize/rename. Soft-removed coordinates are never silently resurrected;
+    /// use the explicit layout editor for additions and removals instead.
+    /// </summary>
     public ServiceResult UpdateCabinet(User? user, int cabinetId, string? name, int rows, int columns)
     {
         try
@@ -75,6 +79,15 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                         new { name = cleanName, id = cabinetId }) is not null)
                     throw new ValidationException("Another cabinet already uses that name.");
                 ValidateDimensions(rows, columns);
+                // Legacy resize uses contiguous coordinates. Never silently report success while
+                // leaving a soft-removed coordinate inactive, and never fill a skipped number by
+                // resurrecting it. The popup's explicit Add workflow owns that decision.
+                if (LoadLayoutDimensions(connection, cabinetId, "row")
+                    .Any(item => !item.Active && item.Number <= rows))
+                    throw new ValidationException("That resize would reactivate a removed row. Use Edit Columns & Rows; skipped numbers are not filled.");
+                if (LoadLayoutDimensions(connection, cabinetId, "column")
+                    .Any(item => !item.Active && item.Number <= columns))
+                    throw new ValidationException("That resize would reactivate a removed column. Use Edit Columns & Rows; skipped numbers are not filled.");
                 var oldCabinetName = _db.QuerySingle<string>(connection,
                     "SELECT name FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
                     ?? throw new ValidationException("That cabinet no longer exists.");

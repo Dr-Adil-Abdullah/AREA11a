@@ -41,12 +41,13 @@ public sealed partial class PhysicalAuditViewModel
     {
         LocationCabinets.Clear();
         foreach (var cabinet in cabinets) LocationCabinets.Add(cabinet);
-        var selectedId = _selectedCabinetId ?? _selectedLocationCabinet?.Id;
+        // Keep the editor's own choice across reloads. The board selection is only a fallback
+        // when no editor choice exists; it must not overwrite a different editor choice.
+        var selectedId = _selectedLocationCabinet?.Id ?? _selectedCabinetId;
         _selectedLocationCabinet = LocationCabinets.FirstOrDefault(cabinet => cabinet.Id == selectedId)
             ?? LocationCabinets.FirstOrDefault(cabinet => cabinet.Active)
             ?? LocationCabinets.FirstOrDefault();
-        // Do not turn the editor's default choice into a board filter. An explicit board
-        // selection (_selectedCabinetId) still takes priority on the next layout reload.
+        // Do not turn the editor's default choice into a board filter.
         OnPropertyChanged(nameof(SelectedLocationCabinet));
         ApplyCabinetChoices();
     }

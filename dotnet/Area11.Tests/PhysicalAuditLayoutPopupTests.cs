@@ -160,6 +160,33 @@ public sealed class PhysicalAuditLayoutPopupTests
     }
 
     [Fact]
+    public void LegacyResize_DoesNotReactivateRemovedCoordinates()
+    {
+        using var test = new TestDatabase();
+        var service = Service(test);
+        Assert.True(service.CreateCabinet(TestData.Owner, "Resize cabinet", 2, 2).Ok);
+        var cabinetId = service.Layout(TestData.Owner).Value!.Single().Id;
+        Assert.True(service.UpdateCabinet(TestData.Owner, cabinetId, "Resize cabinet", 1, 1).Ok);
+        var shrunk = service.Layout(TestData.Owner).Value!.Single();
+        Assert.Equal(1, shrunk.RowCount);
+        Assert.Equal(1, shrunk.ColumnCount);
+
+        var expandRows = service.UpdateCabinet(TestData.Owner, cabinetId, "Resize cabinet", 2, 1);
+        Assert.False(expandRows.Ok);
+        Assert.Contains("removed row", expandRows.Error, StringComparison.OrdinalIgnoreCase);
+        var expandColumns = service.UpdateCabinet(TestData.Owner, cabinetId, "Resize cabinet", 1, 2);
+        Assert.False(expandColumns.Ok);
+        Assert.Contains("removed column", expandColumns.Error, StringComparison.OrdinalIgnoreCase);
+
+        var after = service.Layout(TestData.Owner).Value!.Single();
+        Assert.Equal("Resize cabinet", after.Name);
+        Assert.Equal(shrunk.Rows.Select(row => row.Id), after.Rows.Select(row => row.Id));
+        Assert.Equal(shrunk.Rows.Select(row => row.Active), after.Rows.Select(row => row.Active));
+        Assert.Equal(shrunk.Columns.Select(column => column.Id), after.Columns.Select(column => column.Id));
+        Assert.Equal(shrunk.Columns.Select(column => column.Active), after.Columns.Select(column => column.Active));
+    }
+
+    [Fact]
     public void OpenRun_LocksLayoutAndNamesButAllowsAssignmentToSnapshotBin()
     {
         using var test = new TestDatabase();

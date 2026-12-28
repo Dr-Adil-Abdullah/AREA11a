@@ -11,6 +11,9 @@ $ErrorActionPreference = 'Stop'
 if ($Launch -and [string]::IsNullOrWhiteSpace($ExePath)) {
     throw 'Pass -ExePath with the Area11.exe to launch, or omit -Launch.'
 }
+if ($Launch -and -not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
+    throw 'Area11.exe was not found: ' + $ExePath
+}
 if ([string]::IsNullOrWhiteSpace($Folder)) { throw 'Choose a new TEST DATA folder.' }
 if (-not [System.IO.Path]::IsPathRooted($Folder)) { throw 'TEST DATA needs a fully qualified local folder.' }
 $full = [System.IO.Path]::GetFullPath($Folder)
@@ -54,7 +57,6 @@ $identity = Join-Path $full 'test-data.id'
 $seedArgument = if ($NoSeed) { @() } else { @('--seed-test-data') }
 $arguments = @('--test-data', $full) + $seedArgument
 if ($Launch) {
-    if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw 'Area11.exe was not found: ' + $ExePath }
     & $ExePath @arguments
     exit $LASTEXITCODE
 }
