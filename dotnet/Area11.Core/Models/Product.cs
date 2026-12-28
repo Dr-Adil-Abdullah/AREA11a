@@ -58,6 +58,12 @@ public sealed class Product
     [System.Text.Json.Serialization.JsonIgnore]
     public string LocationSummary { get; set; } = "Not placed";
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCurrentLocations { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LocationSearchText { get; set; } = string.Empty;
+
     /// <summary>Current assigned quantity across active batches; never a second stock total.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double AssignedStockBase { get; set; }

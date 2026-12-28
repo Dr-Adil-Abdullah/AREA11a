@@ -110,7 +110,7 @@ JOIN products p ON p.id=b.product_id";
                     data.BaseUnit = product.BaseUnit;
                     data.TotalStockBase = _db.QuerySingle<double>(connection,
                         "SELECT CAST(COALESCE(SUM(qty_base),0) AS REAL) FROM batches WHERE product_id=@id AND active=1;",
-                        new { id = productId }) ?? 0d;
+                        new { id = productId });
                     data.Batches = ReadLocationBatchOptions(connection, productId);
                     data.Lines = ReadLocationLines(connection, productId, null, includeInactive: false, currentOnly: false);
                     data.AssignedBase = data.Lines.Sum(line => line.QuantityBase);
@@ -290,7 +290,7 @@ WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
                   WHERE l.bin_id=@binId AND l.batch_id=@batchId AND b.product_id=@productId;",
                 new { binId = line.BinId, batchId = line.BatchId, productId });
             if (targetRow is { Active: 1 } &&
-                (line.LocationId is not int suppliedLocationId || targetRow.LocationId != suppliedLocationId))
+                (line.LocationId is null || targetRow.LocationId != line.LocationId.Value))
                 throw new ValidationException("That batch is already assigned to this bin. Refresh the editor before saving; no changes were made.");
         }
     }
