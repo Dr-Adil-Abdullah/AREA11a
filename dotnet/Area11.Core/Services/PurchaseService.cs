@@ -486,6 +486,12 @@ ORDER BY i.id;", new { id = purchaseId });
                 batchNo = "NO-BATCH";
                 warnings?.Add($"{product.Name}: no batch number was entered.");
             }
+            if (line.BinId is null or 0)
+            {
+                // Null and zero both mean that no physical bin was chosen. Keep the existing
+                // allocation semantics, but never make a missing location look like a deliberate bin.
+                warnings?.Add($"{product.Name}: no cabinet/bin was selected; the purchased quantity remains Unassigned.");
+            }
 
             if (!Expiry.TryNormalize(line.Expiry, out var expiryDate, out var expiryYm))
             {

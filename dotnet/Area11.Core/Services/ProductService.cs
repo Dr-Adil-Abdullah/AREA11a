@@ -2740,6 +2740,14 @@ FROM brands b WHERE b.id = @id;", new { id });
     private static bool IsValidSortOrder(int value) => value is >= 0 and <= MaxCatalogSortOrder;
 
     /// <summary>
+    /// Read-only duplicate-name preview for a new-product door. It returns the same variant labels
+    /// as the post-save warning, but does not create anything or expose cost/profit data. The
+    /// caller has already checked product-editor access; a read problem remains non-blocking.
+    /// </summary>
+    public IReadOnlyList<string> PreviewSameNameWarnings(string name, int? excludeProductId = null) =>
+        SameNameWarnings(excludeProductId ?? -1, name);
+
+    /// <summary>
     /// Portion 7: two variants of one medicine share a name by design (50ml / 100ml), so a
     /// repeated name is a warning, never a refusal. The message names the existing variants, so
     /// the owner sees at a glance whether the new row is really a new variant or a double entry.

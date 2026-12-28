@@ -519,6 +519,7 @@ public sealed class ShellViewModel : ObservableObject
                 if (previous is ProductsViewModel oldProducts)
                 {
                     oldProducts.Categories.CollectionChanged -= OnProductCategoriesChanged;
+                    oldProducts.PurchaseRequested -= OnProductPurchaseRequested;
                 }
             }
 
@@ -530,6 +531,7 @@ public sealed class ShellViewModel : ObservableObject
             if (value is ProductsViewModel products)
             {
                 products.Categories.CollectionChanged += OnProductCategoriesChanged;
+                products.PurchaseRequested += OnProductPurchaseRequested;
                 RebuildProductCategories(products);
             }
             else
@@ -564,6 +566,22 @@ public sealed class ShellViewModel : ObservableObject
         if (shift is not null)
         {
             SelectedNav = shift;
+        }
+    }
+
+    /// <summary>Carry a saved product into the existing PINV page without asking staff to search for it.</summary>
+    private void OnProductPurchaseRequested(int productId)
+    {
+        var purchase = NavItems.FirstOrDefault(item => item.IsPage && item.LabelKey == "purchases");
+        if (purchase is null)
+        {
+            throw new InvalidOperationException("The Stock-in (PINV) page is not available with the current permissions.");
+        }
+
+        SelectedNav = purchase;
+        if (CurrentViewModel is PurchasesViewModel purchases)
+        {
+            purchases.SelectProductForPurchase(productId);
         }
     }
 

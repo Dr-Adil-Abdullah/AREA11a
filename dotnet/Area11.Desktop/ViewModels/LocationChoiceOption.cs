@@ -26,8 +26,10 @@ public static class LocationChoiceOptions
     {
         var options = new ObservableCollection<LocationChoiceOption>
         {
+            // Null remains the legacy automatic payload for old drafts; new Purchase lines use
+            // the explicit zero choice below so a missing location is visible, not inferred.
             new(null, "Automatic at posting"),
-            new(0, "Unassigned")
+            new(0, "Unassigned — no location assigned")
         };
         var currentBinIds = currentLocationsOnly
             ? data.Lines.Select(line => line.BinId).ToHashSet()

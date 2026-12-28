@@ -95,8 +95,10 @@ public sealed partial class ProductsViewModel
         _locationBatches.AddRange(data.Batches);
         foreach (var line in data.Lines) LocationLines.Add(CreateLocationLine(line));
         LocationEditorHint = productId.Value == 0
-            ? "A new product has no batches yet. Save the product first; then use this tab to add its locations."
-            : "Add one line per Cabinet → Bin → Batch. Remove takes a line out. Save product commits the product and every line together.";
+            ? "Save the product first. Then choose Receive in Purchase to enter its batch, quantity, rate and Cabinet → Bin. Locations never creates stock."
+            : data.TotalStockBase <= 0
+                ? "This product has no batch yet. Choose Receive in Purchase to enter its first batch; Locations only divides existing stock."
+                : "Add one line per Cabinet → Bin → Batch. Remove takes a line out. Save product commits the product and every line together. Locations never changes total stock.";
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
     }
@@ -116,9 +118,19 @@ public sealed partial class ProductsViewModel
     private void AddLocationLine()
     {
         if (!RefreshEditorAccess()) return;
+        if (_editingId is not int productId || productId <= 0)
+        {
+            SetStatus("Save the product first. Use Receive in Purchase for its first batch; no Cabinet/Bin location draft is kept without a batch.", true);
+            return;
+        }
         if (!_locationEditorLoaded)
         {
             SetStatus("The location editor is not loaded. Refresh before adding a line.", true);
+            return;
+        }
+        if (_locationBatches.Count == 0)
+        {
+            SetStatus("No batch exists for this product. Use Receive in Purchase for its first batch; no Cabinet/Bin location draft is kept without a batch.", true);
             return;
         }
         LocationLines.Add(CreateLocationLine());

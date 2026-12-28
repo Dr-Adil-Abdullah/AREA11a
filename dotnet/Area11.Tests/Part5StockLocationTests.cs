@@ -107,6 +107,8 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
             }
         }, TestData.Owner);
         Assert.True(first.Ok, first.Error);
+        Assert.DoesNotContain(first.Value!.Warnings,
+            warning => warning.Contains("no cabinet/bin", StringComparison.OrdinalIgnoreCase));
         var firstPurchaseId = first.Value!.PurchaseId;
         var firstBatchId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
             "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = firstPurchaseId }));
@@ -125,6 +127,8 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
             }
         }, TestData.Owner);
         Assert.True(second.Ok, second.Error);
+        Assert.Contains(second.Value!.Warnings,
+            warning => warning.Contains("Unassigned", StringComparison.OrdinalIgnoreCase));
         var secondPurchaseId = second.Value!.PurchaseId;
         var secondBatchId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
             "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = secondPurchaseId }));

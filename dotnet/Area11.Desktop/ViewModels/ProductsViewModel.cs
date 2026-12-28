@@ -86,6 +86,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
     private string _statusMessage = "Select a product to edit, or start a new one.";
     private bool _isStatusError;
     private Action? _backToAlerts;
+    private Action<int>? _productCreatedCallback;
+    private bool _closeEditorAfterProductCreated;
 
     public ProductsViewModel(AppServices services, User user)
     {
@@ -114,6 +116,7 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         PhotosCommand = new RelayCommand(OpenPhotos);
         BarcodesCommand = new RelayCommand(OpenBarcodes);
         HistoryCommand = new RelayCommand(OpenHistory);
+        ReceiveInPurchaseCommand = new RelayCommand(ReceiveInPurchase);
         OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
         BoxViewCommand = new RelayCommand(() => ShowAsBoxes = true);
         ListViewCommand = new RelayCommand(() => ShowAsBoxes = false);
@@ -173,7 +176,12 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>Closes the editor after an existing product has been put away.</summary>
     public event Action? EditorSaved;
 
+    /// <summary>The shell uses this saved id to open Stock-in with that product already selected.</summary>
+    public event Action<int>? PurchaseRequested;
+
     public RelayCommand DeleteCommand { get; }
+
+    public RelayCommand ReceiveInPurchaseCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -808,8 +816,19 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         SetStatus(result.Value.SummaryLabel, result.Value.IsEmpty && !result.Value.IsFuzzy);
     }
 
-    private void BeginNewProduct()
+    private void BeginNewProduct() => BeginNewProduct(null, false);
+
+    /// <summary>Open the normal product editor for a separate, durable product save in Purchase.</summary>
+    public void ShowNewProductForPurchase(Action<int> productCreatedCallback)
     {
+        if (productCreatedCallback is null) throw new ArgumentNullException(nameof(productCreatedCallback));
+        BeginNewProduct(productCreatedCallback, closeAfterProductCreated: true);
+    }
+
+    private void BeginNewProduct(Action<int>? productCreatedCallback, bool closeAfterProductCreated)
+    {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
         {
             SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
@@ -825,6 +844,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         if (!access.Ok) { InvalidateEditor(access.Error ?? "Current product access is required."); return; }
         LoadLookups();
         NewProduct();
+        _productCreatedCallback = productCreatedCallback;
+        _closeEditorAfterProductCreated = closeAfterProductCreated;
         ProductEditorDoor.Show(this);
     }
 
@@ -835,6 +856,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void BeginEditProduct()
     {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
         {
             SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
@@ -887,6 +910,8 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
 
     private void NewProduct(bool loadFields = true)
     {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         _editorAccessLost = !loadFields;
         OnPropertyChanged(nameof(CanSaveEditor));
         _editingId = null;
@@ -1105,6 +1130,24 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
             if (!RefreshEditorAccess()) return;
             var answers = Editor.AnswerValues();
             var isNew = _editingId is null;
+            if (isNew && _productCreatedCallback is not null)
+            {
+                // Purchase's inline product door must warn before a duplicate is committed. The
+                // purchase line lives in another view model, so declining here changes nothing there.
+                var similar = _services.Products.PreviewSameNameWarnings(Name);
+                if (similar.Count > 0)
+                {
+                    var duplicateAnswer = MessageBox.Show(
+                        "A similar product name already exists:\n" + string.Join("\n", similar)
+                        + "\n\nCreate this as a separate product anyway?",
+                        AppDisplayName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (duplicateAnswer != MessageBoxResult.Yes)
+                    {
+                        SetStatus("Not saved - choose an existing product or confirm that this is a separate variant. The purchase line was not changed.", false);
+                        return;
+                    }
+                }
+            }
             IReadOnlyList<string> saveWarnings = Array.Empty<string>();
             if (isNew)
             {
@@ -1122,6 +1165,30 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
                 }
                 _recordSave.AcknowledgeCommit();
                 _editingId = created.Value;
+                // The committed ID is pinned before attempting any UI refresh. Purchase's inline
+                // door returns only after this separate product save has committed.
+                var createdProductId = created.Value;
+                var productCreatedCallback = _productCreatedCallback;
+                _productCreatedCallback = null;
+                try
+                {
+                    productCreatedCallback?.Invoke(createdProductId);
+                }
+                catch (Exception exception)
+                {
+                    // A callback/UI failure must never turn a committed product into a retryable
+                    // create or erase the purchase line that is waiting for this product.
+                    _services.Log.Error("Product was saved but the purchase handoff did not finish.", exception);
+                    SetStatus("SAVED. The product was created; verify the purchase line before trying again.", true);
+                }
+                finally
+                {
+                    if (_closeEditorAfterProductCreated)
+                    {
+                        _closeEditorAfterProductCreated = false;
+                        EditorSaved?.Invoke();
+                    }
+                }
                 // The committed ID is pinned before attempting any UI refresh.
             }
             else
@@ -1425,6 +1492,31 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
         }
 
         PhotoWindow.Show(_services, _user, PhotoEntity.Product, id, Name);
+    }
+
+    private void ReceiveInPurchase()
+    {
+        if (!RefreshEditorAccess()) return;
+        if (_editingId is not int id || id <= 0)
+        {
+            SetStatus("Save the product first. Purchase creates the batch; Locations never creates stock.", true);
+            return;
+        }
+        var purchaseAccess = _services.Purchases.CheckEntryAccess(_user);
+        if (!purchaseAccess.Ok)
+        {
+            SetStatus("The product is saved, but Purchase is not available: " + (purchaseAccess.Error ?? "check current access."),
+                true);
+            return;
+        }
+        var requested = PurchaseRequested;
+        if (requested is null)
+        {
+            SetStatus("The product is saved. Open Stock-in (PINV) to enter its batch and location.", false);
+            return;
+        }
+        requested(id);
+        EditorSaved?.Invoke();
     }
 
     private void DeactivateSelected()

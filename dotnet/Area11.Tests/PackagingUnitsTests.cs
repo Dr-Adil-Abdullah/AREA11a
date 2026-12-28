@@ -272,6 +272,10 @@ VALUES(@productId, 'P7-1', '2027-06-30', '2027-06', @quantity, 100, 200, 0, 1, @
 
         var fifty = Create(products, "Variant syrup", baseUnit: "ml", boxStrips: 0, stripTablets: 0,
             strengthValue: 50, strengthUnit: "ml", packSizeLabel: "50 mL bottle");
+        var preview = products.PreviewSameNameWarnings("Variant syrup");
+        Assert.Contains("50 ml", Assert.Single(preview));
+        Assert.Contains("50 mL bottle", preview[0]);
+
         var hundred = products.Create(TestData.Owner, new ProductPatch
         {
             Name = "Variant syrup",

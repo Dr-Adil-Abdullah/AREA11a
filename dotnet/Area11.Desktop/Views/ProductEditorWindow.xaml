@@ -299,7 +299,12 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="4">
                             <TextBlock Text="Locations" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="{Binding LocationEditorHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+                            <TextBlock Text="{Binding LocationEditorHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                            <Button Content="Receive in Purchase" Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
+                                    Command="{Binding ReceiveInPurchaseCommand}"
+                                    ToolTip="Use the saved product already selected in Stock-in (PINV). Purchase creates the batch, quantity, rate and bin allocation; this tab never creates stock." />
+                            <TextBlock Text="Locations only divides existing batch quantity between bins and Unassigned. It never creates a batch or changes Total Stock."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,10">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -371,6 +376,9 @@
         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12,10" Margin="0,8,0,0">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
+                    <Button Content="Receive in Purchase" Style="{StaticResource GhostButton}"
+                            Command="{Binding ReceiveInPurchaseCommand}" MinWidth="150" Margin="0,0,8,0"
+                            ToolTip="Save first; then open PINV with this product already selected. Purchase creates the batch and location allocation." />
                     <Button Content="Cancel / close" Style="{StaticResource GhostButton}"
                             MinWidth="120" Click="OnCancel" />
                     <Button Content="Save product" Style="{StaticResource PrimaryButton}"
