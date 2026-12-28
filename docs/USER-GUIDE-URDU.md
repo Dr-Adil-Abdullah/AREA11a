@@ -286,7 +286,7 @@ Recovery سے داخلہ پرانی فروخت یا کھاتے کو reset نہی
 ## سبق 05 — نئی چیز اور اس کے پیک/ریٹ
 
 1. Name واضح لکھیں۔ Salt / formula / generic اور Brand میں موجود نام کا link منتخب کریں یا اصل متن دیں۔ New salt/New brand سے نیا نام؛ **Unlink** صرف رابطہ ہٹاتا ہے، لکھا متن رکھنے کے لیے ہے۔ ایک چیز کے دو ہجے بنانے سے بچیں۔
-2. Barcode، Rack / shelf اور Room / almari درست درج کریں۔ پہلی category حساب کی primary ہے؛ اضافی tags صرف تلاش کے لیے۔ اضافی tags منتخب کرنے سے پہلے primary منتخب کریں۔ category خالی اور tags بھی خالی رہ سکتے ہیں۔
+2. Barcode درست درج کریں۔ current cabinet/bin assignment کے لیے Product Edit میں Locations tab استعمال کریں؛ پرانے Rack / shelf اور Room / almari صرف database/backup compatibility کے لیے محفوظ رہتے ہیں، Product tab میں editable controls نہیں۔ پہلی category حساب کی primary ہے؛ اضافی tags صرف تلاش کے لیے۔ اضافی tags منتخب کرنے سے پہلے primary منتخب کریں۔ category خالی اور tags بھی خالی رہ سکتے ہیں۔
 3. Company اور اختیاری Preferred supplier منتخب کریں۔ Clear preferred رابطہ ہٹاتا ہے، پرانی خریداری نہیں۔ Manage catalogs… سے فہرستیں؛ Manage units… سے اصل stock units۔
 4. **Strength / volume صرف وصف ہے، سٹاک تبدیل کرنے کا فارمولا نہیں۔** مثال: 50 ml کی 10 injections کے ڈبے میں stock کی اصل گنتی 10 injections ہے، 500 ml نہیں۔ ایسی مختلف طاقت/pack کی الگ مصنوعات رکھیں۔
 5. Pack size / variant label بھی صرف پہچان/تلاش کا متن ہے۔ اصل فارمولا الگ ہے: 1 box = کتنے inner packs، 1 inner pack = کتنے base units۔ مثال 2 strips فی box اور 10 tablets فی strip تو ایک box = 20 tablets۔

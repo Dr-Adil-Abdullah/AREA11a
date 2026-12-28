@@ -89,26 +89,9 @@
                             </StackPanel>
                         </Grid>
 
-                        <Expander Header="Legacy Rack / Room (compatibility only)" IsExpanded="False" Margin="0,8,0,0">
-                            <StackPanel>
-                                <TextBlock Text="Old records may still contain these fields. Use the Locations tab for current cabinet/bin assignments. If a product has no active current location, the old Rack/Room text remains a compatibility fallback in list, detail and POS." Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Rack / shelf" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding RackNo, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Room / almari" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding Room, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
-                        </Grid>
-                            </StackPanel>
-                        </Expander>
+                        <!-- RackNo and Room intentionally remain in the view model and ProductPatch
+                             for database/backup compatibility. Current locations are edited only on
+                             the Locations tab; no legacy text controls are drawn here. -->
 
                         <!-- Point G: the one saved setting no screen could change. -->
                         <CheckBox Content="This medicine has an expiry date" IsChecked="{Binding TrackExpiry, Mode=TwoWay}"

@@ -99,6 +99,27 @@ WHERE bin.cabinet_id=@cabinetId AND br.row_number=2 AND bc.column_number=1;",
         Assert.Contains(cabinet.Bins, bin => bin.Id == layout.SecondBinId);
         Assert.Contains(editor.Value.Batches, batch => batch.Id == batchId);
 
+        // Old cabinets/bins are choices too: they stay visible by stable ID and are marked inactive,
+        // rather than disappearing from the editor or being confused with newly created locations.
+        var audit = Audit(test);
+        Assert.True(audit.CreateCabinet(TestData.Owner, "Old cabinet", 1, 1).Ok);
+        var oldCabinetId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
+            "SELECT id FROM physical_audit_cabinets WHERE name='Old cabinet';"));
+        Assert.True(audit.EnsureBin(TestData.Owner, oldCabinetId, 1, 1).Ok);
+        var oldBinId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
+            "SELECT id FROM physical_audit_bins WHERE cabinet_id=@cabinetId;",
+            new { cabinetId = oldCabinetId }));
+        Assert.True(audit.SetCabinetActive(TestData.Owner, oldCabinetId, false).Ok);
+        var withOld = products.GetLocationEditor(TestData.Owner, productId);
+        Assert.True(withOld.Ok, withOld.Error);
+        var oldCabinet = withOld.Value!.Cabinets.Single(item => item.Id == oldCabinetId);
+        Assert.False(oldCabinet.Active);
+        var oldBin = Assert.Single(oldCabinet.Bins);
+        Assert.Equal(oldBinId, oldBin.Id);
+        Assert.False(oldBin.Active);
+        Assert.Contains("(inactive)", oldCabinet.DisplayName);
+        Assert.Contains("(inactive)", oldBin.DisplayName);
+
         Save(test, products, productId,
             Line(layout.CabinetId, layout.FirstBinId, batchId, 4, note: "front shelf"));
         var line = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);

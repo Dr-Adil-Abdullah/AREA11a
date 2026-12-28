@@ -5401,6 +5401,21 @@ def check_phase_three_packaging() -> None:
     if "public string ProductChoiceLabel" not in model or "public string VariantLabel" not in model:
         fail("Phase-3 Product model cannot distinguish variants in the purchase picker")
 
+    # Product Edit keeps the old Rack/Room values in its database/backup mapping, but the Product
+    # tab must not offer them as a second location editor. The Locations tab owns Cabinet/Bin choice.
+    if "{Binding RackNo" in product_editor or "{Binding Room" in product_editor:
+        fail("Phase-3 ProductEditorWindow: legacy Rack/Room text controls must not be drawn on the Product tab")
+    if "Legacy Rack / Room" in product_editor:
+        fail("Phase-3 ProductEditorWindow: the legacy Rack/Room expander is still visible")
+    for needle in (
+        'ItemsSource="{Binding CabinetOptions}"',
+        'SelectedItem="{Binding SelectedCabinet, Mode=TwoWay}"',
+        'ItemsSource="{Binding BinOptions}"',
+        'SelectedItem="{Binding SelectedBin, Mode=TwoWay}"',
+    ):
+        if needle not in product_editor:
+            fail(f"Phase-3 ProductEditorWindow: Locations Cabinet/Bin dropdown binding is missing ({needle})")
+
     for test_name in (
         "PackLabelIsEditableNormalized_AndPartialUpdatePreservesOtherFields",
         "PackLabelValidationRefusesMultilineAndOverlongTextWithoutWriting",

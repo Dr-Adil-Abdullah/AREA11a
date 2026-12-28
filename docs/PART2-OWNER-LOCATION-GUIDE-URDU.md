@@ -158,6 +158,8 @@
 4. Cabinet سے موجودہ cabinet، اسی cabinet کا Bin اور Batch منتخب کریں اور Quantity لکھیں۔ Cabinet بدلنے پر پرانا Bin خود صاف ہو جاتا ہے۔
 5. **Save product** دبائیں؛ success کے بعد editor دوبارہ کھول کر values verify کریں۔
 
+Product tab میں پرانے Rack/Room کے editable controls نہیں ہیں؛ ان کی old values database/backup compatibility کے طور پر محفوظ رہتی ہیں۔ Cabinet/Bin dropdowns نئے اور پرانے (inactive) records کو stable ID کے ساتھ دکھاتے ہیں؛ inactive choice کو active assignment بنانے کے لیے existing restore/move rule ہی لاگو ہوتا ہے۔
+
 **Purchases سے نیا product:** **+ New product** سے product بنا کر Save product کریں، پھر اسی purchase line پر واپس جائیں۔ Cabinet اور اسی cabinet کا Bin منتخب کریں؛ quantity/rates اور پہلے منتخب location محفوظ رہتے ہیں۔ **Unassigned** کا مطلب ہے Cabinet/Bin منتخب نہیں ہوا، اس لیے خریداری کی مقدار unassigned stock رہے گی اور اس batch کی location row نہیں بنے گی۔ Save purchase سے پہلے delivery line کے Location سے bin منتخب کیا جا سکتا ہے۔
 
 **Product close/reopen — صرف Owner:**
