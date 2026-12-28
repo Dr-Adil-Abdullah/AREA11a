@@ -2854,6 +2854,36 @@
         },
         {
           "kind": "heading",
+          "text": "نئی چیز اور Cabinet / Bin",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "1. + New product دبائیں، نئی چیز کی تفصیل لکھ کر Save product کریں؛ Cancel سے purchase line تبدیل نہیں ہوتی۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "2. محفوظ ہونے کے بعد اسی purchase line پر واپس جائیں؛ quantity، rates اور پہلے منتخب Cabinet → Bin محفوظ رہتے ہیں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "3. اسی line کے لیے Cabinet اور اسی cabinet کا Bin منتخب کریں؛ batch، expiry، quantity اور rates بھر کر Add to delivery کریں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "4. Unassigned کا مطلب ہے کہ Cabinet/Bin منتخب نہیں ہوا؛ خریداری کی مقدار unassigned stock رہے گی اور اس batch کی location row نہیں بنے گی۔ Save purchase سے پہلے delivery line کے Location سے bin منتخب کیا جا سکتا ہے۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "5. Save purchase سے batch بنے گا؛ quantity منتخب bin کو ملے گی یا Unassigned رہے گی۔",
+          "rows": []
+        },
+        {
+          "kind": "heading",
           "text": "حدود اور احتیاط",
           "rows": []
         },

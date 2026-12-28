@@ -301,6 +301,9 @@
                         <StackPanel Margin="4">
                             <TextBlock Text="Locations" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding LocationEditorHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                            <TextBlock Text="پہلے Add location line دبائیں، پھر cabinet اور bin select کریں۔"
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Visibility="{Binding HasNoLocationLines, Converter={StaticResource BoolToVis}}" />
                             <Button Content="Receive in Purchase" Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
                                     Command="{Binding ReceiveInPurchaseCommand}"
                                     ToolTip="Use the saved product already selected in Stock-in (PINV). Purchase creates the batch, quantity, rate and bin allocation; this tab never creates stock." />

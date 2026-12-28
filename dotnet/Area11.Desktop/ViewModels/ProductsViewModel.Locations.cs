@@ -64,6 +64,7 @@ public sealed partial class ProductsViewModel
     }
 
     public bool HasLocationLines => LocationLines.Count > 0;
+    public bool HasNoLocationLines => !HasLocationLines;
 
     private void InitializeLocationCommands()
     {
@@ -113,6 +114,7 @@ public sealed partial class ProductsViewModel
                 : "Add one line per Cabinet → Bin → Batch. Remove takes a line out. Save product commits the product and every line together. Locations never changes total stock.";
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
+        OnPropertyChanged(nameof(HasNoLocationLines));
     }
 
     private ProductLocationLineViewModel CreateLocationLine(ProductLocationLine? line = null)
@@ -180,6 +182,7 @@ public sealed partial class ProductsViewModel
         LocationLines.Add(CreateLocationLine());
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
+        OnPropertyChanged(nameof(HasNoLocationLines));
         SetStatus("New location line. Choose an existing Cabinet, then its Bin, then Batch and Quantity.", false);
     }
 
@@ -189,6 +192,7 @@ public sealed partial class ProductsViewModel
         if (line is null || !LocationLines.Remove(line)) return;
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
+        OnPropertyChanged(nameof(HasNoLocationLines));
         SetStatus("Location line removed from this draft. Save product to commit the removal; old audit rows are retained.", false);
     }
 
@@ -287,5 +291,6 @@ public sealed partial class ProductsViewModel
         }
         finally { _updatingLocationDraft = false; }
         OnPropertyChanged(nameof(HasLocationLines));
+        OnPropertyChanged(nameof(HasNoLocationLines));
     }
 }

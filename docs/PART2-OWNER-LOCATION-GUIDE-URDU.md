@@ -158,6 +158,8 @@
 4. Cabinet سے موجودہ cabinet، اسی cabinet کا Bin اور Batch منتخب کریں اور Quantity لکھیں۔ Cabinet بدلنے پر پرانا Bin خود صاف ہو جاتا ہے۔
 5. **Save product** دبائیں؛ success کے بعد editor دوبارہ کھول کر values verify کریں۔
 
+**Purchases سے نیا product:** **+ New product** سے product بنا کر Save product کریں، پھر اسی purchase line پر واپس جائیں۔ Cabinet اور اسی cabinet کا Bin منتخب کریں؛ quantity/rates اور پہلے منتخب location محفوظ رہتے ہیں۔ **Unassigned** کا مطلب ہے Cabinet/Bin منتخب نہیں ہوا، اس لیے خریداری کی مقدار unassigned stock رہے گی اور اس batch کی location row نہیں بنے گی۔ Save purchase سے پہلے delivery line کے Location سے bin منتخب کیا جا سکتا ہے۔
+
 **Product close/reopen — صرف Owner:**
 
 - Manager کے Products list اور editor کے close/reopen بٹن disabled ہیں؛ service بھی manager کی close/reopen درخواست رد کرتا ہے۔ پرانا `Deactivate` نام اب manager route نہیں ہے، صرف owner caller کے لیے وہی owner-only rule استعمال کرتا ہے۔
