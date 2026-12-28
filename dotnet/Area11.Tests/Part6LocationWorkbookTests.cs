@@ -297,6 +297,133 @@ SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchI
     }
 
     [Fact]
+    public void Malformed_New_Location_Id_Is_Refused_Not_Treated_As_New()
+    {
+        using var test = new TestDatabase();
+        var fixture = SeedLocation(test);
+        var service = Service(test);
+        var workbook = ExportWorkbook(service);
+        var locations = workbook.Sheet("Locations")!;
+        var bins = workbook.Sheet("Bins")!;
+        var bin3 = bins.Rows.Single(row => row.Count > 0 && row[Column(bins, "Bin Id")] == Id(fixture.Bin3));
+        var source = locations.Rows.Single(row => row.Count > 0
+            && row[Column(locations, "Batch Id")] == Id(fixture.BatchId)
+            && row[Column(locations, "Bin Id")] == Id(fixture.Bin1));
+        var added = new List<string>(source);
+        Set(added, locations, "Location Id", "-1");
+        Set(added, locations, "Bin Id", Id(fixture.Bin3));
+        Set(added, locations, "Bin Name", bin3[Column(bins, "Bin Name")]);
+        Set(added, locations, "Location", bin3[Column(bins, "Full Name")]);
+        Set(added, locations, "Original Quantity (do not edit)", "0");
+        Set(added, locations, SnapshotHeading, string.Empty);
+        Set(added, locations, "Quantity", "10");
+        locations.Rows.Add(added);
+        SetQuantity(locations, fixture.BatchId, 0, 30);
+
+        var preview = Preview(service, XlsxFile.Write(workbook));
+
+        Assert.True(preview.ErrorCount > 0);
+        Assert.Contains(preview.Rows, row => row.IsError && row.Message.Contains("IDs", StringComparison.Ordinal));
+        Assert.False(service.ApplyImport(TestData.Owner, preview).Ok);
+        Assert.Equal(2L, Count(test, "physical_audit_locations"));
+        Assert.Equal(100d, Total(fixture.BatchId, test));
+    }
+
+    [Fact]
+    public void New_Row_Rejects_NonNumeric_Original_Quantity()
+    {
+        using var test = new TestDatabase();
+        var fixture = SeedLocation(test);
+        var service = Service(test);
+        var workbook = ExportWorkbook(service);
+        var locations = workbook.Sheet("Locations")!;
+        var bins = workbook.Sheet("Bins")!;
+        var bin3 = bins.Rows.Single(row => row.Count > 0 && row[Column(bins, "Bin Id")] == Id(fixture.Bin3));
+        var source = locations.Rows.Single(row => row.Count > 0
+            && row[Column(locations, "Batch Id")] == Id(fixture.BatchId)
+            && row[Column(locations, "Bin Id")] == Id(fixture.Bin1));
+        var added = new List<string>(source);
+        Set(added, locations, "Location Id", "0");
+        Set(added, locations, "Bin Id", Id(fixture.Bin3));
+        Set(added, locations, "Bin Name", bin3[Column(bins, "Bin Name")]);
+        Set(added, locations, "Location", bin3[Column(bins, "Full Name")]);
+        Set(added, locations, "Original Quantity (do not edit)", "not-a-number");
+        Set(added, locations, SnapshotHeading, string.Empty);
+        Set(added, locations, "Quantity", "10");
+        locations.Rows.Add(added);
+        SetQuantity(locations, fixture.BatchId, 0, 30);
+
+        var preview = Preview(service, XlsxFile.Write(workbook));
+
+        Assert.True(preview.ErrorCount > 0);
+        Assert.Contains(preview.Rows, row => row.IsError && row.Message.Contains("Original Quantity", StringComparison.Ordinal));
+        Assert.False(service.ApplyImport(TestData.Owner, preview).Ok);
+        Assert.Equal(2L, Count(test, "physical_audit_locations"));
+        Assert.Equal(100d, Total(fixture.BatchId, test));
+    }
+
+    [Fact]
+    public void New_Row_Cannot_Use_A_Closed_Batch()
+    {
+        using var test = new TestDatabase();
+        var fixture = SeedLocation(test);
+        Execute(test, "UPDATE physical_audit_locations SET active=0 WHERE batch_id=@id;", new { id = fixture.BatchId });
+        Execute(test, "UPDATE batches SET active=0 WHERE id=@id;", new { id = fixture.BatchId });
+        var service = Service(test);
+        var workbook = ExportWorkbook(service);
+        var locations = workbook.Sheet("Locations")!;
+        var bins = workbook.Sheet("Bins")!;
+        var bin3 = bins.Rows.Single(row => row.Count > 0 && row[Column(bins, "Bin Id")] == Id(fixture.Bin3));
+        var source = locations.Rows.Single(row => row.Count > 0
+            && row[Column(locations, "Batch Id")] == Id(fixture.BatchId)
+            && row[Column(locations, "Bin Id")] == Id(fixture.Bin1));
+        var added = new List<string>(source);
+        Set(added, locations, "Location Id", "0");
+        Set(added, locations, "Bin Id", Id(fixture.Bin3));
+        Set(added, locations, "Bin Name", bin3[Column(bins, "Bin Name")]);
+        Set(added, locations, "Location", bin3[Column(bins, "Full Name")]);
+        Set(added, locations, "Row Active", "1");
+        Set(added, locations, "Batch Active", "1");
+        Set(added, locations, "Original Quantity (do not edit)", "0");
+        Set(added, locations, SnapshotHeading, string.Empty);
+        Set(added, locations, "Quantity", "100");
+        locations.Rows.Add(added);
+
+        var preview = Preview(service, XlsxFile.Write(workbook));
+
+        Assert.True(preview.ErrorCount > 0);
+        Assert.False(preview.CanApply);
+        Assert.False(service.ApplyImport(TestData.Owner, preview).Ok);
+        Assert.Equal(100d, Total(fixture.BatchId, test));
+        Assert.Equal(0L, Count(test, "physical_audit_locations WHERE batch_id=" + fixture.BatchId + " AND active=1"));
+    }
+
+    [Fact]
+    public void Numeric_Flag_Equivalence_Cannot_Exclude_A_Current_Row()
+    {
+        using var test = new TestDatabase();
+        var fixture = SeedLocation(test);
+        var service = Service(test);
+        var workbook = ExportWorkbook(service);
+        var locations = workbook.Sheet("Locations")!;
+        var bin1 = locations.Rows.Single(row => row.Count > 0
+            && row[Column(locations, "Batch Id")] == Id(fixture.BatchId)
+            && row[Column(locations, "Bin Id")] == Id(fixture.Bin1));
+        Set(bin1, locations, "Row Active", "1.0");
+        SetQuantity(locations, fixture.BatchId, fixture.Bin2, 10);
+        SetQuantity(locations, fixture.BatchId, 0, 90);
+
+        var preview = Preview(service, XlsxFile.Write(workbook));
+
+        Assert.True(preview.ErrorCount > 0);
+        Assert.False(preview.CanApply);
+        Assert.False(service.ApplyImport(TestData.Owner, preview).Ok);
+        Assert.Equal(40d, LocationQuantity(fixture.Location1, test));
+        Assert.Equal(20d, LocationQuantity(fixture.Location2, test));
+        Assert.Equal(100d, Total(fixture.BatchId, test));
+    }
+
+    [Fact]
     public void Legacy_Negative_Unassigned_Is_Preserved_But_Cannot_Be_Edited()
     {
         using var test = new TestDatabase();

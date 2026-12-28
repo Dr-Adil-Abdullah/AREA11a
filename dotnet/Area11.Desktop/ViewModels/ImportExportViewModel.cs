@@ -786,7 +786,8 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
             }
             _locationApplyAttempt.AcknowledgeCommit();
             ClearLocationStock();
-            SetStatus(result.Value.SummaryText, false);
+            var warning = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
+            SetStatus(result.Value.SummaryText + warning, result.Warnings.Count > 0);
             _locationApplyAttempt.CompleteReset();
         }
         catch (Exception exception)

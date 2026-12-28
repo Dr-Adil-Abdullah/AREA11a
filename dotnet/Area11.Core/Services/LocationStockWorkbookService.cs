@@ -27,6 +27,11 @@ public sealed class LocationStockWorkbookService
         "Batch Total Stock (do not edit)", "Batch Active"
     };
 
+    private static readonly HashSet<string> FlagHeadings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Active", "Row Active", "Column Active", "Cabinet Active", "Batch Active"
+    };
+
     private static readonly string[] CabinetHeadings =
         { "Cabinet Id", "Name", "Sort Order", "Active", SnapshotHeading };
 
@@ -161,7 +166,10 @@ public sealed class LocationStockWorkbookService
                 if (!string.Equals(fresh.PlanToken, preview.PlanToken, StringComparison.Ordinal))
                     throw new ValidationException("The shop or workbook changed after preview. Preview a fresh export; nothing was changed.");
 
-                return WritePlan(connection, actor, preview.Allocations);
+                // Use the allocations rebuilt from the current transaction snapshot. WritePlan
+                // assigns database IDs while writing; never mutate the reviewed preview's plan,
+                // especially when a later statement rolls the transaction back.
+                return WritePlan(connection, actor, fresh.Allocations);
             }, observation);
             committed = true;
             preview.ApplyBlocked = true;
@@ -626,11 +634,13 @@ FROM physical_audit_locations ORDER BY id;").ToList()
     {
         var row = item.Cells;
         var map = item.Map;
-        var locationId = PositiveInt(Value(row, map, "Location Id"), allowZero: true);
-        var batchId = PositiveInt(Value(row, map, "Batch Id"), allowZero: false);
-        var binId = PositiveInt(Value(row, map, "Bin Id"), allowZero: true);
-        var productId = PositiveInt(Value(row, map, "Product Id"), allowZero: false);
-        var cabinetId = PositiveInt(Value(row, map, "Cabinet Id"), allowZero: true);
+        var locationIdValid = TryPositiveInt(Value(row, map, "Location Id"), true, out var locationId);
+        var batchIdValid = TryPositiveInt(Value(row, map, "Batch Id"), false, out var batchId);
+        var binIdValid = TryPositiveInt(Value(row, map, "Bin Id"), true, out var binId);
+        var productIdValid = TryPositiveInt(Value(row, map, "Product Id"), false, out var productId);
+        var cabinetIdValid = TryPositiveInt(Value(row, map, "Cabinet Id"), true, out var cabinetId);
+        var rowActiveValid = TryFlag(Value(row, map, "Row Active"), out var rowActive);
+        var batchActiveValid = TryFlag(Value(row, map, "Batch Active"), out var batchActive);
         var type = Value(row, map, "Location Type").Trim();
         item.LocationId = locationId;
         item.BatchId = batchId;
@@ -638,8 +648,8 @@ FROM physical_audit_locations ORDER BY id;").ToList()
         item.ProductId = productId;
         item.CabinetId = cabinetId;
         item.Type = type;
-        item.RowActive = Flag(Value(row, map, "Row Active"));
-        item.BatchActive = Flag(Value(row, map, "Batch Active"));
+        item.RowActive = rowActive;
+        item.BatchActive = batchActive;
         item.IsCurrent = type == "Unassigned" || item.RowActive == 1;
         item.Key = $"batch {batchId} · {type} · bin {binId}";
 
@@ -650,14 +660,28 @@ FROM physical_audit_locations ORDER BY id;").ToList()
         item.PreviewRow = previewRow;
         preview.Rows.Add(previewRow);
 
+        // Do not let a malformed ID or flag collapse to zero and turn an exported/stale row into
+        // a seemingly new allocation. In particular, Location Id is the identity used to find
+        // historical evidence; a negative or non-numeric value must never mean "new".
+        if (!locationIdValid || !batchIdValid || !binIdValid || !productIdValid || !cabinetIdValid)
+        {
+            MarkError(item, "Location, batch, product, cabinet and bin IDs must be valid non-negative integers; required IDs must be positive.");
+            return;
+        }
+        if (!rowActiveValid || !batchActiveValid)
+        {
+            MarkError(item, "Row Active and Batch Active must each be 0 or 1.");
+            return;
+        }
+
         if (batchId <= 0 || productId <= 0 || (type != "Bin" && type != "Unassigned"))
         {
             MarkError(item, "Batch Id, Product Id and Location Type (Bin or Unassigned) are required.");
             return;
         }
-        if (type == "Unassigned" && (locationId != 0 || binId != 0))
+        if (type == "Unassigned" && (locationId != 0 || binId != 0 || cabinetId != 0))
         {
-            MarkError(item, "Unassigned must have Location Id = 0 and Bin Id = 0.");
+            MarkError(item, "Unassigned must have Location Id = 0, Bin Id = 0 and Cabinet Id = 0.");
             return;
         }
         if (type == "Bin" && binId <= 0)
@@ -701,9 +725,11 @@ FROM physical_audit_locations ORDER BY id;").ToList()
             item.IsNew = true;
             var snapshot = Value(row, map, SnapshotHeading).Trim();
             var original = Value(row, map, "Original Quantity (do not edit)").Trim();
-            if (snapshot.Length != 0 || (original.Length != 0 && Math.Abs(Number(original)) > Tolerance))
+            var originalValid = TryQuantity(original, out var originalQuantity)
+                && Math.Abs(originalQuantity) <= Tolerance;
+            if (snapshot.Length != 0 || !originalValid)
             {
-                MarkError(item, "A new Bin row needs a blank Snapshot and Original Quantity = 0.");
+                MarkError(item, "A new Bin row needs a blank Snapshot and a numeric Original Quantity = 0.");
                 return;
             }
             if (!data.BatchById.TryGetValue(batchId, out var batch) || batch.ProductId != productId)
@@ -731,7 +757,7 @@ FROM physical_audit_locations ORDER BY id;").ToList()
                 MarkError(item, "Product Id is not in the current shop.");
                 return;
             }
-            if (product.Active != 1)
+            if (product.Active != 1 || batch.Active != 1)
             {
                 MarkError(item, "A new allocation needs an active product and batch.");
                 return;
@@ -810,25 +836,54 @@ FROM physical_audit_locations ORDER BY id;").ToList()
     private static bool SameCell(string actual, string expected, string heading)
     {
         if (string.Equals(actual.Trim(), expected.Trim(), StringComparison.Ordinal)) return true;
-        if (heading.Contains("Snapshot", StringComparison.OrdinalIgnoreCase) || !NumericHeadings.Contains(heading))
+        if (heading.Contains("Snapshot", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (FlagHeadings.Contains(heading))
+            return TryFlag(actual, out var actualFlag) && TryFlag(expected, out var expectedFlag)
+                && actualFlag == expectedFlag;
+        if (!NumericHeadings.Contains(heading))
             return false;
         if (TryNumber(actual, out var left) && TryNumber(expected, out var right))
             return double.IsFinite(left) && double.IsFinite(right) && Math.Abs(left - right) <= Tolerance;
         return false;
     }
 
-    private static int PositiveInt(string text, bool allowZero)
+    private static bool TryPositiveInt(string text, bool allowZero, out int value)
     {
-        if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0
-            || (!allowZero && value == 0)) return 0;
-        return value;
+        value = 0;
+        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            if (parsed < 0 || (!allowZero && parsed == 0)) return false;
+            value = parsed;
+            return true;
+        }
+        // Excel may save an integer-looking numeric cell as 1.0. Accept that representation,
+        // but never turn a negative, fractional, non-finite or non-numeric ID into zero/new.
+        if (!TryNumber(text, out var number) || !double.IsFinite(number)
+            || number < 0 || number > int.MaxValue || number != Math.Truncate(number)
+            || (!allowZero && number == 0)) return false;
+        value = (int)number;
+        return true;
     }
 
-    private static int Flag(string text)
+    private static bool TryFlag(string text, out int value)
     {
-        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
-            && value is 0 or 1) return value;
-        return text.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        value = 0;
+        var trimmed = text.Trim();
+        if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            value = 1;
+            return true;
+        }
+        if (trimmed.Equals("false", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!TryNumber(trimmed, out var number) || !double.IsFinite(number)) return false;
+        if (Math.Abs(number) <= Tolerance) return true;
+        if (Math.Abs(number - 1d) <= Tolerance)
+        {
+            value = 1;
+            return true;
+        }
+        return false;
     }
 
     private static double Number(string text) => TryNumber(text, out var value) ? value : 0d;
