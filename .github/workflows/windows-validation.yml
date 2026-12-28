@@ -81,13 +81,15 @@ jobs:
           try {
             & $script -Folder $folder
             $entries = @(Get-ChildItem -LiteralPath $folder -Force)
-            if ($entries.Count -ne 2
-                -or -not (Test-Path -LiteralPath (Join-Path $folder 'AREA11-TEST-DATA.txt') -PathType Leaf)
-                -or -not (Test-Path -LiteralPath (Join-Path $folder 'test-data.id') -PathType Leaf)
-                -or (Test-Path -LiteralPath (Join-Path $folder 'area11.db'))
-                -or (Test-Path -LiteralPath (Join-Path $folder 'shop.ini'))) {
-              throw 'The launcher did not create exactly the two synthetic sentinels.'
+            if ($entries.Count -ne 2) { throw 'The launcher did not create exactly two files.' }
+            if (-not (Test-Path -LiteralPath (Join-Path $folder 'AREA11-TEST-DATA.txt') -PathType Leaf)) {
+              throw 'The marker sentinel is missing.'
             }
+            if (-not (Test-Path -LiteralPath (Join-Path $folder 'test-data.id') -PathType Leaf)) {
+              throw 'The identity sentinel is missing.'
+            }
+            if (Test-Path -LiteralPath (Join-Path $folder 'area11.db')) { throw 'A database was created.' }
+            if (Test-Path -LiteralPath (Join-Path $folder 'shop.ini')) { throw 'A shop.ini was created.' }
 
             $missingExe = Join-Path $env:TEMP ("missing-area11-" + $suffix + '.exe')
             $failure = $null
@@ -97,13 +99,18 @@ jobs:
               $completed = $true
             }
             catch { $failure = $_.Exception.Message }
-            if ($completed -or $failure -notlike '*Area11.exe was not found*') {
-              throw "The launcher did not return the expected missing-executable refusal: $failure"
+            if ($completed) { throw 'The missing executable unexpectedly launched Area11.' }
+            if ($failure -notlike '*Area11.exe was not found*') {
+              throw "The launcher returned the wrong error instead of the expected missing-executable refusal: $failure"
             }
             if (Test-Path -LiteralPath $invalidFolder) {
               throw 'The missing executable check ran after creating the TEST DATA folder.'
             }
             Write-Host 'PASS TEST DATA launcher: sentinels only; missing executable refused before writes.'
+          }
+          catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            throw
           }
           finally {
             foreach ($path in @($folder, $invalidFolder)) {
