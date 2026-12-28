@@ -215,6 +215,9 @@ INSERT INTO batches(product_id,batch_no,expiry_date,expiry_ym,qty_base,cost_pais
 VALUES(@productId,'SMOKE-2',@expiry,@expiryYm,40,20000,30000,0,1,@at);",
                 new { productId, expiry = expiry.ToString("yyyy-MM-dd"), expiryYm = expiry.ToString("yyyy-MM"), at = stamp });
         });
+        // The rendered view normally opens a modal ShowDialog. Detach it for this command-level
+        // smoke test so CI exercises the editor without blocking on a user dialog.
+        view.DataContext = null;
         model.OpenBinDetailsCommand.Execute(popupBin);
         var stockEditor = model.BinStockEditor;
         Check(stockEditor is not null && stockEditor.DraftRows.Count == 1, "double-click opens bin details with contained batch");
