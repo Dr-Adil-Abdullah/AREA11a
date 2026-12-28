@@ -55,6 +55,12 @@ Commit **`9c29fa4c`** was validated by Windows CI run **[52254089403](https://gi
 
 These are synthetic Windows results, not physical popup interaction, real Windows startup/registry verification, a real-shop migration, or owner sign-off. The owner checklist and acceptance limits in [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) remain in force.
 
+## Part 3 bin details and relocation checkpoint
+
+Commit **`d8a4ab76`** was validated by Windows CI run **[52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044)**: Release build passed, **4,993 passed / 0 failed / 0 skipped**, TEST DATA settings isolation, general WPF smoke, and Physical Audit WPF renderer/screenshot smoke all passed. The Part 3 smoke covers bin selection/details, popup XAML, Cancel without a write, instant product/batch search, multiple batch draft rows, transactional Save, same-bin refresh, and Total Stock/Unassigned behavior. Local static validation remains **176 checks OK**.
+
+The implementation keeps `batches.qty_base` unchanged, requires explicit confirmation for expired increases, blocks quantity assignment during an open audit, and keeps historical/unauthorized details read-only. This is synthetic CI evidence, not physical owner-PC acceptance or a real-shop migration.
+
 ## Acceptance still separate
 
 The CI run uses disposable synthetic databases only. It is not a physical owner-PC interaction test, a real-shop database migration, a real-data backup/restore rehearsal, or owner sign-off.
@@ -65,4 +71,4 @@ Before calling Part 2 operationally accepted, separately complete:
 2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification in an isolated environment.
 3. Owner acceptance/sign-off.
 
-No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch; its Windows CI and owner-PC results are not yet claimed. **Part 4, Transfer and Adjustment remain unauthorized; do not start them from this handoff.**
+No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch and its synthetic Windows CI is green; owner-PC interaction and real-data acceptance remain separate. **Part 4, Transfer and Adjustment remain unauthorized; do not start them from this handoff.**

@@ -1,12 +1,12 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## Part 3 source implementation — Windows CI اور owner acceptance pending
+## Part 3 source implementation — synthetic Windows CI green; owner acceptance pending
 
-✅ **Source checkpoint:** commit `fa61a003` پر large bin-details popup، single-click selection/double-click details، existing product/batch instant search، multiple batch draft rows اور transactional Save شامل ہیں۔ quantity increase/decrease صرف Unassigned ↔ selected bin کے درمیان حرکت کرتی ہے؛ `batches.qty_base` / Total Stock کبھی update نہیں کیا جاتا۔ expired increase کے لیے explicit confirmation، open-audit quantity assignment rejection اور historical/unauthorized read-only rules شامل ہیں۔ Cancel service write نہیں کرتا۔
+✅ **Source checkpoint:** latest code commit `d8a4ab76` پر large bin-details popup، single-click selection/double-click details، existing product اور batch-number instant search، multiple batch draft rows اور transactional Save شامل ہیں۔ quantity increase/decrease صرف Unassigned ↔ selected bin کے درمیان حرکت کرتی ہے؛ `batches.qty_base` / Total Stock کبھی update نہیں کیا جاتا۔ expired increase کے لیے explicit confirmation (بشمول existing rows)، open-audit quantity assignment rejection اور historical/unauthorized read-only rules شامل ہیں۔ Cancel service write نہیں کرتا۔
 
-⏳ **Validation status:** local static/diff check pass ہوا؛ Windows CI run [52264211211](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52264211211) کی compilation، **4,993** متوقع synthetic tests اور WPF smoke کے نتائج ابھی تصدیق طلب ہیں۔ اس لیے Part 3 green/end-to-end یا owner acceptance کا claim نہیں ہے۔ اصل owner-PC testing، actual Windows startup/lockdown/fullscreen verification اور sign-off باقی ہیں۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Part 4، Transfer اور Adjustment unauthorized ہیں۔**
+✅ **Synthetic Windows validation:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) **success** ہے: Release build pass، **4,993/4,993 synthetic tests** (0 failed/0 skipped)، TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke سب pass۔ Part 3 smoke میں selection، popup XAML، Cancel no-write، batch search، multiple draft rows، Save/same-bin refresh اور Total Stock/Unassigned checks شامل ہیں۔ Local static check **176 OK** اور diff check pass ہیں۔
 
-⏳ **اب بھی باقی:** Part 3 Windows CI نتائج اور fixes، explicit real-data/backup rehearsal اگر الگ approved ہو، اور یکجا owner guide میں TEST DATA start/stop/verification کا original-PC check۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، owner acceptance/sign-off، اور اگر الگ approved ہو تو isolated real-data/backup rehearsal۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Part 4، Transfer اور Adjustment unauthorized ہیں۔** تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
 
 ## Part 2 — historical popup/layout and TEST DATA checkpoint
 
@@ -18,7 +18,7 @@
 
 ✅ Implementation commit `ef48cd0` پر Windows CI [52227703505](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52227703505) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **666 files/0 errors**، rules matrix pass۔ Migration `901_product_locations.sql` appended؛ `900`→`901` real `MigrationRunner` regression اور disposable SQLite rehearsal پاس۔ Part 1 run snapshots اور legacy Rack/Room fallback برقرار ہیں۔
 
-⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ **Parts 3–6 اب بھی unauthorized ہیں**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
+⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ Part 3 کی موجودہ status اوپر درج ہے؛ **Parts 4–6 اب بھی unauthorized ہیں**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
 
 ✅ **Owner naming/usability addition:** commit `340bd7e` پر Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests**، general WPF اور Physical Audit smoke پاس۔ نئی WPF assertions میں row/column editor، cabinet picker، preview، Rename Bin panel اور custom bin input شامل تھے۔ Local static check **176 OK** اور synthetic read-only count-query rehearsal پاس۔ physical owner-PC acceptance الگ باقی ہے۔
 
@@ -30,7 +30,7 @@
 
 **Migration warning:** `git pull` بذات خود migration نہیں چلاتی، لیکن app کھولنے پر login سے پہلے `MigrationRunner.ApplyPending()` چلتا ہے۔ لہذا اصل shop PC پر branch pull + app کھولنا pending migrations اصل database پر چلا سکتا ہے؛ `C:\ProgramData\Area11` کو test کے لیے ہاتھ نہ لگائیں۔ محفوظ طریقہ fresh clone + isolated Windows PC/VM ہے؛ تفصیلی steps guide میں ہیں۔
 
-**Counts:** اصل shop database تک رسائی نہیں تھی، اس لیے موجودہ locations کی اصل تعداد اور `Assigned > Total Stock` والی جگہوں کی تعداد کا کوئی عدد handover میں نہیں لکھا گیا؛ یہ numbers صرف approved isolated/read-only copy سے نکلیں گے۔ query اور definitions [guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md) کے section 6 میں ہیں۔
+**Counts:** اصل shop database تک رسائی نہیں تھی، اس لیے موجودہ locations کی اصل تعداد اور `Assigned > Total Stock` والی جگہوں کی تعداد کا کوئی عدد handover میں نہیں لکھا گیا؛ یہ numbers صرف approved isolated/read-only copy سے نکلیں گے۔ query اور definitions [guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md) کے section 9 میں ہیں۔
 
 ## Part 1 — physical-audit location identity, quantities and names (historical checkpoint)
 

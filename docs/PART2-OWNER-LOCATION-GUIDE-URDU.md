@@ -10,7 +10,8 @@
 - ✅ **Windows synthetic CI:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) پاس ہوا؛ Release build **0 errors/73 warnings**، **4,989/4,989 xUnit tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke سب پاس۔
 - ✅ **isolated migration/settings proof:** disposable `MigrationRunner` نے fresh 75-file schema، 072→073/900/901 upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases چیک کیے۔ TEST DATA process نے path redirection، atomic Settings refusal اور session/focus refusal ثابت کیا؛ یہ real Windows registry/startup یا physical UI acceptance نہیں ہے۔
 - ❌ **real shop data:** اس کام میں اصل `area11.db` نہیں کھولی گئی، نہ `C:\ProgramData\Area11` کو test folder بنایا گیا، اور کوئی production migration/cloud request نہیں کیا گیا۔
-- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off اب بھی باقی ہے۔ Part 3 source implementation اسی branch پر ہے؛ اس کی Windows CI اور owner-PC testing کے نتائج الگ درج کریں گے۔ Part 4، Transfer اور Adjustment اس scope میں شامل نہیں ہیں۔
+- ✅ **Part 3 synthetic Windows CI:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) pass ہوا: Release build، **4,993/4,993 synthetic tests**، TEST DATA settings، general WPF اور Physical Audit WPF smoke سب pass۔
+- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off اب بھی باقی ہے۔ CI synthetic ہے؛ Part 4، Transfer اور Adjustment اس scope میں شامل نہیں ہیں۔
 
 ## 1. Cabinet بنانا اور اس کا نام بدلنا
 
@@ -156,6 +157,50 @@
 - Unassigned ↔ selected bin movement verify کریں؛ **Total Stock unchanged** رہنا ضروری ہے۔ Cancel سے no write، Save کے بعد same-bin refresh verify کریں۔
 - open audit، historical run اور unauthorized user پر quantity editing read-only/refused ہونی چاہیے؛ failed multi-row save پر partial write نہ ہو۔
 
+## 9. موجودہ locations اور Assigned > Total Stock کی تعداد
+
+✅ **handover میں اب یہ حد واضح لکھ دی گئی ہے:** اصل shop database تک رسائی نہیں تھی، اس لیے اصل locations کی تعداد اور over-assigned جگہوں کی تعداد کا کوئی عدد اندازے سے نہیں لکھا گیا۔ پچھلی handover میں یہ دونوں numbers موجود نہیں تھے۔
+
+⏳ اصل numbers صرف owner کی approved, isolated/read-only database copy سے معلوم ہوں گے۔ `physical_audit_locations` کی active assignment rows اور `physical_audit_bins` کے physical bins ایک ہی count نہیں ہیں؛ دونوں الگ لکھنے چاہئیں۔
+
+مندرجہ ذیل technical query **صرف isolated test copy** پر، migration 900/901 کے بعد، app بند ہونے کے بعد چلانا ہے—اصل `area11.db` پر نہ چلائیں:
+
+```sql
+-- current assignment rows, not the number of physical bins
+SELECT COUNT(*) AS active_location_rows
+FROM physical_audit_locations
+WHERE active=1;
+
+-- physical bins in the active cabinet/row/column grid (a different count)
+SELECT COUNT(*) AS active_physical_bins
+FROM physical_audit_bins bin
+JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id AND c.active=1
+JOIN physical_audit_rows r ON r.id=bin.row_id AND r.active=1
+JOIN physical_audit_columns col ON col.id=bin.column_id AND col.active=1;
+
+-- batches whose combined active Assigned exceeds their Total Stock
+WITH batch_totals AS (
+    SELECT b.id, b.batch_no, b.qty_base AS total_stock,
+           COALESCE(SUM(l.assigned_qty_base), 0) AS assigned
+    FROM batches b
+    LEFT JOIN physical_audit_locations l
+      ON l.batch_id=b.id AND l.active=1
+    WHERE b.active=1
+    GROUP BY b.id, b.batch_no, b.qty_base
+)
+SELECT
+    (SELECT COUNT(*)
+     FROM physical_audit_locations l
+     JOIN batches b ON b.id=l.batch_id
+     WHERE l.active=1 AND b.active=1
+       AND l.assigned_qty_base > b.qty_base + 0.0005) AS rows_over_own_batch_total,
+    (SELECT COUNT(*)
+     FROM batch_totals
+     WHERE assigned > total_stock + 0.0005) AS batches_over_total;
+```
+
+`rows_over_own_batch_total` ایک location row کا own batch total سے زیادہ ہونا گنتا ہے؛ `batches_over_total` تمام bins میں مل کر assigned کا total stock سے زیادہ ہونا گنتا ہے۔ دونوں الگ meanings ہیں، اس لیے handover میں ایک کو دوسرے کی جگہ نہیں لکھنا چاہیے۔
+
 ## اگلا قدم
 
-Part 2 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation الگ branch checkpoint ہے؛ اس کی **Windows CI compilation/tests اور original owner-PC acceptance کے نتائج علیحدہ درج** ہوں گے۔ Part 4، Transfer اور Adjustment شروع نہیں کیے گئے۔
+Part 2 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) green ہے؛ اصل owner-PC interaction اور acceptance اب بھی علیحدہ باقی ہیں۔ Part 4، Transfer اور Adjustment شروع نہیں کیے گئے۔
