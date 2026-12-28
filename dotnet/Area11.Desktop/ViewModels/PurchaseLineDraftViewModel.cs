@@ -102,21 +102,21 @@ public sealed class PurchaseLineDraftViewModel : ObservableObject
                 return;
             }
 
-            foreach (var cabinet in result.Value.Cabinets) CabinetOptions.Add(cabinet);
-            var cabinet = selectedBinId is > 0
+            foreach (var cabinetOption in result.Value.Cabinets) CabinetOptions.Add(cabinetOption);
+            var selectedCabinet = selectedBinId is > 0
                 ? CabinetOptions.FirstOrDefault(option => option.Bins.Any(bin => bin.Id == selectedBinId))
                 : selectedCabinetId is > 0
                     ? CabinetOptions.FirstOrDefault(option => option.Id == selectedCabinetId)
                     : null;
-            if (cabinet is null)
+            if (selectedCabinet is null)
             {
                 if (selectedBinId is > 0 || selectedCabinetId is > 0)
                     _loadError = "The previously chosen cabinet/bin is no longer available. Choose another location or clear both for Unassigned.";
                 return;
             }
 
-            SelectedCabinet = cabinet;
-            foreach (var bin in cabinet.Bins) BinOptions.Add(bin);
+            SelectedCabinet = selectedCabinet;
+            foreach (var bin in selectedCabinet.Bins) BinOptions.Add(bin);
             if (selectedBinId is int binId)
             {
                 SelectedBin = BinOptions.FirstOrDefault(bin => bin.Id == binId);

@@ -1843,7 +1843,7 @@ public sealed class PurchasesViewModel : ObservableObject
                     Quantity = line.Quantity,
                     QtyBase = line.Quantity * unitsPerSelected,
                     BatchNo = line.BatchNo,
-                    Expiry = line.Expiry,
+                    Expiry = line.Expiry ?? string.Empty,
                     CostPaisa = line.CostPaisa,
                     RetailPaisa = line.RetailPaisa,
                     IsSample = line.IsSample,
