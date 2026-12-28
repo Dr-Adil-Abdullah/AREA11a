@@ -86,16 +86,6 @@ WHERE id = @id AND product_id = @productId AND active = 1 AND qty_base >= @quant
         return batch.QtyBase - quantity;
     }
 
-    /// <summary>Owner-authorized lifecycle write; quantity remains under the normal stock guards.</summary>
-    public static void SetActive(Database db, SqliteConnection connection, int batchId, bool active)
-    {
-        var changed = db.Execute(connection, @"
-UPDATE batches SET active = @active WHERE id = @id;",
-            new { active = active ? 1 : 0, id = batchId });
-        if (changed != 1)
-            throw new ValidationException("The batch changed before its state could be saved; nothing was committed.");
-    }
-
     private static BatchState? ReadBatch(Database db, SqliteConnection connection, int productId, int batchId) =>
         db.QuerySingle<BatchState>(connection, @"
 SELECT id, batch_no AS batchNo, qty_base AS qtyBase

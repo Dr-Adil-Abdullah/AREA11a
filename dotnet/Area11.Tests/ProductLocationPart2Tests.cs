@@ -227,42 +227,26 @@ END;"));
             Line(layout.CabinetId, layout.FirstBinId, batchId, 2));
         Assert.Contains("Cabinet A", products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
 
-        var closeWithStock = audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false);
-        Assert.False(closeWithStock.Ok);
-        Assert.Contains("stock", closeWithStock.Error, StringComparison.OrdinalIgnoreCase);
-
-        void UnassignCurrent()
-        {
-            var line = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
-            var locations = new LocationManagementService(test.Database, test.Audit, test.Log);
-            var unassigned = locations.Execute(TestData.Owner, new ManualUnassignInput
-            {
-                Reason = "Synthetic cabinet close setup",
-                Confirm = true,
-                Lines = new List<ManualUnassignLineInput>
-                {
-                    new() { LocationId = line.LocationId, QuantityBase = line.QuantityBase,
-                        ExpectedQtyBase = line.QuantityBase }
-                }
-            });
-            Assert.True(unassigned.Ok, unassigned.Error);
-        }
-
-        UnassignCurrent();
         Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false).Ok);
         Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal("Rack R-9 · Back almari",
             products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
-
         Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, true).Ok);
-        // Cabinet reactivation does not silently reopen its bins or restore their assignments.
-        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
-        Assert.True(audit.SetBinActive(TestData.Owner, layout.FirstBinId, true).Ok);
-        Save(test, products, productId,
-            Line(layout.CabinetId, layout.FirstBinId, batchId, 2));
         Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
 
-        UnassignCurrent();
+        var line = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
+        var locations = new LocationManagementService(test.Database, test.Audit, test.Log);
+        var unassigned = locations.Execute(TestData.Owner, new ManualUnassignInput
+        {
+            Reason = "Synthetic legacy fallback setup",
+            Confirm = true,
+            Lines = new List<ManualUnassignLineInput>
+            {
+                new() { LocationId = line.LocationId, QuantityBase = line.QuantityBase,
+                    ExpectedQtyBase = line.QuantityBase }
+            }
+        });
+        Assert.True(unassigned.Ok, unassigned.Error);
         Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal("Rack R-9 · Back almari",
             products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);

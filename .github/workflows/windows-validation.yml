@@ -177,10 +177,27 @@ jobs:
         run: |
           dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
-          $report | Select-Object -Last 20 | ForEach-Object {
-            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            if ($code -ne 0) { Write-Host "::error::$message" }
-            else { Write-Host "::notice::$message" }
+          if ($code -ne 0) {
+            # Do not hide earlier test failures behind the final summary. Keep one focused
+            # annotation with each failed test, assertion and stack frame.
+            $diagnostics = @(
+              $report | Select-String -Pattern '\[FAIL\]|Error Message:|Failed |Assert\.|Actual:|Expected:|Stack Trace:|at Area11\.Tests|Xunit\.' -Context 2, 6 | ForEach-Object {
+                $_.Context.PreContext
+                $_.Line
+                $_.Context.PostContext
+              }
+            ) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($diagnostics)) {
+              $diagnostics = @($report | Select-Object -Last 80) -join "`n"
+            }
+            $message = $diagnostics.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Synthetic_test_failures::$message"
+          }
+          else {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::notice::$message"
+            }
           }
           exit $code
       - name: WPF page renderer smoke (no printer, dialog or shop database)

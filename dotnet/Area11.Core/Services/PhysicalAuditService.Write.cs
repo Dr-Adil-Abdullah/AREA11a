@@ -183,67 +183,19 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                var actor = OwnerOnly(WriteUser(connection, user));
-                var current = _db.QuerySingle<int?>(connection,
-                    "SELECT active FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
-                    ?? throw new ValidationException("That cabinet no longer exists.");
-                if (current == (active ? 1 : 0)) return ServiceResult.Success();
-                if (!active) LocationCloseGuard.RequireCabinetClose(_db, connection, cabinetId);
-                var bins = active ? new List<PhysicalAuditBin>() : _db.Query<int>(connection,
-                    "SELECT id FROM physical_audit_bins WHERE cabinet_id=@id AND active=1 ORDER BY id;",
-                    new { id = cabinetId }).Select(id => BinByIdAny(connection, id))
-                    .Where(bin => bin is not null).Cast<PhysicalAuditBin>().ToList();
-                var stamp = Clock.Now();
+                var actor = WriteUser(connection, user);
+                OwnerOnly(actor);
+                RequireNoOpenAudit(connection);
                 if (_db.Execute(connection, "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id;",
-                        new { active = active ? 1 : 0, at = stamp, id = cabinetId }) != 1)
+                        new { active = active ? 1 : 0, at = Clock.Now(), id = cabinetId }) != 1)
                     throw new ValidationException("That cabinet no longer exists.");
-                foreach (var bin in bins)
-                {
-                    _db.Execute(connection, "UPDATE physical_audit_bins SET active=0,updated_at=@at WHERE id=@id AND active=1;",
-                        new { at = stamp, id = bin.Id });
-                    var after = BinByIdAny(connection, bin.Id) ?? bin;
-                    RecordLocationHistory(connection, actor, after, "bin_closed", "bin", bin.Id,
-                        bin.LocationLabel, after.LocationLabel, reason: "Owner closed the cabinet; old bin assignments were not restored automatically.");
-                }
                 _audit.Record(connection, actor, "PhysicalAudit", active ? "cabinet_restored" : "cabinet_removed",
                     "physical_audit_cabinets", cabinetId.ToString(CultureInfo.InvariantCulture),
-                    oldValue: current == 1 ? "active" : "closed",
-                    newValue: active ? "active; bins remain under their own explicit state" : "closed; history retained",
-                    details: "Reactivation never restores old bin assignments automatically.");
+                    newValue: active ? "active" : "removed from the current board; history retained");
                 return ServiceResult.Success();
             });
         }
         catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be changed.", exception); }
-    }
-
-    /// <summary>Soft-close or explicitly reactivate one bin. Stock and open-audit guards run at save time.</summary>
-    public ServiceResult SetBinActive(User? user, int binId, bool active)
-    {
-        try
-        {
-            return _db.Tx<ServiceResult>(connection =>
-            {
-                var actor = OwnerOnly(WriteUser(connection, user));
-                var bin = BinByIdAny(connection, binId) ?? throw new ValidationException("That bin no longer exists.");
-                if (bin.Active == active) return ServiceResult.Success();
-                if (!active) LocationCloseGuard.RequireBinClose(_db, connection, binId);
-                var stamp = Clock.Now();
-                if (_db.Execute(connection, "UPDATE physical_audit_bins SET active=@active,updated_at=@at WHERE id=@id;",
-                        new { active = active ? 1 : 0, at = stamp, id = binId }) != 1)
-                    throw new ValidationException("That bin no longer exists.");
-                var after = BinByIdAny(connection, binId) ?? bin;
-                RecordLocationHistory(connection, actor, after, active ? "bin_restored" : "bin_closed", "bin", binId,
-                    bin.LocationLabel, after.LocationLabel,
-                    reason: active
-                        ? "Owner explicitly reactivated this bin; old location quantities were not restored."
-                        : "Owner explicitly closed this empty bin; history and zero-quantity evidence retained.");
-                _audit.Record(connection, actor, "PhysicalAudit", active ? "bin_restored" : "bin_closed",
-                    "physical_audit_bins", binId.ToString(CultureInfo.InvariantCulture),
-                    oldValue: bin.Active ? "active" : "closed", newValue: active ? "active" : "closed");
-                return ServiceResult.Success();
-            });
-        }
-        catch (Exception exception) { return WriteFailure(_log, "The audit bin could not be changed.", exception); }
     }
 
     /// <summary>Materialize a blank cell only when the owner first uses it.</summary>
