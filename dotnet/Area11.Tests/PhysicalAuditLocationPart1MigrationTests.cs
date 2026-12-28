@@ -68,6 +68,71 @@ public sealed class PhysicalAuditLocationPart1MigrationTests
         AssertLegacyValues(fixture.Test, assigned: 2);
     }
 
+    [Fact]
+    public void Migration073Through901_UpgradesPreLayoutDatabaseAndPreservesEvidence()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "area11-part2-prelayout-migration", Guid.NewGuid().ToString("N"));
+        var legacyMigrations = Path.Combine(root, "migrations");
+        Directory.CreateDirectory(legacyMigrations);
+        try
+        {
+            var migrations = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+                .OrderBy(path => Path.GetFileName(path) ?? string.Empty, StringComparer.Ordinal).ToArray();
+            var before = migrations.Where(path => string.CompareOrdinal(
+                Path.GetFileName(path) ?? string.Empty, "073_audit_layout_popup.sql") < 0).ToArray();
+            foreach (var source in before)
+                File.Copy(source, Path.Combine(legacyMigrations, Path.GetFileName(source) ?? string.Empty));
+
+            var database = new Database(Path.Combine(root, "area11.db"), pooling: false, durable: false);
+            var log = new LogService(Path.Combine(root, "logs"));
+            var runner = new MigrationRunner(database, log);
+            Assert.Equal(before.Length, runner.ApplyPending(legacyMigrations));
+            SeedLegacyLocation(database);
+            using (var legacyConnection = database.Open())
+            {
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacyConnection,
+                    "SELECT COUNT(1) FROM pragma_table_info('physical_audit_rows') WHERE name='sort_order';")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacyConnection,
+                    "SELECT COUNT(1) FROM pragma_table_info('physical_audit_columns') WHERE name='sort_order';")));
+                Assert.Equal(0L, Convert.ToInt64(database.Scalar(legacyConnection,
+                    "SELECT COUNT(1) FROM pragma_table_info('physical_audit_locations') WHERE name='assigned_qty_base';")));
+            }
+
+            // 073, 900 and 901 are pending together on a real pre-layout schema. Ordinal order
+            // must add display order before the Part 1/Part 2 location checkpoints.
+            Assert.Equal(migrations.Length - before.Length, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            Assert.Equal(0, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            using (var migratedConnection = database.Open())
+            {
+                Assert.Equal(3L, database.QuerySingle<long>(migratedConnection,
+                    "SELECT sort_order FROM physical_audit_rows WHERE id=1;"));
+                Assert.Equal(11L, database.QuerySingle<long>(migratedConnection,
+                    "SELECT sort_order FROM physical_audit_columns WHERE id=1;"));
+                Assert.Equal(1L, database.QuerySingle<long>(migratedConnection,
+                    "SELECT id FROM physical_audit_bins WHERE cabinet_id=1;"));
+                Assert.Equal(1L, database.QuerySingle<long>(migratedConnection,
+                    "SELECT row_id FROM physical_audit_bins WHERE id=1;"));
+                Assert.Equal(1L, database.QuerySingle<long>(migratedConnection,
+                    "SELECT column_id FROM physical_audit_bins WHERE id=1;"));
+                Assert.Equal(4d, database.QuerySingle<double>(migratedConnection,
+                    "SELECT book_qty_base FROM physical_audit_locations WHERE id=1;"));
+                Assert.Equal(4d, database.QuerySingle<double>(migratedConnection,
+                    "SELECT assigned_qty_base FROM physical_audit_locations WHERE id=1;"));
+                Assert.Equal(3d, database.QuerySingle<double>(migratedConnection,
+                    "SELECT counted_qty_base FROM physical_audit_locations WHERE id=1;"));
+                Assert.Equal("Column 11, Row 3", database.QuerySingle<string>(migratedConnection,
+                    "SELECT location_label FROM physical_audit_run_bins WHERE run_id=1;"));
+                Assert.Equal("Old cabinet > Column 11, Row 3", database.QuerySingle<string>(migratedConnection,
+                    "SELECT full_label FROM physical_audit_run_items WHERE run_id=1;"));
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     private static void SeedLegacyLocation(Database database)
     {
         database.Tx(connection =>

@@ -20,6 +20,12 @@ internal static class Program
     {
         try
         {
+            if (args.Length > 0 && string.Equals(args[0], "--test-data-settings", StringComparison.Ordinal))
+            {
+                if (args.Length != 2)
+                    throw new InvalidOperationException("Use --test-data-settings with one launcher-created folder.");
+                return TestDataIsolationSmoke.Run(args[1]);
+            }
             if (args.Length == 1 && string.Equals(args[0], "--physical-audit", StringComparison.Ordinal))
                 return PhysicalAuditSmoke.Run();
 

@@ -142,6 +142,30 @@ jobs:
             else { Write-Host "::notice::$message" }
           }
           exit $code
+      - name: Test TEST DATA settings isolation in a separate process
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools/TEST-DATA/New-Test-Data.ps1'
+          $folder = Join-Path $env:TEMP ("area11-test-data-settings-" + [Guid]::NewGuid().ToString('N'))
+          $code = 0
+          $report = @()
+          try {
+            & $script -Folder $folder -NoSeed
+            dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release -- --test-data-settings "$folder" 2>&1 | Tee-Object -Variable report
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              $diagnostics = @($report | Select-Object -Last 30) -join "`n"
+              $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error title=TEST_DATA_isolation_smoke_failure::$message"
+            }
+          }
+          finally {
+            if (Test-Path -LiteralPath $folder) {
+              Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          if ($code -ne 0) { exit $code }
       - name: Test synthetic databases only
         shell: pwsh
         run: |
