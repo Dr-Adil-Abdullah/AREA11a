@@ -1,8 +1,8 @@
-# Owner location guide — Part 2 اور Part 3
+# Owner location guide — Part 2، Part 3 اور Part 4
 
 **تاریخ:** 2026-12-18
 
-**سکوپ:**Physical Audit کے owner-only layout/name editors، Part 3 bin details/quantity relocation، اور الگ synthetic TEST DATA طریقہ۔ اسی ایک guide میں سب owner steps ہیں؛ علیحدہ Part 3 guide نہیں بنائی گئی۔
+**سکوپ:**Physical Audit کے owner-only layout/name editors، Part 3 bin details/quantity relocation، Part 4 Transfer/Adjustment، اور الگ synthetic TEST DATA طریقہ۔ اسی ایک guide میں سب owner steps ہیں؛ علیحدہ Part 3 guide نہیں بنائی گئی۔
 
 ## حالت اور حد
 
@@ -11,7 +11,7 @@
 - ✅ **isolated migration/settings proof:** disposable `MigrationRunner` نے fresh 75-file schema، 072→073/900/901 upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases چیک کیے۔ TEST DATA process نے path redirection، atomic Settings refusal اور session/focus refusal ثابت کیا؛ یہ real Windows registry/startup یا physical UI acceptance نہیں ہے۔
 - ❌ **real shop data:** اس کام میں اصل `area11.db` نہیں کھولی گئی، نہ `C:\ProgramData\Area11` کو test folder بنایا گیا، اور کوئی production migration/cloud request نہیں کیا گیا۔
 - ✅ **Part 3 synthetic Windows CI:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) pass ہوا: Release build، **4,993/4,993 synthetic tests**، TEST DATA settings، general WPF اور Physical Audit WPF smoke سب pass۔
-- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off اب بھی باقی ہے۔ CI synthetic ہے؛ Part 4، Transfer اور Adjustment اس scope میں شامل نہیں ہیں۔
+- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off اب بھی باقی ہے۔ CI synthetic ہے؛ Part 4 Transfer/Adjustment implementation اور synthetic tests اس branch میں ہیں، مگر operational acceptance الگ ہے۔
 
 ## 1. Cabinet بنانا اور اس کا نام بدلنا
 
@@ -56,14 +56,15 @@
 - `073_audit_layout_popup.sql` display `sort_order` شامل کرتا ہے؛ existing row/column coordinate order backfill کرتا ہے۔
 - `900_part1_locations.sql` naming، assigned quantity اور location history checkpoint ہے۔
 - `901_product_locations.sql` current product-location rows کے active/soft-deactivate/reactivate checkpoint ہے۔
+- `074_part4_stock_operations.sql` Part 4 adjustment evidence، duplicate-difference guard اور immutable history کا checkpoint ہے؛ Transfer خود Total Stock نہیں بدلتا۔
 
-`MigrationRunner` files کو filename کے **ordinal order** میں پڑھتا ہے، اس لیے pending `073`، `900` اور `901` سے پہلے آتا ہے۔ `_migrations` ledger ID full filename کے بغیر ہے۔ پرانے PC کے dirty source/output folder پر test نہ کریں؛ unexpected SQL file نظر آئے تو رک کر inspect کریں، اصل data folder میں delete/rename نہ کریں۔
+`MigrationRunner` files کو filename کے **ordinal order** میں پڑھتا ہے، اس لیے pending `073`، `074`، `900` اور `901` اپنی numerical/ordinal ترتیب میں آتے ہیں۔ `_migrations` ledger ID full filename کے بغیر ہے۔ پرانے PC کے dirty source/output folder پر test نہ کریں؛ unexpected SQL file نظر آئے تو رک کر inspect کریں، اصل data folder میں delete/rename نہ کریں۔
 
 **Disposable migration result:** Windows CI نے fresh 75-file `MigrationRunner` schema، 072 سے 073/900/901 تک pending upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases پاس کیے؛ stable bin IDs، coordinates، book/assigned/counted quantities اور old run labels برقرار رہے۔ پہلے ہوئے raw-SQL rehearsals اس synthetic evidence کے ساتھ ہیں؛ owner-PC real migration proof نہیں۔ اصل shop migration نہیں چلائی گئی۔
 
 ## 6. Part 3 — bin details اور quantity relocation
 
-> Part 3 صرف synthetic implementation/CI checkpoint ہے۔ real data پر quantity change کرنے سے پہلے owner کا علیحدہ approval، isolated backup/restore rehearsal اور original-PC test ضروری ہیں۔ **Total Stock کبھی نہیں بڑھتا یا گھٹتا؛ quantity صرف Unassigned اور منتخب bin کے درمیان حرکت کرتی ہے۔** Transfer اور Adjustment اس guide میں شامل نہیں ہیں۔
+> Part 3 صرف synthetic implementation/CI checkpoint ہے۔ real data پر quantity change کرنے سے پہلے owner کا علیحدہ approval، isolated backup/restore rehearsal اور original-PC test ضروری ہیں۔ **Total Stock کبھی نہیں بڑھتا یا گھٹتا؛ quantity صرف Unassigned اور منتخب bin کے درمیان حرکت کرتی ہے۔** Part 4 کے الگ Transfer/Adjustment steps نیچے دیے گئے ہیں۔
 
 ### A. bin کھولنا اور صرف پڑھنا
 
@@ -96,6 +97,27 @@
 4. open audit کے دوران add/remove/save refused ہوں؛ historical اور unauthorized details read-only رہیں۔
 5. draft edit کے بعد Cancel کریں؛ database میں کوئی تبدیلی نہ ہو۔ Save کے بعد اسی bin پر refresh کریں اور saved values compare کریں۔
 6. failure case میں one invalid row کے ساتھ complete draft save کریں؛ کوئی partial write نہ ہو۔ اصل shop data میں یہ tests نہ کریں؛ صرف approved isolated copy پر کریں۔
+
+## 6A. Part 4 — Transfer اور Adjustment
+
+تفصیلی اردو steps: [PART4-TRANSFER-ADJUSTMENT-URDU.md](PART4-TRANSFER-ADJUSTMENT-URDU.md)۔
+
+### A. Transfer
+
+1. current board میں source bin پر **double-click** کریں اور bin details سے **Transfer stock…** کھولیں؛ source پہلے سے بھرا ہوتا ہے۔
+2. **Destination cabinet** اور **Destination bin** dropdowns سے active choices منتخب کریں؛ نام manually نہیں لکھنا۔ same bin یا closed cabinet/bin refused ہوتا ہے۔
+3. ایک یا زیادہ source batches select کریں اور ہر batch کی partial/full **Transfer quantity** علیحدہ لکھیں۔
+4. **Preview transfer** سے source decrease اور destination increase دیکھیں؛ **Total Stock اور Unassigned unchanged** رہنا چاہیے۔ Preview کوئی write نہیں کرتا۔
+5. **Send transfer** سے ایک transaction میں save کریں؛ same batch destination میں merge ہوتی ہے، مختلف batches الگ lines رہتی ہیں۔ history میں actor، time، source، destination، batch اور quantity محفوظ ہوتی ہے۔
+6. **Cancel** سے draft بغیر write بند ہوتا ہے؛ کامیاب Save کے بعد main screen اسی source cabinet/bin پر refresh ہوتا ہے۔ over-quantity، same bin، closed destination اور open audit سب rejected ہیں۔
+
+### B. Adjustment
+
+1. صرف owner **Adjustment (owner)…** کھول سکتا ہے؛ مطلوبہ batch منتخب کریں اور physical recount لکھیں۔
+2. **Save recount only (no stock change)** صرف count fields محفوظ کرتا ہے؛ bin quantity، Total Stock، Unassigned اور stock movement نہیں بدلتا۔
+3. mandatory **reason** لکھ کر **Preview Adjustment** دیکھیں، پھر **Save Adjustment (owner)** دبائیں۔ bin quantity اور Total Stock ایک ہی transaction میں صحیح direction میں ساتھ بدلتے ہیں۔
+4. missing batch/reason، negative stock، zero difference اور duplicate difference adjustment refused ہیں۔ پرانا count/quantity اور الگ record میں actor، time، reason، old quantity اور new quantity محفوظ رہتے ہیں۔
+5. **Cancel** کوئی write نہیں کرتا؛ کامیاب Save کے بعد same-bin refresh ہوتا ہے۔ کسی open cabinet audit میں Transfer اور Adjustment دونوں disabled ہیں؛ پہلے audit مکمل یا بند کریں۔
 
 ## 7. محفوظ TEST DATA طریقہ (isolated Windows PC/VM)
 
@@ -157,6 +179,12 @@
 - Unassigned ↔ selected bin movement verify کریں؛ **Total Stock unchanged** رہنا ضروری ہے۔ Cancel سے no write، Save کے بعد same-bin refresh verify کریں۔
 - open audit، historical run اور unauthorized user پر quantity editing read-only/refused ہونی چاہیے؛ failed multi-row save پر partial write نہ ہو۔
 
+### G. Part 4 Transfer/Adjustment — owner-PC acceptance (باقی)
+
+- isolated TEST DATA میں multiple batches کے ساتھ Transfer preview/send، same-bin/over-quantity/closed-destination rejection، Cancel no-write اور same-bin refresh چیک کریں؛ Total Stock اور Unassigned unchanged رہیں۔
+- owner-only Adjustment میں recount-only، mandatory reason، positive/negative atomic correction، duplicate/negative rejection اور separate history چیک کریں۔
+- open cabinet audit میں دونوں آپریشنز disabled اور واضح instruction موجود ہو؛ historical/unauthorized rules اور owner-only Layout/name rules برقرار رہیں۔ اصل shop data پر یہ tests نہ کریں۔
+
 ## 9. موجودہ locations اور Assigned > Total Stock کی تعداد
 
 ✅ **handover میں اب یہ حد واضح لکھ دی گئی ہے:** اصل shop database تک رسائی نہیں تھی، اس لیے اصل locations کی تعداد اور over-assigned جگہوں کی تعداد کا کوئی عدد اندازے سے نہیں لکھا گیا۔ پچھلی handover میں یہ دونوں numbers موجود نہیں تھے۔
@@ -203,4 +231,4 @@ SELECT
 
 ## اگلا قدم
 
-Part 2 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) green ہے؛ اصل owner-PC interaction اور acceptance اب بھی علیحدہ باقی ہیں۔ Part 4، Transfer اور Adjustment شروع نہیں کیے گئے۔
+Part 2/Part 3 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) green ہے؛ Part 4 Transfer/Adjustment implementation اور synthetic tests اس branch میں شامل ہیں، مگر original-PC interaction اور owner acceptance اب بھی علیحدہ باقی ہیں۔ Part 5 اس scope میں شامل نہیں ہے۔

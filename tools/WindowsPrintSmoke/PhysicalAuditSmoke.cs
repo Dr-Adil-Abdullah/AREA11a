@@ -252,8 +252,86 @@ VALUES(@productId,'SMOKE-2',@expiry,@expiryYm,40,20000,30000,0,1,@at);",
         Check(secondStock.TotalStockBase == 40 && secondStock.UnassignedQtyBase == 35,
             "relocation leaves Total Stock unchanged and updates Unassigned");
 
+        // Part 4: exercise the real view models against the same disposable database. No dialog is
+        // shown and no new screenshot is needed; the existing renderer checks remain unchanged.
+        Saved(physicalAudit.EnsureBin(owner, cabinetId, 1, 2), "prepare Part 4 destination bin");
+        var part4Board = physicalAudit.LoadBoard(owner, asOfDate: Clock.Today()).Value!;
+        var part4Source = part4Board.AllBins.Single(item => item.Id == popupBin.Id);
+        var part4Destination = Bin(part4Board, cabinetId, 1, 2);
+        var transfer = new PhysicalAuditTransferViewModel(physicalAudit, owner, part4Source);
+        ConfigureTransfer(transfer, cabinetId, part4Destination.Id, "SMOKE-2", "2");
+        var transferPreview = transfer.PreviewCommand;
+        transferPreview.Execute(null);
+        Check(transfer.PreviewLines.Count == 1 && transfer.PreviewSummary.Contains("unchanged"),
+            "Transfer preview shows source/destination before-after without a write");
+        var beforeTransferCancel = database.Read(connection => database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM physical_audit_location_history;"));
+        var transferCancelled = false;
+        transfer.CancelRequested += () => transferCancelled = true;
+        transfer.CancelCommand.Execute(null);
+        Check(transferCancelled && !transfer.SavedSuccessfully && beforeTransferCancel == database.Read(connection =>
+            database.QuerySingle<int>(connection, "SELECT COUNT(1) FROM physical_audit_location_history;")),
+            "Transfer Cancel is inert");
+
+        var sendTransfer = new PhysicalAuditTransferViewModel(physicalAudit, owner, part4Source);
+        ConfigureTransfer(sendTransfer, cabinetId, part4Destination.Id, "SMOKE-2", "2");
+        sendTransfer.PreviewCommand.Execute(null);
+        sendTransfer.SendCommand.Execute(null);
+        Check(sendTransfer.SavedSuccessfully, "Transfer Send commits the previewed draft");
+        var movedSource = physicalAudit.BinStockDetail(owner, part4Source.Id).Value!.Items
+            .Single(item => item.BatchNo == "SMOKE-2");
+        var movedDestination = physicalAudit.BinStockDetail(owner, part4Destination.Id).Value!.Items
+            .Single(item => item.BatchNo == "SMOKE-2");
+        Check(movedSource.AssignedQtyBase == 3 && movedDestination.AssignedQtyBase == 2,
+            "Transfer moves the selected batch quantity between bins");
+        var movedStock = physicalAudit.BatchOptions(owner, productId).Value!.Single(row => row.BatchNo == "SMOKE-2");
+        Check(movedStock.TotalStockBase == 40 && movedStock.UnassignedQtyBase == 35,
+            "Transfer preserves Total Stock and Unassigned");
+
+        var adjustment = new PhysicalAuditAdjustmentViewModel(physicalAudit, owner, part4Destination);
+        var adjustmentBatch = adjustment.BatchChoices.Single(row => row.BatchNo == "SMOKE-2");
+        adjustment.SelectedBatch = adjustmentBatch;
+        adjustment.RecountText = "1";
+        adjustment.SaveRecountCommand.Execute(null);
+        Check(!adjustment.SavedSuccessfully && physicalAudit.BinStockDetail(owner, part4Destination.Id).Value!
+            .Items.Single(item => item.BatchNo == "SMOKE-2").AssignedQtyBase == 2,
+            "Adjustment recount-only does not change bin stock");
+        adjustment = new PhysicalAuditAdjustmentViewModel(physicalAudit, owner, part4Destination);
+        adjustment.SelectedBatch = adjustment.BatchChoices.Single(row => row.BatchNo == "SMOKE-2");
+        adjustment.RecountText = "1";
+        adjustment.ReasonText = "Synthetic WPF recount correction";
+        adjustment.PreviewCommand.Execute(null);
+        adjustment.SaveCommand.Execute(null);
+        Check(adjustment.SavedSuccessfully, "Owner Adjustment Save commits after preview and reason");
+        var adjustedDestination = physicalAudit.BinStockDetail(owner, part4Destination.Id).Value!.Items
+            .Single(item => item.BatchNo == "SMOKE-2");
+        var adjustedStock = physicalAudit.BatchOptions(owner, productId).Value!.Single(row => row.BatchNo == "SMOKE-2");
+        Check(adjustedDestination.AssignedQtyBase == 1 && adjustedStock.TotalStockBase == 39
+            && adjustedStock.UnassignedQtyBase == 35, "Adjustment changes bin and Total Stock together");
+        Check(physicalAudit.AdjustmentRecords(owner, part4Destination.Id).Value!.Single().Reason
+            == "Synthetic WPF recount correction", "Adjustment history contains the reason");
+
+        // Load both new XAML files once; commands above deliberately run without a blocking dialog.
+        var transferWindow = new PhysicalAuditTransferWindow(
+            new PhysicalAuditTransferViewModel(physicalAudit, owner, part4Source));
+        transferWindow.Close();
+        var adjustmentWindow = new PhysicalAuditAdjustmentWindow(
+            new PhysicalAuditAdjustmentViewModel(physicalAudit, owner, part4Destination));
+        adjustmentWindow.Close();
+        Check(true, "Part 4 Transfer and Adjustment XAML loaded");
+
         Console.WriteLine($"PHYSICAL AUDIT WPF SMOKE: {_checks} PASS, 0 FAIL; screenshots: {output}");
         return 0;
+    }
+
+    private static void ConfigureTransfer(PhysicalAuditTransferViewModel model, int cabinetId,
+        int destinationBinId, string batchNo, string quantity)
+    {
+        model.SelectedDestinationCabinet = model.DestinationCabinets.Single(cabinet => cabinet.Id == cabinetId);
+        model.SelectedDestinationBin = model.DestinationBins.Single(bin => bin.BinId == destinationBinId);
+        var row = model.SourceRows.Single(item => item.BatchNo == batchNo);
+        row.IsSelected = true;
+        row.QuantityText = quantity;
     }
 
     private static int SeedProduct(Database database) => database.Tx(connection =>

@@ -1,6 +1,6 @@
 # Part 2 — product location integration
 
-> **Consolidated owner guide (Urdu):** [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) میں Part 2/Part 3 column/row/bin rename، bin details/relocation، safe stop/verification، migration 901 warning، real-data count boundaries اور isolated PC test checklist ایک ہی guide میں شامل ہیں۔ اس report میں screenshots نہیں ہیں۔
+> **Consolidated owner guide (Urdu):** [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) میں Part 2/Part 3 column/row/bin rename، bin details/relocation، Part 4 Transfer/Adjustment، safe stop/verification، migration warnings، real-data count boundaries اور isolated PC test checklist ایک ہی guide میں شامل ہیں۔ اس report میں screenshots نہیں ہیں۔
 
 ## Scope and compatibility
 
@@ -61,6 +61,10 @@ Commit **`d8a4ab76`** was validated by Windows CI run **[52265608044](https://gi
 
 The implementation keeps `batches.qty_base` unchanged, requires explicit confirmation for expired increases, blocks quantity assignment during an open audit, and keeps historical/unauthorized details read-only. This is synthetic CI evidence, not physical owner-PC acceptance or a real-shop migration.
 
+## Part 4 Transfer and Adjustment checkpoint
+
+Part 4 is implemented on this branch with bin-details popup entry points, dropdown-only active destinations, multi-batch preview/send, owner-only recount and atomic Adjustment, append-only adjustment evidence, synthetic regression tests and Urdu steps in [PART4-TRANSFER-ADJUSTMENT-URDU.md](PART4-TRANSFER-ADJUSTMENT-URDU.md). Transfer preserves Total Stock and Unassigned; Adjustment changes bin quantity and Total Stock together. Both are blocked during an open cabinet audit. The Part 4 Windows validation result must be recorded from the branch CI run before this checkpoint is called green; no owner-PC test or real-shop data access is implied.
+
 ## Acceptance still separate
 
 The CI run uses disposable synthetic databases only. It is not a physical owner-PC interaction test, a real-shop database migration, a real-data backup/restore rehearsal, or owner sign-off.
@@ -71,4 +75,4 @@ Before calling Part 2 operationally accepted, separately complete:
 2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification in an isolated environment.
 3. Owner acceptance/sign-off.
 
-No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch and its synthetic Windows CI is green; owner-PC interaction and real-data acceptance remain separate. **Part 4, Transfer and Adjustment remain unauthorized; do not start them from this handoff.**
+No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch and its synthetic Windows CI is green; owner-PC interaction and real-data acceptance remain separate. Part 4 Transfer and Adjustment are implemented on this branch, but their Windows validation and owner-PC acceptance must be checked separately. Part 5 remains outside this scope.

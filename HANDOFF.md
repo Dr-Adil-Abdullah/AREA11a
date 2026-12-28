@@ -6,7 +6,13 @@
 
 ✅ **Synthetic Windows validation:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) **success** ہے: Release build pass، **4,993/4,993 synthetic tests** (0 failed/0 skipped)، TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke سب pass۔ Part 3 smoke میں selection، popup XAML، Cancel no-write، batch search، multiple draft rows، Save/same-bin refresh اور Total Stock/Unassigned checks شامل ہیں۔ Local static check **176 OK** اور diff check pass ہیں۔
 
-⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، owner acceptance/sign-off، اور اگر الگ approved ہو تو isolated real-data/backup rehearsal۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Part 4، Transfer اور Adjustment unauthorized ہیں۔** تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، owner acceptance/sign-off، اور اگر الگ approved ہو تو isolated real-data/backup rehearsal۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+
+## Part 4 — Transfer اور Adjustment implementation
+
+✅ **Source checkpoint:** bin-details popup سے dropdown-only multi-batch **Transfer** اور owner-only recount/**Adjustment** شامل ہیں۔ Transfer preview/send، same-bin/over-quantity/closed-destination rejection، Total Stock/Unassigned invariant اور history شامل ہیں؛ recount-only stock نہیں بدلتا، جبکہ Adjustment bin اور Total Stock ایک transaction میں ساتھ بدلتا ہے۔ duplicate difference، negative stock، mandatory reason/batch اور open-audit guards شامل ہیں۔ اردو steps: [Part 4 guide](docs/PART4-TRANSFER-ADJUSTMENT-URDU.md)۔
+
+⏳ **validation اور acceptance:** Part 4 Windows CI result اس branch کے run سے record کریں؛ synthetic tests کے علاوہ اصل owner-PC/WPF interaction، isolated real-data/backup rehearsal (اگر approved ہو) اور owner sign-off باقی ہیں۔ کوئی real shop data یا `C:\ProgramData\Area11` استعمال نہیں کیا گیا؛ screenshot deliverable نہیں بنایا گیا۔ **Part 5 اس scope میں شامل نہیں ہے۔**
 
 ## Part 2 — historical popup/layout and TEST DATA checkpoint
 
@@ -18,7 +24,7 @@
 
 ✅ Implementation commit `ef48cd0` پر Windows CI [52227703505](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52227703505) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **666 files/0 errors**، rules matrix pass۔ Migration `901_product_locations.sql` appended؛ `900`→`901` real `MigrationRunner` regression اور disposable SQLite rehearsal پاس۔ Part 1 run snapshots اور legacy Rack/Room fallback برقرار ہیں۔
 
-⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ Part 3 کی موجودہ status اوپر درج ہے؛ **Parts 4–6 اب بھی unauthorized ہیں**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
+⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ Part 3 کی موجودہ status اوپر درج ہے؛ **Part 4 اس branch میں implemented ہے اور Part 5 اب بھی unauthorized/outside scope ہے**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
 
 ✅ **Owner naming/usability addition:** commit `340bd7e` پر Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests**، general WPF اور Physical Audit smoke پاس۔ نئی WPF assertions میں row/column editor، cabinet picker، preview، Rename Bin panel اور custom bin input شامل تھے۔ Local static check **176 OK** اور synthetic read-only count-query rehearsal پاس۔ physical owner-PC acceptance الگ باقی ہے۔
 
