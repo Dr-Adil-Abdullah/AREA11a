@@ -95,6 +95,9 @@ internal static class PhysicalAuditSmoke
         var view = new PhysicalAuditView { DataContext = model };
         Render(view);
         Check(((StackPanel)view.FindName("CabinetHost")!).Children.Count > 0, "real cabinet grid rendered");
+        Check(view.FindName("LocationNameEditor") is Border, "row and column name editor is present");
+        Check(view.FindName("LocationCabinetCombo") is ComboBox, "cabinet name picker is present");
+        Check(model.LocationPreview.Contains("Preview:", StringComparison.Ordinal), "row and column preview is populated");
         Capture(view, Path.Combine(output, "02-current.png"));
 
         model.SelectedTab = 1;
@@ -121,6 +124,8 @@ internal static class PhysicalAuditSmoke
         model.OpenCabinetCommand.Execute(smokeCabinet);
         var smokeBin = model.Cabinets.SelectMany(cabinet => cabinet.Bins).First();
         model.OpenBinCommand.Execute(smokeBin);
+        Check(view.FindName("BinNameEditor") is Border, "rename bin panel is present");
+        Check(view.FindName("BinCustomNameBox") is TextBox, "custom bin name input is present");
         model.BinCustomName = "Smoke bin";
         model.SaveBinNameCommand.Execute(null);
         Check(model.SelectedBin?.CustomName == "Smoke bin", "custom bin name saved through ViewModel");

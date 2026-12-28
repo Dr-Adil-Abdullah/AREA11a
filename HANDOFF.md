@@ -6,6 +6,16 @@
 
 ⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ **Parts 3–6 اب بھی unauthorized ہیں**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
 
+### Part 2 — owner naming guide اور safe test addition
+
+✅ **source:** column، row اور bin نام بدلنے کے اردو steps، `Edit Column / Row Names` editor کی usability، preview examples، `Rename Bin` / `Clear to Auto` اور isolated test procedure شامل کر دیے گئے: [PART2-OWNER-LOCATION-GUIDE-URDU.md](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔ screenshots اس guide میں نہیں ہیں۔
+
+⏳ **physical acceptance:** owner کے isolated Windows environment میں نام بدلنا، Products → Locations dropdown، quantity + `Save product`، POS پر `A-3` تلاش اور بغیر نئی assignment کے پرانا Rack fallback چیک کرنا باقی ہے۔ Part 3 اس ہدایت سے شروع نہیں ہوا۔
+
+**Migration warning:** `git pull` بذات خود migration نہیں چلاتی، لیکن app کھولنے پر login سے پہلے `MigrationRunner.ApplyPending()` چلتا ہے۔ لہذا اصل shop PC پر branch pull + app کھولنا pending migrations اصل database پر چلا سکتا ہے؛ `C:\ProgramData\Area11` کو test کے لیے ہاتھ نہ لگائیں۔ محفوظ طریقہ fresh clone + isolated Windows PC/VM ہے؛ تفصیلی steps guide میں ہیں۔
+
+**Counts:** اصل shop database تک رسائی نہیں تھی، اس لیے موجودہ locations کی اصل تعداد اور `Assigned > Total Stock` والی جگہوں کی تعداد کا کوئی عدد handover میں نہیں لکھا گیا؛ یہ numbers صرف approved isolated/read-only copy سے نکلیں گے۔ query اور definitions [guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md) کے section 6 میں ہیں۔
+
 ## Part 1 — physical-audit location identity, quantities and names (historical checkpoint)
 
 ✅ Implementation code commit `8bba55b` پر Windows CI [52218028170](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52218028170) **success**: Release build، repository checks، **4,972/4,972 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **661 files/0 errors**۔ Migration `900_part1_locations.sql`، column-first default/row-first setting، assigned quantities، owner naming، Clear to Auto اور append-only history شامل ہیں۔ Synthetic old/new encrypted backup/restore coverage بھی پاس ہوئی۔

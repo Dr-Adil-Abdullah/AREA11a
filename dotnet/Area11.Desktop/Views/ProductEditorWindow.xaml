@@ -91,7 +91,7 @@
 
                         <Expander Header="Legacy Rack / Room (compatibility only)" IsExpanded="False" Margin="0,8,0,0">
                             <StackPanel>
-                                <TextBlock Text="Old records may still contain these fields. Use the Locations tab for current cabinet/bin assignments; list, detail and POS do not display Rack/Room as the location." Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <TextBlock Text="Old records may still contain these fields. Use the Locations tab for current cabinet/bin assignments. If a product has no active current location, the old Rack/Room text remains a compatibility fallback in list, detail and POS." Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

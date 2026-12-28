@@ -28,6 +28,28 @@ public partial class PhysicalAuditView : UserControl
 
     private void OnBoardChanged() => RebuildCabinets();
 
+    private void OnEditLocationNamesClick(object sender, RoutedEventArgs e)
+    {
+        // The command populates the selected cabinet first; focus after that command has run.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (LocationNameEditor?.IsLoaded != true) return;
+            LocationNameEditor.BringIntoView();
+            LocationCabinetCombo?.Focus();
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnBinNameEditorVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) return;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (BinNameEditor?.IsVisible != true || BinNameEditor.IsLoaded != true) return;
+            BinNameEditor.BringIntoView();
+            BinCustomNameBox?.Focus();
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void RebuildCabinets()
     {
         CabinetHost.Children.Clear();

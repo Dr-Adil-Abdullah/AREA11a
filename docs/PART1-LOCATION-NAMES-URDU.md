@@ -4,6 +4,8 @@
 
 Implementation code is validated at commit `8bba55b` on `arena/b6be4952-area11a`. This note is a documentation-only handover update; it does not authorize another part.
 
+Owner کے column/row/bin نام بدلنے کے اردو steps اور safe isolated-PC checklist: [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+
 - Migration `900_part1_locations.sql` adds stable cabinet/row/column/bin naming, current assigned quantities, snapshot labels and append-only location history. It preserves existing audit book/count values and old run labels.
 - Automatic labels default to column-first (`A-3`, `CA-11`); owner Settings can select row-first through `audit.locationNameOrder`. Custom bin names replace the display token only; **Clear to Auto** restores the generated label without changing the bin ID or old run snapshots.
 - Current location variance uses assigned quantity. Assignment fallback uses unassigned quantity. Database triggers and service checks reject negative/over-assignment and prevent a positively assigned batch from being reduced below its assigned total, while preserving historical negative batches for the existing D-93 reconciliation workflow.

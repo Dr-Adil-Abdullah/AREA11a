@@ -177,8 +177,8 @@ public sealed class ProductDetailViewModel : ObservableObject
         CategoriesText = Dash(string.IsNullOrWhiteSpace(product.CategoryTags) ? product.CategoryName : product.CategoryTags);
         BarcodeText = Dash(product.Barcode);
 
-        // RackNo/Room are legacy text fields. The current place is the active cabinet/bin
-        // projection, never a second hand-maintained location.
+        // The active cabinet/bin projection is current. RackNo/Room remain only a compatibility
+        // fallback when that product has no active current location, not a second location writer.
         PlaceText = product.LocationSummaryLabel;
 
         PackText = product.PackLabel;

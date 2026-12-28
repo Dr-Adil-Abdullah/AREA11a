@@ -1,5 +1,7 @@
 # Part 2 — product location integration
 
+> **Owner naming and safe-test instructions (Urdu):** [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) میں column/row/bin rename steps، screen improvements، migration 901 warning، real-data count boundaries اور isolated PC test checklist شامل ہیں۔ اس guide میں screenshots نہیں ہیں۔
+
 ## Scope and compatibility
 
 This checkpoint implements only the authorized Part 2 product-location integration:
@@ -43,8 +45,8 @@ The CI run uses disposable synthetic databases only. It is not a physical owner-
 
 Before calling Part 2 operationally accepted, separately complete:
 
-1. Physical Windows/WPF editor, Products, POS and detail interaction review, including screenshots.
-2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification.
+1. Physical Windows/WPF editor, Products, POS and detail interaction review using the Urdu checklist in [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md); no screenshot deliverable is required for this handoff.
+2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification in an isolated environment.
 3. Owner acceptance/sign-off.
 
 No real shop data read/write or production write was performed for this checkpoint. **Parts 3–6 remain unauthorized; do not start them from this handoff.**
