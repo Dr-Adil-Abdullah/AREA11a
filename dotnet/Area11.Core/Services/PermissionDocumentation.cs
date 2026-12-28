@@ -46,6 +46,7 @@ public static class PermissionDocumentation
             Modules.Purchases => "Receive deliveries and prepare purchase documents. Create and purchase draft open/save/post require current Purchases plus View Purchase Cost and the main switch; summary list/discard need current Purchases only.",
             Modules.Stock => "Stock write-off/count-correction workflows; actual batch stock rules remain mandatory.",
             Modules.StockTake => "Stock-count sessions and sheets; frozen monetary outputs need independent cost/main visibility. Applying a count has additional owner checks.",
+            Modules.LocationManage => "Assign or transfer stock between physical audit locations. Row/column naming and cabinet layout remain owner-only.",
             Modules.Reorder => "Reorder quantities, suppliers and order messages. Last purchase cost needs the separate cost grant.",
             Modules.Cash => "Cash/shift and expense workflows. Goods-cost preparation/history/totals/results/vouchers have independent cost/main visibility; ordinary cash amounts retain Cash access.",
             Modules.Reports => "Read reports. Reports access alone does not grant explicit profit or migrated purchase-cost fields.",
