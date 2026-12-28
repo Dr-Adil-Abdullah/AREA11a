@@ -2108,9 +2108,14 @@ def check_migrations() -> None:
         return
 
     numbers = [int(p.name.split("_")[0]) for p in files]
-    expected = list(range(1, len(files) + 1))
-    if numbers != expected:
-        fail(f"migrations are not contiguous: {numbers}")
+    # Ordinary schema migrations stay contiguous. Part 1 explicitly reserves the owner-approved
+    # additive number 900 so later untracked 040-072 work cannot collide with it. This is a narrow
+    # exception, not permission for arbitrary numbering gaps or a second high-number migration.
+    ordinary = [number for number in numbers if number < 100]
+    reserved_additive = [number for number in numbers if number >= 100]
+    expected = list(range(1, len(ordinary) + 1))
+    if ordinary != expected or len(reserved_additive) > 1 or any(number != 900 for number in reserved_additive):
+        fail(f"migrations are not contiguous (only optional reserved additive 900 is allowed): {numbers}")
 
     sql = "\n".join(p.read_text(encoding="utf-8") for p in files)
     tables = set(re.findall(r"CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_]+)", sql, re.I))

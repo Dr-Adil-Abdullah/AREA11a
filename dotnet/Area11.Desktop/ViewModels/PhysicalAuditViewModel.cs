@@ -94,6 +94,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         NextHistoryCommand = new RelayCommand(() => { if (_historyPage < _historyPageCount) { _historyPage++; LoadHistoryCore(); } });
         PreviousReportsCommand = new RelayCommand(() => { if (_reportPage > 1) { _reportPage--; LoadReportsCore(); } });
         NextReportsCommand = new RelayCommand(() => { if (_reportPage < _reportPageCount) { _reportPage++; LoadReportsCore(); } });
+        InitializeLocationNameCommands();
 
         Load();
     }
@@ -218,7 +219,18 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public string BatchSearchText { get => _batchSearchText; set => SetProperty(ref _batchSearchText, value); }
 
     public PhysicalAuditItem? SelectedBatch { get => _selectedBatch; set => SetProperty(ref _selectedBatch, value); }
-    public PhysicalAuditBin? SelectedBin { get => _selectedBin; private set { if (SetProperty(ref _selectedBin, value)) RaiseDetailProperties(); } }
+    public PhysicalAuditBin? SelectedBin
+    {
+        get => _selectedBin;
+        private set
+        {
+            if (SetProperty(ref _selectedBin, value))
+            {
+                PopulateBinName();
+                RaiseDetailProperties();
+            }
+        }
+    }
     public PhysicalAuditMedicineDetail? MedicineDetail { get => _medicineDetail; private set { if (SetProperty(ref _medicineDetail, value)) RaiseDetailProperties(); } }
     public PhysicalAuditRun? SelectedRun { get => _selectedRun; private set => SetProperty(ref _selectedRun, value); }
 

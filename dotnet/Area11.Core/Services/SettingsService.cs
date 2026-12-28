@@ -458,7 +458,8 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
         return current;
     }
 
-    private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
+    private static bool RequiresOwner(string key) => key == Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey
+        || key.StartsWith("security.", StringComparison.Ordinal)
         || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or AppThemes.AccentKey
             or "brand.appName" or "lockdown.focusGuard"
             or "lockdown.fullscreen"
@@ -1054,6 +1055,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return TextValue(value) is "side" or "dropdown" or "fullscreen"
                     ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
 
+            case Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey:
+                return Area11.Core.Models.PhysicalAuditLocationLabels.IsValidOrder(TextValue(value))
+                    ? null : "Choose Column first (A-3) or Row first (3-A) for location labels.";
+
             case "stock.view":
                 return TextValue(value) is "list" or "boxes"
                     ? null : "Choose the table or the boxes for the medicine list.";
@@ -1360,6 +1365,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Owner, 2026-11-30: the stock list can be read as a table or as a wall of boxes. Table is the
         // default because it is what every existing user already knows; the choice is per shop.
         Text("stock.view", "list");
+        // One app-wide physical-location label rule. Column-first is the shipped default (A-3 / CA-11).
+        Text(Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey, Area11.Core.Models.PhysicalAuditLocationLabels.ColumnFirst);
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

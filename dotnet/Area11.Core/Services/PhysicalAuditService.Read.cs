@@ -19,9 +19,11 @@ LEFT JOIN users u ON u.id=r.created_by";
 SELECT i.run_id AS RunId, i.location_id AS LocationId, i.bin_id AS BinId,
        i.cabinet_id AS CabinetId, i.cabinet_name AS CabinetName,
        i.row_number AS RowNumber, i.column_number AS ColumnNumber,
+       i.location_label AS LocationLabel, i.full_label AS FullLabel,
        i.batch_id AS BatchId, i.product_id AS ProductId, i.product_name AS ProductName,
        i.batch_no AS BatchNo, i.expiry_date AS ExpiryDate,
-       i.book_qty_base AS BookQtyBase, i.counted_qty_base AS CountedQtyBase,
+       i.book_qty_base AS BookQtyBase, i.book_qty_base AS AssignedQtyBase, i.book_qty_base AS AuditBookQtyBase,
+       i.counted_qty_base AS CountedQtyBase,
        i.variance_qty_base AS VarianceQtyBase, i.counted_at AS CountedAt,
        i.counted_by AS CountedById, u.name AS CountedBy, i.note AS Note
 FROM physical_audit_run_items i
@@ -185,10 +187,10 @@ LEFT JOIN users u ON u.id=i.counted_by";
                 foreach (var cabinet in cabinets)
                 {
                     cabinet.Rows = _db.Query<PhysicalAuditDimension>(connection,
-                        "SELECT id,row_number AS Number,active FROM physical_audit_rows WHERE cabinet_id=@id ORDER BY row_number;",
+                        "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id ORDER BY row_number;",
                         new { id = cabinet.Id });
                     cabinet.Columns = _db.Query<PhysicalAuditDimension>(connection,
-                        "SELECT id,column_number AS Number,active FROM physical_audit_columns WHERE cabinet_id=@id ORDER BY column_number;",
+                        "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id ORDER BY column_number;",
                         new { id = cabinet.Id });
                 }
                 return ServiceResult<List<PhysicalAuditCabinet>>.Success(cabinets);
@@ -211,7 +213,9 @@ LEFT JOIN users u ON u.id=i.counted_by";
                 var text = CleanText(term, 100);
                 var rows = _db.Query<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId, p.id AS ProductId, p.name AS ProductName, b.batch_no AS BatchNo,
-       b.expiry_date AS ExpiryDate, b.qty_base AS BookQtyBase
+       b.expiry_date AS ExpiryDate, b.qty_base AS BookQtyBase, b.qty_base AS TotalStockBase,
+       COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS AssignedStockBase,
+       b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.active=1 AND p.active=1
   AND (@term='' OR p.name LIKE @pattern OR b.batch_no LIKE @pattern)
@@ -319,14 +323,14 @@ FROM physical_audit_cabinets WHERE active=1 ORDER BY sort_order,id;");
         foreach (var cabinet in cabinets)
         {
             cabinet.Rows = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,row_number AS Number,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
+                "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
                 new { id = cabinet.Id });
             cabinet.Columns = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,column_number AS Number,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
+                "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
                 new { id = cabinet.Id });
             var stored = _db.Query<PhysicalAuditBin>(connection, @"
 SELECT id,cabinet_id AS CabinetId,row_id AS RowId,column_id AS ColumnId,
-       checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
+       custom_name AS CustomName,checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
 FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
             var coordinates = new Dictionary<(int Row, int Column), PhysicalAuditBin>();
             foreach (var bin in stored)
@@ -338,6 +342,9 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
                 bin.CabinetName = cabinet.DisplayName;
                 bin.RowNumber = row.Number;
                 bin.ColumnNumber = column.Number;
+                bin.RowName = row.CustomName;
+                bin.ColumnName = column.CustomName;
+                DecorateBin(bin);
                 coordinates[(row.Number, column.Number)] = bin;
                 binsById[bin.Id] = bin;
             }
@@ -350,8 +357,10 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
                 bin = new PhysicalAuditBin
                 {
                     CabinetId = cabinet.Id, CabinetName = cabinet.DisplayName,
-                    RowId = row.Id, ColumnId = column.Id, RowNumber = row.Number, ColumnNumber = column.Number
+                    RowId = row.Id, ColumnId = column.Id, RowNumber = row.Number, ColumnNumber = column.Number,
+                    RowName = row.CustomName, ColumnName = column.CustomName
                 };
+                DecorateBin(bin);
                 coordinates[(row.Number, column.Number)] = bin;
             }
             cabinet.Bins = coordinates.Values.OrderBy(bin => bin.RowNumber).ThenBy(bin => bin.ColumnNumber).ToList();
@@ -359,9 +368,10 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
 
         var items = _db.Query<PhysicalAuditItem>(connection, @"
 SELECT l.id AS LocationId,l.bin_id AS BinId,b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,
-       b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,l.book_qty_base AS BookQtyBase,
+       b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
+       l.assigned_qty_base AS BookQtyBase,l.assigned_qty_base AS AssignedQtyBase,l.book_qty_base AS AuditBookQtyBase,
        l.counted_qty_base AS CountedQtyBase,
-       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.book_qty_base END AS VarianceQtyBase,
+       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.assigned_qty_base END AS VarianceQtyBase,
        l.counted_at AS CountedAt,l.counted_by AS CountedById,u.name AS CountedBy,l.note AS Note
 FROM physical_audit_locations l
 JOIN physical_audit_bins bin ON bin.id=l.bin_id
@@ -373,7 +383,11 @@ ORDER BY p.name COLLATE NOCASE,b.expiry_date,l.id;");
         foreach (var item in items)
         {
             Classify(item, date);
-            if (binsById.TryGetValue(item.BinId, out var bin)) bin.Items.Add(item);
+            if (binsById.TryGetValue(item.BinId, out var bin))
+            {
+                DecorateItem(item, bin);
+                bin.Items.Add(item);
+            }
         }
         return new PhysicalAuditBoard { Cabinets = cabinets, AsOfDate = date };
     }
@@ -383,6 +397,7 @@ ORDER BY p.name COLLATE NOCASE,b.expiry_date,l.id;");
         var bins = _db.Query<PhysicalAuditBin>(connection, @"
 SELECT bin_id AS Id,cabinet_id AS CabinetId,cabinet_name AS CabinetName,
        row_number AS RowNumber,column_number AS ColumnNumber,
+       location_label AS SnapshotLocationLabel,full_label AS SnapshotFullLabel,
        checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
 FROM physical_audit_run_bins WHERE run_id=@id ORDER BY cabinet_id,row_number,column_number;", new { id = run.Id });
         var items = ReadRunItems(connection, new[] { run.Id });
@@ -412,7 +427,8 @@ FROM physical_audit_run_bins WHERE run_id=@id ORDER BY cabinet_id,row_number,col
                 bin = EnsureBin(new PhysicalAuditBin
                 {
                     Id = item.BinId, CabinetId = item.CabinetId, CabinetName = item.CabinetName,
-                    RowNumber = item.RowNumber, ColumnNumber = item.ColumnNumber
+                    RowNumber = item.RowNumber, ColumnNumber = item.ColumnNumber,
+                    SnapshotLocationLabel = item.LocationLabel, SnapshotFullLabel = item.FullLabel
                 });
             }
             bin.Items.Add(item);
@@ -461,7 +477,8 @@ FROM physical_audit_run_bins WHERE run_id=@id ORDER BY cabinet_id,row_number,col
         {
             var groupItems = bin.ToList();
             var first = groupItems[0];
-            var label = "Column " + first.ColumnNumber + ", Row " + first.RowNumber;
+            var label = string.IsNullOrEmpty(first.LocationLabel)
+                ? PhysicalAuditLocationLabels.Legacy(first.RowNumber, first.ColumnNumber) : first.LocationLabel;
             rows.Add(ToReportRow(run, groupItems, "Bin", first.CabinetId, first.CabinetName,
                 bin.Key, label));
         }
@@ -474,9 +491,11 @@ FROM physical_audit_run_bins WHERE run_id=@id ORDER BY cabinet_id,row_number,col
         var rows = _db.Query<PhysicalAuditItem>(connection, @"
 SELECT l.id AS LocationId,l.bin_id AS BinId,bin.cabinet_id AS CabinetId,c.name AS CabinetName,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       br.custom_name AS RowName,bc.custom_name AS ColumnName,bin.custom_name AS CustomName,
        b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
-       l.book_qty_base AS BookQtyBase,l.counted_qty_base AS CountedQtyBase,
-       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.book_qty_base END AS VarianceQtyBase,
+       l.assigned_qty_base AS BookQtyBase,l.assigned_qty_base AS AssignedQtyBase,l.book_qty_base AS AuditBookQtyBase,
+       l.counted_qty_base AS CountedQtyBase,
+       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.assigned_qty_base END AS VarianceQtyBase,
        l.counted_at AS CountedAt,l.counted_by AS CountedById,u.name AS CountedBy,l.note AS Note
 FROM physical_audit_locations l
 JOIN physical_audit_bins bin ON bin.id=l.bin_id
@@ -487,7 +506,13 @@ JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
 WHERE p.id=@productId AND b.id=@batchId
 ORDER BY c.name,br.row_number,bc.column_number;", new { productId, batchId });
-        foreach (var row in rows) Classify(row, date);
+        foreach (var row in rows)
+        {
+            row.NameOrder = LocationNameOrder;
+            row.UseSharedLabel = true;
+            Classify(row, date);
+            DecorateItem(row);
+        }
         return rows;
     }
 
@@ -507,6 +532,7 @@ ORDER BY c.name,br.row_number,bc.column_number;", new { productId, batchId });
         var rows = _db.Query<PhysicalAuditEvent>(connection, @"
 SELECT i.run_id AS RunId,r.code AS RunCode,r.run_date AS RunDate,
        i.bin_id AS BinId,i.cabinet_name AS CabinetName,i.row_number AS RowNumber,i.column_number AS ColumnNumber,
+       i.full_label AS BinLabel,
        i.batch_no AS BatchNo,i.expiry_date AS ExpiryDate,i.book_qty_base AS BookQtyBase,
        i.counted_qty_base AS CountedQtyBase,i.variance_qty_base AS VarianceQtyBase
 FROM physical_audit_run_items i JOIN physical_audit_runs r ON r.id=i.run_id
@@ -527,7 +553,9 @@ ORDER BY r.run_date DESC,r.id DESC,i.id DESC;",
             };
             Classify(item, row.RunDate);
             if (!item.HasProblems && !item.IsPending) continue;
-            row.BinLabel = row.CabinetName + " > Column " + row.ColumnNumber + ", Row " + row.RowNumber;
+            if (string.IsNullOrEmpty(row.BinLabel))
+                row.BinLabel = PhysicalAuditLocationLabels.FullLabel(row.CabinetName,
+                    PhysicalAuditLocationLabels.Legacy(row.RowNumber, row.ColumnNumber));
             row.EventType = string.Join(" + ", item.Issues);
             events.Add(row);
         }

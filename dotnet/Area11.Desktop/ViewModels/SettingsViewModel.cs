@@ -144,6 +144,7 @@ public sealed class SettingsViewModel : ObservableObject
         "appearance.theme",
         AppThemes.AccentKey,
         "pos.searchLayout",
+        PhysicalAuditLocationLabels.SettingKey,
         DashboardLayouts.Key,
         IconAssetService.Key,
         "store.name",
@@ -217,6 +218,51 @@ public sealed class SettingsViewModel : ObservableObject
         public string DisplayName { get; }
         public string Detail { get; }
     }
+
+    public sealed class LocationNameOrderChoice
+    {
+        public LocationNameOrderChoice(string key, string displayName, string detail)
+        {
+            Key = key;
+            DisplayName = displayName;
+            Detail = detail;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        public string Detail { get; }
+    }
+
+    private readonly List<LocationNameOrderChoice> _locationNameOrderChoices = new()
+    {
+        new(PhysicalAuditLocationLabels.ColumnFirst, "Column first (A-3 / CA-11)", "Default automatic location label"),
+        new(PhysicalAuditLocationLabels.RowFirst, "Row first (3-A / 11-CA)", "Optional automatic location label")
+    };
+    private LocationNameOrderChoice? _selectedLocationNameOrder;
+    private string _savedLocationNameOrderKey = PhysicalAuditLocationLabels.ColumnFirst;
+
+    public IReadOnlyList<LocationNameOrderChoice> LocationNameOrderChoices => _locationNameOrderChoices;
+    public bool CanChangeLocationNameOrder => _user?.IsOwner == true;
+
+    public LocationNameOrderChoice? SelectedLocationNameOrder
+    {
+        get => _selectedLocationNameOrder;
+        set
+        {
+            if (value is null) return;
+            if (!CanChangeLocationNameOrder)
+            {
+                SetStatus("Only the owner can change physical location label order.", true);
+                OnPropertyChanged(nameof(SelectedLocationNameOrder));
+                return;
+            }
+            SetProperty(ref _selectedLocationNameOrder, value);
+        }
+    }
+
+    public string LocationNameOrderSummary =>
+        "Saved: " + (_locationNameOrderChoices.FirstOrDefault(choice => choice.Key == _savedLocationNameOrderKey)?.DisplayName
+            ?? "Column first (A-3 / CA-11)");
 
     private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
         .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
@@ -1183,6 +1229,12 @@ public sealed class SettingsViewModel : ObservableObject
         _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
         OnPropertyChanged(nameof(SelectedPosLayout));
         OnPropertyChanged(nameof(PosLayoutSummary));
+        _savedLocationNameOrderKey = PhysicalAuditLocationLabels.NormalizeOrder(
+            settings.GetString(PhysicalAuditLocationLabels.SettingKey));
+        _selectedLocationNameOrder = _locationNameOrderChoices.FirstOrDefault(choice => choice.Key == _savedLocationNameOrderKey)
+            ?? _locationNameOrderChoices[0];
+        OnPropertyChanged(nameof(SelectedLocationNameOrder));
+        OnPropertyChanged(nameof(LocationNameOrderSummary));
         // Same rule as the appearance preview above: a preview on this screen must never survive
         // a reopen without Save, so the open counter falls back to the saved choice.
         _services.ClearPosSearchLayoutPreview();
@@ -1789,6 +1841,12 @@ public sealed class SettingsViewModel : ObservableObject
             values["pos.searchLayout"] = SelectedPosLayout.Key;
         }
 
+        if (_user.IsOwner && SelectedLocationNameOrder is not null
+            && !string.Equals(SelectedLocationNameOrder.Key, form.GetString(PhysicalAuditLocationLabels.SettingKey), StringComparison.Ordinal))
+        {
+            values[PhysicalAuditLocationLabels.SettingKey] = SelectedLocationNameOrder.Key;
+        }
+
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
         if (CanChangeAppName && !string.Equals(AppDisplayName.Trim(),
@@ -1829,6 +1887,11 @@ public sealed class SettingsViewModel : ObservableObject
                 _savedAccentHex = savedAccent;
             OnPropertyChanged(nameof(AppearanceSummary));
 
+            if (values.TryGetValue(PhysicalAuditLocationLabels.SettingKey, out var committedOrder) && committedOrder is string committedOrderKey)
+            {
+                _savedLocationNameOrderKey = committedOrderKey;
+                OnPropertyChanged(nameof(LocationNameOrderSummary));
+            }
             if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
             {
                 _savedPosLayoutKey = committedPosKey;

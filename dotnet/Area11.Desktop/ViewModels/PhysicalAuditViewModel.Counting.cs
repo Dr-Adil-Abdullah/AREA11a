@@ -24,7 +24,7 @@ public sealed class PhysicalAuditCountRow : ObservableObject
     public string ProductName => Item.ProductName;
     public string BatchNo => Item.BatchNo;
     public string? ExpiryDate => Item.ExpiryDate;
-    public string BookLabel => Item.BookQtyBase.ToString("0.##", CultureInfo.InvariantCulture);
+    public string BookLabel => Item.AssignedQtyBase.ToString("0.##", CultureInfo.InvariantCulture);
 
     public string CountedText
     {
@@ -76,6 +76,7 @@ public sealed partial class PhysicalAuditViewModel
         LoadHistoryCore();
         LoadReportsCore();
         LoadLayoutCore();
+        RefreshLocationNameEditor();
         var restored = previous is null ? null : _board.AllBins.FirstOrDefault(bin =>
             binId is > 0 && bin.Id == binId)
             ?? (previous is null ? null : _board.AllBins.FirstOrDefault(bin =>
@@ -169,12 +170,12 @@ public sealed partial class PhysicalAuditViewModel
         var error = string.Empty;
         if (!string.IsNullOrWhiteSpace(_bookQtyText)
             && !TryParseQuantity(_bookQtyText, out parsed, out error))
-        { SetStatus("Book quantity: " + error, true); return; }
+        { SetStatus("Assigned quantity: " + error, true); return; }
         else if (!string.IsNullOrWhiteSpace(_bookQtyText)) book = parsed;
         var assignedProductName = SelectedBatch.ProductName;
         var result = _physicalAudit.AssignStock(_user, new PhysicalAuditLocationInput
         {
-            BinId = bin.Id, BatchId = SelectedBatch.BatchId, BookQtyBase = book, Note = _assignmentNote
+            BinId = bin.Id, BatchId = SelectedBatch.BatchId, AssignedQtyBase = book, Note = _assignmentNote
         });
         if (!result.Ok) { SetStatus(result.Error ?? "The batch could not be assigned.", true); return; }
         _bookQtyText = string.Empty;

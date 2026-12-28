@@ -108,6 +108,47 @@
                                             </DataGrid.Columns>
                                         </DataGrid>
                                     </Expander>
+                                    <Expander Header="Owner row / column names (blank = automatic number)" Margin="0,8,0,0"
+                                              Visibility="{Binding CanEditLayout, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="Names keep their numeric coordinates. Skipped/inactive numbers remain visible; names are case-insensitively unique within this cabinet."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Rows" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
+                                            <DataGrid ItemsSource="{Binding LocationRows}" AutoGenerateColumns="False" MaxHeight="150">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Row #" Binding="{Binding Number, Mode=OneWay}" IsReadOnly="True" Width="60" />
+                                                    <DataGridTemplateColumn Header="Custom row name" Width="*">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="120" />
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                            <TextBlock Text="Columns" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
+                                            <DataGrid ItemsSource="{Binding LocationColumns}" AutoGenerateColumns="False" MaxHeight="150">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Column #" Binding="{Binding Number, Mode=OneWay}" IsReadOnly="True" Width="60" />
+                                                    <DataGridTemplateColumn Header="Custom column name" Width="*">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="120" />
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <TextBox Text="{Binding LocationNameReason, UpdateSourceTrigger=PropertyChanged}" Width="150" Margin="0,0,8,0"
+                                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Reason for row/column naming" />
+                                                <TextBox Text="{Binding LocationDocumentReference, UpdateSourceTrigger=PropertyChanged}" Width="150"
+                                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Document reference for row/column naming" />
+                                            </WrapPanel>
+                                            <Button Content="Save row / column names" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
+                                                    Command="{Binding SaveLocationNamesCommand}" IsEnabled="{Binding CanEditLayout}" />
+                                        </StackPanel>
+                                    </Expander>
                                 </StackPanel>
                             </Border>
 
@@ -244,12 +285,39 @@
                 <StackPanel>
                     <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SelectedBin.ProblemSummary}" Style="{StaticResource FieldHint}" Margin="0,4,0,8" />
+                    <Expander Header="Bin name and immutable location history" IsExpanded="False" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="Custom bin name (blank means Clear to Auto). Renaming keeps the same bin id and old run labels."
+                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBox Text="{Binding BinCustomName, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
+                                         IsEnabled="{Binding CanEditLayout}" AutomationProperties.Name="Custom bin name" />
+                                <Button Content="Save bin name" Command="{Binding SaveBinNameCommand}" IsEnabled="{Binding CanEditLayout}" Margin="0,0,8,0" />
+                                <Button Content="Clear to Auto" Command="{Binding ClearBinNameCommand}" IsEnabled="{Binding CanEditLayout}" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBox Text="{Binding BinNameReason, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
+                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Reason for the name change" />
+                                <TextBox Text="{Binding BinDocumentReference, UpdateSourceTrigger=PropertyChanged}" Width="180"
+                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Document reference" />
+                            </WrapPanel>
+                            <DataGrid ItemsSource="{Binding LocationHistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="180" Margin="0,8,0,0">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                                    <DataGridTextColumn Header="Operation" Binding="{Binding Operation, Mode=OneWay}" Width="90" />
+                                    <DataGridTextColumn Header="Old label" Binding="{Binding OldFullLabel, Mode=OneWay}" Width="*" />
+                                    <DataGridTextColumn Header="New label" Binding="{Binding NewFullLabel, Mode=OneWay}" Width="*" />
+                                    <DataGridTextColumn Header="Actor" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Expander>
                     <DataGrid ItemsSource="{Binding CountRows}" AutoGenerateColumns="False" MaxHeight="300">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Medicine" Binding="{Binding ProductName, Mode=OneWay}" IsReadOnly="True" Width="*" />
                             <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" IsReadOnly="True" Width="90" />
                             <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" IsReadOnly="True" Width="100" />
-                            <DataGridTextColumn Header="Book" Binding="{Binding BookLabel, Mode=OneWay}" IsReadOnly="True" Width="65" />
+                            <DataGridTextColumn Header="Assigned" Binding="{Binding BookLabel, Mode=OneWay}" IsReadOnly="True" Width="65" />
                             <DataGridTemplateColumn Header="Counted" Width="90">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -297,7 +365,7 @@
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <WrapPanel Margin="0,6,0,0">
-                                    <TextBlock Text="Book qty" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Assigned qty" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBox Text="{Binding BookQtyText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,8,0" />
                                     <TextBlock Text="Note" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBox Text="{Binding AssignmentNote, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0" />
@@ -322,10 +390,10 @@
                     <DataGrid ItemsSource="{Binding MedicineDetail.Locations}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="190">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Cabinet / bin" Binding="{Binding CabinetName, Mode=OneWay}" Width="*" />
-                            <DataGridTextColumn Header="Row / column" Binding="{Binding RowNumber, Mode=OneWay}" Width="70" />
+                            <DataGridTextColumn Header="Location" Binding="{Binding LocationLabel, Mode=OneWay}" Width="70" />
                             <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="90" />
                             <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="100" />
-                            <DataGridTextColumn Header="Book" Binding="{Binding BookQtyBase, Mode=OneWay}" Width="70" />
+                            <DataGridTextColumn Header="Assigned" Binding="{Binding AssignedQtyBase, Mode=OneWay}" Width="70" />
                             <DataGridTextColumn Header="Counted" Binding="{Binding CountedQtyBase, Mode=OneWay}" Width="75" />
                             <DataGridTextColumn Header="Variance" Binding="{Binding VarianceLabel, Mode=OneWay}" Width="75" />
                         </DataGrid.Columns>

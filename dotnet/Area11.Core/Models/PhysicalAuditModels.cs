@@ -47,7 +47,9 @@ public sealed class PhysicalAuditDimension
 {
     public int Id { get; set; }
     public int Number { get; set; }
+    public string? CustomName { get; set; }
     public bool Active { get; set; } = true;
+    public string Label => PhysicalAuditLocationLabels.DimensionName(Number, CustomName);
 }
 
 /// <summary>One cabinet and its owner-defined physical grid.</summary>
@@ -76,12 +78,26 @@ public sealed class PhysicalAuditItem
     public string CabinetName { get; set; } = string.Empty;
     public int RowNumber { get; set; }
     public int ColumnNumber { get; set; }
+    public string? RowName { get; set; }
+    public string? ColumnName { get; set; }
+    public string? CustomName { get; set; }
+    public string? NameOrder { get; set; }
+    public bool UseSharedLabel { get; set; }
     public int BatchId { get; set; }
     public int ProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string BatchNo { get; set; } = string.Empty;
     public string? ExpiryDate { get; set; }
     public double BookQtyBase { get; set; }
+    /// <summary>Current location quantity. BookQtyBase remains the audit book/snapshot value.</summary>
+    public double AssignedQtyBase { get; set; }
+    /// <summary>Legacy audit book value, retained separately from the current assignment.</summary>
+    public double AuditBookQtyBase { get; set; }
+    public double TotalStockBase { get; set; }
+    public double AssignedStockBase { get; set; }
+    public double UnassignedQtyBase { get; set; }
+    public string LocationLabel { get; set; } = string.Empty;
+    public string FullLabel { get; set; } = string.Empty;
     public double? CountedQtyBase { get; set; }
     public double? VarianceQtyBase { get; set; }
     public string? CountedAt { get; set; }
@@ -122,6 +138,13 @@ public sealed class PhysicalAuditBin
     public int ColumnId { get; set; }
     public int RowNumber { get; set; }
     public int ColumnNumber { get; set; }
+    public string? RowName { get; set; }
+    public string? ColumnName { get; set; }
+    public string? CustomName { get; set; }
+    public string? NameOrder { get; set; }
+    public bool UseSharedLabel { get; set; }
+    public string? SnapshotLocationLabel { get; set; }
+    public string? SnapshotFullLabel { get; set; }
     public bool Checked { get; set; }
     public string? CheckedAt { get; set; }
     public int? CheckedById { get; set; }
@@ -130,9 +153,11 @@ public sealed class PhysicalAuditBin
     public List<PhysicalAuditItem> Items { get; set; } = new();
 
     public bool IsPersistent => Id > 0;
-    public string LocationLabel => "Column " + ColumnNumber.ToString(CultureInfo.InvariantCulture)
-        + ", Row " + RowNumber.ToString(CultureInfo.InvariantCulture);
-    public string FullLabel => CabinetName + " > " + LocationLabel;
+    public string LocationLabel => !string.IsNullOrEmpty(SnapshotLocationLabel) ? SnapshotLocationLabel : (UseSharedLabel
+        ? PhysicalAuditLocationLabels.Build(RowNumber, ColumnNumber, RowName, ColumnName, CustomName, NameOrder)
+        : PhysicalAuditLocationLabels.Legacy(RowNumber, ColumnNumber));
+    public string FullLabel => !string.IsNullOrEmpty(SnapshotFullLabel) ? SnapshotFullLabel
+        : PhysicalAuditLocationLabels.FullLabel(CabinetName, LocationLabel);
 
     private int Count(string issue) => Items.Count(item => item.HasIssue(issue));
     private double Quantity(string issue) => Items.Where(item => item.HasIssue(issue)).Sum(item => item.IssueQuantity(issue));
@@ -285,7 +310,52 @@ public sealed class PhysicalAuditLocationInput
     public int BinId { get; set; }
     public int BatchId { get; set; }
     public double? BookQtyBase { get; set; }
+    /// <summary>New name for the same base-unit quantity; BookQtyBase remains a compatibility alias.</summary>
+    public double? AssignedQtyBase { get; set; }
     public string? Note { get; set; }
+    public string? Reason { get; set; }
+    public string? DocumentReference { get; set; }
+}
+
+/// <summary>Owner edits to row/column names. Number is the stable coordinate, not a list index.</summary>
+public sealed class PhysicalAuditLocationNameInput
+{
+    public int CabinetId { get; set; }
+    public IReadOnlyList<PhysicalAuditDimension> Rows { get; set; } = new List<PhysicalAuditDimension>();
+    public IReadOnlyList<PhysicalAuditDimension> Columns { get; set; } = new List<PhysicalAuditDimension>();
+    public string? Reason { get; set; }
+    public string? DocumentReference { get; set; }
+}
+
+/// <summary>Append-only evidence for a location rename or quantity/location event.</summary>
+public sealed class PhysicalAuditLocationHistory
+{
+    public int Id { get; set; }
+    public int BinId { get; set; }
+    public int CabinetId { get; set; }
+    public string Operation { get; set; } = string.Empty;
+    public string EntityType { get; set; } = string.Empty;
+    public int EntityId { get; set; }
+    public int RowNumber { get; set; }
+    public int ColumnNumber { get; set; }
+    public string? OldCustomName { get; set; }
+    public string? NewCustomName { get; set; }
+    public string OldLabel { get; set; } = string.Empty;
+    public string NewLabel { get; set; } = string.Empty;
+    public string OldFullLabel { get; set; } = string.Empty;
+    public string NewFullLabel { get; set; } = string.Empty;
+    public int? ProductId { get; set; }
+    public int? BatchId { get; set; }
+    public double? QuantityBase { get; set; }
+    public int? SourceBinId { get; set; }
+    public int? DestinationBinId { get; set; }
+    public string? SourceLabel { get; set; }
+    public string? DestinationLabel { get; set; }
+    public int ActorId { get; set; }
+    public string ActorName { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public string DocumentReference { get; set; } = string.Empty;
+    public string ChangedAt { get; set; } = string.Empty;
 }
 
 /// <summary>Input for starting an audit run on a particular date.</summary>

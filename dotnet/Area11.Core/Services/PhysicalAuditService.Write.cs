@@ -10,9 +10,11 @@ public sealed partial class PhysicalAuditService
     private const string LocationSelect = @"
 SELECT l.id AS LocationId,l.bin_id AS BinId,bin.cabinet_id AS CabinetId,c.name AS CabinetName,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       br.custom_name AS RowName,bc.custom_name AS ColumnName,bin.custom_name AS CustomName,
        b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
-       l.book_qty_base AS BookQtyBase,l.counted_qty_base AS CountedQtyBase,
-       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.book_qty_base END AS VarianceQtyBase,
+       l.assigned_qty_base AS BookQtyBase,l.assigned_qty_base AS AssignedQtyBase,l.book_qty_base AS AuditBookQtyBase,
+       l.counted_qty_base AS CountedQtyBase,
+       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.assigned_qty_base END AS VarianceQtyBase,
        l.counted_at AS CountedAt,l.counted_by AS CountedById,u.name AS CountedBy,l.note AS Note
 FROM physical_audit_locations l
 JOIN physical_audit_bins bin ON bin.id=l.bin_id
@@ -69,11 +71,30 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                         new { name = cleanName, id = cabinetId }) is not null)
                     throw new ValidationException("Another cabinet already uses that name.");
                 ValidateDimensions(rows, columns);
+                var oldCabinetName = _db.QuerySingle<string>(connection,
+                    "SELECT name FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
+                    ?? throw new ValidationException("That cabinet no longer exists.");
+                var binsBeforeRename = string.Equals(oldCabinetName, cleanName, StringComparison.Ordinal)
+                    ? new List<int>()
+                    : _db.Query<int>(connection, "SELECT id FROM physical_audit_bins WHERE cabinet_id=@id ORDER BY id;",
+                        new { id = cabinetId });
+                var binsBefore = binsBeforeRename.Select(id => BinByIdAny(connection, id))
+                    .Where(bin => bin is not null).Cast<PhysicalAuditBin>().ToList();
                 var stamp = Clock.Now();
                 _db.Execute(connection,
                     "UPDATE physical_audit_cabinets SET name=@name,updated_at=@at WHERE id=@id;",
                     new { name = cleanName, at = stamp, id = cabinetId });
                 SyncDimensions(connection, cabinetId, rows, columns);
+                foreach (var before in binsBefore)
+                {
+                    var after = BinByIdAny(connection, before.Id)
+                        ?? throw new ValidationException("A bin changed during the cabinet rename; refresh and try again.");
+                    RecordLocationHistory(connection, actor, after, "rename_cabinet", "cabinet", cabinetId,
+                        before.LocationLabel, after.LocationLabel,
+                        oldFullLabel: PhysicalAuditLocationLabels.FullLabel(oldCabinetName, before.LocationLabel),
+                        newFullLabel: PhysicalAuditLocationLabels.FullLabel(cleanName, after.LocationLabel),
+                        reason: "Owner cabinet rename; stable bin identity and old run labels retained.");
+                }
                 _audit.Record(connection, actor, "PhysicalAudit", "cabinet_layout_changed", "physical_audit_cabinets",
                     cabinetId.ToString(CultureInfo.InvariantCulture), newValue: cleanName + " · " + rows + " rows × " + columns + " columns",
                     details: "Removed dimensions are deactivated, not deleted; existing bins, ticks, dates and run snapshots are retained.");
@@ -110,8 +131,19 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                OwnerOnly(WriteUser(connection, user));
-                EnsureBinByCoordinates(connection, cabinetId, rowNumber, columnNumber);
+                var actor = OwnerOnly(WriteUser(connection, user));
+                var binId = EnsureBinByCoordinates(connection, cabinetId, rowNumber, columnNumber);
+                var bin = BinByIdAny(connection, binId)
+                    ?? throw new ValidationException("The new bin could not be verified.");
+                if (bin.Id > 0 && _db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_location_history WHERE bin_id=@binId AND operation='create';",
+                        new { binId }) is null)
+                {
+                    RecordLocationHistory(connection, actor, bin, "create", "bin", bin.Id,
+                        string.Empty, bin.LocationLabel, newCustomName: bin.CustomName,
+                        reason: "Owner prepared a physical bin; numeric coordinates retained.",
+                        destinationBinId: bin.Id, destinationLabel: bin.FullLabel);
+                }
                 return ServiceResult.Success();
             });
         }
@@ -124,27 +156,38 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                var actor = WriteUser(connection, user);
+                var actor = LocationWriteUser(connection, user);
+                RequireLocationManager(_permissions, actor);
                 if (input is null) throw new ValidationException("Choose a batch and bin first.");
                 if (input.BatchId <= 0) throw new ValidationException("Choose a medicine batch first.");
                 var bin = EnsureBinById(connection, input.BinId);
                 var batch = _db.QuerySingle<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
-       b.qty_base AS BookQtyBase
+       b.qty_base AS BookQtyBase,b.qty_base AS TotalStockBase,
+       COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS AssignedStockBase,
+       b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                     ?? throw new ValidationException("That medicine batch is not active.");
-                var book = input.BookQtyBase ?? batch.BookQtyBase;
-                if (!double.IsFinite(book) || book < 0) throw new ValidationException("Book quantity must be zero or more.");
+                if (input.AssignedQtyBase is not null && input.BookQtyBase is not null
+                    && Math.Abs(input.AssignedQtyBase.Value - input.BookQtyBase.Value) > QuantityTolerance)
+                    throw new ValidationException("Assigned quantity and its compatibility Book quantity must agree.");
+                var book = input.AssignedQtyBase ?? input.BookQtyBase ?? batch.UnassignedQtyBase;
+                if (!double.IsFinite(book) || book < 0) throw new ValidationException("Assigned quantity must be zero or more.");
                 var note = CleanText(input.Note, 500);
                 if (_db.QuerySingle<int?>(connection,
                         "SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
                         new { binId = bin.Id, batchId = input.BatchId }) is not null)
                     throw new ValidationException("That batch is already assigned to this bin.");
+                var alreadyAssigned = _db.QuerySingle<double>(connection,
+                    "SELECT COALESCE(SUM(assigned_qty_base),0) FROM physical_audit_locations WHERE batch_id=@batchId;",
+                    new { batchId = input.BatchId });
+                if (alreadyAssigned + book > batch.BookQtyBase)
+                    throw new ValidationException("Assigned quantity cannot exceed the active batch Total Stock; Unassigned would be negative.");
                 var stamp = Clock.Now();
                 _db.Execute(connection, @"
-INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,note,created_at,updated_at)
-VALUES(@binId,@batchId,@book,@note,@at,@at);",
+INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,assigned_qty_base,note,created_at,updated_at)
+VALUES(@binId,@batchId,@book,@book,@note,@at,@at);",
                     new { binId = bin.Id, batchId = input.BatchId, book, note = NullIfEmpty(note), at = stamp });
                 var locationId = (int)_db.NextId(connection);
                 var openRunId = _db.QuerySingle<int?>(connection,
@@ -160,6 +203,11 @@ VALUES(@binId,@batchId,@book,@note,@at,@at);",
                         bin.CheckedAt ?? stamp, bin.CheckedById);
                     UpsertRunItem(connection, run, bin, locations[0], null, stamp, null, note);
                 }
+                RecordLocationHistory(connection, actor, bin, "assign", "bin", bin.Id,
+                    string.Empty, bin.LocationLabel, newCustomName: bin.CustomName,
+                    reason: input.Reason ?? note, documentReference: input.DocumentReference,
+                    productId: batch.ProductId, batchId: batch.BatchId, quantityBase: book,
+                    destinationBinId: bin.Id, destinationLabel: bin.FullLabel);
                 _audit.Record(connection, actor, "PhysicalAudit", "stock_assigned", "products",
                     batch.ProductId.ToString(CultureInfo.InvariantCulture),
                     newValue: batch.BatchNo + " · " + book.ToString("0.##", CultureInfo.InvariantCulture),
@@ -415,10 +463,10 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
         foreach (var cabinet in cabinets)
         {
             var rows = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,row_number AS Number,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
+                "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
                 new { id = cabinet.Id });
             var columns = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,column_number AS Number,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
+                "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
                 new { id = cabinet.Id });
             foreach (var row in rows)
             foreach (var column in columns)
@@ -443,8 +491,18 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
         }
     }
 
-    private List<PhysicalAuditItem> ReadLocations(SqliteConnection connection, string where, object? parameters) =>
-        _db.Query<PhysicalAuditItem>(connection, LocationSelect + where + " ORDER BY c.name,br.row_number,bc.column_number,l.id;", parameters);
+    private List<PhysicalAuditItem> ReadLocations(SqliteConnection connection, string where, object? parameters)
+    {
+        var rows = _db.Query<PhysicalAuditItem>(connection,
+            LocationSelect + where + " ORDER BY c.name,br.row_number,bc.column_number,l.id;", parameters);
+        foreach (var row in rows)
+        {
+            row.NameOrder = LocationNameOrder;
+            row.UseSharedLabel = true;
+            DecorateItem(row);
+        }
+        return rows;
+    }
 
     private PhysicalAuditBin EnsureBinById(SqliteConnection connection, int binId)
     {
@@ -498,28 +556,34 @@ INSERT INTO physical_audit_bins(cabinet_id,row_id,column_id) VALUES(@cabinetId,@
         return existing.Value;
     }
 
-    private PhysicalAuditBin? BinById(SqliteConnection connection, int binId) =>
-        _db.QuerySingle<PhysicalAuditBin>(connection, @"
+    private PhysicalAuditBin? BinById(SqliteConnection connection, int binId)
+    {
+        var bin = _db.QuerySingle<PhysicalAuditBin>(connection, @"
 SELECT b.id,b.cabinet_id AS CabinetId,c.name AS CabinetName,b.row_id AS RowId,b.column_id AS ColumnId,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
+       br.custom_name AS RowName,bc.custom_name AS ColumnName,b.custom_name AS CustomName,
        b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
 FROM physical_audit_bins b
 JOIN physical_audit_cabinets c ON c.id=b.cabinet_id AND c.active=1
 JOIN physical_audit_rows br ON br.id=b.row_id AND br.active=1
 JOIN physical_audit_columns bc ON bc.id=b.column_id AND bc.active=1
 WHERE b.id=@id;", new { id = binId });
+        if (bin is not null) DecorateBin(bin);
+        return bin;
+    }
 
     private void UpsertRunBin(SqliteConnection connection, PhysicalAuditRun run, PhysicalAuditBin bin,
         bool @checked, string? note, string stamp, int? userId)
     {
         _db.Execute(connection, @"
 INSERT INTO physical_audit_run_bins(run_id,bin_id,cabinet_id,cabinet_name,row_number,column_number,
-       checked,checked_at,checked_by,note)
-VALUES(@runId,@binId,@cabinetId,@cabinetName,@row,@column,@checked,@at,@by,@note)
+       location_label,full_label,checked,checked_at,checked_by,note)
+VALUES(@runId,@binId,@cabinetId,@cabinetName,@row,@column,@locationLabel,@fullLabel,@checked,@at,@by,@note)
 ON CONFLICT(run_id,bin_id) DO UPDATE SET checked=excluded.checked,checked_at=excluded.checked_at,
        checked_by=excluded.checked_by,note=excluded.note;",
             new { runId = run.Id, binId = bin.Id, cabinetId = bin.CabinetId, cabinetName = bin.CabinetName,
-                row = bin.RowNumber, column = bin.ColumnNumber, @checked = @checked ? 1 : 0,
+                row = bin.RowNumber, column = bin.ColumnNumber,
+                locationLabel = bin.LocationLabel, fullLabel = bin.FullLabel, @checked = @checked ? 1 : 0,
                 at = @checked ? stamp : (string?)null, by = @checked ? userId : null, note = NullIfEmpty(note) });
     }
 
@@ -530,9 +594,9 @@ ON CONFLICT(run_id,bin_id) DO UPDATE SET checked=excluded.checked,checked_at=exc
         _db.Execute(connection, @"
 INSERT INTO physical_audit_run_items(run_id,location_id,bin_id,batch_id,product_id,product_name,batch_no,
        expiry_date,book_qty_base,counted_qty_base,variance_qty_base,counted_at,counted_by,note,
-       cabinet_id,cabinet_name,row_number,column_number)
+       cabinet_id,cabinet_name,row_number,column_number,location_label,full_label)
 VALUES(@runId,@locationId,@binId,@batchId,@productId,@productName,@batchNo,@expiry,@book,@counted,
-       @variance,@countedAt,@countedBy,@note,@cabinetId,@cabinetName,@row,@column)
+       @variance,@countedAt,@countedBy,@note,@cabinetId,@cabinetName,@row,@column,@locationLabel,@fullLabel)
 ON CONFLICT(run_id,location_id) DO UPDATE SET counted_qty_base=excluded.counted_qty_base,
        variance_qty_base=excluded.variance_qty_base,counted_at=excluded.counted_at,
        counted_by=excluded.counted_by,note=excluded.note;",
@@ -541,7 +605,8 @@ ON CONFLICT(run_id,location_id) DO UPDATE SET counted_qty_base=excluded.counted_
                 expiry = location.ExpiryDate, book = location.BookQtyBase, counted, variance,
                 countedAt = counted is null ? (string?)null : stamp, countedBy = counted is null ? null : userId,
                 note = NullIfEmpty(note), cabinetId = bin.CabinetId, cabinetName = bin.CabinetName,
-                row = bin.RowNumber, column = bin.ColumnNumber });
+                row = bin.RowNumber, column = bin.ColumnNumber,
+                locationLabel = location.LocationLabel, fullLabel = location.FullLabel });
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

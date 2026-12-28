@@ -114,6 +114,24 @@ internal static class PhysicalAuditSmoke
             && !model.Cabinets.SelectMany(cabinet => cabinet.Bins).Any(), "filtered empty state is explained");
         Capture(view, Path.Combine(output, "05-filtered-empty.png"));
 
+        // Real owner naming screen: open the synthetic cabinet/bin, save a custom name, capture it,
+        // then Clear to Auto and verify that the same bin returns to its generated label.
+        model.ShowAllCabinetsCommand.Execute(null);
+        var smokeCabinet = model.Cabinets.First();
+        model.OpenCabinetCommand.Execute(smokeCabinet);
+        var smokeBin = model.Cabinets.SelectMany(cabinet => cabinet.Bins).First();
+        model.OpenBinCommand.Execute(smokeBin);
+        model.BinCustomName = "Smoke bin";
+        model.SaveBinNameCommand.Execute(null);
+        Check(model.SelectedBin?.CustomName == "Smoke bin", "custom bin name saved through ViewModel");
+        Render(view);
+        Capture(view, Path.Combine(output, "06-location-names.png"));
+        model.ClearBinNameCommand.Execute(null);
+        Check(model.SelectedBin?.CustomName is null, "Clear to Auto restores generated label");
+        Check(model.LocationHistoryRows.Any(row => row.Operation == "clear_auto"), "Clear to Auto history rendered");
+        Render(view);
+        Capture(view, Path.Combine(output, "07-clear-auto.png"));
+
         Console.WriteLine($"PHYSICAL AUDIT WPF SMOKE: {_checks} PASS, 0 FAIL; screenshots: {output}");
         return 0;
     }

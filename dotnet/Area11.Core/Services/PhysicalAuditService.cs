@@ -34,7 +34,7 @@ public sealed partial class PhysicalAuditService
     }
 
     private User ReadUser(SqliteConnection connection, User? user) =>
-        SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake);
+        SnapshotReadAccess.Require(_db, connection, _permissions, user, Modules.StockTake, Modules.LocationManage);
 
     private User WriteUser(SqliteConnection connection, User? user)
     {
