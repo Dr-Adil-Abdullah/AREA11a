@@ -8,7 +8,7 @@ namespace Area11.Core.Services;
 public sealed partial class PhysicalAuditService
 {
     public const string OpenAuditLayoutMessage =
-        "An audit is still open. Complete or close the audit before changing layout or names. " +
+        "An open audit is still in progress. Complete or close it before changing layout or names. " +
         "پہلے audit مکمل یا بند کریں۔";
 
     /// <summary>
