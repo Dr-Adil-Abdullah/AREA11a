@@ -251,9 +251,9 @@ WHERE b.id=@id GROUP BY b.id;", new { id = batchId }));
         var batchId = BatchId(test, productId);
         var (_, bin, _) = TwoBins(service);
         Assign(service, bin, Quantity(batchId, 5));
-        var staff = TestData.AddUser(test, "staff");
+        var manager = TestData.AddUser(test, "manager");
 
-        var notOwner = service.AdjustStock(staff, Adjustment(bin.Id, batchId, 5, 3));
+        var notOwner = service.AdjustStock(manager, Adjustment(bin.Id, batchId, 5, 3));
         Assert.False(notOwner.Ok);
         Assert.Contains("owner", notOwner.Error, StringComparison.OrdinalIgnoreCase);
         var noReason = service.AdjustStock(TestData.Owner, Adjustment(bin.Id, batchId, 5, 3, reason: " "));
