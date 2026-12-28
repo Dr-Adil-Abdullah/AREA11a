@@ -38,12 +38,14 @@ internal sealed class LocationStockService
         if (unassigned < -Tolerance || assigned - batch.QtyBase > Tolerance)
             throw new ValidationException(batch.ProductName + " / " + batch.BatchNo
                 + ": assigned and Unassigned quantities do not reconcile with Total Stock. Reconcile the batch before moving stock.");
-        if (qtyBase > batch.QtyBase + Tolerance)
-            throw new ValidationException(batch.ProductName + " / " + batch.BatchNo + ": requesting "
-                + Qty.Format(qtyBase) + " " + batch.BaseUnit + " exceeds Total Stock "
+        var reservedUnassigned = _reservedUnassignedOut.TryGetValue(batchId, out var reserved) ? reserved : 0d;
+        var reservedBatch = _reservedOut.Where(pair => pair.Key.BatchId == batchId).Sum(pair => pair.Value)
+            + reservedUnassigned;
+        if (qtyBase > batch.QtyBase - reservedBatch + Tolerance)
+            throw new ValidationException(batch.ProductName + " / " + batch.BatchNo
+                + ": the requested and earlier planned quantities exceed Total Stock "
                 + Qty.Format(batch.QtyBase) + " " + batch.BaseUnit
                 + "; the stock would go below zero. Nothing was allocated.");
-        var reservedUnassigned = _reservedUnassignedOut.TryGetValue(batchId, out var reserved) ? reserved : 0d;
         var availableUnassigned = unassigned - reservedUnassigned;
 
         LocationRow? selected = null;
