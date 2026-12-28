@@ -1,5 +1,11 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
+## Part 1 — physical-audit location identity, quantities and names (current checkpoint)
+
+✅ Implementation code commit `8bba55b` پر Windows CI [52218028170](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52218028170) **success**: Release build، repository checks، **4,972/4,972 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **661 files/0 errors**۔ Migration `900_part1_locations.sql`، column-first default/row-first setting، assigned quantities، owner naming، Clear to Auto اور append-only history شامل ہیں۔ Synthetic old/new encrypted backup/restore coverage بھی پاس ہوئی۔
+
+⏳ **اب بھی باقی:** قابلِ رسائی real `area11.db`/`.a11bak` نہیں تھی، اس لیے real-shop migration، real-data backup/restore rehearsal، owner-PC acceptance اور uploaded screenshots کی visual review باقی ہے۔ CI نے `physical-audit-wpf-screenshots` artifact upload کیا؛ sandbox میں artifact download/visual inspection نہیں ہو سکا۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ **Parts 2–6 unauthorized ہیں**؛ اگلا قدم صرف owner کے explicit حکم پر۔ تفصیل: [Part 1 report](docs/PART1-LOCATION-NAMES-URDU.md)۔
+
 ## C0.01 — Dashboard app name (owner decision)
 
 ڈیش بورڈ پر ایپ کا نام ہے؛ ایک ہی app name ہوگا جو Settings سے بدلے گا؛ نام پر کلک کرنے سے Dashboard کھلے گا۔ الگ Dashboard button کا فیصلہ owner بعد میں کرے گا؛ اس entry کو اس بارے میں final decision نہ سمجھا جائے۔ یہ صرف handover decision ہے؛ کوئی نیا UI implementation یا runtime validation claim نہیں کیا گیا۔
