@@ -136,6 +136,12 @@ jobs:
         run: |
           dotnet build Area11.sln --no-restore -c Release 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
+          # Keep the complete compiler-warning list visible in CI annotations. The old last-eight
+          # lines hid most warnings and made count changes impossible to explain from the run.
+          $report | Where-Object { $_.Contains("warning ") } | Select-Object -First 100 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::notice::$message"
+          }
           $report | Select-Object -Last 8 | ForEach-Object {
             $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             if ($code -ne 0) { Write-Host "::error::$message" }
