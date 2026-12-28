@@ -108,13 +108,24 @@ BEGIN
     SELECT RAISE(ABORT, 'Assigned quantity cannot exceed active batch Total Stock.');
 END;
 
--- A stock reduction or batch deactivation may not make per-batch Unassigned negative.
+-- A stock reduction may not make a positively assigned batch's Unassigned negative. Do not turn
+-- this into a global negative-stock rule: D-93 preserves historical negative batches and their
+-- audited reconciliation. Active-only changes must also remain possible for those old rows.
 CREATE TRIGGER trg_part1_batch_stock_before_update
-BEFORE UPDATE OF qty_base, active ON batches
-WHEN NEW.qty_base < (SELECT COALESCE(SUM(assigned_qty_base), 0)
+BEFORE UPDATE OF qty_base ON batches
+WHEN NEW.qty_base <> OLD.qty_base
+ AND NEW.qty_base < (SELECT COALESCE(SUM(assigned_qty_base), 0)
                      FROM physical_audit_locations WHERE batch_id=OLD.id)
-  OR (NEW.active=0 AND EXISTS (SELECT 1 FROM physical_audit_locations
-                              WHERE batch_id=OLD.id AND assigned_qty_base>0))
+ AND (SELECT COALESCE(SUM(assigned_qty_base), 0)
+      FROM physical_audit_locations WHERE batch_id=OLD.id) > 0
+BEGIN
+    SELECT RAISE(ABORT, 'Batch stock cannot be reduced below Assigned quantity.');
+END;
+
+CREATE TRIGGER trg_part1_batch_active_before_update
+BEFORE UPDATE OF active ON batches
+WHEN NEW.active=0 AND EXISTS (SELECT 1 FROM physical_audit_locations
+                              WHERE batch_id=OLD.id AND assigned_qty_base>0)
 BEGIN
     SELECT RAISE(ABORT, 'Batch stock cannot be reduced below Assigned quantity.');
 END;
