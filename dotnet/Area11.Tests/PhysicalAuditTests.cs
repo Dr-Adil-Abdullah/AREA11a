@@ -152,13 +152,7 @@ public sealed class PhysicalAuditTests
         var third = service.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = "2026-12-20" });
         Assert.True(third.Ok, third.Error);
         var secondProductId = TestData.AddProduct(test, batchQty: 40, name: "Second synthetic medicine");
-        var secondChoices = service.BatchChoices(TestData.Owner);
-        var diagnosticLogs = string.Join(" | ", System.IO.Directory.GetFiles(
-            System.IO.Path.Combine(System.IO.Path.GetDirectoryName(test.Database.FilePath)!, "logs"), "*.log")
-            .Select(path => System.IO.File.ReadAllText(path)).Select(text => text.Replace('\r', ' ').Replace('\n', ' ')));
-        Assert.True(secondChoices.Ok, "BATCHCHOICES: " + secondChoices.Error + " LOGS: " + diagnosticLogs);
-        Assert.NotNull(secondChoices.Value);
-        var secondBatch = secondChoices.Value.Single(row => row.ProductId == secondProductId);
+        var secondBatch = service.BatchChoices(TestData.Owner).Value!.Single(row => row.ProductId == secondProductId);
         // StartRun snapshots the existing 2x2 grid. Add a new cell afterwards so this write
         // exercises the open-run assignment path instead of an already-snapshotted bin.
         Assert.True(service.UpdateCabinet(TestData.Owner, cabinetId, "Cabinet A", 3, 3).Ok);

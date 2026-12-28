@@ -214,8 +214,8 @@ LEFT JOIN users u ON u.id=i.counted_by";
                 var rows = _db.Query<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId, p.id AS ProductId, p.name AS ProductName, b.batch_no AS BatchNo,
        b.expiry_date AS ExpiryDate, b.qty_base AS BookQtyBase, b.qty_base AS TotalStockBase,
-       COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS AssignedStockBase,
-       b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS UnassignedQtyBase
+       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS AssignedStockBase,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.active=1 AND p.active=1
   AND (@term='' OR p.name LIKE @pattern OR b.batch_no LIKE @pattern)

@@ -164,8 +164,8 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                 var batch = _db.QuerySingle<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
        b.qty_base AS BookQtyBase,b.qty_base AS TotalStockBase,
-       COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS AssignedStockBase,
-       b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS UnassignedQtyBase
+       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS AssignedStockBase,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                     ?? throw new ValidationException("That medicine batch is not active.");
@@ -180,7 +180,7 @@ WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                         new { binId = bin.Id, batchId = input.BatchId }) is not null)
                     throw new ValidationException("That batch is already assigned to this bin.");
                 var alreadyAssigned = _db.QuerySingle<double>(connection,
-                    "SELECT COALESCE(SUM(assigned_qty_base),0) FROM physical_audit_locations WHERE batch_id=@batchId;",
+                    "SELECT CAST(COALESCE(SUM(assigned_qty_base),0) AS REAL) FROM physical_audit_locations WHERE batch_id=@batchId;",
                     new { batchId = input.BatchId });
                 if (alreadyAssigned + book > batch.BookQtyBase)
                     throw new ValidationException("Assigned quantity cannot exceed the active batch Total Stock; Unassigned would be negative.");
