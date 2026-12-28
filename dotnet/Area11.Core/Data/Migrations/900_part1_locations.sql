@@ -1,7 +1,5 @@
 -- Part 1 only: durable location identity, owner names and current assigned quantities.
 -- Existing audit book/count/run snapshots are retained. No shop data is cleaned or deleted here.
-BEGIN IMMEDIATE;
-
 -- A dimension name is optional; NULL means its existing numeric name. Names are scoped to one
 -- cabinet and compared case-insensitively. The same name may be reused in another cabinet.
 ALTER TABLE physical_audit_rows ADD COLUMN custom_name TEXT;
@@ -120,5 +118,3 @@ WHEN NEW.qty_base < (SELECT COALESCE(SUM(assigned_qty_base), 0)
 BEGIN
     SELECT RAISE(ABORT, 'Batch stock cannot be reduced below Assigned quantity.');
 END;
-
-COMMIT;

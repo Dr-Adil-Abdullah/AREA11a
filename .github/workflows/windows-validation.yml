@@ -95,7 +95,7 @@ jobs:
       - name: Test synthetic databases only
         shell: pwsh
         run: |
-          dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter "FullyQualifiedName~PhysicalAuditLocationPart1" --blame-hang --blame-hang-timeout 2m --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
+          dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
           $report | Select-Object -Last 20 | ForEach-Object {
             $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
