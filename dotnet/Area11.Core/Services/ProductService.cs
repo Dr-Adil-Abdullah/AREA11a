@@ -1037,7 +1037,7 @@ VALUES
         catch (Exception exception)
         {
             _log.Error($"Product {id} could not be updated.", exception);
-            throw;
+            return Refuse("The product could not be saved.");
         }
     }
 

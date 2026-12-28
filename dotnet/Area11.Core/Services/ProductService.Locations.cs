@@ -241,7 +241,7 @@ JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
 JOIN physical_audit_columns bc ON bc.id=bin.column_id
 WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
-                new { line.BinId, line.CabinetId });
+                new { binId = line.BinId, cabinetId = line.CabinetId });
             if (bin is null)
                 throw new ValidationException("Choose an existing bin from the selected cabinet. Typed text cannot create a cabinet or bin.");
             if (bin.CabinetActive != 1 || bin.RowActive != 1 || bin.ColumnActive != 1)
@@ -251,7 +251,7 @@ WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
             {
                 var batch = _db.QuerySingle<LocationBatchValidation>(connection,
                     "SELECT product_id AS ProductId,qty_base AS QtyBase,active AS Active FROM batches WHERE id=@batchId;",
-                    new { line.BatchId });
+                    new { batchId = line.BatchId });
                 if (batch is null || batch.ProductId != productId)
                     throw new ValidationException("Choose a batch that belongs to this product.");
                 if (batch.Active != 1)
@@ -380,7 +380,7 @@ WHERE id=@id;", new { quantity = line.QuantityBase, note, at = stamp, id = oldRo
 INSERT INTO physical_audit_locations
     (bin_id,batch_id,book_qty_base,assigned_qty_base,note,active,created_at,updated_at)
 VALUES(@binId,@batchId,@quantity,@quantity,@note,1,@at,@at);",
-                    new { line.BinId, line.BatchId, line.QuantityBase, note, at = stamp });
+                    new { binId = line.BinId, batchId = line.BatchId, quantity = line.QuantityBase, note, at = stamp });
             }
         }
 
