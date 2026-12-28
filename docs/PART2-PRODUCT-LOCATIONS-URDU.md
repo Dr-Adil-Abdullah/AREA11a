@@ -39,6 +39,10 @@ Windows validation run **[52227703505](https://github.com/Dr-Adil-Abdullah/AREA1
 
 Retained artifacts: `windows-validation-results` (**18023147611**), `physical-audit-wpf-screenshots` (**18022703632**), and `physical-audit-smoke-log` (**18022668752**). The sandbox could not download/visually inspect the screenshot artifact; artifact presence is not visual acceptance.
 
+## Owner naming/usability addition
+
+Commit `340bd7e` added the Urdu owner guide and the focused WPF usability changes. Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) succeeded at that code commit: Release build **0 errors / 69 warnings**, **4,979 passed / 0 failed / 0 skipped**, and both WPF smoke suites passed. The Physical Audit smoke included assertions for the row/column editor, cabinet picker, preview, Rename Bin panel and custom bin input. Local static validation remained **176 checks OK**; the read-only location-count SQL was also syntax-rehearsed on disposable SQLite data. This is still synthetic CI evidence, not physical owner-PC acceptance.
+
 ## Acceptance still separate
 
 The CI run uses disposable synthetic databases only. It is not a physical owner-PC interaction test, a real-shop database migration, a real-data backup/restore rehearsal, or owner sign-off.

@@ -6,6 +6,8 @@
 
 ⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ **Parts 3–6 اب بھی unauthorized ہیں**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
 
+✅ **Owner naming/usability addition:** commit `340bd7e` پر Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests**، general WPF اور Physical Audit smoke پاس۔ نئی WPF assertions میں row/column editor، cabinet picker، preview، Rename Bin panel اور custom bin input شامل تھے۔ Local static check **176 OK** اور synthetic read-only count-query rehearsal پاس۔ physical owner-PC acceptance الگ باقی ہے۔
+
 ### Part 2 — owner naming guide اور safe test addition
 
 ✅ **source:** column، row اور bin نام بدلنے کے اردو steps، `Edit Column / Row Names` editor کی usability، preview examples، `Rename Bin` / `Clear to Auto` اور isolated test procedure شامل کر دیے گئے: [PART2-OWNER-LOCATION-GUIDE-URDU.md](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔ screenshots اس guide میں نہیں ہیں۔
