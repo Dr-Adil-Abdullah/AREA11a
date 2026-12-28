@@ -61,7 +61,8 @@ public sealed class PhysicalAuditPart3Tests
         Assert.True(option.IsExpired);
         Assert.Contains("EXPIRED", option.WarningText);
 
-        var nearDate = Clock.Today().AddDays(1).ToString("yyyy-MM-dd");
+        var nearDate = DateTime.ParseExact(Clock.Today(), "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture).AddDays(1).ToString("yyyy-MM-dd");
         test.Database.Tx(connection => test.Database.Execute(connection,
             "UPDATE batches SET expiry_date=@date,expiry_ym=@ym WHERE id=@id;",
             new { date = nearDate, ym = nearDate[..7], id = activeBatch }));
