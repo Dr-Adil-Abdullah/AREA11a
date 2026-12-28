@@ -448,7 +448,7 @@ FROM physical_audit_locations WHERE batch_id=@batchId AND active=1;", new { batc
             var duplicate = _db.QuerySingle<int?>(connection, @"
 SELECT id FROM physical_audit_adjustments
 WHERE bin_id=@binId AND batch_id=@batchId AND old_quantity_base=@old AND new_quantity_base=@new;",
-                new { binId = bin.Id, batchId = batch.BatchId, old, new = newQuantity });
+                new { binId = bin.Id, batchId = batch.BatchId, old, @new = newQuantity });
             if (duplicate is not null)
                 throw new ValidationException("This exact recount difference was already adjusted for this bin and batch. Nothing was changed twice.");
         }
