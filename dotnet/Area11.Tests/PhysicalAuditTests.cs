@@ -153,7 +153,10 @@ public sealed class PhysicalAuditTests
         Assert.True(third.Ok, third.Error);
         var secondProductId = TestData.AddProduct(test, batchQty: 40, name: "Second synthetic medicine");
         var secondChoices = service.BatchChoices(TestData.Owner);
-        Assert.True(secondChoices.Ok, "BATCHCHOICES: " + secondChoices.Error);
+        var diagnosticLogs = string.Join(" | ", System.IO.Directory.GetFiles(
+            System.IO.Path.Combine(System.IO.Path.GetDirectoryName(test.Database.FilePath)!, "logs"), "*.log")
+            .Select(path => System.IO.File.ReadAllText(path)).Select(text => text.Replace('\r', ' ').Replace('\n', ' ')));
+        Assert.True(secondChoices.Ok, "BATCHCHOICES: " + secondChoices.Error + " LOGS: " + diagnosticLogs);
         Assert.NotNull(secondChoices.Value);
         var secondBatch = secondChoices.Value.Single(row => row.ProductId == secondProductId);
         // StartRun snapshots the existing 2x2 grid. Add a new cell afterwards so this write
