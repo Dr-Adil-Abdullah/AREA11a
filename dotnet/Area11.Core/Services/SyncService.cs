@@ -553,6 +553,12 @@ ORDER BY allocation.id;";
     /// </summary>
     private ServiceResult<SyncRun> PushCore(User? user, bool manual)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult<SyncRun>
+            {
+                Error = "TEST DATA mode never contacts the cloud.",
+                NoCommitConfirmed = true
+            };
         if (Interlocked.CompareExchange(ref _pushRunning, 1, 0) != 0)
         {
             return ServiceResult<SyncRun>.Fail(
@@ -636,6 +642,7 @@ ORDER BY allocation.id;";
     /// </summary>
     public bool IsAutomaticDue()
     {
+        if (TestDataRuntime.IsActive) return false;
         try
         {
             if (!AutomaticEnabled || !Enabled || !IsConfigured)
@@ -745,6 +752,12 @@ ORDER BY allocation.id;";
     /// <summary>"See from cloud": reads and compares, writes nothing - not the database, not the cloud.</summary>
     public ServiceResult<SyncPreview> Preview(User? user)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult<SyncPreview>
+            {
+                Error = "TEST DATA mode never contacts the cloud.",
+                NoCommitConfirmed = true
+            };
         if (!CanSync(user))
         {
             return ServiceResult<SyncPreview>.Fail(
@@ -786,6 +799,12 @@ ORDER BY allocation.id;";
     /// </summary>
     public ServiceResult<SyncApplyResult> Apply(User? user, SyncEnvelope? envelope, bool confirmed)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult<SyncApplyResult>
+            {
+                Error = "TEST DATA mode never applies a cloud copy.",
+                NoCommitConfirmed = true
+            };
         if (!CanSync(user))
         {
             return ServiceResult<SyncApplyResult>.Fail(

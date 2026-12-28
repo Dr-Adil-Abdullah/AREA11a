@@ -47,12 +47,24 @@ public static class PhysicalAuditSeverityRules
 public sealed class PhysicalAuditDimension : INotifyPropertyChanged
 {
     private int _number;
+    private int _sortOrder;
     private string? _customName;
     private bool _active = true;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public int Id { get; set; }
+    /// <summary>Display position only. Number/Id remain the stable coordinate and identity.</summary>
+    public int SortOrder
+    {
+        get => _sortOrder;
+        set
+        {
+            if (_sortOrder == value) return;
+            _sortOrder = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SortOrder)));
+        }
+    }
     public int Number
     {
         get => _number;
@@ -102,6 +114,7 @@ public sealed class PhysicalAuditCabinet
     public int RowCount => Rows.Count(row => row.Active);
     public int ColumnCount => Columns.Count(column => column.Active);
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "Cabinet " + Id.ToString(CultureInfo.InvariantCulture) : Name;
+    public string EditorDisplayName => DisplayName + (Active ? string.Empty : " (removed)");
 }
 
 /// <summary>One batch at one physical bin. A batch can occur in several bins.</summary>
@@ -359,6 +372,9 @@ public sealed class PhysicalAuditLocationNameInput
     public int CabinetId { get; set; }
     public IReadOnlyList<PhysicalAuditDimension> Rows { get; set; } = new List<PhysicalAuditDimension>();
     public IReadOnlyList<PhysicalAuditDimension> Columns { get; set; } = new List<PhysicalAuditDimension>();
+    /// <summary>Soft-removal requests. Existing bins and all history remain stored.</summary>
+    public IReadOnlyList<int> RemovedRowIds { get; set; } = new List<int>();
+    public IReadOnlyList<int> RemovedColumnIds { get; set; } = new List<int>();
     public string? Reason { get; set; }
     public string? DocumentReference { get; set; }
 }

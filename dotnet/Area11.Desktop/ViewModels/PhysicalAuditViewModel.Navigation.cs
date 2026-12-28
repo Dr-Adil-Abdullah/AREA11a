@@ -1,4 +1,5 @@
 using Area11.Core.Models;
+using Area11.Core.Services;
 using Area11.Core.Utils;
 
 namespace Area11.Desktop.ViewModels;
@@ -34,9 +35,6 @@ public sealed partial class PhysicalAuditViewModel
         public bool ShowRunDetail { get; set; }
         public int? SelectedRunId { get; set; }
         public string DetailOrigin { get; set; } = "Audit";
-        public string CabinetName { get; set; } = string.Empty;
-        public string Rows { get; set; } = string.Empty;
-        public string Columns { get; set; } = string.Empty;
         public string BookQty { get; set; } = string.Empty;
         public string AssignmentNote { get; set; } = string.Empty;
         public string BatchSearch { get; set; } = string.Empty;
@@ -56,7 +54,6 @@ public sealed partial class PhysicalAuditViewModel
         MedicineProductId = _medicineDetail?.ProductId, MedicineBatchId = _medicineDetail?.BatchId,
         MedicineVisible = _medicineDetail is not null, ShowRunDetail = _showRunDetail,
         SelectedRunId = _selectedRun?.Id, DetailOrigin = _detailOrigin,
-        CabinetName = _cabinetNameText, Rows = _rowsText, Columns = _columnsText,
         BookQty = _bookQtyText, AssignmentNote = _assignmentNote, BatchSearch = _batchSearchText
     };
 
@@ -97,9 +94,6 @@ public sealed partial class PhysicalAuditViewModel
             LoadLayoutCore();
             _runDateText = state.RunDateText;
             _runNote = state.RunNote;
-            _cabinetNameText = state.CabinetName;
-            _rowsText = state.Rows;
-            _columnsText = state.Columns;
             _bookQtyText = state.BookQty;
             _assignmentNote = state.AssignmentNote;
             _batchSearchText = state.BatchSearch;
@@ -145,9 +139,6 @@ public sealed partial class PhysicalAuditViewModel
         OnPropertyChanged(nameof(ReportToDate));
         OnPropertyChanged(nameof(HistorySearchText));
         OnPropertyChanged(nameof(ReportSearchText));
-        OnPropertyChanged(nameof(CabinetNameText));
-        OnPropertyChanged(nameof(RowsText));
-        OnPropertyChanged(nameof(ColumnsText));
         OnPropertyChanged(nameof(BookQtyText));
         OnPropertyChanged(nameof(AssignmentNote));
         OnPropertyChanged(nameof(BatchSearchText));
@@ -177,7 +168,7 @@ public sealed partial class PhysicalAuditViewModel
         SelectedBin = null;
         MedicineDetail = null;
         CountRows.Clear();
-        PopulateLayout(cabinet);
+        SelectEditingCabinet(cabinet);
         ApplyFilters();
         OnPropertyChanged(nameof(SelectedFilter));
         OnPropertyChanged(nameof(ProblemsFirst));
@@ -309,6 +300,9 @@ public sealed partial class PhysicalAuditViewModel
     {
         Cabinets.Clear();
         IEnumerable<PhysicalAuditCabinet> source = _board.Cabinets;
+        if (!string.IsNullOrWhiteSpace(_cabinetSearchText))
+            source = source.Where(cabinet => cabinet.DisplayName.Contains(_cabinetSearchText,
+                StringComparison.OrdinalIgnoreCase));
         if (_selectedCabinetId is int id) source = source.Where(cabinet => cabinet.Id == id);
         var projected = source.Select(cabinet => new PhysicalAuditCabinet
         {
@@ -316,12 +310,15 @@ public sealed partial class PhysicalAuditViewModel
             Rows = cabinet.Rows, Columns = cabinet.Columns,
             Bins = cabinet.Bins.Where(MatchesFilter).ToList()
         }).ToList();
+        foreach (var cabinet in projected)
+            cabinet.Bins = OrderBins(cabinet, cabinet.Bins);
         if (_problemsFirst)
         {
             foreach (var cabinet in projected)
                 cabinet.Bins = cabinet.Bins.OrderByDescending(bin => (int)bin.Severity)
                     .ThenByDescending(bin => bin.ProblemItemCount)
-                    .ThenBy(bin => bin.RowNumber).ThenBy(bin => bin.ColumnNumber).ToList();
+                    .ThenBy(bin => DisplayIndex(cabinet.Rows, bin.RowNumber))
+                    .ThenBy(bin => DisplayIndex(cabinet.Columns, bin.ColumnNumber)).ToList();
             projected = projected.OrderByDescending(cabinet => cabinet.Bins.Count == 0
                     ? PhysicalAuditSeverity.None : cabinet.Bins.Max(bin => bin.Severity))
                 .ThenByDescending(cabinet => cabinet.Bins.Sum(bin => bin.ProblemItemCount))
@@ -331,6 +328,19 @@ public sealed partial class PhysicalAuditViewModel
         BoardChanged?.Invoke();
         OnPropertyChanged(nameof(Breadcrumb));
         OnPropertyChanged(nameof(EmptyHint));
+    }
+
+    private static List<PhysicalAuditBin> OrderBins(PhysicalAuditCabinet cabinet,
+        IEnumerable<PhysicalAuditBin> bins) => bins
+        .OrderBy(bin => DisplayIndex(cabinet.Rows, bin.RowNumber))
+        .ThenBy(bin => DisplayIndex(cabinet.Columns, bin.ColumnNumber))
+        .ToList();
+
+    private static int DisplayIndex(IReadOnlyList<PhysicalAuditDimension> dimensions, int number)
+    {
+        for (var index = 0; index < dimensions.Count; index++)
+            if (dimensions[index].Number == number) return index;
+        return int.MaxValue;
     }
 
     private bool MatchesFilter(PhysicalAuditBin bin) => _selectedFilter switch
@@ -343,66 +353,20 @@ public sealed partial class PhysicalAuditViewModel
         _ => true
     };
 
-    private void PopulateLayout(PhysicalAuditCabinet? cabinet)
+    private void SelectEditingCabinet(PhysicalAuditCabinet cabinet)
     {
-        CabinetNameText = cabinet?.DisplayName ?? "Cabinet";
-        RowsText = (cabinet?.RowCount ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        ColumnsText = (cabinet?.ColumnCount ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (cabinet is not null)
-        {
-            _selectedLocationCabinet = LocationCabinets.FirstOrDefault(item => item.Id == cabinet.Id) ?? cabinet;
-            OnPropertyChanged(nameof(SelectedLocationCabinet));
-        }
-        RefreshLocationNameEditor();
+        _selectedLocationCabinet = LocationCabinets.FirstOrDefault(item => item.Id == cabinet.Id) ?? cabinet;
+        OnPropertyChanged(nameof(SelectedLocationCabinet));
+        ApplyCabinetChoices();
     }
 
     private void NewCabinet()
     {
         if (!CanEditLayout) { SetStatus("Only the owner can add cabinets.", true); return; }
-        if (!TryPositiveInt(RowsText, out var rows) || !TryPositiveInt(ColumnsText, out var columns))
-        { SetStatus("Rows and columns must be positive whole numbers.", true); return; }
-        var result = _physicalAudit.CreateCabinet(_user, CabinetNameText, rows, columns);
-        if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be created.", true); return; }
-        ReloadAfterWrite();
-        var cabinet = _board.Cabinets.FirstOrDefault(item => item.DisplayName == CabinetNameText.Trim());
-        if (cabinet is not null) { _selectedCabinetId = cabinet.Id; PopulateLayout(cabinet); ApplyFilters(); }
-        SetStatus("Cabinet created with " + rows + " rows and " + columns + " columns.", false);
-    }
-
-    private void SaveLayout()
-    {
-        if (!CanEditLayout) { SetStatus("Only the owner can change cabinet rows or columns.", true); return; }
-        if (_selectedCabinetId is not int id) { SetStatus("Open a cabinet first.", true); return; }
-        if (!TryPositiveInt(RowsText, out var rows) || !TryPositiveInt(ColumnsText, out var columns))
-        { SetStatus("Rows and columns must be positive whole numbers.", true); return; }
-        var result = _physicalAudit.UpdateCabinet(_user, id, CabinetNameText, rows, columns);
-        if (!result.Ok) { SetStatus(result.Error ?? "The layout could not be saved.", true); return; }
-        ReloadAfterWrite(_selectedBin?.Id);
-        SetStatus("Layout saved. Existing ticks, dates, bins and history were retained.", false);
-    }
-
-    private void RemoveCabinet()
-    {
-        if (!CanEditLayout) { SetStatus("Only the owner can remove cabinets.", true); return; }
-        if (_selectedCabinetId is not int id) { SetStatus("Open a cabinet first.", true); return; }
-        var result = _physicalAudit.SetCabinetActive(_user, id, false);
-        if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be removed.", true); return; }
-        _selectedCabinetId = null;
-        SelectedBin = null;
-        MedicineDetail = null;
-        ReloadAfterWrite();
-        SetStatus("Cabinet removed from the current board. Its bins and history are retained and it can be restored.", false);
-    }
-
-    private void RestoreCabinet(PhysicalAuditCabinet? cabinet)
-    {
-        if (cabinet is null || !CanEditLayout) { SetStatus("Only the owner can restore cabinets.", true); return; }
-        var result = _physicalAudit.SetCabinetActive(_user, cabinet.Id, true);
-        if (!result.Ok) { SetStatus(result.Error ?? "The cabinet could not be restored.", true); return; }
-        ReloadAfterWrite();
-        _selectedCabinetId = cabinet.Id;
-        ApplyFilters();
-        SetStatus(cabinet.DisplayName + " restored with its previous bins and counts.", false);
+        if (_currentRun is not null) { SetStatus(PhysicalAuditService.OpenAuditLayoutMessage, true); return; }
+        CabinetEditor = new PhysicalAuditCabinetEditorViewModel(_physicalAudit, _user);
+        CabinetEditorRequested?.Invoke(CabinetEditor);
+        SetStatus("Add Cabinet opened. The initial grid is saved only when you press Save cabinet.", false);
     }
 
     private void StartRun()
@@ -426,8 +390,4 @@ public sealed partial class PhysicalAuditViewModel
         ReloadAfterWrite();
         SetStatus("Audit run completed. Its snapshots remain available in History and Reports.", false);
     }
-
-    private static bool TryPositiveInt(string? text, out int value) =>
-        int.TryParse(text, System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out value) && value > 0;
 }

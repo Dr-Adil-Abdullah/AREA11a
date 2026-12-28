@@ -46,12 +46,10 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     private bool _isStatusError;
     private string _runDateText = Clock.Today();
     private string _runNote = string.Empty;
-    private string _cabinetNameText = "Cabinet";
-    private string _rowsText = "1";
-    private string _columnsText = "1";
     private string _bookQtyText = string.Empty;
     private string _assignmentNote = string.Empty;
     private string _batchSearchText = string.Empty;
+    private string _cabinetSearchText = string.Empty;
     private string _historySearchText = string.Empty;
     private string _reportSearchText = string.Empty;
     private DateTime? _historyFromDate;
@@ -79,9 +77,6 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         OpenHistoryCommand = new RelayCommand<PhysicalAuditRun>(OpenHistory);
         OpenReportCommand = new RelayCommand<PhysicalAuditReportRow>(OpenReport);
         NewCabinetCommand = new RelayCommand(NewCabinet);
-        SaveLayoutCommand = new RelayCommand(SaveLayout);
-        RemoveCabinetCommand = new RelayCommand(RemoveCabinet);
-        RestoreCabinetCommand = new RelayCommand<PhysicalAuditCabinet>(RestoreCabinet);
         StartRunCommand = new RelayCommand(StartRun);
         CompleteRunCommand = new RelayCommand(CompleteRun);
         SaveCountsCommand = new RelayCommand(SaveCounts);
@@ -100,14 +95,21 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     }
 
     public event Action? BoardChanged;
+    public event Action<PhysicalAuditLocationEditorViewModel>? LocationEditorRequested;
+    public event Action<RenameBinViewModel>? RenameBinRequested;
+    public event Action<PhysicalAuditCabinetEditorViewModel>? CabinetEditorRequested;
+
+    public PhysicalAuditLocationEditorViewModel? LocationEditor { get; private set; }
+    public RenameBinViewModel? RenameBinEditor { get; private set; }
+    public PhysicalAuditCabinetEditorViewModel? CabinetEditor { get; private set; }
 
     public ObservableCollection<PhysicalAuditCabinet> Cabinets { get; } = new();
+    public ObservableCollection<PhysicalAuditCabinet> CabinetChoices { get; } = new();
     public ObservableCollection<PhysicalAuditBin> DetailBins { get; } = new();
     public ObservableCollection<PhysicalAuditRun> HistoryRows { get; } = new();
     public ObservableCollection<PhysicalAuditReportRow> ReportRows { get; } = new();
     public ObservableCollection<PhysicalAuditCountRow> CountRows { get; } = new();
     public ObservableCollection<PhysicalAuditItem> BatchChoices { get; } = new();
-    public ObservableCollection<PhysicalAuditCabinet> InactiveCabinets { get; } = new();
 
     public IReadOnlyList<string> Filters { get; } = new[] { "All", "Expired", "Near Expiry", "Shortage", "Excess", "Pending" };
     public IReadOnlyList<int> PageSizes { get; } = new[] { 25, 50, 100, 200, 500 };
@@ -121,9 +123,6 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public RelayCommand<PhysicalAuditRun> OpenHistoryCommand { get; }
     public RelayCommand<PhysicalAuditReportRow> OpenReportCommand { get; }
     public RelayCommand NewCabinetCommand { get; }
-    public RelayCommand SaveLayoutCommand { get; }
-    public RelayCommand RemoveCabinetCommand { get; }
-    public RelayCommand<PhysicalAuditCabinet> RestoreCabinetCommand { get; }
     public RelayCommand StartRunCommand { get; }
     public RelayCommand CompleteRunCommand { get; }
     public RelayCommand SaveCountsCommand { get; }
@@ -138,6 +137,12 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public RelayCommand NextReportsCommand { get; }
 
     public bool CanEditLayout => _user.IsOwner;
+    public bool CanChangeLayout => CanEditLayout && _currentRun is null;
+    public string LayoutStatusText => !_user.IsOwner
+        ? "Only the owner can change cabinet layout or names."
+        : _currentRun is not null
+            ? PhysicalAuditService.OpenAuditLayoutMessage
+            : "Only the owner can edit rows, columns and names. Complete or close an open audit first.";
     public bool CanGoBack => _navigation.Count > 0;
     public bool IsBinVisible => _selectedBin is not null && _medicineDetail is null;
     public bool IsMedicineVisible => _medicineDetail is not null;
@@ -211,12 +216,20 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     public string RunDateText { get => _runDateText; set => SetProperty(ref _runDateText, value); }
     public string RunNote { get => _runNote; set => SetProperty(ref _runNote, value); }
-    public string CabinetNameText { get => _cabinetNameText; set => SetProperty(ref _cabinetNameText, value); }
-    public string RowsText { get => _rowsText; set => SetProperty(ref _rowsText, value); }
-    public string ColumnsText { get => _columnsText; set => SetProperty(ref _columnsText, value); }
     public string BookQtyText { get => _bookQtyText; set => SetProperty(ref _bookQtyText, value); }
     public string AssignmentNote { get => _assignmentNote; set => SetProperty(ref _assignmentNote, value); }
     public string BatchSearchText { get => _batchSearchText; set => SetProperty(ref _batchSearchText, value); }
+    public string CabinetSearchText
+    {
+        get => _cabinetSearchText;
+        set
+        {
+            if (!SetProperty(ref _cabinetSearchText, value ?? string.Empty)) return;
+            ApplyCabinetChoices();
+            // Searching the editor choices must not silently clear an explicit board selection.
+            ApplyFilters();
+        }
+    }
 
     public PhysicalAuditItem? SelectedBatch { get => _selectedBatch; set => SetProperty(ref _selectedBatch, value); }
     public PhysicalAuditBin? SelectedBin
@@ -224,11 +237,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         get => _selectedBin;
         private set
         {
-            if (SetProperty(ref _selectedBin, value))
-            {
-                PopulateBinName();
-                RaiseDetailProperties();
-            }
+            if (SetProperty(ref _selectedBin, value)) RaiseDetailProperties();
         }
     }
     public PhysicalAuditMedicineDetail? MedicineDetail { get => _medicineDetail; private set { if (SetProperty(ref _medicineDetail, value)) RaiseDetailProperties(); } }
@@ -340,6 +349,8 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         if (_currentRun is not null && string.IsNullOrWhiteSpace(_runDateText)) _runDateText = _currentRun.RunDate;
         OnPropertyChanged(nameof(CurrentRunCaption));
         OnPropertyChanged(nameof(RunDateText));
+        OnPropertyChanged(nameof(CanChangeLayout));
+        OnPropertyChanged(nameof(LayoutStatusText));
     }
 
     private void LoadHistoryCore()
@@ -398,13 +409,46 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         OnPropertyChanged(nameof(EmptyHint));
     }
 
+    public void RefreshAfterLocationEditor() => ReloadAfterWrite();
+
+    public void RefreshAfterCabinetEditor(int? cabinetId = null)
+    {
+        ReloadAfterWrite();
+        if (cabinetId is > 0)
+        {
+            var cabinet = LocationCabinets.FirstOrDefault(item => item.Id == cabinetId);
+            _selectedLocationCabinet = cabinet;
+            _selectedCabinetId = cabinet?.Active == true ? cabinet.Id : null;
+            OnPropertyChanged(nameof(SelectedLocationCabinet));
+            ApplyFilters();
+            ApplyCabinetChoices();
+        }
+    }
+
+    public void RefreshAfterRenameBin(int binId) => ReloadAfterWrite(binId);
+
     private void LoadLayoutCore()
     {
         var result = _physicalAudit.Layout(_user);
         if (!result.Ok || result.Value is null) return;
-        InactiveCabinets.Clear();
-        foreach (var cabinet in result.Value.Where(item => !item.Active)) InactiveCabinets.Add(cabinet);
         LoadLocationCabinets(result.Value);
+        ApplyCabinetChoices();
+    }
+
+    private void ApplyCabinetChoices()
+    {
+        CabinetChoices.Clear();
+        foreach (var cabinet in LocationCabinets.Where(item => string.IsNullOrWhiteSpace(_cabinetSearchText)
+                     || item.DisplayName.Contains(_cabinetSearchText, StringComparison.OrdinalIgnoreCase)))
+            CabinetChoices.Add(cabinet);
+        if (_selectedLocationCabinet is null
+            || CabinetChoices.All(item => item.Id != _selectedLocationCabinet.Id))
+        {
+            _selectedLocationCabinet = CabinetChoices.FirstOrDefault(item => item.Active)
+                ?? CabinetChoices.FirstOrDefault();
+            OnPropertyChanged(nameof(SelectedLocationCabinet));
+        }
+        OnPropertyChanged(nameof(CabinetChoices));
     }
 
     private static string? DateText(DateTime? value) =>

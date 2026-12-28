@@ -263,6 +263,12 @@ public sealed class SettingsService
     /// </summary>
     public ServiceResult SetUiOnly(string key, object? value)
     {
+        if (TestDataRuntime.IsActive && key.StartsWith("session.", StringComparison.Ordinal))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode does not write session telemetry.",
+                NoCommitConfirmed = true
+            };
         if (!Defaults.ContainsKey(key))
         {
             return ServiceResult.Fail($"Unknown setting '{key}'.");
@@ -337,6 +343,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// Windows registry/CLI trust is separate from in-app session authorization.</summary>
     internal ServiceResult SaveSystemStartupMode(bool automatic)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup settings.",
+                NoCommitConfirmed = true
+            };
         var json = JsonSerializer.Serialize(automatic ? StartupService.Auto : StartupService.Manual);
         try
         {
@@ -364,6 +376,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// observed transaction. No actorless arbitrary key/value, no Focus Guard or installer write.</summary>
     internal ServiceResult ResetStartupForRecovery()
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup settings.",
+                NoCommitConfirmed = true
+            };
         var outcome = new TransactionOutcome();
         var committed = false;
         var json = JsonSerializer.Serialize(StartupService.Manual);
@@ -564,6 +582,13 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     /// </summary>
     public ServiceResult SetMany(IReadOnlyDictionary<string, object?> values, User? actor, SettingsEditForm? expected = null)
     {
+        if (TestDataRuntime.IsActive && values.Keys.Any(key =>
+                key == StartupService.ModeKey || key == FocusGuardService.GuardKey || key == FocusGuardService.FullscreenKey))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes startup, screen-lock or fullscreen settings.",
+                NoCommitConfirmed = true
+            };
         if (values.ContainsKey(AuthService.RecoveryWordKey))
             return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
         if (values.TryGetValue("discount.billBasis", out var billBasis))

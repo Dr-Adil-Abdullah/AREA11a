@@ -1,4 +1,4 @@
-﻿using Area11.Core.Data;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -114,7 +114,13 @@ public sealed class AppServices
         Cloud = new SyncService(Database, Settings, Audit, Permissions, Log, Backup, new SupabaseTransport());
         // Startup and protected close: the policy is Core, the registry entry is Windows-only, so
         // the store is constructed here at the composition root (Portion 16).
-        Startup = new StartupService(Settings, Auth, Permissions, Audit, Log, new HklmRunStore(), new HkcuRunStore());
+        IAutoStartStore machineStart = TestDataRuntime.IsActive
+            ? (IAutoStartStore)new TestDataAutoStartStore()
+            : new HklmRunStore();
+        IAutoStartStore userStart = TestDataRuntime.IsActive
+            ? (IAutoStartStore)new TestDataAutoStartStore()
+            : new HkcuRunStore();
+        Startup = new StartupService(Settings, Auth, Permissions, Audit, Log, machineStart, userStart);
         // The bill history and its reprint: the same ReceiptService that printed the original (F-52).
         History = new SaleHistoryService(Database, Receipts, ReturnReceipts, Audit, Permissions, Log);
         SaleExceptions = new SaleExceptionService(Database, Audit, Permissions, Log);
@@ -305,6 +311,8 @@ public sealed class AppServices
 
         services.Settings.EnsureDefaults();
         new SeedService(services.Database, services.Log).Seed();
+        if (TestDataRuntime.IsActive && TestDataRuntime.SeedRequested)
+            TestDataFixture.Seed(services);
         var fieldDefaults = services.NativeFields.EnsureDefaults();
         if (!fieldDefaults.Ok) throw new InvalidOperationException(fieldDefaults.Error);
         services.Settings.Reload();

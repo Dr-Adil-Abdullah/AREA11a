@@ -124,6 +124,12 @@ LIMIT 10;");
     /// </summary>
     public ServiceResult PrepareAsMain(User? user)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never prepares or joins a LAN shop.",
+                NoCommitConfirmed = true
+            };
         if (!IsOwner(user))
         {
             return ServiceResult.Fail("Only the owner can change where the shop's database lives.");
@@ -175,6 +181,12 @@ LIMIT 10;");
     /// </summary>
     public ServiceResult JoinAsSecond(User? user, string? sharePath)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never joins or opens another shop database.",
+                NoCommitConfirmed = true
+            };
         if (!IsOwner(user))
         {
             return ServiceResult.Fail("Only the owner can change where the shop's database lives.");
@@ -253,6 +265,12 @@ VALUES(@at, @userId, @userName, 'lan_connect', 'system', 'lan', @pc, @details);"
     /// <summary>Takes the write lock and drops it again, and records the test in the black box.</summary>
     public ServiceResult TestConnection(User? user)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never tests a connection to another shop database.",
+                NoCommitConfirmed = true
+            };
         if (!IsOwner(user))
         {
             return ServiceResult.Fail("Only the owner can test the shop's database connection.");

@@ -187,10 +187,10 @@ LEFT JOIN users u ON u.id=i.counted_by";
                 foreach (var cabinet in cabinets)
                 {
                     cabinet.Rows = _db.Query<PhysicalAuditDimension>(connection,
-                        "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id ORDER BY row_number;",
+                        "SELECT id,row_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_rows WHERE cabinet_id=@id ORDER BY sort_order,id;",
                         new { id = cabinet.Id });
                     cabinet.Columns = _db.Query<PhysicalAuditDimension>(connection,
-                        "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id ORDER BY column_number;",
+                        "SELECT id,column_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_columns WHERE cabinet_id=@id ORDER BY sort_order,id;",
                         new { id = cabinet.Id });
                 }
                 return ServiceResult<List<PhysicalAuditCabinet>>.Success(cabinets);
@@ -323,10 +323,10 @@ FROM physical_audit_cabinets WHERE active=1 ORDER BY sort_order,id;");
         foreach (var cabinet in cabinets)
         {
             cabinet.Rows = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
+                "SELECT id,row_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY sort_order,id;",
                 new { id = cabinet.Id });
             cabinet.Columns = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
+                "SELECT id,column_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY sort_order,id;",
                 new { id = cabinet.Id });
             var stored = _db.Query<PhysicalAuditBin>(connection, @"
 SELECT id,cabinet_id AS CabinetId,row_id AS RowId,column_id AS ColumnId,
@@ -363,7 +363,10 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
                 DecorateBin(bin);
                 coordinates[(row.Number, column.Number)] = bin;
             }
-            cabinet.Bins = coordinates.Values.OrderBy(bin => bin.RowNumber).ThenBy(bin => bin.ColumnNumber).ToList();
+            // Preserve the owner's display order, not the stable numeric coordinates. The
+            // row/column lists are already ordered by sort_order; every active cell is present.
+            cabinet.Bins = cabinet.Rows.SelectMany(row => cabinet.Columns.Select(column =>
+                coordinates[(row.Number, column.Number)])).ToList();
         }
 
         var items = _db.Query<PhysicalAuditItem>(connection, @"
@@ -509,7 +512,7 @@ JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
 WHERE p.id=@productId AND b.id=@batchId AND l.active=1
   AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1
-ORDER BY c.name,br.row_number,bc.column_number;", new { productId, batchId });
+ORDER BY c.sort_order,c.name COLLATE NOCASE,br.sort_order,bc.sort_order,l.id;", new { productId, batchId });
         foreach (var row in rows)
         {
             row.NameOrder = LocationNameOrder;

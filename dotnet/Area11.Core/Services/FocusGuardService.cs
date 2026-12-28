@@ -51,6 +51,8 @@ public sealed class FocusGuardService
     /// A valid later read (including OFF) recovers normally. State belongs to this app service only.</summary>
     public FocusGuardStatus ReadStatus()
     {
+        if (TestDataRuntime.IsActive)
+            return new FocusGuardStatus(false, true, "TEST DATA mode: screen lock and session telemetry are disabled.");
         var current = _settings.ReadCurrentFocusGuard();
         lock (_stateGate)
         {
@@ -210,6 +212,12 @@ public sealed class FocusGuardService
     private ServiceResult<string?> WriteTelemetry(string operation, bool stamps,
         Func<Database, SqliteConnection, Dictionary<string, string>, string?> work, bool requireStarted = false)
     {
+        if (TestDataRuntime.IsActive)
+        {
+            var message = "TEST DATA mode does not write session telemetry.";
+            WarnTelemetry(message);
+            return new ServiceResult<string?> { Error = message, NoCommitConfirmed = true };
+        }
         if (_telemetryUncertain || (requireStarted && !_sessionStarted))
         {
             var message = "Session telemetry is paused: a startup was not confirmed, the run ended, or an earlier write is unverified. No retry was made.";

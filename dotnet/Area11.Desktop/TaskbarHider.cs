@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Area11.Core.Utils;
 
 namespace Area11.Desktop;
 
@@ -35,6 +36,7 @@ internal static class TaskbarHider
 
     public static void Hide()
     {
+        if (TestDataRuntime.IsActive) return;
         try
         {
             if (_hidden++ == 0)
@@ -49,6 +51,7 @@ internal static class TaskbarHider
 
     public static void Show()
     {
+        if (TestDataRuntime.IsActive) return;
         try
         {
             if (_hidden > 0 && --_hidden == 0)
@@ -64,6 +67,7 @@ internal static class TaskbarHider
     /// <summary>Startup heal and exit force: the count is meaningless across a kill - just show it.</summary>
     public static void EnsureVisible()
     {
+        if (TestDataRuntime.IsActive) return;
         try
         {
             _hidden = 0;

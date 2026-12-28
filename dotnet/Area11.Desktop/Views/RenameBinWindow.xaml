@@ -1,0 +1,63 @@
+<Window x:Class="Area11.Desktop.Views.RenameBinWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding WindowTitle}" Width="620" SizeToContent="Height" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Icon="{DynamicResource Area11WindowIcon}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="18">
+            <TextBlock Text="{Binding WindowTitle}" Style="{StaticResource PageTitle}" TextWrapping="Wrap" />
+            <TextBlock Text="Stable bin identity and old audit labels are retained. Blank name = automatic label."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <Border Style="{StaticResource Card}" Padding="12">
+                <StackPanel>
+                    <TextBlock Text="{Binding StableLabel}" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="{Binding Preview}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               AutomationProperties.Name="Bin preview" />
+                    <TextBlock Text="Custom bin name (blank = automatic)" Style="{StaticResource FieldLabel}" Margin="0,12,0,4" />
+                    <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MaxLength="8"
+                             AutomationProperties.Name="Custom bin name"
+                             ToolTip="English letters and numbers only; maximum 8; no dash or space" />
+                    <TextBlock Text="English letters/numbers only, maximum 8; no dash or space. Clear to Auto restores the row/column-based automatic name."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Text="Reason (optional)" Style="{StaticResource FieldLabel}" Margin="0,10,0,2" />
+                    <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Document reference (optional)" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
+                    <TextBox Text="{Binding DocumentReference, UpdateSourceTrigger=PropertyChanged}" />
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Content="Rename Bin" Command="{Binding SaveCommand}" IsEnabled="{Binding CanEdit}"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" AutomationProperties.Name="Rename Bin" />
+                        <Button Content="Clear to Auto" Command="{Binding ClearToAutoCommand}" IsEnabled="{Binding CanEdit}"
+                                Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Clear to Auto" />
+                        <Button Content="Cancel" Click="OnCancel" Style="{StaticResource GhostButton}" AutomationProperties.Name="Cancel bin rename" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,10,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <Expander Header="Immutable location history (old and new labels)" IsExpanded="False" Margin="0,12,0,0">
+                <DataGrid ItemsSource="{Binding LocationHistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="180">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                        <DataGridTextColumn Header="Operation" Binding="{Binding Operation, Mode=OneWay}" Width="90" />
+                        <DataGridTextColumn Header="Old label" Binding="{Binding OldFullLabel, Mode=OneWay}" Width="*" />
+                        <DataGridTextColumn Header="New label" Binding="{Binding NewFullLabel, Mode=OneWay}" Width="*" />
+                        <DataGridTextColumn Header="Actor" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Expander>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

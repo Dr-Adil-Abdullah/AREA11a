@@ -46,7 +46,7 @@ public partial class App : Application
         // One shop, one copy (owner's word, Nov 2026): asked FIRST, before the database or any
         // window exists, so the refused copy leaves nothing behind - no window, no log line it
         // would have to explain, and no second writer on the shop's file.
-        _instance = SingleInstanceGuard.TryAcquire(SingleInstanceGuard.ApplicationName);
+        _instance = SingleInstanceGuard.TryAcquire(SingleInstanceGuard.CurrentApplicationName);
 
         if (!_instance.IsFirst)
         {
@@ -67,8 +67,8 @@ public partial class App : Application
         // Kiosk login (owner's word, Nov 2026): only the first copy touches the taskbar. A Task
         // Manager kill during a previous kiosk login can orphan it hidden - this heals that on the
         // next start. A refused second copy must NOT run this: it would unhide the taskbar under
-        // the first copy's fullscreen login.
-        TaskbarHider.EnsureVisible();
+        // the first copy's fullscreen login. TEST DATA never changes the Windows taskbar.
+        if (!TestDataRuntime.IsActive) TaskbarHider.EnsureVisible();
 
         // A WinExe has no console, so an exception that escapes would vanish. Both hooks write a
         // crash file and print the same text on the console the batch file is watching.
@@ -90,7 +90,7 @@ public partial class App : Application
             // manual. Said out loud in a box, because a silent reset would read as a bug the next
             // time × closes without asking.
             var startupStatus = _services.Startup.ReadStatus();
-            if ((Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+            if (!TestDataRuntime.IsActive && (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
                 && startupStatus.Verified && startupStatus.IsProtected)
             {
                 var recovery = _services.Startup.ResetToManual();
@@ -121,11 +121,14 @@ public partial class App : Application
 
             // Best-effort shared markers: audit + startup stamps are atomic, but neither a
             // particular PC nor a forced close can be proved. Failure must not look like success.
-            var previousRun = _services.Focus.CheckPreviousRunChecked();
-            if (!previousRun.Ok) RunTrail.Step("startup telemetry: " + previousRun.Error);
-            else if (!string.IsNullOrWhiteSpace(previousRun.Value))
-                RunTrail.Step("shared previous marker: " + previousRun.Value);
-            foreach (var warning in previousRun.Warnings) RunTrail.Step(warning);
+            if (!TestDataRuntime.IsActive)
+            {
+                var previousRun = _services.Focus.CheckPreviousRunChecked();
+                if (!previousRun.Ok) RunTrail.Step("startup telemetry: " + previousRun.Error);
+                else if (!string.IsNullOrWhiteSpace(previousRun.Value))
+                    RunTrail.Step("shared previous marker: " + previousRun.Value);
+                foreach (var warning in previousRun.Warnings) RunTrail.Step(warning);
+            }
 
             // The shop's time (v0.35.0, D-92): asked from the internet in the background, from this
             // moment and every 20 minutes after it. Nothing waits for the answer - if the line is
@@ -168,7 +171,7 @@ public partial class App : Application
         // Best-effort normal-exit marker, not kill/PC attribution. No shutdown retry on failure.
         try
         {
-            var exit = _services?.Focus.MarkCleanExitChecked();
+            var exit = TestDataRuntime.IsActive ? null : _services?.Focus.MarkCleanExitChecked();
             if (exit is { Ok: false }) RunTrail.Step("exit telemetry: " + exit.Error);
             if (exit is not null)
                 foreach (var warning in exit.Warnings) RunTrail.Step(warning);
@@ -181,7 +184,7 @@ public partial class App : Application
         // The kiosk login restores the taskbar when it closes, but a crash-box survival or a late
         // exit path can skip that - leaving the PC with no taskbar. The exit forces it back. Only
         // the first copy: a refused second copy never hid anything. Never throws (see the class).
-        if (_instance is not null)
+        if (_instance is not null && !TestDataRuntime.IsActive)
         {
             TaskbarHider.EnsureVisible();
         }

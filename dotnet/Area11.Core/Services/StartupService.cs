@@ -137,6 +137,8 @@ public sealed class StartupService
     public ServiceResult SetMode(User actor, string mode, string exePath, SettingsEditForm? expected = null)
     {
         static ServiceResult Refuse(string message) => new() { Error = message, NoCommitConfirmed = true };
+        if (TestDataRuntime.IsActive)
+            return Refuse("TEST DATA mode never changes Windows startup entries or startup settings.");
         if (!_compatibilityAttempt.Ready) return ServiceResult.Fail(_compatibilityHint);
         if (actor is null || !actor.IsOwner) return Refuse("Only the owner can change how Area11 starts and closes.");
         var access = _settings.CheckAccess(actor);
@@ -249,6 +251,8 @@ public sealed class StartupService
     public ServiceResult SetModeChecked(User actor, string mode, string exePath, SettingsEditForm? expected)
     {
         static ServiceResult Refuse(string message) => new() { Error = message, NoCommitConfirmed = true };
+        if (TestDataRuntime.IsActive)
+            return Refuse("TEST DATA mode never changes Windows startup entries or startup settings.");
         if (actor is null || !actor.IsOwner) return Refuse("Only the owner can change how Area11 starts and closes.");
         if (expected is null) return Refuse("Load Settings before changing the startup mode.");
         var clean = (mode ?? string.Empty).Trim().ToLowerInvariant();
@@ -370,6 +374,12 @@ public sealed class StartupService
     /// </summary>
     public ServiceResult SetMachineAutoStart(string exePath)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup entries or startup settings.",
+                NoCommitConfirmed = true
+            };
         if (string.IsNullOrWhiteSpace(exePath))
         {
             return ServiceResult.Fail("The installed program's path is needed for the start-up entry.");
@@ -501,6 +511,12 @@ public sealed class StartupService
     /// Unknown/partial/SAVED-handoff state blocks this service instance, not a durable identity.</summary>
     public ServiceResult ResetToManual()
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup entries or startup settings.",
+                NoCommitConfirmed = true
+            };
         if (!_recoveryAttempt.TryBegin()) return ServiceResult.Fail(_recoveryHint);
         _recoveryHint = "Startup recovery is already running. Wait for its result; do not repeat it.";
         try

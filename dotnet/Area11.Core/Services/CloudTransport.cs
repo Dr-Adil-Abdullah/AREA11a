@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using Area11.Core.Models;
+using Area11.Core.Utils;
 
 namespace Area11.Core.Services;
 
@@ -30,6 +31,8 @@ public sealed class SupabaseTransport : ICloudTransport
 
     public SyncTransportResult Send(string url, string key, string table, string json)
     {
+        if (TestDataRuntime.IsActive)
+            return SyncTransportResult.Fail(0, string.Empty, "TEST DATA mode never contacts the cloud.");
         var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(url, table) + "?on_conflict=shop_id")
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -46,6 +49,8 @@ public sealed class SupabaseTransport : ICloudTransport
 
     public SyncTransportResult Fetch(string url, string key, string table, string shopId)
     {
+        if (TestDataRuntime.IsActive)
+            return SyncTransportResult.Fail(0, string.Empty, "TEST DATA mode never contacts the cloud.");
         var query = "?select=shop_name,sent_at,version,payload&shop_id=eq."
                     + Uri.EscapeDataString(shopId)
                     + "&order=sent_at.desc&limit=1";

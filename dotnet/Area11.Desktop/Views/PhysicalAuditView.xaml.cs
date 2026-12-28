@@ -20,34 +20,43 @@ public partial class PhysicalAuditView : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (_viewModel is not null) _viewModel.BoardChanged -= OnBoardChanged;
+        if (_viewModel is not null)
+        {
+            _viewModel.BoardChanged -= OnBoardChanged;
+            _viewModel.LocationEditorRequested -= OnLocationEditorRequested;
+            _viewModel.RenameBinRequested -= OnRenameBinRequested;
+            _viewModel.CabinetEditorRequested -= OnCabinetEditorRequested;
+        }
         _viewModel = e.NewValue as PhysicalAuditViewModel;
-        if (_viewModel is not null) _viewModel.BoardChanged += OnBoardChanged;
+        if (_viewModel is not null)
+        {
+            _viewModel.BoardChanged += OnBoardChanged;
+            _viewModel.LocationEditorRequested += OnLocationEditorRequested;
+            _viewModel.RenameBinRequested += OnRenameBinRequested;
+            _viewModel.CabinetEditorRequested += OnCabinetEditorRequested;
+        }
         RebuildCabinets();
     }
 
     private void OnBoardChanged() => RebuildCabinets();
 
-    private void OnEditLocationNamesClick(object sender, RoutedEventArgs e)
+    private void OnLocationEditorRequested(PhysicalAuditLocationEditorViewModel editor)
     {
-        // The command populates the selected cabinet first; focus after that command has run.
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (LocationNameEditor?.IsLoaded != true) return;
-            LocationNameEditor.BringIntoView();
-            LocationCabinetCombo?.Focus();
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
+        var window = new PhysicalAuditLocationEditorWindow(editor) { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() == true) _viewModel?.RefreshAfterLocationEditor();
     }
 
-    private void OnBinNameEditorVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void OnRenameBinRequested(RenameBinViewModel editor)
     {
-        if (e.NewValue is not true) return;
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (BinNameEditor?.IsVisible != true || BinNameEditor.IsLoaded != true) return;
-            BinNameEditor.BringIntoView();
-            BinCustomNameBox?.Focus();
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
+        var window = new RenameBinWindow(editor) { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() == true) _viewModel?.RefreshAfterRenameBin(editor.BinId);
+    }
+
+    private void OnCabinetEditorRequested(PhysicalAuditCabinetEditorViewModel editor)
+    {
+        var window = new PhysicalAuditCabinetEditorWindow(editor) { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() == true)
+            _viewModel?.RefreshAfterCabinetEditor(editor.SavedCabinetId);
     }
 
     private void RebuildCabinets()
@@ -98,9 +107,9 @@ public partial class PhysicalAuditView : UserControl
 
         AddLabel(grid, string.Empty, 0, 0, 46, true);
         for (var columnIndex = 0; columnIndex < cabinet.Columns.Count; columnIndex++)
-            AddLabel(grid, "Column " + cabinet.Columns[columnIndex].Number, 0, columnIndex + 1, 124, true);
+            AddLabel(grid, "Column " + cabinet.Columns[columnIndex].Label, 0, columnIndex + 1, 124, true);
         for (var rowIndex = 0; rowIndex < cabinet.Rows.Count; rowIndex++)
-            AddLabel(grid, "Row " + cabinet.Rows[rowIndex].Number, rowIndex + 1, 0, 46, true);
+            AddLabel(grid, "Row " + cabinet.Rows[rowIndex].Label, rowIndex + 1, 0, 46, true);
 
         foreach (var bin in cabinet.Bins)
         {
@@ -173,7 +182,7 @@ public partial class PhysicalAuditView : UserControl
         var button = new Button
         {
             Content = content, Command = _viewModel!.OpenBinCommand, CommandParameter = bin,
-            ToolTip = bin.HoverSummary + " · Right-click for Rename Bin or Clear to Auto.",
+            ToolTip = bin.HoverSummary + " · Open for counts; right-click for Rename Bin.",
             Background = colors.Background, Foreground = colors.Foreground,
             BorderBrush = colors.Border, BorderThickness = new Thickness(1), Margin = new Thickness(3),
             Padding = new Thickness(5), MinWidth = 112, MinHeight = 82,
@@ -186,11 +195,8 @@ public partial class PhysicalAuditView : UserControl
             {
                 new MenuItem
                 {
-                    Header = "Rename Bin", Command = _viewModel.RenameBinCommand, CommandParameter = bin
-                },
-                new MenuItem
-                {
-                    Header = "Clear to Auto", Command = _viewModel.ClearBinNameForBinCommand, CommandParameter = bin
+                    Header = "Rename Bin", Command = _viewModel.RenameBinCommand, CommandParameter = bin,
+                    IsEnabled = _viewModel.CanChangeLayout && !_viewModel.IsHistoricalDetail
                 }
             }
         };

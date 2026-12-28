@@ -17,6 +17,57 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // TEST DATA must be selected before BindingWatch, RunTrail, ShopConfig or AppPaths can
+        // touch a real shop/profile path. An ordinary launch never enters this block.
+        if (args.Any(arg => arg.Equals("--test-data", StringComparison.OrdinalIgnoreCase)
+                            || arg.StartsWith("--test-data=", StringComparison.OrdinalIgnoreCase)
+                            || arg.Equals("--seed-test-data", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (args.Any(arg => arg.Equals("--install-check", StringComparison.OrdinalIgnoreCase)
+                                || arg.Equals("--enable-autostart", StringComparison.OrdinalIgnoreCase)))
+            {
+                Console.Error.WriteLine("TEST DATA refused: --install-check and --enable-autostart cannot be combined with it.");
+                return 2;
+            }
+
+            try
+            {
+                string? folder = null;
+                var seed = false;
+                for (var index = 0; index < args.Length; index++)
+                {
+                    var arg = args[index];
+                    if (arg.Equals("--seed-test-data", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (seed) throw new InvalidOperationException("--seed-test-data was supplied more than once.");
+                        seed = true;
+                    }
+                    else if (arg.Equals("--test-data", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (folder is not null || ++index >= args.Length)
+                            throw new InvalidOperationException("Use --test-data once, followed by one folder.");
+                        folder = args[index];
+                    }
+                    else if (arg.StartsWith("--test-data=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (folder is not null) throw new InvalidOperationException("--test-data was supplied more than once.");
+                        folder = arg[(arg.IndexOf('=') + 1)..];
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException("Unknown TEST DATA argument: " + arg);
+                    }
+                }
+
+                TestDataRuntime.Configure(folder, seed);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine("TEST DATA refused: " + exception.Message);
+                return 2;
+            }
+        }
+
         // F-47: the installer asks this same program what this PC needs, before any window opens.
         // The answer is a plain-text report and an exit code: 0 = go, 2 = a line says STOP,
         // 3 = the report could not be written. See tools\install\install.ps1.

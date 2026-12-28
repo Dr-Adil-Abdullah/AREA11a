@@ -34,6 +34,7 @@ WHERE l.active=1 AND b.active=1 AND p.active=1
             {
                 var actor = WriteUser(connection, user);
                 OwnerOnly(actor);
+                RequireNoOpenAudit(connection);
                 var cleanName = CleanText(name, 100);
                 if (cleanName.Length == 0) throw new ValidationException("Give the cabinet a name.");
                 if (_db.QuerySingle<int?>(connection,
@@ -63,6 +64,7 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
             {
                 var actor = WriteUser(connection, user);
                 OwnerOnly(actor);
+                RequireNoOpenAudit(connection);
                 if (cabinetId <= 0 || _db.QuerySingle<int?>(connection,
                         "SELECT id FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId }) is null)
                     throw new ValidationException("That cabinet no longer exists.");
@@ -86,6 +88,14 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                 _db.Execute(connection,
                     "UPDATE physical_audit_cabinets SET name=@name,updated_at=@at WHERE id=@id;",
                     new { name = cleanName, at = stamp, id = cabinetId });
+                foreach (var dimension in LoadLayoutDimensions(connection, cabinetId, "row")
+                             .Where(item => item.Active && item.Number > rows))
+                    EnsureDimensionRemovable(connection, cabinetId, "row", dimension.Id,
+                        LoadLayoutDimensions(connection, cabinetId, "row"));
+                foreach (var dimension in LoadLayoutDimensions(connection, cabinetId, "column")
+                             .Where(item => item.Active && item.Number > columns))
+                    EnsureDimensionRemovable(connection, cabinetId, "column", dimension.Id,
+                        LoadLayoutDimensions(connection, cabinetId, "column"));
                 SyncDimensions(connection, cabinetId, rows, columns);
                 foreach (var before in binsBefore)
                 {
@@ -106,6 +116,54 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         catch (Exception exception) { return WriteFailure(_log, "The audit cabinet layout could not be changed.", exception); }
     }
 
+    /// <summary>Rename only the cabinet label. Grid coordinates, bins, ticks and history are untouched.</summary>
+    public ServiceResult RenameCabinet(User? user, int cabinetId, string? name)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = OwnerOnly(WriteUser(connection, user));
+                RequireNoOpenAudit(connection);
+                if (cabinetId <= 0 || _db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_cabinets WHERE id=@id AND active=1;",
+                        new { id = cabinetId }) is null)
+                    throw new ValidationException("That cabinet is not active or no longer exists.");
+                var cleanName = CleanText(name, 100);
+                if (cleanName.Length == 0) throw new ValidationException("Give the cabinet a name.");
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_cabinets WHERE name=@name COLLATE NOCASE AND id<>@id;",
+                        new { name = cleanName, id = cabinetId }) is not null)
+                    throw new ValidationException("Another cabinet already uses that name.");
+                var oldName = _db.QuerySingle<string>(connection,
+                    "SELECT name FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
+                    ?? throw new ValidationException("That cabinet no longer exists.");
+                if (string.Equals(oldName, cleanName, StringComparison.Ordinal)) return ServiceResult.Success();
+
+                var before = _db.Query<int>(connection,
+                        "SELECT id FROM physical_audit_bins WHERE cabinet_id=@id ORDER BY id;", new { id = cabinetId })
+                    .Select(id => BinByIdAny(connection, id)).Where(bin => bin is not null)
+                    .Cast<PhysicalAuditBin>().ToList();
+                _db.Execute(connection, "UPDATE physical_audit_cabinets SET name=@name,updated_at=@at WHERE id=@id;",
+                    new { name = cleanName, at = Clock.Now(), id = cabinetId });
+                foreach (var oldBin in before)
+                {
+                    var after = BinByIdAny(connection, oldBin.Id)
+                        ?? throw new ValidationException("A bin changed during the cabinet rename; refresh and try again.");
+                    RecordLocationHistory(connection, actor, after, "rename_cabinet", "cabinet", cabinetId,
+                        oldBin.LocationLabel, after.LocationLabel,
+                        oldFullLabel: PhysicalAuditLocationLabels.FullLabel(oldName, oldBin.LocationLabel),
+                        newFullLabel: PhysicalAuditLocationLabels.FullLabel(cleanName, after.LocationLabel),
+                        reason: "Owner cabinet rename; stable bin identity and old run labels retained.");
+                }
+                _audit.Record(connection, actor, "PhysicalAudit", "cabinet_renamed", "physical_audit_cabinets",
+                    cabinetId.ToString(CultureInfo.InvariantCulture), oldValue: oldName, newValue: cleanName);
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The cabinet name could not be changed.", exception); }
+    }
+
     public ServiceResult SetCabinetActive(User? user, int cabinetId, bool active)
     {
         try
@@ -114,6 +172,7 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
             {
                 var actor = WriteUser(connection, user);
                 OwnerOnly(actor);
+                RequireNoOpenAudit(connection);
                 if (_db.Execute(connection, "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id;",
                         new { active = active ? 1 : 0, at = Clock.Now(), id = cabinetId }) != 1)
                     throw new ValidationException("That cabinet no longer exists.");
@@ -134,6 +193,23 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
             return _db.Tx<ServiceResult>(connection =>
             {
                 var actor = OwnerOnly(WriteUser(connection, user));
+                // Preparing a previously transient cell is a layout write too. Once a run is open,
+                // only bins already in that run's snapshot may be used; never add a new bin behind
+                // the owner's back. Assignment/tick/count to an existing snapshot bin is separate.
+                RequireNoOpenAudit(connection);
+                var rowExists = _db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number AND active=1;",
+                    new { cabinetId, number = rowNumber }) is not null;
+                var columnExists = _db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number AND active=1;",
+                    new { cabinetId, number = columnNumber }) is not null;
+                if (!rowExists || !columnExists)
+                {
+                    if (_db.QuerySingle<int?>(connection,
+                            "SELECT id FROM physical_audit_runs WHERE status='open' LIMIT 1;") is not null)
+                        throw new ValidationException(OpenAuditLayoutMessage);
+                    throw new ValidationException("Use Add Row or Add Column in Edit Columns & Rows before preparing this cell.");
+                }
                 var binId = EnsureBinByCoordinates(connection, cabinetId, rowNumber, columnNumber);
                 var bin = BinByIdAny(connection, binId)
                     ?? throw new ValidationException("The new bin could not be verified.");
@@ -396,25 +472,38 @@ SET checked=1,checked_at=@at,checked_by=@by,updated_at=@at WHERE id=@id;",
     private void InsertDimensions(SqliteConnection connection, int cabinetId, int rows, int columns)
     {
         for (var number = 1; number <= rows; number++)
-            _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number) VALUES(@cabinetId,@number);",
+            _db.Execute(connection,
+                "INSERT INTO physical_audit_rows(cabinet_id,row_number,active,sort_order) VALUES(@cabinetId,@number,1,@number);",
                 new { cabinetId, number });
         for (var number = 1; number <= columns; number++)
-            _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number) VALUES(@cabinetId,@number);",
+            _db.Execute(connection,
+                "INSERT INTO physical_audit_columns(cabinet_id,column_number,active,sort_order) VALUES(@cabinetId,@number,1,@number);",
                 new { cabinetId, number });
     }
 
+    /// <summary>
+    /// Compatibility resize used only by the explicit legacy UpdateCabinet API. The popup never
+    /// calls this: it supplies stable IDs and a complete display-order draft instead. New dimensions
+    /// receive an append-only display position; existing IDs, coordinates and names are not rewritten.
+    /// </summary>
     private void SyncDimensions(SqliteConnection connection, int cabinetId, int rows, int columns)
     {
         for (var number = 1; number <= rows; number++)
         {
-            var existing = _db.QuerySingle<int?>(connection,
-                "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number;",
+            var existing = _db.QuerySingle<PhysicalAuditDimension>(connection,
+                "SELECT id,row_number AS Number,active,sort_order AS SortOrder FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number;",
                 new { cabinetId, number });
             if (existing is null)
-                _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number,active) VALUES(@cabinetId,@number,1);",
-                    new { cabinetId, number });
-            else
-                _db.Execute(connection, "UPDATE physical_audit_rows SET active=1 WHERE id=@id;", new { id = existing });
+            {
+                var sortOrder = _db.QuerySingle<int>(connection,
+                    "SELECT COALESCE(MAX(sort_order),0)+1 FROM physical_audit_rows WHERE cabinet_id=@cabinetId;",
+                    new { cabinetId });
+                _db.Execute(connection,
+                    "INSERT INTO physical_audit_rows(cabinet_id,row_number,active,sort_order) VALUES(@cabinetId,@number,1,@sortOrder);",
+                    new { cabinetId, number, sortOrder });
+            }
+            // A previously soft-removed dimension is not resurrected by a cabinet rename/resize.
+            // It can only be changed through the explicit layout workflow.
         }
         for (var number = 1; number <= columns; number++)
         {
@@ -422,10 +511,14 @@ SET checked=1,checked_at=@at,checked_by=@by,updated_at=@at WHERE id=@id;",
                 "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number;",
                 new { cabinetId, number });
             if (existing is null)
-                _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number,active) VALUES(@cabinetId,@number,1);",
-                    new { cabinetId, number });
-            else
-                _db.Execute(connection, "UPDATE physical_audit_columns SET active=1 WHERE id=@id;", new { id = existing });
+            {
+                var sortOrder = _db.QuerySingle<int>(connection,
+                    "SELECT COALESCE(MAX(sort_order),0)+1 FROM physical_audit_columns WHERE cabinet_id=@cabinetId;",
+                    new { cabinetId });
+                _db.Execute(connection,
+                    "INSERT INTO physical_audit_columns(cabinet_id,column_number,active,sort_order) VALUES(@cabinetId,@number,1,@sortOrder);",
+                    new { cabinetId, number, sortOrder });
+            }
         }
         _db.Execute(connection, "UPDATE physical_audit_rows SET active=0 WHERE cabinet_id=@cabinetId AND row_number>@rows;",
             new { cabinetId, rows });
@@ -484,10 +577,10 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
         foreach (var cabinet in cabinets)
         {
             var rows = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,row_number AS Number,custom_name AS CustomName,active FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY row_number;",
+                "SELECT id,row_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_rows WHERE cabinet_id=@id AND active=1 ORDER BY sort_order,id;",
                 new { id = cabinet.Id });
             var columns = _db.Query<PhysicalAuditDimension>(connection,
-                "SELECT id,column_number AS Number,custom_name AS CustomName,active FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY column_number;",
+                "SELECT id,column_number AS Number,custom_name AS CustomName,active,sort_order AS SortOrder FROM physical_audit_columns WHERE cabinet_id=@id AND active=1 ORDER BY sort_order,id;",
                 new { id = cabinet.Id });
             foreach (var row in rows)
             foreach (var column in columns)
@@ -515,7 +608,7 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
     private List<PhysicalAuditItem> ReadLocations(SqliteConnection connection, string where, object? parameters)
     {
         var rows = _db.Query<PhysicalAuditItem>(connection,
-            LocationSelect + where + " ORDER BY c.name,br.row_number,bc.column_number,l.id;", parameters);
+            LocationSelect + where + " ORDER BY c.sort_order,c.name COLLATE NOCASE,br.sort_order,bc.sort_order,l.id;", parameters);
         foreach (var row in rows)
         {
             row.NameOrder = LocationNameOrder;
@@ -538,6 +631,10 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
         if (_db.QuerySingle<int?>(connection,
                 "SELECT id FROM physical_audit_cabinets WHERE id=@id AND active=1;", new { id = cabinetId }) is null)
             throw new ValidationException("That cabinet is not active.");
+
+        // A bin may be materialized only inside an already-active layout dimension. In particular,
+        // preparing a blank cell must never implicitly add a row or column: those are explicit,
+        // owner-reviewed layout changes and are locked while an audit run is open.
         var rowId = _db.QuerySingle<int?>(connection,
             "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number AND active=1;",
             new { cabinetId, number = rowNumber });
@@ -546,10 +643,8 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
             if (_db.QuerySingle<int?>(connection,
                     "SELECT id FROM physical_audit_rows WHERE cabinet_id=@cabinetId AND row_number=@number;",
                     new { cabinetId, number = rowNumber }) is not null)
-                throw new ValidationException("That row was removed from the layout. Save the layout again before using it.");
-            _db.Execute(connection, "INSERT INTO physical_audit_rows(cabinet_id,row_number,active) VALUES(@cabinetId,@number,1);",
-                new { cabinetId, number = rowNumber });
-            rowId = (int)_db.NextId(connection);
+                throw new ValidationException("That row was removed from the layout. Refresh the layout before using it.");
+            throw new ValidationException("That row is not in the current layout. Use Add Row in Edit Columns & Rows first.");
         }
         var columnId = _db.QuerySingle<int?>(connection,
             "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number AND active=1;",
@@ -559,11 +654,10 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
             if (_db.QuerySingle<int?>(connection,
                     "SELECT id FROM physical_audit_columns WHERE cabinet_id=@cabinetId AND column_number=@number;",
                     new { cabinetId, number = columnNumber }) is not null)
-                throw new ValidationException("That column was removed from the layout. Save the layout again before using it.");
-            _db.Execute(connection, "INSERT INTO physical_audit_columns(cabinet_id,column_number,active) VALUES(@cabinetId,@number,1);",
-                new { cabinetId, number = columnNumber });
-            columnId = (int)_db.NextId(connection);
+                throw new ValidationException("That column was removed from the layout. Refresh the layout before using it.");
+            throw new ValidationException("That column is not in the current layout. Use Add Column in Edit Columns & Rows first.");
         }
+
         var existing = _db.QuerySingle<int?>(connection,
             "SELECT id FROM physical_audit_bins WHERE cabinet_id=@cabinetId AND row_id=@rowId AND column_id=@columnId;",
             new { cabinetId, rowId, columnId });

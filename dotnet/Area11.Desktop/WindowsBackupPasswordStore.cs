@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Area11.Core.Services;
+using Area11.Core.Utils;
 
 namespace Area11.Desktop;
 
@@ -18,8 +19,10 @@ public sealed class WindowsBackupPasswordStore : IBackupPasswordStore
     public WindowsBackupPasswordStore(string databasePath)
     {
         var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(databasePath).ToUpperInvariant())));
-        _path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Area11", "backup-credentials", scope + ".dpapi");
+        _path = TestDataRuntime.IsActive
+            ? Path.Combine(AppPaths.DataRoot, "backup-credentials", scope + ".dpapi")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Area11", "backup-credentials", scope + ".dpapi");
     }
 
     public string? Load()

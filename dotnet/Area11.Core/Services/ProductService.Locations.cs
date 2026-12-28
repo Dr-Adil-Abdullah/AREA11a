@@ -150,7 +150,7 @@ JOIN products p ON p.id=b.product_id";
             // editor can still read its active assignment so the owner can move it deliberately.
             sql += " AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1";
         }
-        sql += " ORDER BY b.product_id,c.sort_order,c.name,br.row_number,bc.column_number,l.id;";
+        sql += " ORDER BY b.product_id,c.sort_order,c.name,br.sort_order,bc.sort_order,l.id;";
         var rows = _db.Query<ProductLocationLine>(connection, sql, args);
         foreach (var row in rows) row.NameOrder = ProductLocationNameOrder;
         return rows;
@@ -169,7 +169,7 @@ FROM physical_audit_bins bin
 JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
 JOIN physical_audit_columns bc ON bc.id=bin.column_id
-ORDER BY c.sort_order,c.name COLLATE NOCASE,br.row_number,bc.column_number,bin.id;");
+ORDER BY c.sort_order,c.name COLLATE NOCASE,br.sort_order,bc.sort_order,bin.id;");
         foreach (var row in binRows)
         {
             var cabinet = cabinets.FirstOrDefault(item => item.Id == row.CabinetId);

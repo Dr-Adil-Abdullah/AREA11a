@@ -29,8 +29,9 @@ namespace Area11.Core.Utils;
 public static class RunTrail
 {
     /// <summary>The file the report tool prints and the owner may be asked to send.</summary>
-    public static string FilePath =>
-        Path.Combine(Path.GetTempPath(), "Area11", "last-run.txt");
+    public static string FilePath => TestDataRuntime.IsActive
+        ? Path.Combine(TestDataRuntime.DiagnosticsFolder, "last-run.txt")
+        : Path.Combine(Path.GetTempPath(), "Area11", "last-run.txt");
 
     /// <summary>
     /// How many lines the file may hold. Past this the oldest middle lines go, but the header and

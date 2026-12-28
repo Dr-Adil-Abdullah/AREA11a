@@ -69,7 +69,9 @@ public sealed class PageFault
             // Everything, for the same reason as the guard itself: this text is read while a fault
             // is on the screen, and a second fault there would leave the operator with a blank line
             // where the path should be.
-            return @"C:\ProgramData\Area11\logs";
+            return TestDataRuntime.IsActive
+                ? System.IO.Path.Combine(TestDataRuntime.Root!, "logs")
+                : @"C:\ProgramData\Area11\logs";
         }
     }
 }

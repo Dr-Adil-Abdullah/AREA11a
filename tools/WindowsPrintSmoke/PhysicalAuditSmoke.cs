@@ -95,9 +95,24 @@ internal static class PhysicalAuditSmoke
         var view = new PhysicalAuditView { DataContext = model };
         Render(view);
         Check(((StackPanel)view.FindName("CabinetHost")!).Children.Count > 0, "real cabinet grid rendered");
-        Check(view.FindName("LocationNameEditor") is Border, "row and column name editor is present");
-        Check(view.FindName("LocationCabinetCombo") is ComboBox, "cabinet name picker is present");
-        Check(model.LocationPreview.Contains("Preview:", StringComparison.Ordinal), "row and column preview is populated");
+        Check(view.FindName("BinDetail") is Border, "bin detail is present without an inline naming panel");
+        Check(model.LocationCabinets.Count == 1, "cabinet selector is populated");
+        var layoutEditor = new PhysicalAuditLocationEditorViewModel(physicalAudit, owner, cabinetId);
+        Check(layoutEditor.LocationRows.Count == 2 && layoutEditor.LocationColumns.Count == 2,
+            "layout popup loaded both dimensions");
+        Check(layoutEditor.LocationPreview.Contains("Preview:", StringComparison.Ordinal),
+            "layout popup preview is populated");
+        layoutEditor.LocationColumns[0].CustomName = "A";
+        layoutEditor.MoveColumnDownCommand.Execute(layoutEditor.LocationColumns[0]);
+        layoutEditor.SaveCommand.Execute(null);
+        Check(layoutEditor.SavedSuccessfully, "layout popup saved names and display order");
+        model.RefreshAfterLocationEditor();
+        var cabinetEditor = new PhysicalAuditCabinetEditorViewModel(physicalAudit, owner, cabinetId);
+        Check(!cabinetEditor.HasChanges, "cabinet popup starts with a clean draft");
+        cabinetEditor.CabinetName = "Smoke cabinet renamed";
+        cabinetEditor.SaveCommand.Execute(null);
+        Check(cabinetEditor.SavedSuccessfully, "Cabinet Settings popup saved a rename");
+        model.RefreshAfterCabinetEditor(cabinetEditor.SavedCabinetId);
         Capture(view, Path.Combine(output, "02-current.png"));
 
         model.SelectedTab = 1;
@@ -117,25 +132,55 @@ internal static class PhysicalAuditSmoke
             && !model.Cabinets.SelectMany(cabinet => cabinet.Bins).Any(), "filtered empty state is explained");
         Capture(view, Path.Combine(output, "05-filtered-empty.png"));
 
-        // Real owner naming screen: open the synthetic cabinet/bin, save a custom name, capture it,
-        // then Clear to Auto and verify that the same bin returns to its generated label.
+        // Real owner naming popup: use its view model directly so CI never blocks on ShowDialog.
         model.ShowAllCabinetsCommand.Execute(null);
         var smokeCabinet = model.Cabinets.First();
         model.OpenCabinetCommand.Execute(smokeCabinet);
         var smokeBin = model.Cabinets.SelectMany(cabinet => cabinet.Bins).First();
         model.OpenBinCommand.Execute(smokeBin);
-        Check(view.FindName("BinNameEditor") is Border, "rename bin panel is present");
-        Check(view.FindName("BinCustomNameBox") is TextBox, "custom bin name input is present");
-        model.BinCustomName = "Smoke bin";
-        model.SaveBinNameCommand.Execute(null);
-        Check(model.SelectedBin?.CustomName == "Smoke bin", "custom bin name saved through ViewModel");
+        Check(view.FindName("BinDetail") is Border, "bin detail remains visible beside the popup action");
+        var renameEditor = new RenameBinViewModel(physicalAudit, owner, smokeBin);
+        renameEditor.CustomName = "Smoke01";
+        renameEditor.SaveCommand.Execute(null);
+        Check(renameEditor.SavedSuccessfully, "Rename Bin popup saved a custom name");
+        model.RefreshAfterRenameBin(smokeBin.Id);
         Render(view);
         Capture(view, Path.Combine(output, "06-location-names.png"));
-        model.ClearBinNameCommand.Execute(null);
-        Check(model.SelectedBin?.CustomName is null, "Clear to Auto restores generated label");
-        Check(model.LocationHistoryRows.Any(row => row.Operation == "clear_auto"), "Clear to Auto history rendered");
+        var currentSmokeBin = physicalAudit.LoadBoard(owner, asOfDate: Clock.Today()).Value!
+            .AllBins.Single(item => item.Id == smokeBin.Id);
+        var clearEditor = new RenameBinViewModel(physicalAudit, owner, currentSmokeBin);
+        clearEditor.ClearToAutoCommand.Execute(null);
+        Check(clearEditor.SavedSuccessfully, "Clear to Auto popup saved");
+        model.RefreshAfterRenameBin(smokeBin.Id);
+        Check(physicalAudit.LocationHistory(owner, smokeBin.Id).Value!.Any(row => row.Operation == "clear_auto"),
+            "Clear to Auto history rendered");
         Render(view);
         Capture(view, Path.Combine(output, "07-clear-auto.png"));
+
+        // Cabinet lifecycle popup coverage, still entirely on the disposable database.
+        var addCabinetEditor = new PhysicalAuditCabinetEditorViewModel(physicalAudit, owner);
+        addCabinetEditor.CabinetName = "Smoke second cabinet";
+        addCabinetEditor.RowsText = "1";
+        addCabinetEditor.ColumnsText = "1";
+        addCabinetEditor.SaveCommand.Execute(null);
+        Check(addCabinetEditor.SavedSuccessfully && addCabinetEditor.SavedCabinetId is > 0,
+            "Add Cabinet popup created a synthetic cabinet");
+        var secondCabinetId = addCabinetEditor.SavedCabinetId!.Value;
+        var removeCabinetEditor = new PhysicalAuditCabinetEditorViewModel(physicalAudit, owner, secondCabinetId);
+        removeCabinetEditor.RemoveCommand.Execute(null);
+        Check(removeCabinetEditor.SavedSuccessfully, "Cabinet Settings popup soft-removed a cabinet");
+        var restoreCabinetEditor = new PhysicalAuditCabinetEditorViewModel(physicalAudit, owner, secondCabinetId);
+        restoreCabinetEditor.RestoreCommand.Execute(null);
+        Check(restoreCabinetEditor.SavedSuccessfully, "Cabinet Settings popup restored a cabinet");
+        model.RefreshAfterCabinetEditor(secondCabinetId);
+
+        // The editor's default cabinet choice must not filter the board, and an explicit Show All
+        // must survive a later layout reload when more than one cabinet exists.
+        var selectionModel = new PhysicalAuditViewModel(physicalAudit, owner);
+        Check(selectionModel.Cabinets.Count == 2, "initial board keeps every active cabinet visible");
+        selectionModel.ShowAllCabinetsCommand.Execute(null);
+        selectionModel.RefreshCommand.Execute(null);
+        Check(selectionModel.Cabinets.Count == 2, "Show All survives a layout reload");
 
         Console.WriteLine($"PHYSICAL AUDIT WPF SMOKE: {_checks} PASS, 0 FAIL; screenshots: {output}");
         return 0;

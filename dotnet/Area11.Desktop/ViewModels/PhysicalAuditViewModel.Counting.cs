@@ -76,7 +76,6 @@ public sealed partial class PhysicalAuditViewModel
         LoadHistoryCore();
         LoadReportsCore();
         LoadLayoutCore();
-        RefreshLocationNameEditor();
         var restored = previous is null ? null : _board.AllBins.FirstOrDefault(bin =>
             binId is > 0 && bin.Id == binId)
             ?? (previous is null ? null : _board.AllBins.FirstOrDefault(bin =>

@@ -80,8 +80,9 @@ public sealed class BackupService
         _permissions = permissions;
         _log = log;
         _passwordStore = passwordStore;
-        _stagingFolder = stagingFolder ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Area11", "private-backup-stage");
+        _stagingFolder = stagingFolder ?? (TestDataRuntime.IsActive
+            ? Path.Combine(AppPaths.DataRoot, "private-backup-stage")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Area11", "private-backup-stage"));
 
         _photosFolder = string.IsNullOrWhiteSpace(photosFolder) ? AppPaths.PhotosFolder : photosFolder;
         _backupsFolder = string.IsNullOrWhiteSpace(backupsFolder) ? AppPaths.BackupsFolder : backupsFolder;

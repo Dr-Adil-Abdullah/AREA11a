@@ -44,7 +44,9 @@ public sealed class PhysicalAuditLocationPart1Tests
         using var test = new TestDatabase();
         var service = Service(test);
         var productId = TestData.AddProduct(test, batchQty: 10);
-        Assert.True(service.CreateCabinet(TestData.Owner, "Cabinet A", 1, 1).Ok);
+        // The compatibility name API edits existing dimensions only. The popup is responsible for
+        // adding row 3/column 11 explicitly; it never invents skipped coordinates while naming.
+        Assert.True(service.CreateCabinet(TestData.Owner, "Cabinet A", 3, 11).Ok);
         var cabinetId = service.Layout(TestData.Owner).Value!.Single(cabinet => cabinet.Name == "Cabinet A").Id;
 
         var names = service.SaveLocationNames(TestData.Owner, new PhysicalAuditLocationNameInput
@@ -85,6 +87,7 @@ public sealed class PhysicalAuditLocationPart1Tests
         Assert.Equal("CA-A", Bin(historical, cabinetId, 3, 11).Items.Single().LocationLabel);
 
         Assert.True(service.RenameBin(TestData.Owner, bin.Id, "Loading", "Owner correction", "DOC-2").Ok);
+        Assert.True(service.EnsureBin(TestData.Owner, cabinetId, 1, 1).Ok);
         var other = service.LoadBoard(TestData.Owner).Value!.AllBins.Single(item =>
             item.CabinetId == cabinetId && item.RowNumber == 1 && item.ColumnNumber == 1);
         Assert.False(service.RenameBin(TestData.Owner, other.Id, "loading").Ok);

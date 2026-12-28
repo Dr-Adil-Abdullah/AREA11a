@@ -19,6 +19,9 @@ public sealed class SingleInstanceGuard : IDisposable
     /// <summary>The one name every Area11 copy asks for. Tests use their own throwaway names.</summary>
     public const string ApplicationName = @"Local\Area11_Shop";
 
+    /// <summary>Normal shops share one lock; each explicit TEST DATA folder gets its own lock.</summary>
+    public static string CurrentApplicationName => TestDataRuntime.LockName;
+
     private Mutex? _mutex;
     private bool _disposed;
 
