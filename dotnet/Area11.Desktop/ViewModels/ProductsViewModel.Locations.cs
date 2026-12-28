@@ -25,7 +25,7 @@ public sealed partial class ProductsViewModel
 
     public bool CanManageLocationLifecycle => _user.IsOwner && _locationEditorLoaded;
 
-    public RelayCommand ToggleBatchStateCommand { get; private set; } = null!;
+    public RelayCommand<ProductLocationBatchOption> ToggleBatchStateCommand { get; private set; } = null!;
 
     public RelayCommand AddLocationLineCommand { get; private set; } = null!;
     public RelayCommand<ProductLocationLineViewModel> RemoveLocationLineCommand { get; private set; } = null!;
