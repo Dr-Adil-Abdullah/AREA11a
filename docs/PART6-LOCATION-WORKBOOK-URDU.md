@@ -58,8 +58,9 @@ Import `batches.qty_base` / Total Stock کو نہیں بدلتا۔ Unassigned ک
 - synthetic benchmark صرف disposable database کے POS search، cabinet screen اور count screen کے elapsed milliseconds رپورٹ کرتا ہے؛ یہ owner PC/WPF speed یا physical Excel acceptance کا دعوی نہیں۔
 - real PC پر WPF/Excel interaction، actual backup/restore اور owner sign-off الگ ضروری ہیں۔
 
-## 8. علیحدہ مالک کے سوالات
+## 8. علیحدہ مالک کے سوالات اور final report
 
+- final status اور validation evidence: [PART6-FINAL-REPORT-URDU.md](PART6-FINAL-REPORT-URDU.md)
 - Location workbook کے design decisions: [PART6-OWNER-QUESTIONS-LOCATION-WORKBOOK-URDU.md](PART6-OWNER-QUESTIONS-LOCATION-WORKBOOK-URDU.md)
 - Opening-stock اور saved-purchase corrections: [PART6-OWNER-QUESTIONS-STOCK-CORRECTIONS-URDU.md](PART6-OWNER-QUESTIONS-STOCK-CORRECTIONS-URDU.md)
 
