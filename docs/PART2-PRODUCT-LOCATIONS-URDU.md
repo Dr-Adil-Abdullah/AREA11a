@@ -1,6 +1,6 @@
 # Part 2 — product location integration
 
-> **Owner naming and safe-test instructions (Urdu):** [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) میں column/row/bin rename steps، screen improvements، migration 901 warning، real-data count boundaries اور isolated PC test checklist شامل ہیں۔ اس guide میں screenshots نہیں ہیں۔
+> **Consolidated owner guide (Urdu):** [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) میں Part 2/Part 3 column/row/bin rename، bin details/relocation، safe stop/verification، migration 901 warning، real-data count boundaries اور isolated PC test checklist ایک ہی guide میں شامل ہیں۔ اس report میں screenshots نہیں ہیں۔
 
 ## Scope and compatibility
 
@@ -65,4 +65,4 @@ Before calling Part 2 operationally accepted, separately complete:
 2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification in an isolated environment.
 3. Owner acceptance/sign-off.
 
-No real shop data read/write or production write was performed for this checkpoint. **Parts 3–6 remain unauthorized; do not start them from this handoff.**
+No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch; its Windows CI and owner-PC results are not yet claimed. **Part 4, Transfer and Adjustment remain unauthorized; do not start them from this handoff.**

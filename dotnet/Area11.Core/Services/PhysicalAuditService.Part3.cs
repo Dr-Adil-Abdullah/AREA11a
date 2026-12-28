@@ -214,9 +214,17 @@ WHERE h.bin_id=@binId ORDER BY h.id DESC LIMIT 1000;", new { binId });
                         throw new ValidationException("Quantity must be a real number zero or more.");
                 }
 
-                var bin = input.BinId > 0
-                    ? EnsureBinById(connection, input.BinId)
-                    : EnsureBinByCoordinates(connection, input.CabinetId, input.RowNumber, input.ColumnNumber);
+                PhysicalAuditBin bin;
+                if (input.BinId > 0)
+                {
+                    bin = EnsureBinById(connection, input.BinId);
+                }
+                else
+                {
+                    var binId = EnsureBinByCoordinates(connection, input.CabinetId, input.RowNumber, input.ColumnNumber);
+                    bin = BinById(connection, binId)
+                        ?? throw new ValidationException("The saved bin could not be verified in the current layout.");
+                }
                 var rows = _db.Query<Part3LocationRow>(connection, @"
 SELECT id AS LocationId,bin_id AS BinId,batch_id AS BatchId,assigned_qty_base AS AssignedQtyBase,
        active,note

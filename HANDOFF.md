@@ -1,10 +1,18 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## Part 2 — latest popup/layout and TEST DATA checkpoint
+## Part 3 source implementation — Windows CI اور owner acceptance pending
 
-✅ **Latest synthetic Windows validation:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) **success** ہے: Release build **0 errors/73 warnings**، **4,989/4,989 tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke پاس۔ نئی 072→073/900/901 `MigrationRunner` regression بھی پاس ہوئی؛ stable IDs، coordinates، quantities اور historical labels محفوظ رہے۔
+✅ **Source checkpoint:** commit `fa61a003` پر large bin-details popup، single-click selection/double-click details، existing product/batch instant search، multiple batch draft rows اور transactional Save شامل ہیں۔ quantity increase/decrease صرف Unassigned ↔ selected bin کے درمیان حرکت کرتی ہے؛ `batches.qty_base` / Total Stock کبھی update نہیں کیا جاتا۔ expired increase کے لیے explicit confirmation، open-audit quantity assignment rejection اور historical/unauthorized read-only rules شامل ہیں۔ Cancel service write نہیں کرتا۔
 
-⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، اور owner acceptance/sign-off۔ اگر الگ سے approved ہو تو isolated real-data/backup rehearsal بھی ضروری ہے؛ CI synthetic ہے۔ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Parts 3 اور 4 unauthorized ہیں۔** تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+⏳ **Validation status:** local static/diff check pass ہوا؛ Windows CI run [52264211211](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52264211211) کی compilation، **4,993** متوقع synthetic tests اور WPF smoke کے نتائج ابھی تصدیق طلب ہیں۔ اس لیے Part 3 green/end-to-end یا owner acceptance کا claim نہیں ہے۔ اصل owner-PC testing، actual Windows startup/lockdown/fullscreen verification اور sign-off باقی ہیں۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Part 4، Transfer اور Adjustment unauthorized ہیں۔**
+
+⏳ **اب بھی باقی:** Part 3 Windows CI نتائج اور fixes، explicit real-data/backup rehearsal اگر الگ approved ہو، اور یکجا owner guide میں TEST DATA start/stop/verification کا original-PC check۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+
+## Part 2 — historical popup/layout and TEST DATA checkpoint
+
+✅ **Historical synthetic Windows validation:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) **success** ہے: Release build **0 errors/73 warnings**، **4,989/4,989 tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke پاس۔ یہ Part 3 validation کا ثبوت نہیں ہے۔
+
+⏳ **Part 2 عملی acceptance:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، اور owner acceptance/sign-off اب بھی باقی ہے۔ اگر الگ سے approved ہو تو isolated real-data/backup rehearsal بھی ضروری ہے؛ CI synthetic ہے۔ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔
 
 ### Historical product-location integration checkpoint
 
@@ -18,7 +26,7 @@
 
 ✅ **source:** column، row اور bin نام بدلنے کے اردو steps، `Edit Column / Row Names` editor کی usability، preview examples، `Rename Bin` / `Clear to Auto` اور isolated test procedure شامل کر دیے گئے: [PART2-OWNER-LOCATION-GUIDE-URDU.md](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔ screenshots اس guide میں نہیں ہیں۔
 
-⏳ **physical acceptance:** owner کے isolated Windows environment میں نام بدلنا، Products → Locations dropdown، quantity + `Save product`، POS پر `A-3` تلاش اور بغیر نئی assignment کے پرانا Rack fallback چیک کرنا باقی ہے۔ Part 3 اس ہدایت سے شروع نہیں ہوا۔
+⏳ **physical acceptance:** owner کے isolated Windows environment میں نام بدلنا، Products → Locations dropdown، quantity + `Save product`، POS پر `A-3` تلاش اور بغیر نئی assignment کے پرانا Rack fallback چیک کرنا باقی ہے۔ یہ Part 2 ہدایت اس checkpoint کے وقت تھی؛ اس وقت Part 3 شروع نہیں ہوا تھا۔ موجودہ Part 3 status اوپر درج ہے۔
 
 **Migration warning:** `git pull` بذات خود migration نہیں چلاتی، لیکن app کھولنے پر login سے پہلے `MigrationRunner.ApplyPending()` چلتا ہے۔ لہذا اصل shop PC پر branch pull + app کھولنا pending migrations اصل database پر چلا سکتا ہے؛ `C:\ProgramData\Area11` کو test کے لیے ہاتھ نہ لگائیں۔ محفوظ طریقہ fresh clone + isolated Windows PC/VM ہے؛ تفصیلی steps guide میں ہیں۔
 
