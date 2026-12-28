@@ -214,8 +214,8 @@ LEFT JOIN users u ON u.id=i.counted_by";
                 var rows = _db.Query<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId, p.id AS ProductId, p.name AS ProductName, b.batch_no AS BatchNo,
        b.expiry_date AS ExpiryDate, b.qty_base AS BookQtyBase, b.qty_base AS TotalStockBase,
-       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS AssignedStockBase,
-       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS UnassignedQtyBase
+       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id AND l.active=1),0) AS REAL) AS AssignedStockBase,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id AND l.active=1),0) AS REAL) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.active=1 AND p.active=1
   AND (@term='' OR p.name LIKE @pattern OR b.batch_no LIKE @pattern)
@@ -376,9 +376,12 @@ SELECT l.id AS LocationId,l.bin_id AS BinId,b.id AS BatchId,p.id AS ProductId,p.
 FROM physical_audit_locations l
 JOIN physical_audit_bins bin ON bin.id=l.bin_id
 JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id AND c.active=1
+JOIN physical_audit_rows br ON br.id=bin.row_id AND br.active=1
+JOIN physical_audit_columns bc ON bc.id=bin.column_id AND bc.active=1
 JOIN batches b ON b.id=l.batch_id
 JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
+WHERE l.active=1 AND b.active=1 AND p.active=1
 ORDER BY p.name COLLATE NOCASE,b.expiry_date,l.id;");
         foreach (var item in items)
         {
@@ -504,7 +507,8 @@ JOIN physical_audit_rows br ON br.id=bin.row_id
 JOIN physical_audit_columns bc ON bc.id=bin.column_id
 JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
-WHERE p.id=@productId AND b.id=@batchId
+WHERE p.id=@productId AND b.id=@batchId AND l.active=1
+  AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1
 ORDER BY c.name,br.row_number,bc.column_number;", new { productId, batchId });
         foreach (var row in rows)
         {

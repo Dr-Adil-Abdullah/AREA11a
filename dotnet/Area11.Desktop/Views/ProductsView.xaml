@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Area11.Desktop.Views.ProductsView"
+<UserControl x:Class="Area11.Desktop.Views.ProductsView"
              xmlns:guide="clr-namespace:Area11.Desktop.Views" guide:GuideContext.Topic="stock.products"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -33,7 +33,7 @@
                         <TextBlock Text="{Binding Generic}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                         <TextBlock Text="{Binding StrengthLabel}" />
                         <TextBlock Text="{Binding PackSizeLabel}" />
-                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" />
+                        <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding StockLabel, StringFormat='In stock: {0}'}" FontWeight="SemiBold" />
                         <TextBlock Text="Double-click (or right-click) for the full detail" FontSize="10"
                                    Foreground="{StaticResource BrandEmphasisBrush}" Margin="0,4,0,0" />
@@ -78,8 +78,8 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="10"
-                                   Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" FontSize="10"
+                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxHeight="32" />
                         <TextBlock Text="{Binding PackSizeLabel}" FontSize="10" TextWrapping="Wrap"
                                    Foreground="{StaticResource MutedBrush}" />
                     </StackPanel>
@@ -218,7 +218,7 @@
                         <DataGridTextColumn Header="Strength" Binding="{Binding StrengthLabel, Mode=OneWay}" Width="80" />
                         <DataGridTextColumn Header="Pack / variant" Binding="{Binding PackSizeLabel, Mode=OneWay}" Width="105" />
                         <DataGridTextColumn Header="Salt / formula" Binding="{Binding Generic}" Width="1.4*" />
-                        <DataGridTextColumn Header="Rack" Binding="{Binding RackNo}" Width="70" />
+                        <DataGridTextColumn Header="Location" Binding="{Binding LocationSummaryLabel, Mode=OneWay}" Width="2*" />
                         <DataGridTextColumn Header="Stock" Binding="{Binding StockLabel, Mode=OneWay}" Width="90" />
                         <DataGridTextColumn Header="Cost" Binding="{Binding CostText, Mode=OneWay}" Width="90" />
                         <DataGridTextColumn Header="Retail" Binding="{Binding RetailText, Mode=OneWay}" Width="90" />

@@ -36,7 +36,7 @@ public partial class ProductEditorWindow : Window
     {
         if (_finished || !_viewModel.AuthenticationValid) return;
         e.Cancel = MessageBox.Show(this,
-            "Close the editor and discard any unsaved changes? Saved products, extra fields, photos and barcodes are not undone.",
+            "Close the editor and discard any unsaved product or location changes? Saved products, locations, extra fields, photos and barcodes are not undone.",
             "Close product editor", MessageBoxButton.YesNo, MessageBoxImage.Warning,
             MessageBoxResult.No) != MessageBoxResult.Yes;
     }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 
 namespace Area11.Core.Models;
@@ -43,12 +44,47 @@ public static class PhysicalAuditSeverityRules
 }
 
 /// <summary>A stable row or column number. Removing a dimension deactivates it; it is not deleted.</summary>
-public sealed class PhysicalAuditDimension
+public sealed class PhysicalAuditDimension : INotifyPropertyChanged
 {
+    private int _number;
+    private string? _customName;
+    private bool _active = true;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public int Id { get; set; }
-    public int Number { get; set; }
-    public string? CustomName { get; set; }
-    public bool Active { get; set; } = true;
+    public int Number
+    {
+        get => _number;
+        set
+        {
+            if (_number == value) return;
+            _number = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Number)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+        }
+    }
+    public string? CustomName
+    {
+        get => _customName;
+        set
+        {
+            if (_customName == value) return;
+            _customName = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CustomName)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+        }
+    }
+    public bool Active
+    {
+        get => _active;
+        set
+        {
+            if (_active == value) return;
+            _active = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Active)));
+        }
+    }
     public string Label => PhysicalAuditLocationLabels.DimensionName(Number, CustomName);
 }
 

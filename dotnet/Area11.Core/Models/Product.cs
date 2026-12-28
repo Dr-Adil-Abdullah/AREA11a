@@ -52,6 +52,37 @@ public sealed class Product
 
     public string? Room { get; set; }
 
+    /// <summary>Current cabinet/bin summary, loaded in one grouped read for list and POS searches.</summary>
+    // These are read projections, not persisted product fields. Keep them out of AuditDiff and
+    // product snapshots; the location service writes its own append-only location audit records.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LocationSummary { get; set; } = "Not placed";
+
+    /// <summary>Current assigned quantity across active batches; never a second stock total.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double AssignedStockBase { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double UnassignedStockBase => StockBase - AssignedStockBase;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LocationSummaryLabel
+    {
+        get
+        {
+            if (HasCurrentLocations && !string.IsNullOrWhiteSpace(LocationSummary)) return LocationSummary;
+            // A product saved before cabinet/bin assignments may still have only its legacy text.
+            // Keep that compatibility without presenting Rack/Room as a second current location.
+            if (!string.IsNullOrWhiteSpace(LocationSummary)
+                && !string.Equals(LocationSummary, "Not placed", StringComparison.Ordinal))
+                return LocationSummary;
+            var rack = string.IsNullOrWhiteSpace(RackNo) ? string.Empty : "Rack " + RackNo.Trim();
+            var room = string.IsNullOrWhiteSpace(Room) ? string.Empty : Room.Trim();
+            if (rack.Length == 0) return room.Length == 0 ? "Not placed" : room;
+            return room.Length == 0 ? rack : rack + " · " + room;
+        }
+    }
+
     public string? PackSizeLabel { get; set; }
 
     public string BaseUnit { get; set; } = "tablet";
@@ -217,6 +248,9 @@ public sealed class ProductPatch
     public string? RackNo { get; set; }
 
     public string? Room { get; set; }
+
+    /// <summary>Null leaves locations unchanged; an empty list clears all current location lines.</summary>
+    public List<ProductLocationLineInput>? Locations { get; set; }
 
     public string? PackSizeLabel { get; set; }
 

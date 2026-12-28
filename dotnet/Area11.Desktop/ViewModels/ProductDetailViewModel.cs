@@ -28,12 +28,15 @@ public sealed class ProductDetailViewModel : ObservableObject
     private readonly AppServices _services;
     private readonly User _user;
     private readonly int _productId;
+    private readonly ProductReadPurpose _purpose;
 
-    public ProductDetailViewModel(AppServices services, User user, int productId)
+    public ProductDetailViewModel(AppServices services, User user, int productId,
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
     {
         _services = services;
         _user = user;
         _productId = productId;
+        _purpose = purpose;
 
         RefreshCommand = new RelayCommand(Load);
         Loading = true;
@@ -108,6 +111,13 @@ public sealed class ProductDetailViewModel : ObservableObject
     /// <summary>True when the batch list is empty - the window then says why, once, above the grid.</summary>
     public bool HasNoBatches => Batches.Count == 0;
 
+    /// <summary>Current cabinet/bin/batch assignments, read through the same purpose as the product.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<ProductLocationLine> Locations { get; } = new();
+
+    public string LocationsEmptyText { get; private set; } = "No current cabinet/bin assignments.";
+
+    public bool HasNoLocations => Locations.Count == 0;
+
     private void Load()
     {
         Loading = true;
@@ -115,7 +125,7 @@ public sealed class ProductDetailViewModel : ObservableObject
 
         try
         {
-            var result = _services.Products.Get(_user, _productId);
+            var result = _services.Products.Get(_user, _productId, _purpose);
             if (!result.Ok || result.Value is null)
             {
                 StatusMessage = result.Error ?? "The medicine could not be read.";
@@ -127,7 +137,10 @@ public sealed class ProductDetailViewModel : ObservableObject
 
             Fill(result.Value);
             FillBatches();
-            StatusMessage = string.Empty;
+            var locationsLoaded = FillLocations();
+            StatusMessage = locationsLoaded
+                ? string.Empty
+                : "The medicine was read, but its current locations could not be loaded. Refresh before relying on the location list.";
             OnPropertyChanged(nameof(StatusMessage));
             OnPropertyChanged(nameof(HasProblem));
         }
@@ -164,10 +177,9 @@ public sealed class ProductDetailViewModel : ObservableObject
         CategoriesText = Dash(string.IsNullOrWhiteSpace(product.CategoryTags) ? product.CategoryName : product.CategoryTags);
         BarcodeText = Dash(product.Barcode);
 
-        var places = new List<string>();
-        if (!string.IsNullOrWhiteSpace(product.RackNo)) places.Add("Rack " + product.RackNo!.Trim());
-        if (!string.IsNullOrWhiteSpace(product.Room)) places.Add(product.Room!.Trim());
-        PlaceText = places.Count == 0 ? "Not placed" : string.Join(" · ", places);
+        // RackNo/Room are legacy text fields. The current place is the active cabinet/bin
+        // projection, never a second hand-maintained location.
+        PlaceText = product.LocationSummaryLabel;
 
         PackText = product.PackLabel;
         StrengthText = Dash(product.StrengthLabel);
@@ -218,11 +230,32 @@ public sealed class ProductDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(ActiveText));
     }
 
+    private bool FillLocations()
+    {
+        Locations.Clear();
+        var result = _services.Products.GetLocationLines(_user, _productId, _purpose);
+        if (!result.Ok || result.Value is null)
+        {
+            LocationsEmptyText = result.Error ?? "The current locations could not be read.";
+            OnPropertyChanged(nameof(LocationsEmptyText));
+            OnPropertyChanged(nameof(HasNoLocations));
+            return false;
+        }
+
+        foreach (var line in result.Value) Locations.Add(line);
+        LocationsEmptyText = Locations.Count == 0
+            ? "No current cabinet/bin assignments."
+            : string.Empty;
+        OnPropertyChanged(nameof(LocationsEmptyText));
+        OnPropertyChanged(nameof(HasNoLocations));
+        return true;
+    }
+
     private void FillBatches()
     {
         Batches.Clear();
 
-        var rows = _services.Stock.BatchesForView(_user, _productId);
+        var rows = _services.Stock.BatchesForView(_user, _productId, _purpose);
 
         // A read that failed says so; it does not say "no batches", which would look like an empty
         // shelf and send the owner looking for stock he already has.

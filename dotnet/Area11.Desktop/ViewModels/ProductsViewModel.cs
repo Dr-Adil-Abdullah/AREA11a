@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using Area11.Core.Models;
@@ -11,7 +11,7 @@ namespace Area11.Desktop.ViewModels;
 /// the live list. All rules (permission, validation, audit, partial update) live in
 /// ProductService — this class only moves text between the screen and that service.
 /// </summary>
-public sealed class ProductsViewModel : ObservableObject, IEmptyPage
+public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
 {
     /// <summary>
     /// Why this page has nothing on it, in the shop's words (v0.33.0, D-89). **Null when it
@@ -117,6 +117,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
         BoxViewCommand = new RelayCommand(() => ShowAsBoxes = true);
         ListViewCommand = new RelayCommand(() => ShowAsBoxes = false);
+        InitializeLocationCommands();
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Product, saveWithParent: true);
 
@@ -895,6 +896,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(SelectedProduct));
         if (loadFields) Editor.LoadNew();
         else Editor.Load(0);
+        LoadLocationEditor(loadFields ? 0 : null);
 
         Name = string.Empty;
         Generic = string.Empty;
@@ -992,6 +994,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _clearPreferredSupplier = false;
         LoadSupplierHistory(product.Id);
         UpdatePreferredHint();
+        LoadLocationEditor(product.Id);
 
         OnPropertyChanged(nameof(HeaderText));
         SetStatus($"Editing {product.Name}.", false);
@@ -1042,8 +1045,11 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                 return;
             }
 
+            if (!TryBuildLocationInputs(out var locationInputs)) return;
+
             var patch = new ProductPatch
             {
+                Locations = locationInputs,
                 Name = Name,
                 Generic = Generic,
                 Brand = Brand,
@@ -1135,6 +1141,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             try
             {
                 Editor.Load(_editingId!.Value);
+                LoadLocationEditor(_editingId.Value);
                 OnPropertyChanged(nameof(HeaderText));
                 Load();
                 if (!RefreshEditorAccess())
@@ -1143,12 +1150,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                     return;
                 }
                 var warningText = saveWarnings.Count > 0 ? " ⚠ " + string.Join(" ", saveWarnings) : string.Empty;
-                if (!Editor.LoadedSuccessfully || !_lastProductLoadSucceeded)
+                if (!Editor.LoadedSuccessfully || !_lastProductLoadSucceeded || !_locationEditorLoaded)
                 {
-                    InvalidateEditor("SAVED. Product and extra fields were stored, but could not refresh. Do not repeat the save; close, refresh and reopen.");
+                    InvalidateEditor("SAVED. Product, extra fields and location changes were stored, but the editor could not fully refresh. Do not repeat the save; close, refresh and reopen.");
                     return;
                 }
-                SetStatus("Product and extra fields saved." + warningText, saveWarnings.Count > 0);
+                SetStatus("Product, extra fields and locations saved." + warningText, saveWarnings.Count > 0);
                 _recordSave.CompleteReset();
             }
             catch (Exception exception)

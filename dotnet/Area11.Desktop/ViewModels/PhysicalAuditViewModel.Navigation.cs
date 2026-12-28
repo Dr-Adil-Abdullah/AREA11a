@@ -348,6 +348,11 @@ public sealed partial class PhysicalAuditViewModel
         CabinetNameText = cabinet?.DisplayName ?? "Cabinet";
         RowsText = (cabinet?.RowCount ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         ColumnsText = (cabinet?.ColumnCount ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (cabinet is not null)
+        {
+            _selectedLocationCabinet = LocationCabinets.FirstOrDefault(item => item.Id == cabinet.Id) ?? cabinet;
+            OnPropertyChanged(nameof(SelectedLocationCabinet));
+        }
         RefreshLocationNameEditor();
     }
 

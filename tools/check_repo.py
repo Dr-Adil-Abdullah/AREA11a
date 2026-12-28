@@ -65,6 +65,7 @@ VIEW_MODEL_OF = {
     "DashboardView.xaml": "DashboardViewModel",
     "ProductsView.xaml": "ProductsViewModel",
     "ProductEditorWindow.xaml": "ProductsViewModel",
+    "ProductDetailWindow.xaml": "ProductDetailViewModel",
     "PosView.xaml": "PosViewModel",
     "LinePricingWindow.xaml": "LinePricingViewModel",
     "PermissionDetailsWindow.xaml": "PermissionDetailsViewModel",
@@ -1840,6 +1841,14 @@ def _element_type(view_model_text: str, collection: str) -> str:
     return ""
 
 
+def _view_model_text(vm_name: str) -> str:
+    """Read a view-model and its partial-class files, so bindings see the real compiled type."""
+    folder = DOTNET / "Area11.Desktop/ViewModels"
+    paths = [folder / f"{vm_name}.cs"]
+    paths.extend(sorted(folder.glob(f"{vm_name}.*.cs")))
+    return "\n".join(path.read_text(encoding="utf-8-sig") for path in paths if path.exists())
+
+
 def check_bindings() -> None:
     """Every `{Binding X}` must name a property the DataContext really has.
 
@@ -1919,7 +1928,7 @@ def check_bindings() -> None:
             continue
 
         text = view_path.read_text(encoding="utf-8")
-        vm_text = vm_path.read_text(encoding="utf-8")
+        vm_text = _view_model_text(vm_name)
 
         legal = set(_BINDABLE_RE.findall(vm_text)) | set(ITEM_PROPERTIES)
         legal |= set(re.findall(r"public\s+ICommand\s+(\w+)", vm_text))
@@ -2108,14 +2117,16 @@ def check_migrations() -> None:
         return
 
     numbers = [int(p.name.split("_")[0]) for p in files]
-    # Ordinary schema migrations stay contiguous. Part 1 explicitly reserves the owner-approved
-    # additive number 900 so later untracked 040-072 work cannot collide with it. This is a narrow
-    # exception, not permission for arbitrary numbering gaps or a second high-number migration.
+    # Ordinary schema migrations stay contiguous. The owner-approved additive Part 1/Part 2
+    # numbers 900 and 901 are explicit exceptions so later untracked 040-072 work cannot collide
+    # with them. This is not permission for arbitrary gaps or another high-number migration.
     ordinary = [number for number in numbers if number < 100]
     reserved_additive = [number for number in numbers if number >= 100]
     expected = list(range(1, len(ordinary) + 1))
-    if ordinary != expected or len(reserved_additive) > 1 or any(number != 900 for number in reserved_additive):
-        fail(f"migrations are not contiguous (only optional reserved additive 900 is allowed): {numbers}")
+    if (ordinary != expected or len(reserved_additive) > 2
+            or any(number not in (900, 901) for number in reserved_additive)
+            or len(set(reserved_additive)) != len(reserved_additive)):
+        fail(f"migrations are not contiguous (only reserved additive 900 and 901 are allowed): {numbers}")
 
     sql = "\n".join(p.read_text(encoding="utf-8") for p in files)
     tables = set(re.findall(r"CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_]+)", sql, re.I))
@@ -3421,7 +3432,7 @@ def check_binding_modes() -> None:
         text = view.read_text(encoding="utf-8", errors="replace")
         vm_name = VIEW_MODEL_OF.get(view.name, "")
         vm_path = DOTNET / "Area11.Desktop" / "ViewModels" / f"{vm_name}.cs"
-        vm_text = vm_path.read_text(encoding="utf-8", errors="replace") if vm_path.exists() else ""
+        vm_text = _view_model_text(vm_name)
 
         scopes: list[tuple[str, str]] = []
 
@@ -5422,7 +5433,7 @@ def check_phase_three_packaging() -> None:
         if needle not in editor_code:
             fail(f"Product form is missing a safe close/unsubscribe guard: {needle}")
     for needle in ("ProductEditorDoor.Show(this)", "_editingId = created.Value", "Editor.Load(_editingId!.Value)",
-                   "Product and extra fields saved.", "MessageBoxResult.No"):
+                   "Product, extra fields and locations saved.", "MessageBoxResult.No"):
         if needle not in products_vm:
             fail(f"Product editor lost a save, dialog or removal guard: {needle}")
     start_policy = (DOTNET / "Area11.Core/Utils/StartPagePolicy.cs").read_text(encoding="utf-8-sig")
@@ -9128,7 +9139,7 @@ def check_record_write_current_boundaries():
     """Stable5/6/7 source contracts, not executable authorization, rollback or WPF proof."""
     product = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
     partner = (DOTNET / 'Area11.Core/Services/PartnerService.cs').read_text()
-    vm = (DOTNET / 'Area11.Desktop/ViewModels/ProductsViewModel.cs').read_text()
+    vm = _view_model_text('ProductsViewModel')
     customer = (DOTNET / 'Area11.Desktop/ViewModels/CustomersViewModel.cs').read_text()
     window = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml.cs').read_text()
     view = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml').read_text()
@@ -9179,7 +9190,7 @@ def check_record_write_current_boundaries():
               'public bool CanSaveEditor => !_editorAccessLost;',
               'if (_editorAccessLost) return false;', '_services.Products.CheckEditorAccess(_user, _editingId)',
               'NewProduct(loadFields: false);', 'else Editor.Load(0);',
-              'SAVED. Product and extra fields were stored, but could not refresh.',
+              'SAVED. Product, extra fields and location changes were stored, but the editor could not fully refresh.',
               'SAVED. The product was put away, but the list could not refresh.',
               '_services.Log.Error("Product was saved but its editor could not refresh.", exception);',
               'InvalidateEditor(full.Error ??', 'InvalidateEditor("Extra fields could not be loaded.'], 'product stale/SAVED')
@@ -10262,7 +10273,9 @@ def check_product_update_tx_build_contract() -> None:
     source = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
     body = source.split('    public ServiceResult Update(User actor,',1)[1].split('    /// <summary>Soft delete only',1)[0]
     for token in ('_db.Tx<object?>(connection =>',
-                  'if (sets.Count == 0 && patch.CategoryTagIds is null)\n                {\n                    return null;\n                }',
+                  'var locationsChanged = false;',
+                  'locationsChanged = SaveProductLocationsInTransaction(connection, actor, id, patch.Locations);',
+                  'if (sets.Count == 0 && patch.CategoryTagIds is null\n                    && (patch.Locations is null || !locationsChanged))\n                {\n                    return null;\n                }',
                   '                return null;\n            }, outcome);'):
         if token not in body: FAILURES.append('Product.Update CS0411 regression: missing ' + token)
     if 'return;' in body: FAILURES.append('Observed generic Product.Update callback cannot use a void return')

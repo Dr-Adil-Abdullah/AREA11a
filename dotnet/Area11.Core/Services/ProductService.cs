@@ -13,7 +13,7 @@ namespace Area11.Core.Services;
 /// Stock is read from the batches, never stored on the product, so a stock-take, a sale or a
 /// return can never leave two different quantities behind.
 /// </summary>
-public sealed class ProductService
+public sealed partial class ProductService
 {
     private const string SelectSql = @"
 SELECT p.id, p.name, p.generic, p.brand, p.barcode, p.category_id, p.company_id,
@@ -59,6 +59,33 @@ LEFT JOIN companies co ON co.id = p.company_id
        (IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) >= 0
         AND IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) <= p.reorder_level))
 ORDER BY p.name COLLATE NOCASE;";
+
+    /// <summary>
+    /// The current-location counterpart of the legacy Rack/Room predicates. Keep these joins active:
+    /// a removed cabinet, row, column, batch or product is evidence, not a searchable shelf.
+    /// The parameter name is supplied by the single-token or tokenized caller.
+    /// </summary>
+    private static string LocationSearchClause(string likeParameter) => $@"
+  OR EXISTS (SELECT 1
+             FROM physical_audit_locations sl
+             JOIN physical_audit_bins sbin ON sbin.id=sl.bin_id
+             JOIN physical_audit_cabinets sc ON sc.id=sbin.cabinet_id AND sc.active=1
+             JOIN physical_audit_rows sr ON sr.id=sbin.row_id AND sr.active=1
+             JOIN physical_audit_columns sco ON sco.id=sbin.column_id AND sco.active=1
+             JOIN batches sb ON sb.id=sl.batch_id AND sb.active=1
+             WHERE sl.active=1 AND sb.product_id=p.id
+               AND (sc.name LIKE {likeParameter}
+                    OR IFNULL(sr.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sco.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sbin.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sb.batch_no,'') LIKE {likeParameter}
+                    OR IFNULL(sb.expiry_date,'') LIKE {likeParameter}
+                    OR CAST(sr.row_number AS TEXT) LIKE {likeParameter}
+                    OR CAST(sco.column_number AS TEXT) LIKE {likeParameter}
+                    OR ('Row ' || sr.row_number || ', Column ' || sco.column_number) LIKE {likeParameter}
+                    OR ('Column ' || sco.column_number || ', Row ' || sr.row_number) LIKE {likeParameter}
+                    OR printf('%g',sl.assigned_qty_base) LIKE {likeParameter}
+                    OR printf('%g',sb.qty_base) LIKE {likeParameter}))";
 
     private const int MaxCatalogNameLength = 120;
     private const int MaxCatalogSortOrder = 1_000_000_000;
@@ -168,7 +195,8 @@ WHERE p.active = 1
        OR EXISTS (SELECT 1 FROM product_category_tags search_tags
                   JOIN categories search_category ON search_category.id = search_tags.category_id
                   WHERE search_tags.product_id = p.id AND search_category.active = 1
-                    AND search_category.name LIKE @like))
+                    AND search_category.name LIKE @like)"
+                + LocationSearchClause("@like") + @")
 " + FilterTailSql,
                 new
                 {
@@ -183,6 +211,7 @@ WHERE p.active = 1
                     lowStock = lowStockOnly ? 1 : 0
                 });
 
+            DecorateProductLocations(connection, products);
             foreach (var product in products)
                 ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit);
 
@@ -233,7 +262,9 @@ WHERE p.active = 1
                 .Append(" OR replace(replace(lower(IFNULL(p.pack_size_label, '')), ' ', ''), '×', 'x') LIKE @keyLike").Append(i)
                 .Append(" OR (p.strength_value > 0 AND replace(replace(lower(printf('%g', p.strength_value) || ' ' || IFNULL(p.strength_unit, '')), ' ', ''), '×', 'x') LIKE @keyLike").Append(i).Append(')')
                 .Append(" OR EXISTS (SELECT 1 FROM product_barcodes pb WHERE pb.product_id = p.id AND pb.active = 1 AND pb.barcode LIKE @like").Append(i).Append(')')
-                .Append(" OR EXISTS (SELECT 1 FROM product_category_tags search_tags JOIN categories search_category ON search_category.id = search_tags.category_id WHERE search_tags.product_id = p.id AND search_category.active = 1 AND search_category.name LIKE @like").Append(i).Append("))\n");
+                .Append(" OR EXISTS (SELECT 1 FROM product_category_tags search_tags JOIN categories search_category ON search_category.id = search_tags.category_id WHERE search_tags.product_id = p.id AND search_category.active = 1 AND search_category.name LIKE @like").Append(i).Append(")\n")
+                .Append(LocationSearchClause("@like" + i))
+                .Append(")\n");
             args["like" + i] = "%" + tokens[i] + "%";
             args["keyLike" + i] = "%" + PackagingPolicy.SearchKey(tokens[i]) + "%";
         }
@@ -329,6 +360,7 @@ WHERE p.active = 1
             var product = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id });
             if (product is not null)
             {
+                DecorateProductLocations(connection, new[] { product });
                 if (purpose == ProductReadPurpose.Catalog && reader.CanManage && canSeeCost)
                     product.EditVersion = EditConcurrency.Capture(_db, connection, EditConcurrency.Product, id);
                 ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit);
@@ -479,6 +511,7 @@ WHERE p.active = 1
                 EnsureActiveCatalogLinks(connection, input.CategoryId, input.CompanyId, input.GenericFormulaId, input.BrandId);
                 EnsureActiveSupplier(connection, input.PreferredSupplierId);
                 EnsureActiveUnit(connection, baseUnit);
+                ValidateProductLocationInputs(connection, 0, input.Locations, isCreate: true);
                 if (strengthValue > 0)
                 {
                     EnsureActiveUnit(connection, strengthUnit);
@@ -536,6 +569,8 @@ VALUES
                 var answers = custom.SaveNewRecordValuesInTransaction(connection, actor, CustomFieldEntity.Product, newId, customValues);
                 if (!answers.Ok) throw new ValidationException(answers.Error ?? "Product extra fields could not be saved.");
                 SaveCategoryTags(connection, newId, input.CategoryId, input.CategoryTagIds);
+                if (input.Locations is not null)
+                    SaveProductLocationsInTransaction(connection, actor, newId, input.Locations);
 
                 _audit.Record(connection, actor, "Inventory", "product_create", "products", newId.ToString(),
                     newValue: $"{{\"name\":\"{name}\",\"retailPaisa\":{input.RetailPaisa ?? 0}}}");
@@ -719,6 +754,7 @@ VALUES
                 before.CategoryTagIds = _db.Query<int>(connection,
                     "SELECT category_id FROM product_category_tags WHERE product_id = @id ORDER BY category_id;",
                     new { id }).ToList();
+                ValidateProductLocationInputs(connection, id, patch.Locations, isCreate: false);
 
                 EnsureActiveCatalogLinks(connection, patch.CategoryId, patch.CompanyId, patch.GenericFormulaId, patch.BrandId);
                 EnsureActiveSupplier(connection, patch.PreferredSupplierId);
@@ -951,7 +987,12 @@ VALUES
                     if (!answers.Ok) throw new ValidationException(answers.Error ?? "Product extra fields could not be saved.");
                 }
 
-                if (sets.Count == 0 && patch.CategoryTagIds is null)
+                var locationsChanged = false;
+                if (patch.Locations is not null)
+                    locationsChanged = SaveProductLocationsInTransaction(connection, actor, id, patch.Locations);
+
+                if (sets.Count == 0 && patch.CategoryTagIds is null
+                    && (patch.Locations is null || !locationsChanged))
                 {
                     return null;
                 }
@@ -2784,6 +2825,12 @@ LIMIT 4;", new { id = newId, name });
             trackExpiry = input.TrackExpiry,
             isPrescription = input.IsPrescription,
             categoryTagIds = (input.CategoryTagIds ?? new List<int>()).OrderBy(id => id).ToArray(),
+            locations = input.Locations is null
+                ? "null"
+                : System.Text.Json.JsonSerializer.Serialize(input.Locations
+                    .Select(line => new { line.LocationId, line.CabinetId, line.BinId, line.BatchId, line.QuantityBase, line.Note })
+                    .OrderBy(line => line.CabinetId).ThenBy(line => line.BinId).ThenBy(line => line.BatchId)
+                    .ThenBy(line => line.LocationId).ToArray()),
             custom,
             stagedPhotoPath = NullIfEmpty(stagedPhotoPath) ?? string.Empty
         };

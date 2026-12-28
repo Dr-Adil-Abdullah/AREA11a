@@ -85,6 +85,9 @@
                                         <TextBlock Text="Columns" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox Text="{Binding ColumnsText, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,8,0"
                                                  IsEnabled="{Binding CanEditLayout}" />
+                                        <Button Content="Edit Column / Row Names" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                                                Command="{Binding EditLocationNamesCommand}" IsEnabled="{Binding CanEditLayout}"
+                                                AutomationProperties.Name="Edit Column / Row Names" />
                                         <Button Content="New cabinet" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
                                                 Command="{Binding NewCabinetCommand}" IsEnabled="{Binding CanEditLayout}" />
                                         <Button Content="Save layout" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
@@ -108,47 +111,59 @@
                                             </DataGrid.Columns>
                                         </DataGrid>
                                     </Expander>
-                                    <Expander Header="Owner row / column names (blank = automatic number)" Margin="0,8,0,0"
-                                              Visibility="{Binding CanEditLayout, Converter={StaticResource BoolToVis}}">
+                                    <Border Margin="0,8,0,0" Padding="10" BorderBrush="{StaticResource LineBrush}"
+                                            BorderThickness="1" CornerRadius="6"
+                                            Visibility="{Binding CanEditLayout, Converter={StaticResource BoolToVis}}">
                                         <StackPanel>
-                                            <TextBlock Text="Names keep their numeric coordinates. Skipped/inactive numbers remain visible; names are case-insensitively unique within this cabinet."
-                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
-                                            <TextBlock Text="Rows" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
-                                            <DataGrid ItemsSource="{Binding LocationRows}" AutoGenerateColumns="False" MaxHeight="150">
+                                            <TextBlock Text="Edit Column / Row Names" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock Text="1. Choose a cabinet. 2. Type a custom name beside each row or column. 3. Check the preview. 4. Save. Blank names keep the numeric coordinate."
+                                                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                                            <TextBlock Text="Cabinet" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox ItemsSource="{Binding LocationCabinets}" DisplayMemberPath="DisplayName"
+                                                      SelectedItem="{Binding SelectedLocationCabinet, Mode=TwoWay}" MinWidth="240"
+                                                      AutomationProperties.Name="Cabinet for row and column names" />
+                                            <TextBlock Text="Rows — custom row name (blank = automatic number)" Style="{StaticResource FieldLabel}" Margin="0,8,0,2" />
+                                            <DataGrid ItemsSource="{Binding LocationRows}" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="150">
                                                 <DataGrid.Columns>
                                                     <DataGridTextColumn Header="Row #" Binding="{Binding Number, Mode=OneWay}" IsReadOnly="True" Width="60" />
+                                                    <DataGridTextColumn Header="Automatic label" Binding="{Binding Label, Mode=OneWay}" IsReadOnly="True" Width="110" />
                                                     <DataGridTemplateColumn Header="Custom row name" Width="*">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="120" />
+                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="140"
+                                                                         AutomationProperties.Name="Custom row name" />
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
                                                 </DataGrid.Columns>
                                             </DataGrid>
-                                            <TextBlock Text="Columns" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
-                                            <DataGrid ItemsSource="{Binding LocationColumns}" AutoGenerateColumns="False" MaxHeight="150">
+                                            <TextBlock Text="Columns — custom column name (blank = automatic number)" Style="{StaticResource FieldLabel}" Margin="0,8,0,2" />
+                                            <DataGrid ItemsSource="{Binding LocationColumns}" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="150">
                                                 <DataGrid.Columns>
                                                     <DataGridTextColumn Header="Column #" Binding="{Binding Number, Mode=OneWay}" IsReadOnly="True" Width="60" />
+                                                    <DataGridTextColumn Header="Automatic label" Binding="{Binding Label, Mode=OneWay}" IsReadOnly="True" Width="110" />
                                                     <DataGridTemplateColumn Header="Custom column name" Width="*">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="120" />
+                                                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="140"
+                                                                         AutomationProperties.Name="Custom column name" />
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
                                                 </DataGrid.Columns>
                                             </DataGrid>
-                                            <WrapPanel Margin="0,6,0,0">
-                                                <TextBox Text="{Binding LocationNameReason, UpdateSourceTrigger=PropertyChanged}" Width="150" Margin="0,0,8,0"
-                                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Reason for row/column naming" />
-                                                <TextBox Text="{Binding LocationDocumentReference, UpdateSourceTrigger=PropertyChanged}" Width="150"
-                                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Document reference for row/column naming" />
-                                            </WrapPanel>
-                                            <Button Content="Save row / column names" Style="{StaticResource GhostButton}" Margin="0,6,0,0"
-                                                    Command="{Binding SaveLocationNamesCommand}" IsEnabled="{Binding CanEditLayout}" />
+                                            <Border Background="{StaticResource BrandSoftBrush}" CornerRadius="5" Padding="8" Margin="0,8,0,0">
+                                                <TextBlock Text="{Binding LocationPreview}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                            </Border>
+                                            <TextBlock Text="Reason (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,2" />
+                                            <TextBox Text="{Binding LocationNameReason, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Document reference (optional)" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
+                                            <TextBox Text="{Binding LocationDocumentReference, UpdateSourceTrigger=PropertyChanged}" />
+                                            <Button Content="Save row / column names" Style="{StaticResource PrimaryButton}" Margin="0,10,0,0"
+                                                    Command="{Binding SaveLocationNamesCommand}" IsEnabled="{Binding CanEditLayout}"
+                                                    AutomationProperties.Name="Save row and column names" />
                                         </StackPanel>
-                                    </Expander>
+                                    </Border>
                                 </StackPanel>
                             </Border>
 
@@ -285,33 +300,38 @@
                 <StackPanel>
                     <TextBlock Text="{Binding Breadcrumb}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SelectedBin.ProblemSummary}" Style="{StaticResource FieldHint}" Margin="0,4,0,8" />
-                    <Expander Header="Bin name and immutable location history" IsExpanded="False" Margin="0,0,0,8">
+                    <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
                         <StackPanel>
-                            <TextBlock Text="Custom bin name (blank means Clear to Auto). Renaming keeps the same bin id and old run labels."
+                            <TextBlock Text="Rename Bin" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Open a bin above, type its custom name, then press Rename Bin. Clear to Auto removes only the custom name; the bin id and old audit labels stay unchanged."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
-                            <WrapPanel Margin="0,6,0,0">
-                                <TextBox Text="{Binding BinCustomName, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
-                                         IsEnabled="{Binding CanEditLayout}" AutomationProperties.Name="Custom bin name" />
-                                <Button Content="Save bin name" Command="{Binding SaveBinNameCommand}" IsEnabled="{Binding CanEditLayout}" Margin="0,0,8,0" />
-                                <Button Content="Clear to Auto" Command="{Binding ClearBinNameCommand}" IsEnabled="{Binding CanEditLayout}" />
+                            <TextBlock Text="{Binding BinPreview}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="Custom bin name (blank = automatic)" Style="{StaticResource FieldLabel}" Margin="0,8,0,2" />
+                            <TextBox Text="{Binding BinCustomName, UpdateSourceTrigger=PropertyChanged}" MinWidth="220"
+                                     IsEnabled="{Binding CanEditLayout}" AutomationProperties.Name="Custom bin name" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="Rename Bin" Style="{StaticResource PrimaryButton}" Command="{Binding SaveBinNameCommand}"
+                                        IsEnabled="{Binding CanEditLayout}" Margin="0,0,8,0" AutomationProperties.Name="Rename Bin" />
+                                <Button Content="Clear to Auto" Command="{Binding ClearBinNameCommand}"
+                                        IsEnabled="{Binding CanEditLayout}" AutomationProperties.Name="Clear to Auto" />
                             </WrapPanel>
-                            <WrapPanel Margin="0,6,0,0">
-                                <TextBox Text="{Binding BinNameReason, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0"
-                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Reason for the name change" />
-                                <TextBox Text="{Binding BinDocumentReference, UpdateSourceTrigger=PropertyChanged}" Width="180"
-                                         IsEnabled="{Binding CanEditLayout}" ToolTip="Document reference" />
-                            </WrapPanel>
-                            <DataGrid ItemsSource="{Binding LocationHistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="180" Margin="0,8,0,0">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
-                                    <DataGridTextColumn Header="Operation" Binding="{Binding Operation, Mode=OneWay}" Width="90" />
-                                    <DataGridTextColumn Header="Old label" Binding="{Binding OldFullLabel, Mode=OneWay}" Width="*" />
-                                    <DataGridTextColumn Header="New label" Binding="{Binding NewFullLabel, Mode=OneWay}" Width="*" />
-                                    <DataGridTextColumn Header="Actor" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
-                                </DataGrid.Columns>
-                            </DataGrid>
+                            <TextBlock Text="Reason (optional)" Style="{StaticResource FieldLabel}" Margin="0,8,0,2" />
+                            <TextBox Text="{Binding BinNameReason, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditLayout}" />
+                            <TextBlock Text="Document reference (optional)" Style="{StaticResource FieldLabel}" Margin="0,6,0,2" />
+                            <TextBox Text="{Binding BinDocumentReference, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditLayout}" />
+                            <Expander Header="Immutable location history" IsExpanded="False" Margin="0,8,0,0">
+                                <DataGrid ItemsSource="{Binding LocationHistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="180">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                                        <DataGridTextColumn Header="Operation" Binding="{Binding Operation, Mode=OneWay}" Width="90" />
+                                        <DataGridTextColumn Header="Old label" Binding="{Binding OldFullLabel, Mode=OneWay}" Width="*" />
+                                        <DataGridTextColumn Header="New label" Binding="{Binding NewFullLabel, Mode=OneWay}" Width="*" />
+                                        <DataGridTextColumn Header="Actor" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Expander>
                         </StackPanel>
-                    </Expander>
+                    </Border>
                     <DataGrid ItemsSource="{Binding CountRows}" AutoGenerateColumns="False" MaxHeight="300">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Medicine" Binding="{Binding ProductName, Mode=OneWay}" IsReadOnly="True" Width="*" />

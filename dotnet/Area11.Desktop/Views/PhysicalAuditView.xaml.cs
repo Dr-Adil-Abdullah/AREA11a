@@ -148,15 +148,31 @@ public partial class PhysicalAuditView : UserControl
         if (bin.PendingCount > 0)
             AddIssueStrip(content, "Pending", bin.PendingCount, PhysicalAuditSeverity.Light,
                 Color.FromRgb(243, 244, 246), Color.FromRgb(229, 231, 235), Color.FromRgb(107, 114, 128));
-        return new Button
+        var button = new Button
         {
             Content = content, Command = _viewModel!.OpenBinCommand, CommandParameter = bin,
-            ToolTip = bin.HoverSummary, Background = colors.Background, Foreground = colors.Foreground,
+            ToolTip = bin.HoverSummary + " · Right-click for Rename Bin or Clear to Auto.",
+            Background = colors.Background, Foreground = colors.Foreground,
             BorderBrush = colors.Border, BorderThickness = new Thickness(1), Margin = new Thickness(3),
             Padding = new Thickness(5), MinWidth = 112, MinHeight = 82,
             HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
             VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch
         };
+        button.ContextMenu = new ContextMenu
+        {
+            Items =
+            {
+                new MenuItem
+                {
+                    Header = "Rename Bin", Command = _viewModel.RenameBinCommand, CommandParameter = bin
+                },
+                new MenuItem
+                {
+                    Header = "Clear to Auto", Command = _viewModel.ClearBinNameForBinCommand, CommandParameter = bin
+                }
+            }
+        };
+        return button;
     }
 
     private static void ResizeGrid(Grid grid, ScrollViewer scroll, PhysicalAuditCabinet cabinet)

@@ -105,6 +105,8 @@ public static class PackagingPolicy
         || Contains(product.Barcode, token)
         || Contains(product.RackNo, token)
         || Contains(product.Room, token)
+        || Contains(product.LocationSummary, token)
+        || Contains(product.LocationSearchText, token)
         || Contains(product.CategoryName, token)
         || Contains(product.CategoryTags, token)
         || Contains(product.CompanyName, token)

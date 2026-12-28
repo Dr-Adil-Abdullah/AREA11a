@@ -62,8 +62,14 @@ internal static class EditConcurrency
             parts.Add(db.Fingerprint(connection,
                 "SELECT key,value FROM settings WHERE key='security.recoveryWordHash';", 0));
         if (scope == Product)
+        {
             parts.Add(db.Fingerprint(connection,
                 "SELECT category_id FROM product_category_tags WHERE product_id=@id ORDER BY category_id;", id));
+            // An already-open editor must notice another person's location change too. Reading the
+            // evidence history here keeps the token stable when an active row is merely deactivated.
+            parts.Add(db.Fingerprint(connection,
+                "SELECT l.* FROM physical_audit_locations l JOIN batches b ON b.id=l.batch_id WHERE b.product_id=@id ORDER BY l.id;", id));
+        }
         if (scope is Product or Customer or Supplier || scope.StartsWith("answers:", StringComparison.Ordinal))
         {
             var entity = scope.StartsWith("answers:", StringComparison.Ordinal) ? scope[8..] : scope;

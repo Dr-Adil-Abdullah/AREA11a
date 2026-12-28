@@ -22,7 +22,9 @@ JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
 JOIN physical_audit_columns bc ON bc.id=bin.column_id
 JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
-LEFT JOIN users u ON u.id=l.counted_by";
+LEFT JOIN users u ON u.id=l.counted_by
+WHERE l.active=1 AND b.active=1 AND p.active=1
+  AND c.active=1 AND br.active=1 AND bc.active=1";
 
     public ServiceResult CreateCabinet(User? user, string name, int rows, int columns)
     {
@@ -164,8 +166,8 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
                 var batch = _db.QuerySingle<PhysicalAuditItem>(connection, @"
 SELECT b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
        b.qty_base AS BookQtyBase,b.qty_base AS TotalStockBase,
-       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS AssignedStockBase,
-       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id),0) AS REAL) AS UnassignedQtyBase
+       CAST(COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id AND l.active=1),0) AS REAL) AS AssignedStockBase,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l WHERE l.batch_id=b.id AND l.active=1),0) AS REAL) AS UnassignedQtyBase
 FROM batches b JOIN products p ON p.id=b.product_id
 WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                     ?? throw new ValidationException("That medicine batch is not active.");
@@ -175,28 +177,47 @@ WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                 var book = input.AssignedQtyBase ?? input.BookQtyBase ?? batch.UnassignedQtyBase;
                 if (!double.IsFinite(book) || book < 0) throw new ValidationException("Assigned quantity must be zero or more.");
                 var note = CleanText(input.Note, 500);
-                if (_db.QuerySingle<int?>(connection,
-                        "SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
-                        new { binId = bin.Id, batchId = input.BatchId }) is not null)
+                var existingLocationId = _db.QuerySingle<int?>(connection,
+                    "SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
+                    new { binId = bin.Id, batchId = input.BatchId });
+                var existingLocationActive = existingLocationId is null ? 0 : _db.QuerySingle<int>(connection,
+                    "SELECT active FROM physical_audit_locations WHERE id=@id;", new { id = existingLocationId });
+                if (existingLocationId is not null && existingLocationActive == 1)
                     throw new ValidationException("That batch is already assigned to this bin.");
                 var alreadyAssigned = _db.QuerySingle<double>(connection,
-                    "SELECT CAST(COALESCE(SUM(assigned_qty_base),0) AS REAL) FROM physical_audit_locations WHERE batch_id=@batchId;",
+                    "SELECT CAST(COALESCE(SUM(assigned_qty_base),0) AS REAL) FROM physical_audit_locations WHERE batch_id=@batchId AND active=1;",
                     new { batchId = input.BatchId });
-                if (alreadyAssigned + book > batch.BookQtyBase)
+                // Zero is evidence, not a new positive assignment. In particular, do not turn a
+                // historical negative batch into an over-assignment rule while reactivating it.
+                if (book > 0 && (book > batch.TotalStockBase || alreadyAssigned + book > batch.TotalStockBase))
                     throw new ValidationException("Assigned quantity cannot exceed the active batch Total Stock; Unassigned would be negative.");
                 var stamp = Clock.Now();
-                _db.Execute(connection, @"
-INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,assigned_qty_base,note,created_at,updated_at)
-VALUES(@binId,@batchId,@book,@book,@note,@at,@at);",
-                    new { binId = bin.Id, batchId = input.BatchId, book, note = NullIfEmpty(note), at = stamp });
-                var locationId = (int)_db.NextId(connection);
+                int locationId;
+                if (existingLocationId is int reusedLocationId)
+                {
+                    // A previous product-editor replacement left evidence, not a current assignment.
+                    // Reactivate that stable row and retain its old book/count fields for review.
+                    _db.Execute(connection, @"
+UPDATE physical_audit_locations
+SET active=1,assigned_qty_base=@book,note=@note,updated_at=@at WHERE id=@id;",
+                        new { book, note = NullIfEmpty(note), at = stamp, id = reusedLocationId });
+                    locationId = reusedLocationId;
+                }
+                else
+                {
+                    _db.Execute(connection, @"
+INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,assigned_qty_base,note,active,created_at,updated_at)
+VALUES(@binId,@batchId,@book,@book,@note,1,@at,@at);",
+                        new { binId = bin.Id, batchId = input.BatchId, book, note = NullIfEmpty(note), at = stamp });
+                    locationId = (int)_db.NextId(connection);
+                }
                 var openRunId = _db.QuerySingle<int?>(connection,
                     "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;");
                 if (openRunId.HasValue)
                 {
                     var run = LoadRun(connection, openRunId.Value)
                         ?? throw new ValidationException("The open audit run could not be read.");
-                    var locations = ReadLocations(connection, " WHERE l.id=@locationId", new { locationId });
+                    var locations = ReadLocations(connection, " AND l.id=@locationId", new { locationId });
                     if (locations.Count != 1)
                         throw new ValidationException("The new batch location could not be verified.");
                     UpsertRunBin(connection, run, bin, bin.Checked, bin.Note,
@@ -270,7 +291,7 @@ UPDATE physical_audit_bins SET checked=@checked,checked_at=@at,checked_by=@by,no
                 var run = ResolveRun(connection, actor, runId, runDate);
                 if (!string.Equals(run.Status, "open", StringComparison.OrdinalIgnoreCase))
                     throw new ValidationException("This audit run is completed; open a new run for a new count.");
-                var locations = ReadLocations(connection, " WHERE c.active=1 AND l.bin_id=@binId", new { binId = bin.Id });
+                var locations = ReadLocations(connection, " AND c.active=1 AND l.bin_id=@binId", new { binId = bin.Id });
                 var knownIds = locations.Select(location => location.LocationId).ToHashSet();
                 if (byLocation.Keys.Any(id => !knownIds.Contains(id)))
                     throw new ValidationException("A count row does not belong to this bin. Refresh and review it.");
@@ -483,7 +504,7 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
     private void SnapshotRunItems(SqliteConnection connection, int runId)
     {
         var run = LoadRun(connection, runId) ?? throw new ValidationException("The audit run could not be read.");
-        foreach (var location in ReadLocations(connection, " WHERE c.active=1 AND br.active=1 AND bc.active=1", null))
+        foreach (var location in ReadLocations(connection, " AND c.active=1 AND br.active=1 AND bc.active=1", null))
         {
             var bin = EnsureBinById(connection, location.BinId);
             UpsertRunItem(connection, run, bin, location, location.CountedQtyBase, location.CountedAt ?? Clock.Now(),

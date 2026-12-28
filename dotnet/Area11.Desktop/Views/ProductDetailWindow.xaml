@@ -133,6 +133,22 @@
                         <TextBlock Text="{Binding StockText, StringFormat='In stock: {0}'}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding ReorderText, StringFormat='Reorder at: {0}'}" Style="{StaticResource FieldHint}" Margin="0,4,0,0" />
                         <TextBlock Text="{Binding PreferredSupplierText}" Style="{StaticResource FieldHint}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                        <TextBlock Text="CURRENT LOCATIONS" Style="{StaticResource SectionTitle}" Margin="0,14,0,8" />
+                        <TextBlock Text="{Binding LocationsEmptyText}" Style="{StaticResource FieldHint}"
+                                   TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Visibility="{Binding HasNoLocations, Converter={StaticResource BoolToVis}}" />
+                        <DataGrid ItemsSource="{Binding Locations}" IsReadOnly="True" AutoGenerateColumns="False"
+                                  HeadersVisibility="Column" MaxHeight="190">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Cabinet / bin" Binding="{Binding LocationLabel, Mode=OneWay}" Width="1.5*" />
+                                <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="1*" />
+                                <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="1*" />
+                                <DataGridTextColumn Header="Assigned" Binding="{Binding QuantityLabel, Mode=OneWay}" Width="0.8*" />
+                                <DataGridTextColumn Header="Batch total" Binding="{Binding BatchTotalLabel, Mode=OneWay}" Width="0.9*" />
+                                <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="0.9*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </StackPanel>
                 </Border>
             </Grid>

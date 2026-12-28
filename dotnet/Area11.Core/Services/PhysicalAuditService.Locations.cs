@@ -10,6 +10,9 @@ public sealed partial class PhysicalAuditService
     private string LocationNameOrder => PhysicalAuditLocationLabels.NormalizeOrder(
         _settings.GetString(PhysicalAuditLocationLabels.SettingKey));
 
+    /// <summary>The current owner-selected order, exposed for the naming-screen preview.</summary>
+    public string LocationNameOrderSetting => LocationNameOrder;
+
     private User LocationWriteUser(SqliteConnection connection, User? user)
     {
         _db.RequireWriteTransaction(connection);

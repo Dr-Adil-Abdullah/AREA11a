@@ -93,7 +93,7 @@
                         <TextBlock Text="per selected unit" FontSize="9" Foreground="{StaticResource MutedBrush}" />
                     </StackPanel>
                     <StackPanel Grid.Column="5" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="11" />
+                        <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" FontSize="11" TextWrapping="Wrap" />
                         <TextBlock Text="Add ⏎" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource BrandBrush}" Margin="0,2,0,0" />
                     </StackPanel>
                 </Grid>
@@ -142,7 +142,7 @@
                             <TextBlock Text="{Binding PackLabel}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding StockLabel, StringFormat='Stock: {0}'}" />
                             <TextBlock Text="{Binding RetailText, StringFormat='Shelf price: {0}'}" />
-                            <TextBlock Text="{Binding RackNo, StringFormat='Rack: {0}'}" />
+                            <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                     </ToolTip>
                 </Button.ToolTip>
@@ -188,7 +188,7 @@
                         <TextBlock Grid.Row="1" Text="{Binding StrengthLabel}" FontSize="12" FontWeight="SemiBold" Margin="2,10,0,0" />
                         <StackPanel Visibility="{DynamicResource SearchCardExtras}" Grid.Row="2" VerticalAlignment="Top" Margin="2,4,0,0">
                             <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" MaxHeight="36" />
-                            <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="32" />
                         </StackPanel>
                         <DockPanel Grid.Row="3" Margin="0,6,0,0">
                             <StackPanel>
@@ -248,10 +248,19 @@
                          Margin="8,0,0,0" ToolTip="Quantity to add" />
                 <Button Grid.Column="3" Content="Add to cart" Command="{Binding AddCommand}"
                         Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnAddToCartClick" />
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding SelectedProduct.Name}" FontWeight="SemiBold"
-                           FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding PriceHint}" Style="{StaticResource MetricLabel}"
-                           Margin="8,3,0,0" />
+                <DockPanel Grid.Row="1" Grid.ColumnSpan="4" Margin="0,3,0,0">
+                    <Button DockPanel.Dock="Right" Content="Detail / locations"
+                            Command="{Binding OpenProductDetailCommand}" CommandParameter="{Binding SelectedProduct.Id}"
+                            Style="{StaticResource GhostButton}" Padding="8,2" Margin="8,0,0,0"
+                            ToolTip="Read batches and current cabinet/bin assignments without changing the cart" />
+                    <StackPanel>
+                        <TextBlock Text="{Binding SelectedProduct.Name}" FontWeight="SemiBold"
+                                   FontSize="11" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding SelectedProduct.LocationSummaryLabel, StringFormat=Location: {0}}"
+                                   FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PriceHint}" Style="{StaticResource MetricLabel}" />
+                    </StackPanel>
+                </DockPanel>
             </Grid>
         </Border>
         <Grid x:Name="CounterWorkspace" Grid.Row="2">
@@ -754,7 +763,7 @@
                                                     <TextBlock Text="{Binding RetailText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
                                                 </WrapPanel>
                                                 <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
-                                                <TextBlock Text="{Binding RackNo, StringFormat=Rack: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                                <TextBlock Text="{Binding LocationSummaryLabel, StringFormat=Location: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>

@@ -12,14 +12,15 @@ namespace Area11.Desktop;
 /// </summary>
 internal static class ProductDetailDoor
 {
-    public static void Show(AppServices services, User user, int productId)
+    public static void Show(AppServices services, User user, int productId,
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
     {
         if (productId <= 0)
         {
             return;
         }
 
-        var viewModel = new ProductDetailViewModel(services, user, productId);
+        var viewModel = new ProductDetailViewModel(services, user, productId, purpose);
         var window = new ProductDetailWindow(viewModel);
         var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.IsActive)
                     ?? Application.Current?.MainWindow;

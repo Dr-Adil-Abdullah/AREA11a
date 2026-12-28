@@ -152,6 +152,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         PrintLastCommand = new RelayCommand(PrintLast, () => _lastSaleId > 0);
         RefreshCommand = new RelayCommand(RefreshCounter);
         OpenProductPhotoCommand = new RelayCommand<int>(OpenProductPhoto);
+        OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
         HoldCommand = new RelayCommand(HoldCart);
         SaveDraftCommand = new RelayCommand(SaveSaleDraft);
         DraftsCommand = new RelayCommand(OpenDrafts);
@@ -320,6 +321,9 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     public RelayCommand RefreshCommand { get; }
 
     public RelayCommand<int> OpenProductPhotoCommand { get; }
+
+    /// <summary>Read-only product, batch and current-location detail for a counter search row.</summary>
+    public RelayCommand<int> OpenProductDetailCommand { get; }
 
     public RelayCommand HoldCommand { get; }
 
@@ -1729,6 +1733,19 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
         }
         PhotoWindow.Show(_services, _user, PhotoEntity.Product, product.Id, product.Name);
         LoadLookups();
+    }
+
+    private void OpenProductDetail(int productId)
+    {
+        if (!EnsureCounterAccess()) return;
+        if (productId <= 0 || _catalog.All(row => row.Id != productId))
+        {
+            SetStatus("That medicine is no longer in the active catalog. Refresh and try again.", true);
+            return;
+        }
+        // The counter has its own read permission. Do not accidentally require the Products
+        // module just because the shared detail window also serves the stock page.
+        ProductDetailDoor.Show(_services, _user, productId, ProductReadPurpose.Counter);
     }
 
     /// <summary>

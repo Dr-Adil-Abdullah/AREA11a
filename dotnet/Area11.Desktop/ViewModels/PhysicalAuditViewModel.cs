@@ -404,6 +404,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         if (!result.Ok || result.Value is null) return;
         InactiveCabinets.Clear();
         foreach (var cabinet in result.Value.Where(item => !item.Active)) InactiveCabinets.Add(cabinet);
+        LoadLocationCabinets(result.Value);
     }
 
     private static string? DateText(DateTime? value) =>
