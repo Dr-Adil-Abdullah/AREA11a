@@ -95,7 +95,7 @@ jobs:
       - name: Test synthetic databases only (temporary Part 2 diagnostic)
         shell: pwsh
         run: |
-          $output = dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter 'FullyQualifiedName~ProductLocationPart2Tests' --logger 'console;verbosity=detailed' 2>&1
+          $output = dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter 'FullyQualifiedName~ProductLocationPart2Tests.EditorUsesExistingIds_AndLocationSearchWorksForCatalogAndCounter' --logger 'console;verbosity=detailed' 2>&1
           $message = ($output -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
           Write-Host "::error title=Part2_focused_output::$message"
           exit 1
