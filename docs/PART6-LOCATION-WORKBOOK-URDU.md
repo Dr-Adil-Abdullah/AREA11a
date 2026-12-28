@@ -34,7 +34,7 @@ Import `batches.qty_base` / Total Stock کو نہیں بدلتا۔ Unassigned ک
 1. **Location Id = 0**، blank **Snapshot** اور **Original Quantity = 0** رکھیں۔
 2. درست **Batch Id / Product Id / Bin Id / Cabinet Id** اور بالکل وہی exported names/labels لکھیں۔
 3. نئی bin quantity اور اس کے مطابق **Unassigned** درست کریں؛ batch کا total sum یہی رہنا چاہیے۔
-4. اگر اسی batch/bin کی پرانی inactive evidence row موجود ہو تو نئی line اسے deliberately reactivate کر سکتی ہے؛ active duplicate refused ہوگا۔Database کی unique bin/batch row دوبارہ insert نہیں کی جائے گی۔
+4. اگر اسی batch/bin کی پرانی inactive evidence row موجود ہو تو نئی line اسے deliberately reactivate کر سکتی ہے؛ active duplicate refused ہوگا۔ Database کی unique bin/batch row دوبارہ insert نہیں کی جائے گی۔
 
 ## 5. Preview — فائل لکھنے سے پہلے
 
@@ -45,17 +45,17 @@ Import `batches.qty_base` / Total Stock کو نہیں بدلتا۔ Unassigned ک
 - **Skipped** — unchanged inactive/closed/zero evidence؛ write نہیں ہوگا۔
 - **Error** — غلط line؛ اس کی line number اور reason پڑھیں۔
 
-**کسی بھی Error line پر پورا apply block ہوگا**؛ partial import نہیں ہوگا۔ duplicate batch/bin، missing exported row، changed snapshot/ID/name، stale quantity، invalid/negative quantity اور bin + Unassigned sum mismatch refuse ہوں گے۔Open physical-audit count preview اور apply دونوں روکے گا۔ Unchanged closed/inactive evidence skipped رہے گا، لیکن اس کی quantity بدلنے کی کوشش clear error دے گی۔
+**کسی بھی Error line پر پورا apply block ہوگا**؛ partial import نہیں ہوگا۔ duplicate batch/bin، missing exported row، changed snapshot/ID/name، stale quantity، invalid/negative quantity اور bin + Unassigned sum mismatch refuse ہوں گے۔ Open physical-audit count preview اور apply دونوں روکے گا۔ Unchanged closed/inactive evidence skipped رہے گا، لیکن اس کی quantity بدلنے کی کوشش clear error دے گی۔
 
 ## 6. Apply اور audit
 
-صرف جب preview میں کم از کم ایک **Change** ہو اور کوئی **Error** نہ ہو، **Apply location changes** دبائیں۔ Apply current owner، open-count، exact reviewed plan اور current database quantities کو ایک write transaction میں دوبارہ چیک کرتا ہے۔کامیابی پر changed location rows اور append-only location history + audit row commit ہوتے ہیں؛ Total Stock نہیں بدلتا۔کامیاب apply کے بعد workbook دوبارہ export کریں؛ پرانا preview replay نہیں کرنا ہے۔Unconfirmed/SAVED refresh failure پر verify history کریں، اندھا retry نہ کریں۔
+صرف جب preview میں کم از کم ایک **Change** ہو اور کوئی **Error** نہ ہو، **Apply location changes** دبائیں۔ Apply current owner، open-count، exact reviewed plan اور current database quantities کو ایک write transaction میں دوبارہ چیک کرتا ہے۔ کامیابی پر changed location rows اور append-only location history + audit row commit ہوتے ہیں؛ Total Stock نہیں بدلتا۔ کامیاب apply کے بعد workbook دوبارہ export کریں؛ پرانا preview replay نہیں کرنا ہے۔ Unconfirmed/SAVED refresh failure پر verify history کریں، اندھا retry نہ کریں۔
 
 ## 7. محفوظ جانچ اور حدود
 
 - اصل shop database پر تجربہ نہ کریں؛ الگ approved isolated TEST DATA copy استعمال کریں۔
-- پہلے encrypted backup لیں اور الگ isolated restore rehearsal کریں；physical audit tables، count/run history اور movements کے fingerprints compare کریں۔
-- synthetic benchmark صرف disposable database کے POS search، cabinet screen اور count screen کے elapsed milliseconds رپورٹ کرتا ہے；یہ owner PC/WPF speed یا physical Excel acceptance کا دعوی نہیں۔
+- پہلے encrypted backup لیں اور الگ isolated restore rehearsal کریں؛ physical audit tables، count/run history اور movements کے fingerprints compare کریں۔
+- synthetic benchmark صرف disposable database کے POS search، cabinet screen اور count screen کے elapsed milliseconds رپورٹ کرتا ہے؛ یہ owner PC/WPF speed یا physical Excel acceptance کا دعوی نہیں۔
 - real PC پر WPF/Excel interaction، actual backup/restore اور owner sign-off الگ ضروری ہیں۔
 
 ## 8. علیحدہ مالک کے سوالات
