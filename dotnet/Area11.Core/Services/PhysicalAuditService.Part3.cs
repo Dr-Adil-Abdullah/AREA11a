@@ -136,6 +136,9 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                     History = historical || bin.Id <= 0
                         ? new List<PhysicalAuditLocationHistory>()
                         : ReadPart3History(connection, bin.Id),
+                    Adjustments = historical || bin.Id <= 0
+                        ? new List<PhysicalAuditAdjustmentRecord>()
+                        : ReadPart4AdjustmentRecords(connection, bin.Id),
                     IsHistorical = historical,
                     IsReadOnly = readOnly,
                     CanManageStock = canManage && !historical,

@@ -129,6 +129,8 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         _asOfDate = asOfDate;
         SaveCommand = new RelayCommand(Save);
         CancelCommand = new RelayCommand(Cancel);
+        TransferCommand = new RelayCommand(RequestTransfer);
+        AdjustmentCommand = new RelayCommand(RequestAdjustment);
         SearchProductsCommand = new RelayCommand(SearchProducts);
         SearchBatchesCommand = new RelayCommand(SearchBatchOptions);
         ChooseProductCommand = new RelayCommand<PhysicalAuditProductChoice>(ChooseProduct);
@@ -142,14 +144,22 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
 
     public event Action? SaveCompleted;
     public event Action? CancelRequested;
+    public event Action? TransferRequested;
+    public event Action? AdjustmentRequested;
+
+    internal PhysicalAuditService Service => _service;
+    internal User User => _user;
 
     public ObservableCollection<PhysicalAuditStockRow> DraftRows { get; } = new();
     public ObservableCollection<PhysicalAuditStockRow> BatchChoices { get; } = new();
     public ObservableCollection<PhysicalAuditProductChoice> ProductChoices { get; } = new();
     public ObservableCollection<PhysicalAuditLocationHistory> HistoryRows { get; } = new();
+    public ObservableCollection<PhysicalAuditAdjustmentRecord> AdjustmentRows { get; } = new();
 
     public RelayCommand SaveCommand { get; }
     public RelayCommand CancelCommand { get; }
+    public RelayCommand TransferCommand { get; }
+    public RelayCommand AdjustmentCommand { get; }
     public RelayCommand SearchProductsCommand { get; }
     public RelayCommand SearchBatchesCommand { get; }
     public RelayCommand<PhysicalAuditProductChoice> ChooseProductCommand { get; }
@@ -164,6 +174,15 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public bool CanManageStock { get; private set; }
     public bool IsHistorical { get; private set; }
     public string ReadOnlyReason { get; private set; } = string.Empty;
+    public string StockOperationHint => CanManageStock
+        ? "Transfer and Adjustment open separate popups; the main map stays clean. Preview first; Cancel writes nothing."
+        : IsHistorical
+            ? "Historical details are read-only. Open the current board for Transfer or Adjustment."
+            : ReadOnlyReason.StartsWith("An audit is open", StringComparison.Ordinal)
+                ? ReadOnlyReason + " Transfer and Adjustment are disabled; complete or close the audit first."
+                : ReadOnlyReason.Length > 0
+                    ? ReadOnlyReason + " Transfer and Adjustment are disabled."
+                    : "Transfer and Adjustment are unavailable for this bin.";
     public bool SavedSuccessfully { get; private set; }
     public string StatusText { get => _statusText; private set => SetProperty(ref _statusText, value); }
     public bool IsStatusError { get => _isStatusError; private set => SetProperty(ref _isStatusError, value); }
@@ -206,6 +225,26 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         set => SetProperty(ref _documentReferenceText, value ?? string.Empty);
     }
 
+    private void RequestTransfer()
+    {
+        if (!CanManageStock)
+        {
+            Fail(StockOperationHint);
+            return;
+        }
+        TransferRequested?.Invoke();
+    }
+
+    private void RequestAdjustment()
+    {
+        if (!CanManageStock)
+        {
+            Fail(StockOperationHint);
+            return;
+        }
+        AdjustmentRequested?.Invoke();
+    }
+
     private void LoadDetail()
     {
         var result = _service.BinStockDetail(_user, _binId, _cabinetId, _rowNumber, _columnNumber,
@@ -224,6 +263,8 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         foreach (var item in result.Value.Items) DraftRows.Add(new PhysicalAuditStockRow(item));
         HistoryRows.Clear();
         foreach (var row in result.Value.History) HistoryRows.Add(row);
+        AdjustmentRows.Clear();
+        foreach (var row in result.Value.Adjustments) AdjustmentRows.Add(row);
         if (CanManageStock)
             StatusText = "Review the draft, then Save. Total Stock never changes; Cancel writes nothing.";
         else
@@ -235,6 +276,11 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         OnPropertyChanged(nameof(CabinetName));
         OnPropertyChanged(nameof(BinLabel));
         OnPropertyChanged(nameof(WindowTitle));
+        OnPropertyChanged(nameof(CanManageStock));
+        OnPropertyChanged(nameof(IsReadOnly));
+        OnPropertyChanged(nameof(IsHistorical));
+        OnPropertyChanged(nameof(ReadOnlyReason));
+        OnPropertyChanged(nameof(StockOperationHint));
     }
 
     private void SearchProducts()

@@ -198,6 +198,28 @@
                 </DataGrid>
             </Expander>
 
+            <TextBlock Text="{Binding StockOperationHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                       Margin="0,0,0,8" />
+            <WrapPanel Margin="0,0,0,10">
+                <Button Content="Transfer stock…" Command="{Binding TransferCommand}" IsEnabled="{Binding CanManageStock}"
+                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Open Transfer popup" />
+                <Button Content="Adjustment (owner)…" Command="{Binding AdjustmentCommand}" IsEnabled="{Binding CanManageStock}"
+                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Open Adjustment popup" />
+            </WrapPanel>
+
+            <Expander Header="Separate owner Adjustment records (old and new quantity)" IsExpanded="False" Margin="0,0,0,10">
+                <DataGrid ItemsSource="{Binding AdjustmentRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="160">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                        <DataGridTextColumn Header="Who" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                        <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="85" />
+                        <DataGridTextColumn Header="Reason" Binding="{Binding Reason, Mode=OneWay}" Width="*" MinWidth="140" />
+                        <DataGridTextColumn Header="Old" Binding="{Binding OldQuantityLabel, Mode=OneWay}" Width="60" />
+                        <DataGridTextColumn Header="New" Binding="{Binding NewQuantityLabel, Mode=OneWay}" Width="60" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Expander>
+
             <WrapPanel Margin="0,0,0,10">
                 <Button Content="Save quantities" Command="{Binding SaveCommand}" IsEnabled="{Binding CanManageStock}"
                         Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" AutomationProperties.Name="Save bin quantities" />

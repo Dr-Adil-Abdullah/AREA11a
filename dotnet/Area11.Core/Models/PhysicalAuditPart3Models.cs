@@ -40,6 +40,7 @@ public sealed class PhysicalAuditBinStockDetail
     public PhysicalAuditBin Bin { get; set; } = new();
     public List<PhysicalAuditItem> Items { get; set; } = new();
     public List<PhysicalAuditLocationHistory> History { get; set; } = new();
+    public List<PhysicalAuditAdjustmentRecord> Adjustments { get; set; } = new();
     public bool IsHistorical { get; set; }
     public bool IsReadOnly { get; set; }
     public bool CanManageStock { get; set; }

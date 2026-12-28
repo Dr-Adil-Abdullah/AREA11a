@@ -15,14 +15,43 @@ public partial class PhysicalAuditBinStockWindow : Window
         DataContext = _viewModel;
         _viewModel.SaveCompleted += OnSaveCompleted;
         _viewModel.CancelRequested += OnCancelRequested;
+        _viewModel.TransferRequested += OnTransferRequested;
+        _viewModel.AdjustmentRequested += OnAdjustmentRequested;
         Closed += (_, _) =>
         {
             _viewModel.SaveCompleted -= OnSaveCompleted;
             _viewModel.CancelRequested -= OnCancelRequested;
+            _viewModel.TransferRequested -= OnTransferRequested;
+            _viewModel.AdjustmentRequested -= OnAdjustmentRequested;
         };
     }
 
     private void OnSaveCompleted() => DialogResult = true;
 
     private void OnCancelRequested() => DialogResult = false;
+
+    private void OnTransferRequested()
+    {
+        var viewModel = new PhysicalAuditTransferViewModel(_viewModel.Service, _viewModel.User, _viewModel.Bin);
+        var popup = new PhysicalAuditTransferWindow(viewModel) { Owner = this };
+        viewModel.SaveCompleted += OnChildOperationSaved;
+        popup.ShowDialog();
+        viewModel.SaveCompleted -= OnChildOperationSaved;
+    }
+
+    private void OnAdjustmentRequested()
+    {
+        var viewModel = new PhysicalAuditAdjustmentViewModel(_viewModel.Service, _viewModel.User, _viewModel.Bin);
+        var popup = new PhysicalAuditAdjustmentWindow(viewModel) { Owner = this };
+        viewModel.SaveCompleted += OnChildOperationSaved;
+        popup.ShowDialog();
+        viewModel.SaveCompleted -= OnChildOperationSaved;
+    }
+
+    private void OnChildOperationSaved()
+    {
+        // The main PhysicalAudit view treats a true details-window result as a refresh request.
+        // Closing here returns to the same selected cabinet/bin and immediately reloads map quantities.
+        DialogResult = true;
+    }
 }
