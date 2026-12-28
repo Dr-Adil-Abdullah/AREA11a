@@ -269,7 +269,7 @@ END;"));
     }
 
     [Fact]
-    public void ReactivationWithAnOpenRunUsesTheCurrentLocationClause()
+    public void OpenRunBlocksLegacyQuantityAssignmentWithoutChangingSnapshot()
     {
         using var test = new TestDatabase();
         var products = Products(test);
@@ -289,8 +289,9 @@ END;"));
             BatchId = batchId,
             AssignedQtyBase = 3
         });
-        Assert.True(assigned.Ok, assigned.Error);
-        Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
+        Assert.False(assigned.Ok);
+        Assert.Contains("complete or close", assigned.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal(1, Number(test,
             $"SELECT COUNT(*) FROM physical_audit_run_items WHERE run_id={run.Value!.Id};"));
     }

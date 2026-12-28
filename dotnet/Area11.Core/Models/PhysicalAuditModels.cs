@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Area11.Core.Utils;
 
 namespace Area11.Core.Models;
 
@@ -153,6 +154,13 @@ public sealed class PhysicalAuditItem
     public int? CountedById { get; set; }
     public string? CountedBy { get; set; }
     public string? Note { get; set; }
+    /// <summary>Batch price first, with the product price as the existing fallback.</summary>
+    public long RetailPaisa { get; set; }
+    public string PriceText => Money.Format(RetailPaisa);
+    public string ExpiryState => HasIssue("Expired") ? "Expired" : HasIssue("Near Expiry") ? "Near Expiry" : "OK";
+    public string ExpiryWarning => HasIssue("Expired")
+        ? "EXPIRED: explicit confirmation is required before assigning more quantity."
+        : HasIssue("Near Expiry") ? "Near expiry: check the date before assigning." : string.Empty;
 
     /// <summary>Expired, Near Expiry, Shortage, Excess and Pending are the board's filter words.</summary>
     public List<string> Issues { get; set; } = new();
@@ -364,6 +372,8 @@ public sealed class PhysicalAuditLocationInput
     public string? Note { get; set; }
     public string? Reason { get; set; }
     public string? DocumentReference { get; set; }
+    /// <summary>Required only when the legacy single-batch API increases an expired assignment.</summary>
+    public bool ConfirmExpired { get; set; }
 }
 
 /// <summary>Owner edits to row/column names. Number is the stable coordinate, not a list index.</summary>
@@ -398,7 +408,16 @@ public sealed class PhysicalAuditLocationHistory
     public string NewFullLabel { get; set; } = string.Empty;
     public int? ProductId { get; set; }
     public int? BatchId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string BatchNo { get; set; } = string.Empty;
     public double? QuantityBase { get; set; }
+    public string QuantityLabel => QuantityBase is null
+        ? "—"
+        : QuantityBase.Value.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture);
+    public string BatchLabel => !string.IsNullOrWhiteSpace(BatchNo)
+        ? BatchNo
+        : BatchId?.ToString(CultureInfo.InvariantCulture) ?? "—";
+    public string BinLabel => !string.IsNullOrWhiteSpace(NewFullLabel) ? NewFullLabel : OldFullLabel;
     public int? SourceBinId { get; set; }
     public int? DestinationBinId { get; set; }
     public string? SourceLabel { get; set; }

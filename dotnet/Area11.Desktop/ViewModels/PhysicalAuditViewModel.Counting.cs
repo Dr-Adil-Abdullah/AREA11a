@@ -86,6 +86,7 @@ public sealed partial class PhysicalAuditViewModel
         if (restored is not null) PopulateCountRows(restored);
         ApplyFilters();
         RaiseDetailProperties();
+        BinSelectionChanged?.Invoke();
     }
 
     private bool EnsureSelectedBin(out PhysicalAuditBin bin)

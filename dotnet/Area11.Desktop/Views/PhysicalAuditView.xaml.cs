@@ -10,6 +10,14 @@ namespace Area11.Desktop.Views;
 public partial class PhysicalAuditView : UserControl
 {
     private PhysicalAuditViewModel? _viewModel;
+    private readonly List<Button> _binButtons = new();
+
+    private sealed class BinButtonState
+    {
+        public BinButtonState(PhysicalAuditBin bin, Brush border) { Bin = bin; Border = border; }
+        public PhysicalAuditBin Bin { get; }
+        public Brush Border { get; }
+    }
 
     public PhysicalAuditView()
     {
@@ -23,6 +31,8 @@ public partial class PhysicalAuditView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.BoardChanged -= OnBoardChanged;
+            _viewModel.BinSelectionChanged -= OnBinSelectionChanged;
+            _viewModel.BinDetailsRequested -= OnBinDetailsRequested;
             _viewModel.LocationEditorRequested -= OnLocationEditorRequested;
             _viewModel.RenameBinRequested -= OnRenameBinRequested;
             _viewModel.CabinetEditorRequested -= OnCabinetEditorRequested;
@@ -31,6 +41,8 @@ public partial class PhysicalAuditView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.BoardChanged += OnBoardChanged;
+            _viewModel.BinSelectionChanged += OnBinSelectionChanged;
+            _viewModel.BinDetailsRequested += OnBinDetailsRequested;
             _viewModel.LocationEditorRequested += OnLocationEditorRequested;
             _viewModel.RenameBinRequested += OnRenameBinRequested;
             _viewModel.CabinetEditorRequested += OnCabinetEditorRequested;
@@ -39,6 +51,14 @@ public partial class PhysicalAuditView : UserControl
     }
 
     private void OnBoardChanged() => RebuildCabinets();
+
+    private void OnBinSelectionChanged() => ApplyBinSelection();
+
+    private void OnBinDetailsRequested(PhysicalAuditBinStockViewModel editor)
+    {
+        var window = new PhysicalAuditBinStockWindow(editor) { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() == true) _viewModel?.RefreshAfterBinStock(editor.Bin);
+    }
 
     private void OnLocationEditorRequested(PhysicalAuditLocationEditorViewModel editor)
     {
@@ -62,8 +82,31 @@ public partial class PhysicalAuditView : UserControl
     private void RebuildCabinets()
     {
         CabinetHost.Children.Clear();
+        _binButtons.Clear();
         if (_viewModel is null) return;
         foreach (var cabinet in _viewModel.Cabinets) CabinetHost.Children.Add(BuildCabinet(cabinet));
+        ApplyBinSelection();
+    }
+
+    private void ApplyBinSelection()
+    {
+        if (_viewModel is null) return;
+        foreach (var button in _binButtons)
+        {
+            if (button.Tag is not BinButtonState state) continue;
+            var selected = _viewModel.SelectedBin is { } current && SameBin(state.Bin, current);
+            button.BorderBrush = selected
+                ? new SolidColorBrush(Color.FromRgb(234, 88, 12))
+                : state.Border;
+            button.BorderThickness = new Thickness(selected ? 2 : 1);
+        }
+    }
+
+    private static bool SameBin(PhysicalAuditBin left, PhysicalAuditBin right)
+    {
+        if (left.Id > 0 && right.Id > 0) return left.Id == right.Id;
+        return left.CabinetId == right.CabinetId && left.RowNumber == right.RowNumber
+            && left.ColumnNumber == right.ColumnNumber;
     }
 
     private Border BuildCabinet(PhysicalAuditCabinet cabinet)
@@ -179,24 +222,29 @@ public partial class PhysicalAuditView : UserControl
         if (bin.PendingCount > 0)
             AddIssueStrip(content, "Pending", bin.PendingCount, PhysicalAuditSeverity.Light,
                 Color.FromRgb(243, 244, 246), Color.FromRgb(229, 231, 235), Color.FromRgb(107, 114, 128));
+        var model = _viewModel ?? throw new InvalidOperationException("The audit view model is not available.");
         var button = new Button
         {
-            Content = content, Command = _viewModel!.OpenBinCommand, CommandParameter = bin,
-            ToolTip = bin.HoverSummary + " · Open for counts; right-click for Rename Bin.",
+            Content = content,
+            ToolTip = bin.HoverSummary + " · Single-click selects; double-click opens details; right-click for Rename Bin.",
             Background = colors.Background, Foreground = colors.Foreground,
             BorderBrush = colors.Border, BorderThickness = new Thickness(1), Margin = new Thickness(3),
             Padding = new Thickness(5), MinWidth = 112, MinHeight = 82,
             HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
-            VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch
+            VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch,
+            Tag = new BinButtonState(bin, colors.Border)
         };
+        button.Click += (_, _) => model.SelectBin(bin);
+        button.MouseDoubleClick += (_, _) => model.OpenBinDetails(bin);
+        _binButtons.Add(button);
         button.ContextMenu = new ContextMenu
         {
             Items =
             {
                 new MenuItem
                 {
-                    Header = "Rename Bin", Command = _viewModel.RenameBinCommand, CommandParameter = bin,
-                    IsEnabled = _viewModel.CanChangeLayout && !_viewModel.IsHistoricalDetail
+                    Header = "Rename Bin", Command = model.RenameBinCommand, CommandParameter = bin,
+                    IsEnabled = model.CanChangeLayout && !model.IsHistoricalDetail
                 }
             }
         };

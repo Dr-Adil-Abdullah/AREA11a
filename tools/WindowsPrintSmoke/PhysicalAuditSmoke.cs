@@ -200,6 +200,52 @@ internal static class PhysicalAuditSmoke
             && selectionModel.CabinetSearchText == "second",
             "Back restores board selection, editor choice and editor search");
 
+        // Part 3: single click is selection only; double-click creates the large details editor.
+        // The second synthetic batch proves multiple batch rows can be drafted and saved together.
+        var popupBin = physicalAudit.LoadBoard(owner, asOfDate: Clock.Today()).Value!.AllBins.Single(item => item.Id == smokeBin.Id);
+        model.ShowAllCabinetsCommand.Execute(null);
+        model.SelectBin(popupBin);
+        Check(model.SelectedBin?.Id == popupBin.Id && !model.IsBinVisible, "single click selects without opening inline details");
+        database.Tx(connection =>
+        {
+            var expiry = DateTime.Today.AddDays(20);
+            var stamp = Clock.Now();
+            database.Execute(connection, @"
+INSERT INTO batches(product_id,batch_no,expiry_date,expiry_ym,qty_base,cost_paisa,retail_paisa,is_sample,active,created_at)
+VALUES(@productId,'SMOKE-2',@expiry,@expiryYm,40,20000,30000,0,1,@at);",
+                new { productId, expiry = expiry.ToString("yyyy-MM-dd"), expiryYm = expiry.ToString("yyyy-MM"), at = stamp });
+        });
+        model.OpenBinDetailsCommand.Execute(popupBin);
+        var stockEditor = model.BinStockEditor;
+        Check(stockEditor is not null && stockEditor.DraftRows.Count == 1, "double-click opens bin details with contained batch");
+        var stockWindow = new PhysicalAuditBinStockWindow(stockEditor!);
+        Check(ReferenceEquals(stockWindow.DataContext, stockEditor), "large bin details popup XAML loaded");
+        stockWindow.Close();
+        var beforeCancel = database.Read(connection => database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM physical_audit_locations;"));
+        stockEditor!.CancelCommand.Execute(null);
+        Check(!stockEditor.SavedSuccessfully && beforeCancel == database.Read(connection => database.QuerySingle<int>(connection,
+            "SELECT COUNT(1) FROM physical_audit_locations;")), "Cancel writes no location row");
+        stockEditor.ProductSearchText = "Smoke medicine";
+        var productChoice = stockEditor.ProductChoices.Single(row => row.ProductId == productId);
+        stockEditor.ChooseProductCommand.Execute(productChoice);
+        var secondBatch = stockEditor.BatchChoices.Single(row => row.BatchNo == "SMOKE-2");
+        secondBatch.IsSelected = true;
+        secondBatch.QuantityText = "5";
+        stockEditor.AddSelectedBatchesCommand.Execute(null);
+        Check(stockEditor.DraftRows.Count == 2 && stockEditor.DraftRows.Count(row => row.BatchNo == "SMOKE-2") == 1,
+            "multiple batch draft rows contain individual quantities");
+        stockEditor.SaveCommand.Execute(null);
+        Check(stockEditor.SavedSuccessfully, "Part 3 Save commits the draft");
+        model.RefreshAfterBinStock(stockEditor.Bin);
+        var refreshedBin = physicalAudit.LoadBoard(owner, asOfDate: Clock.Today()).Value!.AllBins.Single(item => item.Id == smokeBin.Id);
+        Check(refreshedBin.Items.Any(item => item.BatchNo == "SMOKE-2" && item.AssignedQtyBase == 5),
+            "Save refreshes the same bin map quantity");
+        Check(model.SelectedBin?.Id == refreshedBin.Id, "Save returns to the same cabinet and bin");
+        var secondStock = physicalAudit.BatchOptions(owner, productId).Value!.Single(row => row.BatchNo == "SMOKE-2");
+        Check(secondStock.TotalStockBase == 40 && secondStock.UnassignedQtyBase == 35,
+            "relocation leaves Total Stock unchanged and updates Unassigned");
+
         Console.WriteLine($"PHYSICAL AUDIT WPF SMOKE: {_checks} PASS, 0 FAIL; screenshots: {output}");
         return 0;
     }

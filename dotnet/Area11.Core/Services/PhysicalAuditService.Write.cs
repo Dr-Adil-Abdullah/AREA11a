@@ -249,6 +249,9 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
             {
                 var actor = LocationWriteUser(connection, user);
                 RequireLocationManager(_permissions, actor);
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;") is not null)
+                    throw new ValidationException(OpenAuditQuantityMessage);
                 if (input is null) throw new ValidationException("Choose a batch and bin first.");
                 if (input.BatchId <= 0) throw new ValidationException("Choose a medicine batch first.");
                 var bin = EnsureBinById(connection, input.BinId);
@@ -265,6 +268,11 @@ WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = input.BatchId })
                     throw new ValidationException("Assigned quantity and its compatibility Book quantity must agree.");
                 var book = input.AssignedQtyBase ?? input.BookQtyBase ?? batch.UnassignedQtyBase;
                 if (!double.IsFinite(book) || book < 0) throw new ValidationException("Assigned quantity must be zero or more.");
+                if (book > 0 && DateTime.TryParseExact(batch.ExpiryDate?.Trim() ?? string.Empty, "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var expiry)
+                    && expiry < Day(DateText(null)) && !input.ConfirmExpired)
+                    throw new ValidationException(batch.ProductName + " / " + batch.BatchNo
+                        + " is EXPIRED. Confirm the expired batch explicitly before assigning it; nothing was saved.");
                 var note = CleanText(input.Note, 500);
                 var existingLocationId = _db.QuerySingle<int?>(connection,
                     "SELECT id FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
@@ -322,7 +330,7 @@ VALUES(@binId,@batchId,@book,@book,@note,1,@at,@at);",
                     batch.ProductId.ToString(CultureInfo.InvariantCulture),
                     newValue: batch.BatchNo + " · " + book.ToString("0.##", CultureInfo.InvariantCulture),
                     details: "Bin " + bin.FullLabel + "; location " + locationId.ToString(CultureInfo.InvariantCulture)
-                        + ". This assignment does not move stock.");
+                        + ". Total Stock is unchanged; quantity moved from Unassigned to this bin.");
                 return ServiceResult.Success();
             });
         }

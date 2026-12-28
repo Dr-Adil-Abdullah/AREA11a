@@ -97,7 +97,7 @@
                             </Border>
 
                             <TextBlock Text="{Binding BoardCaption}" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                            <TextBlock Text="Select a cabinet above or open it from the map. Click a bin for counts; right-click for the Rename Bin popup. The whole cabinet is shown; scroll a large grid; individual bins are never paginated."
+                            <TextBlock Text="Single-click selects a bin; double-click opens its large read-only/details popup. Right-click opens Rename Bin. The original cabinet map stays behind the popup; scroll a large grid; individual bins are never paginated."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
                             <ScrollViewer x:Name="CabinetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="CabinetHost" />
@@ -272,31 +272,17 @@
                             <Button Content="Save counts" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Command="{Binding SaveCountsCommand}" />
                             <Button Content="Toggle checked" Style="{StaticResource GhostButton}" Command="{Binding ToggleCheckedCommand}" />
                         </StackPanel>
-                        <Expander Header="Assign a batch to this bin" Margin="0,8,0,0">
+                        <Border Margin="0,8,0,0" Padding="8" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="5"
+                                Visibility="{Binding CanAssign, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchBatchesCommand}" Margin="6,0,0,0" />
-                                    <TextBox Text="{Binding BatchSearchText, UpdateSourceTrigger=PropertyChanged}" />
-                                </DockPanel>
-                                <ComboBox ItemsSource="{Binding BatchChoices}" SelectedItem="{Binding SelectedBatch, Mode=TwoWay}" MinHeight="34">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding ProductName}" Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding BatchNo}" Foreground="{StaticResource MutedBrush}" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <WrapPanel Margin="0,6,0,0">
-                                    <TextBlock Text="Assigned qty" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBox Text="{Binding BookQtyText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,8,0" />
-                                    <TextBlock Text="Note" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBox Text="{Binding AssignmentNote, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0" />
-                                    <Button Content="Assign batch" Style="{StaticResource GhostButton}" Command="{Binding AssignStockCommand}" />
-                                </WrapPanel>
+                                <TextBlock Text="Add Existing Product and quantity relocation are in the large bin details popup."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <Button Content="Add / remove bin quantities" Style="{StaticResource PrimaryButton}" Margin="0,6,0,0"
+                                        Command="{Binding OpenSelectedBinDetailsCommand}" AutomationProperties.Name="Open bin quantity editor" />
                             </StackPanel>
-                        </Expander>
+                        </Border>
+                        <TextBlock Text="{Binding OpenAuditQuantityMessage}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding IsAuditOpen, Converter={StaticResource BoolToVis}}" Foreground="{StaticResource WarningBrush}" />
                     </StackPanel>
                     <TextBlock Text="Historical run detail is read-only. Open a new run to make another count."
                                Style="{StaticResource FieldHint}" Visibility="{Binding IsHistoricalDetail, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0" />

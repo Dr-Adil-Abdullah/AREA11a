@@ -147,8 +147,8 @@ public sealed class PhysicalAuditTests
         Assert.Equal(0, emptyReports.PageCount);
         Assert.Empty(emptyReports.Items);
 
-        // Layout is locked while a run is open, but assigning to an already-snapshotted bin must
-        // still add its item and run-bin record to that open run.
+        // Layout and quantity relocation are locked while a run is open. The run-bin snapshot
+        // remains intact; quantity changes wait until the audit is completed or closed.
         Assert.True(service.EnsureBin(TestData.Owner, cabinetId, 2, 2).Ok);
         var third = service.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = "2026-12-20" });
         Assert.True(third.Ok, third.Error);
@@ -160,10 +160,12 @@ public sealed class PhysicalAuditTests
         var openBoard = service.LoadBoard(TestData.Owner, asOfDate: "2026-12-20").Value!;
         var secondBin = Bin(openBoard, cabinetId, 2, 2);
         Assert.True(secondBin.Id > 0);
-        Assert.True(service.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
+        var assignmentWhileOpen = service.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
         {
             BinId = secondBin.Id, BatchId = secondBatch.BatchId, BookQtyBase = 40
-        }).Ok);
+        });
+        Assert.False(assignmentWhileOpen.Ok);
+        Assert.Contains("complete or close", assignmentWhileOpen.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, test.Database.Read(connection => test.Database.QuerySingle<int?>(connection,
             "SELECT COUNT(1) FROM physical_audit_run_bins WHERE run_id=@runId AND bin_id=@binId;",
             new { runId = third.Value!.Id, binId = secondBin.Id }) ?? 0));

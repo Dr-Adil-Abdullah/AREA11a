@@ -187,7 +187,7 @@ public sealed class PhysicalAuditLayoutPopupTests
     }
 
     [Fact]
-    public void OpenRun_LocksLayoutAndNamesButAllowsAssignmentToSnapshotBin()
+    public void OpenRun_LocksLayoutNamesAndQuantityAssignment()
     {
         using var test = new TestDatabase();
         var service = Service(test);
@@ -211,10 +211,12 @@ public sealed class PhysicalAuditLayoutPopupTests
         Assert.Contains("open audit", save.Error, StringComparison.OrdinalIgnoreCase);
         Assert.False(service.RenameBin(TestData.Owner, bin.Id, "A").Ok);
         Assert.False(service.EnsureBin(TestData.Owner, cabinetId, 1, 2).Ok);
-        Assert.True(service.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
+        var assignment = service.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
         {
             BinId = bin.Id, BatchId = batch.BatchId, AssignedQtyBase = 5
-        }).Ok);
+        });
+        Assert.False(assignment.Ok);
+        Assert.Contains("complete or close", assignment.Error, StringComparison.OrdinalIgnoreCase);
         Assert.True(service.CompleteRun(TestData.Owner, run.Value!.Id).Ok);
     }
 }

@@ -23,6 +23,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     private int? _selectedCabinetId;
     private string _detailOrigin = "Audit";
     private bool _showRunDetail;
+    private bool _binDetailVisible;
     private bool _restoring;
     private bool _loading;
     private bool _boardLoaded;
@@ -73,6 +74,8 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         ShowAllCabinetsCommand = new RelayCommand(ShowAllCabinets);
         OpenCabinetCommand = new RelayCommand<PhysicalAuditCabinet>(OpenCabinet);
         OpenBinCommand = new RelayCommand<PhysicalAuditBin>(OpenBin);
+        OpenBinDetailsCommand = new RelayCommand<PhysicalAuditBin>(OpenBinDetails);
+        OpenSelectedBinDetailsCommand = new RelayCommand(() => OpenBinDetails(_selectedBin));
         OpenMedicineCommand = new RelayCommand<PhysicalAuditItem>(OpenMedicine);
         OpenHistoryCommand = new RelayCommand<PhysicalAuditRun>(OpenHistory);
         OpenReportCommand = new RelayCommand<PhysicalAuditReportRow>(OpenReport);
@@ -95,6 +98,8 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     }
 
     public event Action? BoardChanged;
+    public event Action? BinSelectionChanged;
+    public event Action<PhysicalAuditBinStockViewModel>? BinDetailsRequested;
     public event Action<PhysicalAuditLocationEditorViewModel>? LocationEditorRequested;
     public event Action<RenameBinViewModel>? RenameBinRequested;
     public event Action<PhysicalAuditCabinetEditorViewModel>? CabinetEditorRequested;
@@ -102,6 +107,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public PhysicalAuditLocationEditorViewModel? LocationEditor { get; private set; }
     public RenameBinViewModel? RenameBinEditor { get; private set; }
     public PhysicalAuditCabinetEditorViewModel? CabinetEditor { get; private set; }
+    public PhysicalAuditBinStockViewModel? BinStockEditor { get; private set; }
 
     public ObservableCollection<PhysicalAuditCabinet> Cabinets { get; } = new();
     public ObservableCollection<PhysicalAuditCabinet> CabinetChoices { get; } = new();
@@ -119,6 +125,8 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
     public RelayCommand ShowAllCabinetsCommand { get; }
     public RelayCommand<PhysicalAuditCabinet> OpenCabinetCommand { get; }
     public RelayCommand<PhysicalAuditBin> OpenBinCommand { get; }
+    public RelayCommand<PhysicalAuditBin> OpenBinDetailsCommand { get; }
+    public RelayCommand OpenSelectedBinDetailsCommand { get; }
     public RelayCommand<PhysicalAuditItem> OpenMedicineCommand { get; }
     public RelayCommand<PhysicalAuditRun> OpenHistoryCommand { get; }
     public RelayCommand<PhysicalAuditReportRow> OpenReportCommand { get; }
@@ -143,13 +151,15 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         : _currentRun is not null
             ? PhysicalAuditService.OpenAuditLayoutMessage
             : "Only the owner can edit rows, columns and names. Complete or close an open audit first.";
+    public string OpenAuditQuantityMessage => PhysicalAuditService.OpenAuditQuantityMessage;
     public bool CanGoBack => _navigation.Count > 0;
-    public bool IsBinVisible => _selectedBin is not null && _medicineDetail is null;
+    public bool IsBinVisible => _selectedBin is not null && _medicineDetail is null && _binDetailVisible;
     public bool IsMedicineVisible => _medicineDetail is not null;
     public bool IsRunDetailVisible => _showRunDetail && _selectedRun is not null;
     public bool IsDetailVisible => IsBinVisible || IsMedicineVisible || IsRunDetailVisible;
     public bool CanEditCurrentBin => _selectedBin is not null && !_showRunDetail;
-    public bool CanAssign => CanEditCurrentBin;
+    public bool CanAssign => CanEditCurrentBin && _currentRun is null;
+    public bool IsAuditOpen => _currentRun is not null;
     public bool IsHistoricalDetail => _showRunDetail;
 
     public int SelectedTab
@@ -166,6 +176,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
                 DetailBins.Clear();
                 _selectedBin = null;
                 _medicineDetail = null;
+                _binDetailVisible = false;
                 RaiseDetailProperties();
             }
             LoadTabData(value);
@@ -351,6 +362,8 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         OnPropertyChanged(nameof(RunDateText));
         OnPropertyChanged(nameof(CanChangeLayout));
         OnPropertyChanged(nameof(LayoutStatusText));
+        OnPropertyChanged(nameof(IsAuditOpen));
+        OnPropertyChanged(nameof(CanAssign));
     }
 
     private void LoadHistoryCore()
@@ -427,6 +440,17 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
 
     public void RefreshAfterRenameBin(int binId) => ReloadAfterWrite(binId);
 
+    /// <summary>Return from the Part 3 popup to the same cabinet/bin with fresh map projections.</summary>
+    public void RefreshAfterBinStock(PhysicalAuditBin bin)
+    {
+        if (bin is null) return;
+        _selectedCabinetId = bin.CabinetId;
+        SelectedBin = bin;
+        _binDetailVisible = false;
+        ReloadAfterWrite(bin.Id);
+        BinSelectionChanged?.Invoke();
+    }
+
     private void LoadLayoutCore()
     {
         var result = _physicalAudit.Layout(_user);
@@ -468,6 +492,7 @@ public sealed partial class PhysicalAuditViewModel : ObservableObject, IEmptyPag
         OnPropertyChanged(nameof(IsDetailVisible));
         OnPropertyChanged(nameof(CanEditCurrentBin));
         OnPropertyChanged(nameof(CanAssign));
+        OnPropertyChanged(nameof(IsAuditOpen));
         OnPropertyChanged(nameof(IsHistoricalDetail));
         OnPropertyChanged(nameof(Breadcrumb));
         OnPropertyChanged(nameof(BoardCaption));

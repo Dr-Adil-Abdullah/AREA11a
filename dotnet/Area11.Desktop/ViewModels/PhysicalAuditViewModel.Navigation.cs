@@ -122,6 +122,7 @@ public sealed partial class PhysicalAuditViewModel
             var bin = FindBin(source, state);
             if (bin is not null)
             {
+                _binDetailVisible = true;
                 SelectedBin = bin;
                 PopulateCountRows(bin);
             }
@@ -219,10 +220,40 @@ public sealed partial class PhysicalAuditViewModel
             DetailBins.Clear();
         }
         _selectedCabinetId = bin.CabinetId;
+        _binDetailVisible = true;
         SelectedBin = bin;
         MedicineDetail = null;
         PopulateCountRows(bin);
         RaiseDetailProperties();
+        BinSelectionChanged?.Invoke();
+    }
+
+    /// <summary>Single click only selects; it does not open or write a detail screen.</summary>
+    public void SelectBin(PhysicalAuditBin? bin)
+    {
+        if (bin is null) return;
+        _binDetailVisible = false;
+        SelectedBin = bin;
+        MedicineDetail = null;
+        RaiseDetailProperties();
+        BinSelectionChanged?.Invoke();
+        SetStatus("Selected " + bin.FullLabel + ". Double-click to open its large details popup.", false);
+    }
+
+    /// <summary>Double click opens a modal details popup without replacing the cabinet map.</summary>
+    public void OpenBinDetails(PhysicalAuditBin? bin)
+    {
+        if (bin is null) return;
+        _selectedCabinetId = bin.CabinetId;
+        _binDetailVisible = false;
+        SelectedBin = bin;
+        MedicineDetail = null;
+        PopulateCountRows(bin);
+        RaiseDetailProperties();
+        BinSelectionChanged?.Invoke();
+        BinStockEditor = new PhysicalAuditBinStockViewModel(_physicalAudit, _user, bin,
+            _showRunDetail ? _selectedRun?.Id : null, _asOfDate);
+        BinDetailsRequested?.Invoke(BinStockEditor);
     }
 
     private void OpenMedicine(PhysicalAuditItem? item)
@@ -299,6 +330,7 @@ public sealed partial class PhysicalAuditViewModel
                 return;
             }
             _selectedCabinetId = selected.CabinetId;
+            _binDetailVisible = true;
             SelectedBin = selected;
             PopulateCountRows(selected);
         }
