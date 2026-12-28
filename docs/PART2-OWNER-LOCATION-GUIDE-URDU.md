@@ -11,7 +11,8 @@
 - ✅ **isolated migration/settings proof:** disposable `MigrationRunner` نے fresh 75-file schema، 072→073/900/901 upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases چیک کیے۔ TEST DATA process نے path redirection، atomic Settings refusal اور session/focus refusal ثابت کیا؛ یہ real Windows registry/startup یا physical UI acceptance نہیں ہے۔
 - ❌ **real shop data:** اس کام میں اصل `area11.db` نہیں کھولی گئی، نہ `C:\ProgramData\Area11` کو test folder بنایا گیا، اور کوئی production migration/cloud request نہیں کیا گیا۔
 - ✅ **Part 3 synthetic Windows CI:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) pass ہوا: Release build، **4,993/4,993 synthetic tests**، TEST DATA settings، general WPF اور Physical Audit WPF smoke سب pass۔
-- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off اب بھی باقی ہے۔ CI synthetic ہے؛ Part 4 Transfer/Adjustment implementation اور synthetic tests اس branch میں ہیں، مگر operational acceptance الگ ہے۔
+- ✅ **Part 4 synthetic Windows CI:** commit `3e59ce73` پر run [52303109956](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52303109956) pass ہوا: repository checks اور Release build، **4,999/4,999 synthetic tests**، TEST DATA settings، general WPF اور Physical Audit WPF renderer/screenshot smoke سب pass۔ یہ صرف disposable synthetic evidence ہے۔
+- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification، explicit isolated migration-upgrade rehearsal اور owner sign-off اب بھی باقی ہے۔ CI synthetic ہے؛ operational acceptance الگ ہے۔
 
 ## 1. Cabinet بنانا اور اس کا نام بدلنا
 
@@ -231,4 +232,4 @@ SELECT
 
 ## اگلا قدم
 
-Part 2/Part 3 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) green ہے؛ Part 4 Transfer/Adjustment implementation اور synthetic tests اس branch میں شامل ہیں، مگر original-PC interaction اور owner acceptance اب بھی علیحدہ باقی ہیں۔ Part 5 اس scope میں شامل نہیں ہے۔
+Part 2/Part 3 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) اور Part 4 Transfer/Adjustment کا synthetic Windows CI (commit `3e59ce73`، run `52303109956`) green ہیں؛ original-PC interaction، explicit isolated migration-upgrade rehearsal اور owner acceptance اب بھی علیحدہ باقی ہیں۔ Part 5 اس scope میں شامل نہیں ہے۔

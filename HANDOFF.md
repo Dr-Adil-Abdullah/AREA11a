@@ -12,7 +12,9 @@
 
 ✅ **Source checkpoint:** bin-details popup سے dropdown-only multi-batch **Transfer** اور owner-only recount/**Adjustment** شامل ہیں۔ Transfer preview/send، same-bin/over-quantity/closed-destination rejection، Total Stock/Unassigned invariant اور history شامل ہیں؛ recount-only stock نہیں بدلتا، جبکہ Adjustment bin اور Total Stock ایک transaction میں ساتھ بدلتا ہے۔ duplicate difference، negative stock، mandatory reason/batch اور open-audit guards شامل ہیں۔ اردو steps: [Part 4 guide](docs/PART4-TRANSFER-ADJUSTMENT-URDU.md)۔
 
-⏳ **validation اور acceptance:** Part 4 Windows CI result اس branch کے run سے record کریں؛ synthetic tests کے علاوہ اصل owner-PC/WPF interaction، isolated real-data/backup rehearsal (اگر approved ہو) اور owner sign-off باقی ہیں۔ کوئی real shop data یا `C:\ProgramData\Area11` استعمال نہیں کیا گیا؛ screenshot deliverable نہیں بنایا گیا۔ **Part 5 اس scope میں شامل نہیں ہے۔**
+✅ **Synthetic Windows validation:** commit `3e59ce73` پر run [52303109956](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52303109956) **success** ہے: repository checks اور Release build پاس، **4,999/4,999 synthetic tests** (0 failed/0 skipped)، TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF renderer/screenshot smoke سب pass۔ یہ Part 4 کے disposable synthetic databases پر evidence ہے، real-shop یا owner-PC acceptance نہیں۔
+
+⏳ **اب بھی باقی:** اصل owner-PC/WPF interaction، explicit isolated migration-upgrade rehearsal، isolated real-data/backup rehearsal (اگر approved ہو) اور owner sign-off باقی ہیں۔ کوئی real shop data یا `C:\ProgramData\Area11` استعمال نہیں کیا گیا؛ owner-facing screenshot deliverable یا visual acceptance نہیں دیا گیا۔ **Part 5 اس scope میں شامل نہیں ہے۔**
 
 ## Part 2 — historical popup/layout and TEST DATA checkpoint
 

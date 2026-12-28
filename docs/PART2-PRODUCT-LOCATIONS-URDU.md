@@ -63,7 +63,9 @@ The implementation keeps `batches.qty_base` unchanged, requires explicit confirm
 
 ## Part 4 Transfer and Adjustment checkpoint
 
-Part 4 is implemented on this branch with bin-details popup entry points, dropdown-only active destinations, multi-batch preview/send, owner-only recount and atomic Adjustment, append-only adjustment evidence, synthetic regression tests and Urdu steps in [PART4-TRANSFER-ADJUSTMENT-URDU.md](PART4-TRANSFER-ADJUSTMENT-URDU.md). Transfer preserves Total Stock and Unassigned; Adjustment changes bin quantity and Total Stock together. Both are blocked during an open cabinet audit. The Part 4 Windows validation result must be recorded from the branch CI run before this checkpoint is called green; no owner-PC test or real-shop data access is implied.
+Part 4 is implemented on this branch with bin-details popup entry points, dropdown-only active destinations, multi-batch preview/send, owner-only recount and atomic Adjustment, append-only adjustment evidence, synthetic regression tests and Urdu steps in [PART4-TRANSFER-ADJUSTMENT-URDU.md](PART4-TRANSFER-ADJUSTMENT-URDU.md). Transfer preserves Total Stock and Unassigned; Adjustment changes bin quantity and Total Stock together. Both are blocked during an open cabinet audit.
+
+Commit **`3e59ce73`** was validated by Windows CI run **[52303109956](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52303109956)**: repository checks and Release build passed, **4,999 passed / 0 failed / 0 skipped**, TEST DATA settings isolation, general WPF smoke, and Physical Audit WPF renderer/screenshot smoke all passed. This is synthetic CI evidence only; it is not an owner-PC interaction test, a real-shop migration, or owner sign-off.
 
 ## Acceptance still separate
 
@@ -75,4 +77,4 @@ Before calling Part 2 operationally accepted, separately complete:
 2. Explicitly authorized real `area11.db`/backup migration rehearsal and real-data verification in an isolated environment.
 3. Owner acceptance/sign-off.
 
-No real shop data read/write or production write was performed for this checkpoint. Part 3 has a separate source implementation checkpoint on this branch and its synthetic Windows CI is green; owner-PC interaction and real-data acceptance remain separate. Part 4 Transfer and Adjustment are implemented on this branch, but their Windows validation and owner-PC acceptance must be checked separately. Part 5 remains outside this scope.
+No real shop data read/write or production write was performed for this checkpoint. Part 3 and Part 4 have separate synthetic Windows CI checkpoints on this branch; their owner-PC interaction, real-data migration/rehearsal, and owner acceptance remain separate. Part 5 remains outside this scope.

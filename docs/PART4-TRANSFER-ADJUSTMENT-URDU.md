@@ -41,4 +41,6 @@
 
 ## 5. اب بھی باقی
 
-Windows CI اور synthetic tests کا نتیجہ اس branch کے validation record میں چیک کریں۔ اصل owner-PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen behavior، isolated real-data/backup rehearsal (اگر الگ approved ہو) اور owner sign-off اب بھی باقی ہیں۔ اصل shop data پر ان اقدامات کا test نہ کریں۔
+✅ commit `3e59ce73` پر Windows CI run [52303109956](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52303109956) **success** ہے: repository checks اور Release build، **4,999/4,999 synthetic tests** (0 failed/0 skipped)، TEST DATA settings، general WPF اور Physical Audit WPF renderer/screenshot smoke پاس ہوئے۔ یہ صرف disposable synthetic evidence ہے۔
+
+اصل owner-PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen behavior، explicit isolated migration-upgrade rehearsal، isolated real-data/backup rehearsal (اگر الگ approved ہو) اور owner sign-off اب بھی باقی ہیں۔ اصل shop data پر ان اقدامات کا test نہ کریں۔
