@@ -285,6 +285,9 @@ WHERE b.id=@id GROUP BY b.id;", new { id = batchId }));
         var batchId = BatchId(test, productId);
         var (_, source, destination) = TwoBins(service);
         Assign(service, source, Quantity(batchId, 5));
+        var beforeTotal = Scalar(test, "SELECT qty_base FROM batches WHERE id=@id;", new { id = batchId });
+        var beforeAssigned = Scalar(test, @"SELECT assigned_qty_base FROM physical_audit_locations
+WHERE bin_id=@bin AND batch_id=@batch AND active=1;", new { bin = source.Id, batch = batchId });
         var run = service.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = Clock.Today() });
         Assert.True(run.Ok, run.Error);
         var before = Count(test, "SELECT COUNT(1) FROM physical_audit_location_history;");
@@ -302,7 +305,9 @@ WHERE b.id=@id GROUP BY b.id;", new { id = batchId }));
         Assert.Contains("complete or close", adjustment.Error, StringComparison.OrdinalIgnoreCase);
         var adjustmentPreview = service.PreviewAdjustment(TestData.Owner, source.Id, batchId, 4);
         Assert.False(adjustmentPreview.Ok);
-        Assert.Equal(5d, Scalar(test, "SELECT qty_base FROM batches WHERE id=@id;", new { id = batchId }));
+        Assert.Equal(beforeTotal, Scalar(test, "SELECT qty_base FROM batches WHERE id=@id;", new { id = batchId }));
+        Assert.Equal(beforeAssigned, Scalar(test, @"SELECT assigned_qty_base FROM physical_audit_locations
+WHERE bin_id=@bin AND batch_id=@batch AND active=1;", new { bin = source.Id, batch = batchId }));
         Assert.Equal(before, Count(test, "SELECT COUNT(1) FROM physical_audit_location_history;"));
         Assert.Equal(0L, Count(test, "SELECT COUNT(1) FROM physical_audit_adjustments;"));
         Assert.True(service.CompleteRun(TestData.Owner, run.Value!.Id).Ok);
