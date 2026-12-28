@@ -58,6 +58,16 @@
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Total stock" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="80" />
                     <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="85" />
+                    <DataGridTemplateColumn Header="Expired confirmation" Width="125">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox Content="Confirm expired" IsChecked="{Binding ConfirmExpired, Mode=TwoWay}"
+                                          Visibility="{Binding IsExpired, Converter={StaticResource BoolToVis}}"
+                                          IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          AutomationProperties.Name="Confirm expired bin batch" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="Remove" Width="90">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
@@ -102,6 +112,13 @@
                     </DataGrid>
 
                     <TextBlock Text="Batches for the chosen product" Style="{StaticResource SectionTitle}" Margin="0,10,0,4" />
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Search batches" Command="{Binding SearchBatchesCommand}"
+                                Style="{StaticResource GhostButton}" Margin="6,0,0,0" AutomationProperties.Name="Search existing batches" />
+                        <TextBox Text="{Binding BatchSearchText, UpdateSourceTrigger=PropertyChanged}" MinWidth="280"
+                                 ToolTip="Type a batch number; results update immediately"
+                                 AutomationProperties.Name="Instant batch number search" />
+                    </DockPanel>
                     <DataGrid ItemsSource="{Binding BatchChoices}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220"
                               AutomationProperties.Name="Product batch choices">
                         <DataGrid.RowStyle>

@@ -8,7 +8,8 @@ namespace Area11.Core.Services;
 
 /// <summary>
 /// Physical shelf audit: owner-defined cabinets and bins, batch locations, counted quantities,
-/// immutable run snapshots, history and reports. It never applies a stock-take or moves stock.
+/// immutable run snapshots, history and reports. It never changes batches.qty_base; bin relocation
+/// only moves quantity between Unassigned and the selected bin and never applies a stock-take.
 /// </summary>
 public sealed partial class PhysicalAuditService
 {

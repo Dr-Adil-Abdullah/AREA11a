@@ -102,6 +102,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     private PhysicalAuditBin _bin = new();
     private PhysicalAuditProductChoice? _selectedProduct;
     private string _productSearchText = string.Empty;
+    private string _batchSearchText = string.Empty;
     private string _reasonText = string.Empty;
     private string _documentReferenceText = string.Empty;
     private string _statusText = string.Empty;
@@ -129,6 +130,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         SaveCommand = new RelayCommand(Save);
         CancelCommand = new RelayCommand(Cancel);
         SearchProductsCommand = new RelayCommand(SearchProducts);
+        SearchBatchesCommand = new RelayCommand(SearchBatchOptions);
         ChooseProductCommand = new RelayCommand<PhysicalAuditProductChoice>(ChooseProduct);
         AddSelectedBatchesCommand = new RelayCommand(AddSelectedBatches);
         RemoveRowCommand = new RelayCommand<PhysicalAuditStockRow>(RemoveRow);
@@ -149,6 +151,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public RelayCommand SaveCommand { get; }
     public RelayCommand CancelCommand { get; }
     public RelayCommand SearchProductsCommand { get; }
+    public RelayCommand SearchBatchesCommand { get; }
     public RelayCommand<PhysicalAuditProductChoice> ChooseProductCommand { get; }
     public RelayCommand AddSelectedBatchesCommand { get; }
     public RelayCommand<PhysicalAuditStockRow> RemoveRowCommand { get; }
@@ -172,6 +175,16 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         {
             if (!SetProperty(ref _productSearchText, value ?? string.Empty) || _loading) return;
             SearchProducts();
+        }
+    }
+
+    public string BatchSearchText
+    {
+        get => _batchSearchText;
+        set
+        {
+            if (!SetProperty(ref _batchSearchText, value ?? string.Empty) || _loading) return;
+            SearchBatchOptions();
         }
     }
 
@@ -237,18 +250,30 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         foreach (var product in result.Value) ProductChoices.Add(product);
         BatchChoices.Clear();
         SelectedProduct = null;
+        _batchSearchText = string.Empty;
+        OnPropertyChanged(nameof(BatchSearchText));
         if (!IsReadOnly)
+        {
             StatusText = ProductChoices.Count == 0
                 ? "No active product name matches. Closed products are not listed."
                 : "Type a product name; choose one to list its active batches.";
-        IsStatusError = false;
+            IsStatusError = false;
+        }
     }
 
     private void ChooseProduct(PhysicalAuditProductChoice? product)
     {
         if (product is null || IsReadOnly) return;
         SelectedProduct = product;
-        var result = _service.BatchOptions(_user, product.ProductId);
+        _batchSearchText = string.Empty;
+        OnPropertyChanged(nameof(BatchSearchText));
+        SearchBatchOptions();
+    }
+
+    private void SearchBatchOptions()
+    {
+        if (SelectedProduct is null || IsReadOnly || _loading) return;
+        var result = _service.BatchOptions(_user, SelectedProduct.ProductId, _batchSearchText);
         if (!result.Ok || result.Value is null)
         {
             Fail(result.Error ?? "The batch list could not be read.");
@@ -257,7 +282,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         BatchChoices.Clear();
         foreach (var batch in result.Value) BatchChoices.Add(new PhysicalAuditStockRow(batch));
         StatusText = BatchChoices.Count == 0
-            ? "This product has no active batches."
+            ? "No active batch name matches for this product."
             : "Select one or more batches and enter an individual quantity for each.";
         IsStatusError = false;
     }

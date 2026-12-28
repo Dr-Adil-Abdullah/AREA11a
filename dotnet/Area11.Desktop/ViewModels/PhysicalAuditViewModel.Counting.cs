@@ -184,7 +184,8 @@ public sealed partial class PhysicalAuditViewModel
         OnPropertyChanged(nameof(BookQtyText));
         OnPropertyChanged(nameof(AssignmentNote));
         ReloadAfterWrite(bin.Id);
-        SetStatus(assignedProductName + " assigned to " + bin.FullLabel + ". No stock was moved.", false);
+        SetStatus(assignedProductName + " assigned to " + bin.FullLabel
+            + ". Total Stock is unchanged; quantity moved from Unassigned to this bin.", false);
     }
 
     internal static bool TryParseQuantity(string? text, out double value, out string error)

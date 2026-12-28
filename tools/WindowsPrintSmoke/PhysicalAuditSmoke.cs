@@ -232,7 +232,10 @@ VALUES(@productId,'SMOKE-2',@expiry,@expiryYm,40,20000,30000,0,1,@at);",
         stockEditor.ProductSearchText = "Smoke medicine";
         var productChoice = stockEditor.ProductChoices.Single(row => row.ProductId == productId);
         stockEditor.ChooseProductCommand.Execute(productChoice);
-        var secondBatch = stockEditor.BatchChoices.Single(row => row.BatchNo == "SMOKE-2");
+        stockEditor.BatchSearchText = "SMOKE-2";
+        Check(stockEditor.BatchChoices.Count == 1 && stockEditor.BatchChoices[0].BatchNo == "SMOKE-2",
+            "instant batch search filters the chosen product");
+        var secondBatch = stockEditor.BatchChoices.Single();
         secondBatch.IsSelected = true;
         secondBatch.QuantityText = "5";
         stockEditor.AddSelectedBatchesCommand.Execute(null);
