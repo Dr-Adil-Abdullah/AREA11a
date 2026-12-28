@@ -38,6 +38,11 @@ internal sealed class LocationStockService
         if (unassigned < -Tolerance || assigned - batch.QtyBase > Tolerance)
             throw new ValidationException(batch.ProductName + " / " + batch.BatchNo
                 + ": assigned and Unassigned quantities do not reconcile with Total Stock. Reconcile the batch before moving stock.");
+        if (qtyBase > batch.QtyBase + Tolerance)
+            throw new ValidationException(batch.ProductName + " / " + batch.BatchNo + ": requesting "
+                + Qty.Format(qtyBase) + " " + batch.BaseUnit + " exceeds Total Stock "
+                + Qty.Format(batch.QtyBase) + " " + batch.BaseUnit
+                + "; the stock would go below zero. Nothing was allocated.");
         var reservedUnassigned = _reservedUnassignedOut.TryGetValue(batchId, out var reserved) ? reserved : 0d;
         var availableUnassigned = unassigned - reservedUnassigned;
 
@@ -296,7 +301,7 @@ FROM physical_audit_locations WHERE bin_id=@binId AND batch_id=@batchId;",
             _db.Execute(connection, @"
 INSERT INTO physical_audit_locations
     (bin_id,batch_id,book_qty_base,assigned_qty_base,note,active,created_at,updated_at)
-VALUES(@binId,@batchId,@qty,@qty,NULL,1,@at,@at);",
+VALUES(@binId,@batchId,0,@qty,NULL,1,@at,@at);",
                 new { binId, batchId = allocation.BatchId, qty = allocation.QtyBase, at = stamp });
             allocation.LocationId = (int)_db.NextId(connection);
             return;

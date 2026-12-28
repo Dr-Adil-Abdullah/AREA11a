@@ -107,11 +107,13 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
             }
         }, TestData.Owner);
         Assert.True(first.Ok, first.Error);
+        var firstPurchaseId = first.Value!.PurchaseId;
         var firstBatchId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
-            "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = first.Value!.PurchaseId }));
+            "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = firstPurchaseId }));
         Assert.Equal(2d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + firstBatchId));
         Assert.Equal(2d, Scalar(test, "SELECT assigned_qty_base FROM physical_audit_locations WHERE batch_id=" + firstBatchId));
-        Assert.Equal(1, Count(test, $"SELECT COUNT(*) FROM transaction_stock_allocations WHERE document_type='purchase' AND document_id={first.Value.PurchaseId} AND bin_id={binId} AND after_unassigned_base=0;"));
+        Assert.Equal(0d, Scalar(test, "SELECT book_qty_base FROM physical_audit_locations WHERE batch_id=" + firstBatchId));
+        Assert.Equal(1, Count(test, $"SELECT COUNT(*) FROM transaction_stock_allocations WHERE document_type='purchase' AND document_id={firstPurchaseId} AND bin_id={binId} AND after_unassigned_base=0;"));
 
         var second = purchases.Create(new PurchaseInput
         {
@@ -123,12 +125,41 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
             }
         }, TestData.Owner);
         Assert.True(second.Ok, second.Error);
+        var secondPurchaseId = second.Value!.PurchaseId;
         var secondBatchId = test.Database.Read(connection => test.Database.QuerySingle<int>(connection,
-            "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = second.Value!.PurchaseId }));
+            "SELECT batch_id FROM purchase_items WHERE purchase_id=@id;", new { id = secondPurchaseId }));
         Assert.Equal(3d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + secondBatchId));
         Assert.Equal(0, Count(test, "SELECT COUNT(*) FROM physical_audit_locations WHERE batch_id=" + secondBatchId));
-        Assert.Equal(1, Count(test, $"SELECT COUNT(*) FROM transaction_stock_allocations WHERE document_type='purchase' AND document_id={second.Value.PurchaseId} AND bin_id IS NULL AND after_unassigned_base=3;"));
+        Assert.Equal(1, Count(test, $"SELECT COUNT(*) FROM transaction_stock_allocations WHERE document_type='purchase' AND document_id={secondPurchaseId} AND bin_id IS NULL AND after_unassigned_base=3;"));
         Assert.Equal(2d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + firstBatchId));
+    }
+
+    [Fact]
+    public void RequestedBinSkipsAZeroQuantityBatchAndUsesTheBatchThatHoldsStock()
+    {
+        using var test = new TestDatabase();
+        var (productId, firstBatchId, binId, firstLocationId) = Assigned(test, assigned: 0);
+        var earlierBatchId = test.Database.Tx(connection =>
+        {
+            var at = Clock.Now();
+            test.Database.Execute(connection, @"
+INSERT INTO batches(product_id,batch_no,expiry_date,expiry_ym,qty_base,cost_paisa,retail_paisa,is_sample,active,created_at)
+VALUES(@productId,'B-EARLIER','2027-01-01','2027-01',5,20000,30000,0,1,@at);",
+                new { productId, at });
+            var batchId = (int)test.Database.NextId(connection);
+            test.Database.Execute(connection, @"
+INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,assigned_qty_base,active,created_at,updated_at)
+VALUES(@binId,@batchId,5,5,1,@at,@at);", new { binId, batchId, at });
+            return batchId;
+        });
+
+        var sale = Sale(test, productId, 2, binId);
+
+        Assert.Equal(1, Count(test, $"SELECT COUNT(*) FROM sale_items WHERE sale_id={sale.SaleId} AND batch_id={earlierBatchId} AND bin_id={binId};"));
+        Assert.Equal(10d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + firstBatchId));
+        Assert.Equal(0d, Scalar(test, $"SELECT assigned_qty_base FROM physical_audit_locations WHERE id={firstLocationId}"));
+        Assert.Equal(3d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + earlierBatchId));
+        Assert.Equal(3d, Scalar(test, "SELECT assigned_qty_base FROM physical_audit_locations WHERE batch_id=" + earlierBatchId));
     }
 
     [Fact]
@@ -163,6 +194,8 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
                 new() { LocationId = locationId, QuantityBase = 2, ExpectedQtyBase = 4 }
             }
         };
+        var spoofedOwner = new User { Id = 999999, Name = "Not an owner", Role = "owner", Active = true };
+        Assert.False(service.Preview(spoofedOwner, input).Ok);
         var preview = service.Preview(TestData.Owner, input);
         Assert.True(preview.Ok, preview.Error);
         Assert.Equal(2d, preview.Value!.Lines.Single().UnassignQtyBase);
@@ -179,5 +212,19 @@ VALUES(@binId,@batchId,@assigned,@assigned,1,@at,@at);",
         Assert.Equal(10d, Scalar(test, "SELECT qty_base FROM batches WHERE id=" + batchId));
         Assert.Equal(2d, Scalar(test, $"SELECT assigned_qty_base FROM physical_audit_locations WHERE id={locationId}"));
         Assert.Equal(8d, Scalar(test, $"SELECT qty_base-assigned_qty_base FROM batches b JOIN physical_audit_locations l ON l.batch_id=b.id WHERE b.id={batchId} AND l.id={locationId};"));
+
+        var run = Audit(test).StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = Clock.Today() });
+        Assert.True(run.Ok, run.Error);
+        var blocked = service.Execute(TestData.Owner, new ManualUnassignInput
+        {
+            Reason = input.Reason, Confirm = true,
+            Lines = new List<ManualUnassignLineInput>
+            {
+                new() { LocationId = locationId, QuantityBase = 1, ExpectedQtyBase = 2 }
+            }
+        });
+        Assert.False(blocked.Ok);
+        Assert.Contains("audit", blocked.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2d, Scalar(test, $"SELECT assigned_qty_base FROM physical_audit_locations WHERE id={locationId}"));
     }
 }

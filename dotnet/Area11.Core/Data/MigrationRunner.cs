@@ -176,8 +176,9 @@ public sealed class MigrationRunner
             return;
 
         // A fresh database reaches this after 901; an upgraded database reaches it after 075.
-        // The opening book snapshot stays untouched. Only expected values with no Part 5 movement
-        // history are initialized from the current live assignment at the upgrade boundary.
+        // The opening book snapshot and counted evidence stay untouched. At an upgrade boundary the
+        // only honest live baseline available is the current assignment; this does not claim to
+        // reconstruct pre-Part-5 document movements. Existing Part 5 movements are left alone.
         connection.Execute(@"
 INSERT INTO physical_audit_run_unassigned(
     run_id,batch_id,product_id,product_name,batch_no,snapshot_qty_base,expected_qty_base)
@@ -206,7 +207,8 @@ SET expected_qty_base=COALESCE((SELECT l.assigned_qty_base
     END
 WHERE run_id IN (SELECT id FROM physical_audit_runs WHERE status='open')
   AND NOT EXISTS (SELECT 1 FROM physical_audit_movements m
-                  WHERE m.run_id=physical_audit_run_items.run_id);", null, transaction);
+                  WHERE m.run_id=physical_audit_run_items.run_id
+                    AND m.location_id=physical_audit_run_items.location_id);", null, transaction);
     }
 
     private static bool IsApplied(SqliteConnection connection, SqliteTransaction? transaction, string id) =>

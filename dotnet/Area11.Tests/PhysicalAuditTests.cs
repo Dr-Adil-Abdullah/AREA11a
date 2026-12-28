@@ -185,6 +185,15 @@ public sealed class PhysicalAuditTests
         var emptyCabinet = emptyCurrent.Cabinets.Single(cabinet => cabinet.Id == emptyCabinetId);
         Assert.Equal(1, emptyCabinet.RowCount);
         Assert.Equal(1, emptyCabinet.ColumnCount);
+        var closeWithStock = service.SetCabinetActive(TestData.Owner, cabinetId, false);
+        Assert.False(closeWithStock.Ok);
+        Assert.Contains("stock", closeWithStock.Error, StringComparison.OrdinalIgnoreCase);
+        var emptied = service.SaveBinStock(TestData.Owner, new PhysicalAuditBinStockInput
+        {
+            BinId = bin.Id,
+            Quantities = new[] { new PhysicalAuditBinQuantityInput { BatchId = batch.BatchId, QuantityBase = 0 } }
+        });
+        Assert.True(emptied.Ok, emptied.Error);
         Assert.True(service.SetCabinetActive(TestData.Owner, cabinetId, false).Ok);
         var afterRemoval = service.LoadBoard(TestData.Owner, second.Value.Id).Value!;
         Assert.Equal(80, Bin(afterRemoval, cabinetId, 1, 1).Items.Single().CountedQtyBase);

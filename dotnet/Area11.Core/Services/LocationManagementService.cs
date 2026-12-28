@@ -26,7 +26,7 @@ public sealed class LocationManagementService
         {
             return _db.Snapshot(connection =>
             {
-                Owner(user);
+                Owner(connection, user);
                 var preview = ReadPreview(connection, input, requireConfirmation: false);
                 return ServiceResult<ManualUnassignPreview>.Success(preview);
             });
@@ -45,7 +45,10 @@ public sealed class LocationManagementService
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                var actor = Owner(user);
+                var actor = Owner(connection, user);
+                if (_db.QuerySingle<int?>(connection,
+                        "SELECT id FROM physical_audit_runs WHERE status='open' ORDER BY id DESC LIMIT 1;") is not null)
+                    throw new ValidationException(PhysicalAuditService.OpenAuditQuantityMessage);
                 if (input?.Confirm != true)
                     throw new ValidationException("Preview the affected products, batches, bins and quantities, then explicitly confirm manual unassignment.");
                 var preview = ReadPreview(connection, input, requireConfirmation: true);
@@ -169,8 +172,8 @@ VALUES(@binId,@cabinetId,'manual_unassign','manual_unassign',@locationId,@row,@c
             });
     }
 
-    private static User Owner(User? user) => user is { Active: true, IsOwner: true }
-        ? user : throw new ValidationException("Only the owner can preview or perform manual unassignment.");
+    private User Owner(SqliteConnection connection, User? user) =>
+        OwnerAccess.Require(_db, connection, user);
 
     private static string Label(ManualUnassignRow row) => PhysicalAuditLocationLabels.Build(
         row.RowNumber, row.ColumnNumber, row.RowName, row.ColumnName, row.BinCustomName);

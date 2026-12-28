@@ -1574,6 +1574,7 @@ JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
 JOIN physical_audit_columns bc ON bc.id=bin.column_id
 WHERE l.batch_id=@batchId AND l.bin_id=@binId AND l.active=1
+  AND l.assigned_qty_base > 0.0005
   AND bin.active=1 AND c.active=1 AND br.active=1 AND bc.active=1);",
                 new { batchId, binId = requestedBinId }) == 1;
         }
