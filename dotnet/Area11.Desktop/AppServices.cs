@@ -100,6 +100,7 @@ public sealed class AppServices
             passwordStore: new WindowsBackupPasswordStore(Database.FilePath));
         Import = new ImportService(Database, Audit, Permissions, Log, Settings);
         Workbooks = new WorkbookService(Database, Audit, Permissions, Settings, Log, Import);
+        LocationWorkbooks = new LocationStockWorkbookService(Database, Audit, Log);
         Reorder = new ReorderService(Database, Audit, Settings, Permissions, Log);
         ProductHistory = new ProductHistoryService(Database, Settings, Permissions, Log);
         StockMinus = new StockMinusService(Database, Audit, Permissions, Log, Settings);
@@ -292,6 +293,9 @@ public sealed class AppServices
 
     /// <summary>Native .xlsx templates, all-data download and safe bulk update (T-10).</summary>
     public WorkbookService Workbooks { get; }
+
+    /// <summary>Owner-only cabinet/bin/batch quantity reconstruction and relocation.</summary>
+    public LocationStockWorkbookService LocationWorkbooks { get; }
 
     public NativeFieldPolicyService NativeFields { get; }
 

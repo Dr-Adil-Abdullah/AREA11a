@@ -174,6 +174,8 @@ jobs:
           if ($code -ne 0) { exit $code }
       - name: Test synthetic databases only
         shell: pwsh
+        env:
+          AREA11_PART6_REPORT: ${{ github.workspace }}/TestResults/part6-performance.txt
         run: |
           dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
@@ -255,6 +257,14 @@ jobs:
         with:
           name: windows-validation-results
           path: TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain Part 6 performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part6-performance-report
+          path: TestResults/part6-performance.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Retain Physical Audit screenshots
