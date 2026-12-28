@@ -244,3 +244,11 @@ SELECT
 ## اگلا قدم
 
 Part 2/Part 3 acceptance اور isolated real-data/backup rehearsal کے لیے owner کا علیحدہ decision ضروری ہے۔ Part 3 source implementation کا synthetic Windows CI (run `52265608044`) اور Part 4 Transfer/Adjustment کا synthetic Windows CI (commit `3e59ce73`، run `52303109956`) green ہیں؛ original-PC interaction، explicit isolated migration-upgrade rehearsal اور owner acceptance اب بھی علیحدہ باقی ہیں۔ Part 5 اس scope میں شامل نہیں ہے۔
+
+## 10. Part 6 — الگ Location stock Excel workbook
+
+**Excel / CSV → Location stock** صرف active owner کے لیے ہے؛ عام Import/Bulk update اسی file کو write نہیں کرتے۔ Export میں Cabinets، Bins، Products، Batches اور Locations data sheets کے ساتھ Instructions guidance sheet ہے۔ Locations میں صرف exported row کی **Quantity** بدلیں؛ ہر batch میں bins + explicit **Unassigned** = موجودہ **Total Stock**، اور `batches.qty_base` نہیں بدلے گا۔
+
+Preview ہر Excel line number/reason اور before → after دکھاتا ہے۔ duplicate، stale، mismatch، open count اور quantity edit پر closed/inactive location refuse ہوتا ہے؛ unchanged closed/inactive evidence skipped رہتا ہے۔ کسی Error پر سارا apply block ہوتا ہے۔ Apply ایک transaction میں location history اور audit لکھتا ہے؛ کامیاب apply کے بعد workbook دوبارہ export کریں۔
+
+تفصیلی اردو steps: [PART6 Location stock workbook](PART6-LOCATION-WORKBOOK-URDU.md)۔ Location workbook کے decisions: [علیحدہ owner questions](PART6-OWNER-QUESTIONS-LOCATION-WORKBOOK-URDU.md)۔ **Opening-stock اور saved-purchase corrections اس scope میں شامل نہیں**؛ ان کے لیے علیحدہ explicit approval درکار ہے: [stock correction questions](PART6-OWNER-QUESTIONS-STOCK-CORRECTIONS-URDU.md)۔

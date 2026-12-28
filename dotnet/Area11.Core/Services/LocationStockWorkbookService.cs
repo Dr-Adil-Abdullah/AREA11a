@@ -340,7 +340,7 @@ FROM physical_audit_locations ORDER BY id;").ToList()
         {
             locationId, batch.ProductId, batch.ProductName, batch.Id, batch.BatchNo,
             isUnassigned ? 0 : bin!.CabinetId, isUnassigned ? "Unassigned" : bin!.CabinetName,
-            isUnassigned ? 0 : bin.Id, isUnassigned ? "Unassigned" : bin.LocationLabel,
+            isUnassigned ? 0 : bin!.Id, isUnassigned ? "Unassigned" : bin!.LocationLabel,
             type, isUnassigned ? "Unassigned" : bin!.FullLabel, quantity, originalQuantity,
             batch.TotalStockBase, rowActive, batch.Active
         };
@@ -354,7 +354,7 @@ FROM physical_audit_locations ORDER BY id;").ToList()
         sheet.Rows.Add(new List<string> { "On Locations, edit only Quantity. Use 0 for none; do not delete an exported row. Unassigned is the quantity not assigned to a physical bin." });
         sheet.Rows.Add(new List<string> { "For each batch: Bin quantities + Unassigned must equal the existing Batch Total Stock. Total Stock is never changed by import." });
         sheet.Rows.Add(new List<string> { "To use a new existing bin, add a Bin row with Location Id = 0, a blank Snapshot, the correct Batch Id/Bin Id and names, Original Quantity = 0, and adjust Unassigned." });
-        sheet.Rows.Add(new List<string> { "Preview first. Any Error line blocks the whole import. Closed cabinet/bin/row/column, an open count, duplicates, stale rows and sum mismatches are refused." });
+        sheet.Rows.Add(new List<string> { "Preview first. Any Error line blocks the whole import. Edits to closed cabinet/bin/row/column, an open count, duplicates, stale rows and sum mismatches are refused; unchanged closed/inactive evidence is skipped." });
         sheet.Rows.Add(new List<string> { "Apply is owner-only, one transaction, and writes location history plus the black box. Re-export after a successful apply." });
         return sheet;
     }
@@ -519,21 +519,30 @@ FROM physical_audit_locations ORDER BY id;").ToList()
         foreach (var key in expectedRows.Keys.Where(key => !seenExpected.Contains(key)))
             Error(preview, "Locations", 1, key, "An exported location row is missing; restore it or set its Quantity to 0 in a fresh export.");
 
-        // Duplicate batch/bin (and duplicate Unassigned) lines are never summed into a double write.
+        // Duplicate current/new batch-bin (and duplicate Unassigned) lines are never summed into
+        // a double write. An unchanged inactive historical row is evidence, not a second current
+        // allocation: one deliberate new line may reactivate that stable row. Two new/current
+        // lines for the same pair are still always refused.
+        var duplicateBatches = new HashSet<int>();
         foreach (var group in parsed.Where(item => item.BatchId > 0)
-                     .GroupBy(item => item.BatchId + "|" + item.BinId).Where(group => group.Count() > 1))
+                     .GroupBy(item => item.BatchId + "|" + item.BinId))
         {
-            foreach (var item in group)
+            var current = group.Where(item => item.IsNew || item.IsCurrent).ToList();
+            if (current.Count <= 1) continue;
+            foreach (var item in current)
             {
-                MarkError(item, "Duplicate entry for this batch and bin/Unassigned; each line must appear once.");
+                duplicateBatches.Add(item.BatchId);
+                MarkError(item, "Duplicate entry for this batch and bin/Unassigned; each current line must appear once.");
                 item.Allocation = null;
             }
         }
 
-        // Only current rows participate in conservation. Inactive evidence rows stay visible but do
+        // Only current rows participate in conservation. A batch already refused for duplicates
+        // is not also given a misleading secondary sum error caused by removing those rows. Inactive evidence rows stay visible but do
         // not inflate the sum. Every affected Excel line gets the actual and expected totals.
         foreach (var group in parsed.Where(item => item.BatchId > 0 && item.BatchActive == 1
-                         && item.QuantityValid && item.IsCurrent).GroupBy(item => item.BatchId))
+                         && item.QuantityValid && item.IsCurrent && !duplicateBatches.Contains(item.BatchId))
+                         .GroupBy(item => item.BatchId))
         {
             if (!data.BatchById.TryGetValue(group.Key, out var batch)) continue;
             var sum = group.Sum(item => item.Quantity);

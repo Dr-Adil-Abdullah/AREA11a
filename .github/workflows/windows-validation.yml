@@ -213,6 +213,29 @@ jobs:
             }
           }
           exit $code
+      - name: Publish Part 6 test and performance summary
+        if: always()
+        shell: pwsh
+        run: |
+          $trx = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'TestResults') -Filter '*.trx' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($trx) {
+            [xml]$document = Get-Content -LiteralPath $trx.FullName -Raw
+            $counters = $document.SelectSingleNode('//*[local-name()="Counters"]')
+            if ($null -ne $counters) {
+              $message = "total=$($counters.total); executed=$($counters.executed); passed=$($counters.passed); failed=$($counters.failed)"
+              Write-Host ("::notice title=Part6_test_summary::$message")
+            }
+          }
+          $reportPath = Join-Path $env:GITHUB_WORKSPACE 'TestResults/part6-performance.txt'
+          if (Test-Path -LiteralPath $reportPath) {
+            Get-Content -LiteralPath $reportPath | ForEach-Object {
+              $message = $_.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host ("::notice title=Part6_performance::$message")
+            }
+          }
+          else {
+            Write-Host '::warning::Part 6 performance report was not produced.'
+          }
       - name: WPF page renderer smoke (no printer, dialog or shop database)
         shell: pwsh
         run: |

@@ -420,7 +420,8 @@ SELECT id FROM physical_audit_locations WHERE batch_id=@batchId ORDER BY bin_id;
     private static long Count(TestDatabase test, string where)
     {
         var split = where.IndexOf(' ');
-        Assert.True(split > 0);
+        if (split < 0)
+            return Convert.ToInt64(Scalar(test, $"SELECT COUNT(1) FROM {where};"));
         var table = where[..split];
         var condition = where[(split + 1)..];
         return Convert.ToInt64(Scalar(test, $"SELECT COUNT(1) FROM {table} {condition};"));

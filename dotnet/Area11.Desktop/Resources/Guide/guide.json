@@ -6146,7 +6146,7 @@
       "blocks": [
         {
           "kind": "paragraph",
-          "text": "فائلوں سے درآمد، جائز export، workbook ترمیم اور bulk price کا راستہ ہے۔",
+          "text": "فائلوں سے درآمد، جائز export، workbook ترمیم، bulk price اور الگ owner-only Location stock workbook کا راستہ ہے۔",
           "rows": []
         },
         {
@@ -6187,6 +6187,10 @@
             [
               "Preview / Apply prices",
               "rate کی بڑی ترمیم"
+            ],
+            [
+              "Location stock export / Choose edited workbook / Apply location changes",
+              "cabinet/bin/batch quantities — صرف active owner"
             ]
           ]
         },
@@ -6228,6 +6232,41 @@
         {
           "kind": "paragraph",
           "text": "Security/مالک کے محفوظ keys ورک بک کے راستے عام staff کیلئے نہیں؛ پرانا preview بدلی Settings پر refuse ہوسکتا ہے۔",
+          "rows": []
+        },
+        {
+          "kind": "heading",
+          "text": "Location stock — الگ owner-only راستہ",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Cabinets، Bins، Products، Batches اور Locations data sheets؛ Instructions صرف ہدایات ہے۔ Locations میں صرف Quantity بدلیں؛ bins + Unassigned = موجودہ Total Stock، اور batches.qty_base نہیں بدلے گا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "1. Export location workbook کریں؛ edited file Choose edited workbook… سے preview کھولیں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "2. ہر Excel line number/reason اور before → after پڑھیں؛ کسی Error پر سارا apply block ہوگا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "3. duplicate، stale، mismatch اور open count refuse ہیں؛ unchanged closed/inactive evidence skipped، اس کی quantity edit refused۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "4. Apply location changes ایک transaction میں location history اور audit لکھتا ہے؛ کامیابی کے بعد workbook دوبارہ export کریں۔",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Opening-stock اور saved-purchase corrections اس route میں شامل نہیں؛ علیحدہ explicit owner approval درکار ہے۔",
           "rows": []
         }
       ],

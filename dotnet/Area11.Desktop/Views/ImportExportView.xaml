@@ -362,7 +362,8 @@
             </TabItem>
 
             <!-- ============================== 5. LOCATION STOCK ============================== -->
-            <TabItem guide:GuideContext.Topic="system.import" Header="Location stock">
+            <TabItem guide:GuideContext.Topic="system.import" Header="Location stock"
+                     Visibility="{Binding IsLocationStockOwner, Converter={StaticResource BoolToVis}}">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -423,7 +424,7 @@
                         <Button DockPanel.Dock="Right" Content="Apply location changes"
                                 Style="{StaticResource PrimaryButton}" IsEnabled="{Binding CanApplyLocationStock}"
                                 Command="{Binding ApplyLocationStockCommand}" />
-                        <TextBlock Text="Any Error line blocks the whole import. Closed locations, an open count, duplicates and quantity mismatches are refused."
+                        <TextBlock Text="Any Error line blocks the whole import. Edits to closed/inactive locations, an open count, duplicates and quantity mismatches are refused; unchanged closed/inactive evidence is skipped."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap"
                                    VerticalAlignment="Center" />
                     </DockPanel>

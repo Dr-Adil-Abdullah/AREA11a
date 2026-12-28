@@ -16,7 +16,7 @@ public sealed class Part6BackupRestoreTests
     private static readonly string[] RequiredTables =
     {
         "products", "batches", "physical_audit_cabinets", "physical_audit_rows", "physical_audit_columns",
-        "physical_audit_bins", "physical_audit_locations", "physical_audit_runs", "physical_audit_run_bins",
+        "physical_audit_bins", "physical_audit_locations", "physical_audit_location_history", "physical_audit_runs", "physical_audit_run_bins",
         "physical_audit_run_items", "physical_audit_run_unassigned", "physical_audit_movements",
         "transaction_stock_allocations"
     };
@@ -61,6 +61,7 @@ public sealed class Part6BackupRestoreTests
         {
             Assert.Equal(Fingerprint(source.Database, table), Fingerprint(target.Database, table));
         }
+        Assert.Equal(1L, Count(target.Database, "physical_audit_location_history"));
         Assert.Equal(1L, Count(target.Database, "physical_audit_movements"));
         Assert.Equal(1L, Count(target.Database, "physical_audit_run_items"));
         Assert.Equal(1L, Count(target.Database, "transaction_stock_allocations"));
@@ -101,6 +102,18 @@ INSERT INTO physical_audit_locations(bin_id,batch_id,book_qty_base,assigned_qty_
 VALUES(@binId,@batchId,40,40,1);", new { binId, batchId });
             var locationId = (int)test.Database.NextId(connection);
             test.Database.Execute(connection, @"
+INSERT INTO physical_audit_location_history(
+    bin_id,cabinet_id,operation,entity_type,entity_id,row_number,column_number,
+    old_row_number,old_column_number,old_custom_name,new_custom_name,
+    old_label,new_label,old_full_label,new_full_label,product_id,batch_id,quantity_base,
+    source_bin_id,destination_bin_id,source_label,destination_label,
+    actor_id,actor_name,reason,document_reference,changed_at)
+VALUES(@binId,@cabinetId,'assign','excel_location',@locationId,1,1,1,1,NULL,NULL,
+    'Column 1, Row 1','Column 1, Row 1','Backup cabinet > Column 1, Row 1','Backup cabinet > Column 1, Row 1',
+    @productId,@batchId,40,@binId,@binId,'Backup cabinet > Column 1, Row 1','Backup cabinet > Column 1, Row 1',
+    1,'Owner','synthetic location evidence','P6-BACKUP',@at);",
+                new { binId, cabinetId, locationId, productId, batchId, at = Clock.Now() });
+            test.Database.Execute(connection, @"
 INSERT INTO physical_audit_runs(code,run_date,status,note,created_by,created_at)
 VALUES('PA-P6-BACKUP',@date,'completed','synthetic count history',1,@at);",
                 new { date = Clock.Today(), at = Clock.Now() });
@@ -123,13 +136,13 @@ VALUES(@runId,@batchId,@productId,'Part6 backup medicine','B-1',60,60);",
 INSERT INTO physical_audit_movements(run_id,location_id,bin_id,cabinet_id,product_id,batch_id,
     document_type,document_id,document_line_id,document_code,movement_type,qty_base,allocation_source,
     actor_id,actor_name,created_at)
-VALUES(@runId,@locationId,@binId,@cabinetId,@productId,@batchId,'purchase',1,1,'P6-BACKUP',
+VALUES(@runId,@locationId,@binId,@cabinetId,@productId,@batchId,'purchase',900001,900001,'P6-BACKUP',
     'purchase',5,'Part6 isolated fixture',1,'Owner',@at);",
                 new { runId, locationId, binId, cabinetId, productId, batchId, at = Clock.Now() });
             test.Database.Execute(connection, @"
 INSERT INTO transaction_stock_allocations(document_type,document_id,document_line_id,document_code,
     product_id,batch_id,location_id,bin_id,direction,qty_base,allocation_source,actor_id,actor_name,created_at)
-VALUES('purchase',1,1,'P6-BACKUP',@productId,@batchId,@locationId,@binId,'in',5,
+VALUES('purchase',900001,900001,'P6-BACKUP',@productId,@batchId,@locationId,@binId,'in',5,
     'Part6 isolated fixture',1,'Owner',@at);",
                 new { productId, batchId, locationId, binId, at = Clock.Now() });
         });

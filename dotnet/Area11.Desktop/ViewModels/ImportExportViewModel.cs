@@ -264,6 +264,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     /// <summary>Active-view next-check cleanup, not recall of external files or objects.</summary>
     public void RefreshAccess()
     {
+        OnPropertyChanged(nameof(IsLocationStockOwner));
         if (!_services.LocationWorkbooks.CanUse(_user)) ClearLocationStock();
         if (!RequireBulkAccess()) return;
         if (!_services.Import.CanUseBulk(_user, cost: true))
@@ -526,6 +527,8 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     public bool HasNoLocationStockPreview => !HasLocationStockPreview;
 
     public bool CanApplyLocationStock => _locationPreview?.CanApply ?? false;
+
+    public bool IsLocationStockOwner => _services.LocationWorkbooks.CanUse(_user);
 
     private void DownloadAll()
     {
