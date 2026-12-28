@@ -92,17 +92,13 @@ jobs:
             else { Write-Host "::notice::$message" }
           }
           exit $code
-      - name: Test synthetic databases only
+      - name: Test synthetic databases only (temporary Part 2 diagnostic)
         shell: pwsh
         run: |
-          dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
-          $code = $LASTEXITCODE
-          $report | Select-Object -Last 20 | ForEach-Object {
-            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            if ($code -ne 0) { Write-Host "::error::$message" }
-            else { Write-Host "::notice::$message" }
-          }
-          exit $code
+          $output = dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter 'FullyQualifiedName~ProductLocationPart2Tests' --logger 'console;verbosity=detailed' 2>&1
+          $message = ($output -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          Write-Host "::error title=Part2_focused_output::$message"
+          exit 1
       - name: WPF page renderer smoke (no printer, dialog or shop database)
         shell: pwsh
         run: |
