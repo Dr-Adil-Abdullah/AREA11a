@@ -163,6 +163,7 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
     public string SelectedProductStateButtonText => SelectedProduct?.Active == false ? "Reopen selected" : "Close selected";
 
     public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;
+    public bool CanCloseProduct => _user.IsOwner;
 
     public ObservableCollection<Category> Categories { get; } = new();
 
@@ -1595,6 +1596,12 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
             return;
         }
 
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can close a product from the editor.", true);
+            return;
+        }
+
         var name = Name;
         if (MessageBox.Show("Close this product? Every active assigned bin quantity must be zero. Unsaved form and extra-field changes will be discarded. History and old assignments are kept; Unassigned stock and Total Stock are not moved automatically.",
                 "Close product", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -1602,7 +1609,7 @@ public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
             return;
         }
         if (!RefreshEditorAccess()) return;
-        var result = _services.Products.Deactivate(_user, id);
+        var result = _services.Products.SetProductActive(_user, id, false);
         if (!result.Ok)
         {
             if (!RefreshEditorAccess()) return;

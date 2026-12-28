@@ -284,10 +284,11 @@
                                 Command="{Binding HistoryCommand}"
                                 ToolTip="Every purchase and every sale: when, from whom, to whom, at what rate." />
 
-                        <Button Content="Remove selected (history kept)"
+                        <Button Content="Close selected (history kept)"
                                 Style="{StaticResource GhostButton}"
                                 Margin="0,8,0,0"
-                                Command="{Binding DeleteCommand}" />
+                                Command="{Binding DeleteCommand}"
+                                IsEnabled="{Binding CanCloseProduct}" />
 
                         <!-- the owner's own questions (F-42): shown only when he has made any -->
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />

@@ -287,6 +287,10 @@ VALUES(@binId,@batchId,-2,-2,1);", new { binId = layout.FirstBinId, batchId });
         // A second explicit close while the cabinet is closed changes the reason to independent.
         // Reopening the cabinet must not guess that this bin should come back.
         Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false).Ok);
+        var cabinetCaused = audit.BinStockDetail(TestData.Owner, layout.SecondBinId).Value!;
+        Assert.True(cabinetCaused.IsRecovery);
+        Assert.True(cabinetCaused.CanKeepClosedIndependently);
+        Assert.False(cabinetCaused.CanChangeBinState);
         Assert.True(audit.SetBinActive(TestData.Owner, layout.SecondBinId, false).Ok);
         Assert.Equal("bin", test.Database.Read(connection => test.Database.QuerySingle<string>(connection,
             "SELECT close_reason FROM physical_audit_bins WHERE id=@id;", new { id = layout.SecondBinId })));
@@ -301,6 +305,106 @@ VALUES(@binId,@batchId,-2,-2,1);", new { binId = layout.FirstBinId, batchId });
         Assert.Equal(0, ScalarInt(test, "SELECT active FROM physical_audit_bins WHERE id=@id;",
             new { id = layout.FirstBinId }));
         Assert.True(audit.SetBinActive(TestData.Owner, layout.FirstBinId, true).Ok);
+    }
+
+    [Fact]
+    public void ClosedBinCoordinateWriteIsRefused_AndRunSnapshotSkipsIt()
+    {
+        using var test = new TestDatabase();
+        var audit = Audit(test);
+        var layout = Layout(test);
+        Assert.True(audit.SetBinActive(TestData.Owner, layout.FirstBinId, false).Ok);
+
+        var prepared = audit.EnsureBin(TestData.Owner, layout.CabinetId, 1, 1);
+        Assert.False(prepared.Ok);
+        Assert.Contains("closed", prepared.Error, StringComparison.OrdinalIgnoreCase);
+        var saved = audit.SaveBinStock(TestData.Owner, new PhysicalAuditBinStockInput
+        {
+            BinId = 0,
+            CabinetId = layout.CabinetId,
+            RowNumber = 1,
+            ColumnNumber = 1,
+            Quantities = new List<PhysicalAuditBinQuantityInput>()
+        });
+        Assert.False(saved.Ok);
+        Assert.Contains("closed", saved.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM physical_audit_bins WHERE id=@id;",
+            new { id = layout.FirstBinId }));
+
+        // A new current audit must not try to materialize or reopen the closed cell.
+        var run = audit.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = "2026-12-18" });
+        Assert.True(run.Ok, run.Error);
+        Assert.Equal(0, ScalarInt(test,
+            "SELECT COUNT(*) FROM physical_audit_run_bins WHERE run_id=@runId AND bin_id=@binId;",
+            new { runId = run.Value!.Id, binId = layout.FirstBinId }));
+    }
+
+    [Fact]
+    public void ClosedBinRecovery_ProjectsRetainedRowsAsReadOnlyEvidence()
+    {
+        using var test = new TestDatabase();
+        var products = Products(test);
+        var audit = Audit(test);
+        var productId = TestData.AddProduct(test, batchQty: 5, name: "Lifecycle recovery product");
+        var layout = Layout(test);
+        var batchId = BatchId(test, productId);
+        Assign(products, productId, layout.CabinetId, layout.FirstBinId, batchId, 2);
+        var locationId = ScalarInt(test, "SELECT id FROM physical_audit_locations WHERE batch_id=@batchId;",
+            new { batchId });
+        var unassign = new LocationManagementService(test.Database, test.Audit, test.Log).Execute(TestData.Owner,
+            new ManualUnassignInput
+            {
+                Reason = "Retain synthetic recovery evidence",
+                Confirm = true,
+                Lines = new List<ManualUnassignLineInput>
+                {
+                    new() { LocationId = locationId, QuantityBase = 2, ExpectedQtyBase = 2 }
+                }
+            });
+        Assert.True(unassign.Ok, unassign.Error);
+        Assert.True(audit.SetBinActive(TestData.Owner, layout.FirstBinId, false).Ok);
+        var board = audit.LoadBoard(TestData.Owner);
+        Assert.True(board.Ok, board.Error);
+        Assert.DoesNotContain(board.Value!.AllBins, bin => bin.Id == layout.FirstBinId);
+
+        var detail = audit.BinStockDetail(TestData.Owner, layout.FirstBinId);
+        Assert.True(detail.Ok, detail.Error);
+        var recovery = detail.Value!;
+        Assert.True(recovery.IsRecovery);
+        Assert.True(recovery.IsReadOnly);
+        Assert.False(recovery.CanManageStock);
+        var item = Assert.Single(recovery.Items);
+        Assert.Equal(locationId, item.LocationId);
+        Assert.Equal(2d, item.AssignedQtyBase);
+        Assert.Single(recovery.Bin.Items);
+        Assert.True(recovery.History.Any(row => row.Operation == "bin_closed"));
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM physical_audit_locations WHERE id=@id;",
+            new { id = locationId }));
+        Assert.Equal(2d, test.Database.Read(connection => test.Database.QuerySingle<double>(connection,
+            "SELECT assigned_qty_base FROM physical_audit_locations WHERE id=@id;", new { id = locationId })));
+        Assert.Equal(5d, test.Database.Read(connection => test.Database.QuerySingle<double>(connection,
+            "SELECT qty_base FROM batches WHERE id=@id;", new { id = batchId })));
+        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
+    }
+
+    [Fact]
+    public void LegacyManagerDeactivate_RemainsCompatible_WhileLifecycleCloseIsOwnerOnly()
+    {
+        using var test = new TestDatabase();
+        var products = Products(test);
+        var manager = TestData.AddUser(test, "manager");
+        var legacyId = TestData.AddProduct(test, batchQty: 0, name: "Legacy manager close");
+        var legacy = products.Deactivate(manager, legacyId);
+        Assert.True(legacy.Ok, legacy.Error);
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = legacyId }));
+        Assert.False(products.SetProductActive(manager, legacyId, true).Ok);
+
+        var lifecycleId = TestData.AddProduct(test, batchQty: 0, name: "Owner lifecycle close");
+        var denied = products.SetProductActive(manager, lifecycleId, false);
+        Assert.False(denied.Ok);
+        Assert.Contains("owner", denied.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = lifecycleId }));
+        Assert.True(products.SetProductActive(TestData.Owner, lifecycleId, false).Ok);
     }
 
     [Fact]

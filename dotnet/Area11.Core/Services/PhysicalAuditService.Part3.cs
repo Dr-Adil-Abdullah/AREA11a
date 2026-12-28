@@ -111,11 +111,26 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                         && item.RowNumber == rowNumber && item.ColumnNumber == columnNumber);
                 // A closed persisted bin is deliberately absent from the current board. Keep a
                 // read-only recovery path by stable id; it can never be used as a stock write target.
-                if (bin is null && !runId.HasValue && binId > 0) bin = BinByIdAny(connection, binId);
+                var recovery = false;
+                if (bin is null && !runId.HasValue && binId > 0)
+                {
+                    bin = BinByIdAny(connection, binId);
+                    recovery = bin is not null;
+                }
                 if (bin is null) throw new ValidationException("That bin is not in the current or selected historical layout.");
                 if (!runId.HasValue)
                 {
-                    foreach (var item in bin.Items) EnrichPart3Batch(connection, item);
+                    if (recovery)
+                    {
+                        // The active board omits this stable bin (or its closed parent). Show its
+                        // retained location rows only as evidence; never reactivate them here.
+                        bin.Items = ReadBinEvidenceItems(connection, bin);
+                        foreach (var item in bin.Items) EnrichPart3Batch(connection, item, includeClosed: true);
+                    }
+                    else
+                    {
+                        foreach (var item in bin.Items) EnrichPart3Batch(connection, item);
+                    }
                 }
 
                 var openRunId = runId.HasValue ? null : _db.QuerySingle<int?>(connection,
@@ -126,7 +141,14 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                     || string.Equals(actor.Role, "manager", StringComparison.OrdinalIgnoreCase)
                     || _permissions.Can(actor, Modules.LocationManage));
                 var historical = runId.HasValue;
-                var readOnly = historical || openRunId is not null || !canManage;
+                var closeReason = bin.Id > 0
+                    ? _db.QuerySingle<string?>(connection,
+                        "SELECT close_reason FROM physical_audit_bins WHERE id=@id;", new { id = bin.Id })
+                    : null;
+                var canKeepClosedIndependently = actor.IsOwner && !historical && openRunId is null
+                    && bin.Id > 0 && !bin.Active
+                    && string.Equals(closeReason, "cabinet", StringComparison.Ordinal);
+                var readOnly = recovery || historical || openRunId is not null || !canManage;
                 var reason = historical
                     ? "Historical audit details are read-only. Open the current board to relocate quantities."
                     : openRunId is not null
@@ -151,9 +173,11 @@ ORDER BY b.expiry_date,b.id;", new { productId, term = text, pattern = "%" + tex
                         ? new List<PhysicalAuditAdjustmentRecord>()
                         : ReadPart4AdjustmentRecords(connection, bin.Id),
                     IsHistorical = historical,
+                    IsRecovery = recovery,
                     IsReadOnly = readOnly,
-                    CanManageStock = canManage && !historical,
+                    CanManageStock = canManage && !historical && !recovery,
                     CanChangeBinState = actor.IsOwner && !historical && openRunId is null && bin.Id > 0 && parentUsable,
+                    CanKeepClosedIndependently = canKeepClosedIndependently,
                     ReadOnlyReason = reason
                 });
             });
@@ -196,7 +220,31 @@ ORDER BY c.name COLLATE NOCASE,c.id,br.row_number,bc.column_number,b.id;");
         }
     }
 
-    private void EnrichPart3Batch(SqliteConnection connection, PhysicalAuditItem item)
+    private List<PhysicalAuditItem> ReadBinEvidenceItems(SqliteConnection connection, PhysicalAuditBin bin)
+    {
+        var rows = _db.Query<PhysicalAuditItem>(connection, @"
+SELECT l.id AS LocationId,l.bin_id AS BinId,b.id AS BatchId,p.id AS ProductId,p.name AS ProductName,
+       b.batch_no AS BatchNo,b.expiry_date AS ExpiryDate,
+       l.assigned_qty_base AS BookQtyBase,l.assigned_qty_base AS AssignedQtyBase,l.book_qty_base AS AuditBookQtyBase,
+       l.counted_qty_base AS CountedQtyBase,
+       CASE WHEN l.counted_qty_base IS NULL THEN NULL ELSE l.counted_qty_base-l.assigned_qty_base END AS VarianceQtyBase,
+       l.counted_at AS CountedAt,l.counted_by AS CountedById,u.name AS CountedBy,l.note AS Note
+FROM physical_audit_locations l
+JOIN batches b ON b.id=l.batch_id
+JOIN products p ON p.id=b.product_id
+LEFT JOIN users u ON u.id=l.counted_by
+WHERE l.bin_id=@binId ORDER BY l.id;", new { binId = bin.Id });
+        foreach (var row in rows)
+        {
+            row.NameOrder = LocationNameOrder;
+            row.UseSharedLabel = true;
+            DecorateItem(row, bin);
+            Classify(row, DateText(null));
+        }
+        return rows;
+    }
+
+    private void EnrichPart3Batch(SqliteConnection connection, PhysicalAuditItem item, bool includeClosed = false)
     {
         var stock = _db.QuerySingle<PhysicalAuditItem>(connection, @"
 SELECT b.qty_base AS TotalStockBase,
@@ -206,7 +254,8 @@ SELECT b.qty_base AS TotalStockBase,
                       WHERE l.batch_id=b.id AND l.active=1),0) AS REAL) AS UnassignedQtyBase,
        CASE WHEN b.retail_paisa>0 THEN b.retail_paisa ELSE p.retail_paisa END AS RetailPaisa
 FROM batches b JOIN products p ON p.id=b.product_id
-WHERE b.id=@id AND b.active=1 AND p.active=1;", new { id = item.BatchId });
+WHERE b.id=@id AND (@includeClosed=1 OR (b.active=1 AND p.active=1));",
+            new { id = item.BatchId, includeClosed = includeClosed ? 1 : 0 });
         if (stock is null) return;
         item.TotalStockBase = stock.TotalStockBase;
         item.AssignedStockBase = stock.AssignedStockBase;

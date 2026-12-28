@@ -746,7 +746,10 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
             foreach (var row in rows)
             foreach (var column in columns)
             {
-                var binId = EnsureBinByCoordinates(connection, cabinet.Id, row.Number, column.Number);
+                var binId = EnsureBinByCoordinates(connection, cabinet.Id, row.Number, column.Number,
+                    forRunSnapshot: true);
+                var storedBin = BinByIdAny(connection, binId);
+                if (storedBin is null || !storedBin.Active) continue; // Closed bins stay out of new run snapshots.
                 var bin = BinById(connection, binId)
                     ?? throw new ValidationException("The physical bin could not be verified for the run snapshot.");
                 UpsertRunBin(connection, new PhysicalAuditRun { Id = runId }, bin, bin.Checked, bin.Note,
@@ -799,7 +802,8 @@ FROM batches b JOIN products p ON p.id=b.product_id;",
         return BinById(connection, binId) ?? throw new ValidationException("That bin is not active in the current layout.");
     }
 
-    private int EnsureBinByCoordinates(SqliteConnection connection, int cabinetId, int rowNumber, int columnNumber)
+    private int EnsureBinByCoordinates(SqliteConnection connection, int cabinetId, int rowNumber, int columnNumber,
+        bool forRunSnapshot = false)
     {
         if (cabinetId <= 0 || rowNumber < 1 || columnNumber < 1)
             throw new ValidationException("Choose a valid cabinet, row and column.");
@@ -836,6 +840,13 @@ FROM batches b JOIN products p ON p.id=b.product_id;",
         var existing = _db.QuerySingle<int?>(connection,
             "SELECT id FROM physical_audit_bins WHERE cabinet_id=@cabinetId AND row_id=@rowId AND column_id=@columnId;",
             new { cabinetId, rowId, columnId });
+        if (existing is not null && !forRunSnapshot)
+        {
+            var active = _db.QuerySingle<int?>(connection,
+                "SELECT active FROM physical_audit_bins WHERE id=@id;", new { id = existing.Value });
+            if (active != 1)
+                throw new ValidationException("That bin is closed. Reopen it explicitly before using this coordinate; no stock or assignment was changed.");
+        }
         if (existing is null)
         {
             _db.Execute(connection, @"

@@ -133,6 +133,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         TransferCommand = new RelayCommand(RequestTransfer);
         AdjustmentCommand = new RelayCommand(RequestAdjustment);
         ToggleBinStateCommand = new RelayCommand(ToggleBinState);
+        KeepClosedIndependentlyCommand = new RelayCommand(KeepClosedIndependently);
         SearchProductsCommand = new RelayCommand(SearchProducts);
         SearchBatchesCommand = new RelayCommand(SearchBatchOptions);
         ChooseProductCommand = new RelayCommand<PhysicalAuditProductChoice>(ChooseProduct);
@@ -163,6 +164,7 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public RelayCommand TransferCommand { get; }
     public RelayCommand AdjustmentCommand { get; }
     public RelayCommand ToggleBinStateCommand { get; }
+    public RelayCommand KeepClosedIndependentlyCommand { get; }
     public RelayCommand SearchProductsCommand { get; }
     public RelayCommand SearchBatchesCommand { get; }
     public RelayCommand<PhysicalAuditProductChoice> ChooseProductCommand { get; }
@@ -176,7 +178,15 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
     public bool IsReadOnly { get; private set; }
     public bool CanManageStock { get; private set; }
     public bool CanChangeBinState { get; private set; }
+    public bool CanKeepClosedIndependently { get; private set; }
     public bool IsHistorical { get; private set; }
+    public bool IsRecovery { get; private set; }
+    public string ContainedItemsHeading => IsRecovery
+        ? "Retained products and batches (read-only evidence)"
+        : "Contained products and batches";
+    public string RecoveryHint => IsRecovery
+        ? "These retained rows are not current assignments. Reopen the bin or its parent before making a new assignment."
+        : string.Empty;
     public string BinStateLabel => _bin.Active ? "Active bin" : "Closed bin — stock editing is disabled";
     public string ToggleBinStateText => _bin.Active ? "Close bin" : "Reopen bin";
     public string ReadOnlyReason { get; private set; } = string.Empty;
@@ -262,6 +272,29 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         SaveCompleted?.Invoke();
     }
 
+    private void KeepClosedIndependently()
+    {
+        if (!CanKeepClosedIndependently)
+        {
+            Fail("Only the owner can keep a cabinet-caused closed bin independent while no audit is open.");
+            return;
+        }
+        var message = "Keep this bin closed independently? Cabinet reopening will not restore it. Old assignments and history remain retained.";
+        if (MessageBox.Show(message, "Keep bin closed independently", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var result = _service.SetBinActive(_user, _bin.Id, false);
+        if (!result.Ok)
+        {
+            Fail(result.Error ?? "The independent bin closure could not be saved.");
+            return;
+        }
+        LoadDetail();
+        StatusText = "Bin kept closed independently. Cabinet reopening will not restore it; old assignments remain inactive.";
+        IsStatusError = false;
+        SavedSuccessfully = true;
+        SaveCompleted?.Invoke();
+    }
+
     private void RequestTransfer()
     {
         if (!CanManageStock)
@@ -295,7 +328,9 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         IsReadOnly = result.Value.IsReadOnly;
         CanManageStock = result.Value.CanManageStock && !result.Value.IsReadOnly;
         CanChangeBinState = result.Value.CanChangeBinState;
+        CanKeepClosedIndependently = result.Value.CanKeepClosedIndependently;
         IsHistorical = result.Value.IsHistorical;
+        IsRecovery = result.Value.IsRecovery;
         ReadOnlyReason = result.Value.ReadOnlyReason;
         DraftRows.Clear();
         foreach (var item in result.Value.Items) DraftRows.Add(new PhysicalAuditStockRow(item));
@@ -316,6 +351,10 @@ public sealed class PhysicalAuditBinStockViewModel : ObservableObject
         OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(CanManageStock));
         OnPropertyChanged(nameof(CanChangeBinState));
+        OnPropertyChanged(nameof(CanKeepClosedIndependently));
+        OnPropertyChanged(nameof(IsRecovery));
+        OnPropertyChanged(nameof(ContainedItemsHeading));
+        OnPropertyChanged(nameof(RecoveryHint));
         OnPropertyChanged(nameof(BinStateLabel));
         OnPropertyChanged(nameof(ToggleBinStateText));
         OnPropertyChanged(nameof(IsReadOnly));

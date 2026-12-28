@@ -90,6 +90,44 @@ public sealed class Part5MigrationTests
         }
     }
 
+    [Fact]
+    public void LifecycleCloseMigration_AddsReasonWithoutBackfillingLegacyClose()
+    {
+        var root = NewRoot("lifecycle-close");
+        try
+        {
+            var legacyFolder = Path.Combine(root, "legacy-migrations");
+            Directory.CreateDirectory(legacyFolder);
+            var migrations = Directory.GetFiles(TestDatabase.MigrationsFolder, "*.sql")
+                .OrderBy(path => Path.GetFileName(path), System.StringComparer.Ordinal).ToArray();
+            var legacy = migrations.Where(path => Path.GetFileName(path) != "076_lifecycle_close.sql").ToArray();
+            foreach (var source in legacy)
+                File.Copy(source, Path.Combine(legacyFolder, Path.GetFileName(source)!));
+
+            var database = new Database(Path.Combine(root, "area11.db"), pooling: false, durable: false);
+            var log = new LogService(Path.Combine(root, "logs"));
+            Assert.Equal(legacy.Length, new MigrationRunner(database, log).ApplyPending(legacyFolder));
+            SeedOpenRun(database);
+            database.Tx(connection => database.Execute(connection,
+                "UPDATE physical_audit_bins SET active=0 WHERE id=1;"));
+
+            var runner = new MigrationRunner(database, log);
+            Assert.Equal(1, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            Assert.Equal(0, runner.ApplyPending(TestDatabase.MigrationsFolder));
+            using var connection = database.Open();
+            Assert.Equal(0, database.QuerySingle<int>(connection,
+                "SELECT active FROM physical_audit_bins WHERE id=1;"));
+            Assert.Null(database.QuerySingle<string>(connection,
+                "SELECT close_reason FROM physical_audit_bins WHERE id=1;"));
+            Assert.Equal(1L, database.QuerySingle<long>(connection,
+                "SELECT COUNT(1) FROM _migrations WHERE id='076_lifecycle_close';"));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static string NewRoot(string name)
     {
         var root = Path.Combine(Path.GetTempPath(), "area11-part5-" + name + "-" + Guid.NewGuid().ToString("N"));

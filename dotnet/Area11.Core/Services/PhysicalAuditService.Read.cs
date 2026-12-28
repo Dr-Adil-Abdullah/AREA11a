@@ -378,8 +378,9 @@ FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
             }
             // Preserve the owner's display order, not the stable numeric coordinates. The
             // row/column lists are already ordered by sort_order; every active cell is present.
-            cabinet.Bins = cabinet.Rows.SelectMany(row => cabinet.Columns.Select(column =>
-                coordinates[(row.Number, column.Number)])).ToList();
+            cabinet.Bins = cabinet.Rows.SelectMany(row => cabinet.Columns
+                .Where(column => coordinates.ContainsKey((row.Number, column.Number)))
+                .Select(column => coordinates[(row.Number, column.Number)])).ToList();
         }
 
         var items = _db.Query<PhysicalAuditItem>(connection, @"

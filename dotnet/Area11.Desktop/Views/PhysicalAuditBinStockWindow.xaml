@@ -22,6 +22,13 @@
                                 Style="{StaticResource GhostButton}" Padding="8,2"
                                 AutomationProperties.Name="Close or reopen current bin"
                                 ToolTip="Owner only. Closing requires an empty bin; reopening does not reactivate old assignments." />
+                        <Button DockPanel.Dock="Right" Content="Keep closed independently"
+                                Command="{Binding KeepClosedIndependentlyCommand}"
+                                IsEnabled="{Binding CanKeepClosedIndependently}"
+                                Visibility="{Binding CanKeepClosedIndependently, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource GhostButton}" Padding="8,2" Margin="6,0,0,0"
+                                AutomationProperties.Name="Keep closed bin independent"
+                                ToolTip="Prevent cabinet reopening from restoring this bin. Old assignments stay inactive." />
                     </DockPanel>
                     <TextBlock Text="{Binding ReadOnlyReason}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
@@ -35,7 +42,9 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="Contained products and batches" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding ContainedItemsHeading}" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding RecoveryHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                       Visibility="{Binding IsRecovery, Converter={StaticResource BoolToVis}}" Margin="0,0,0,4" />
             <DataGrid ItemsSource="{Binding DraftRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="250"
                       AutomationProperties.Name="Bin contained batches">
                 <DataGrid.RowStyle>

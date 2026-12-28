@@ -42,10 +42,14 @@ public sealed class PhysicalAuditBinStockDetail
     public List<PhysicalAuditLocationHistory> History { get; set; } = new();
     public List<PhysicalAuditAdjustmentRecord> Adjustments { get; set; } = new();
     public bool IsHistorical { get; set; }
+    /// <summary>True when a stable bin was recovered outside the active board; rows are evidence only.</summary>
+    public bool IsRecovery { get; set; }
     public bool IsReadOnly { get; set; }
     public bool CanManageStock { get; set; }
     /// <summary>Owner-only current-bin lifecycle control; independent of quantity permission.</summary>
     public bool CanChangeBinState { get; set; }
+    /// <summary>Owner may explicitly make a cabinet-caused closure independent while its parent is closed.</summary>
+    public bool CanKeepClosedIndependently { get; set; }
     public string ReadOnlyReason { get; set; } = string.Empty;
 }
 
