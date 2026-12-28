@@ -97,7 +97,7 @@ jobs:
         run: |
           dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter "FullyQualifiedName~StockTakeFoundApplyPreflightTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
-          $report | Select-Object -Last 20 | ForEach-Object {
+          $report | Where-Object { $_ -match 'Failed |Error Message:|Assert\.|SqliteException|Expected|Actual|Failed!' } | Select-Object -First 30 | ForEach-Object {
             $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             if ($code -ne 0) { Write-Host "::error::$message" }
             else { Write-Host "::notice::$message" }
