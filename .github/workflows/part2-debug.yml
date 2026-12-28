@@ -1,0 +1,27 @@
+name: Part 2 focused diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore and build tests
+        shell: pwsh
+        run: |
+          dotnet restore dotnet/Area11.Tests/Area11.Tests.csproj
+          dotnet build dotnet/Area11.Tests/Area11.Tests.csproj --no-restore -c Release
+      - name: Emit complete focused Part 2 output
+        shell: pwsh
+        run: |
+          $output = dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --filter 'FullyQualifiedName~ProductLocationPart2Tests' --logger 'console;verbosity=detailed' 2>&1
+          $code = $LASTEXITCODE
+          $message = ($output -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          Write-Host "::error title=Part2_focused_output::$message"
+          exit $code
