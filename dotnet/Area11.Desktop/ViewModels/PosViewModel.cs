@@ -1753,12 +1753,12 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
     /// existing integer-paisa override; leaving it equal to retail keeps the VIP/Doctor choice open.
     /// </summary>
     private PosCartLine NewCartLine(int productId, string name, string unit, double quantity, long savedRate,
-        string mode = "normal", string basis = "profit", decimal percent = 0)
+        string mode = "normal", string basis = "profit", decimal percent = 0, int? binId = null)
     {
         var product = _catalog.FirstOrDefault(item => item.Id == productId);
         var guideRate = product is null ? 0 : Calc.Round(product.RetailPaisa * product.QuantityPerSelectedUnit(unit));
         var rate = savedRate > 0 ? savedRate : guideRate;
-        return new PosCartLine
+        var line = new PosCartLine
         {
             ProductId = productId,
             Name = name,
@@ -1779,6 +1779,19 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             RateText = Money.Edit(rate),
             RateChanged = Recalculate
         };
+        LoadLocationChoices(line, binId);
+        return line;
+    }
+
+    private void LoadLocationChoices(PosCartLine line, int? selectedBinId)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.Counter, line.ProductId);
+        var data = result.Ok ? result.Value : new ProductLocationEditorData { ProductId = line.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: true, selectedBinId);
+        line.LocationChoices.Clear();
+        foreach (var option in options) line.LocationChoices.Add(option);
+        line.SelectedLocation = line.LocationChoices.FirstOrDefault(option => option.BinId == selectedBinId)
+            ?? line.LocationChoices.First();
     }
 
     private static long RateOverride(PosCartLine line)
@@ -1827,7 +1840,8 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
             return;
         }
 
-        var existing = Cart.FirstOrDefault(line => line.ProductId == SelectedProduct.Id && line.Unit == Unit && line.PricingMode == "normal");
+            var existing = Cart.FirstOrDefault(line => line.ProductId == SelectedProduct.Id && line.Unit == Unit
+                && line.PricingMode == "normal" && line.BinId is null);
         if (existing is not null)
         {
             existing.Quantity += quantity;
@@ -2407,6 +2421,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 ProductId = line.ProductId,
                 Unit = line.Unit,
                 Quantity = line.Quantity,
+                BinId = line.BinId,
                 UnitPricePaisa = RateOverride(line),
                 PricingMode = line.PricingMode,
                 DiscountBasis = line.LineDiscountBasis,
@@ -2739,7 +2754,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                     continue;
                 }
                 Cart.Add(NewCartLine(line.ProductId, product.Name, line.Unit, line.Quantity, line.UnitPricePaisa,
-                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent));
+                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent, line.BinId));
             }
 
             OnPropertyChanged(nameof(HasOpenDraft));
@@ -3021,7 +3036,7 @@ public sealed class PosViewModel : ObservableObject, IEmptyPage
                 // The parked cart already stores integer-paisa custom rates; do not silently replace
                 // them with retail when the customer returns to the counter.
                 Cart.Add(NewCartLine(line.ProductId, line.Name, line.Unit, line.Quantity, line.UnitPricePaisa,
-                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent));
+                    line.PricingMode, line.DiscountBasis, line.LineDiscountPercent, line.BinId));
             }
 
             _appliedExtraDiscount = cart.ExtraDiscountPaisa;
@@ -3625,6 +3640,27 @@ public sealed class PosCartLine : ObservableObject
     public string Name { get; init; } = string.Empty;
 
     public string Unit { get; init; } = "unit";
+
+    public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+    private LocationChoiceOption? _selectedLocation;
+
+    public LocationChoiceOption? SelectedLocation
+    {
+        get => _selectedLocation;
+        set
+        {
+            if (SetProperty(ref _selectedLocation, value))
+            {
+                BinId = value?.BinId;
+                OnPropertyChanged(nameof(LocationLabel));
+            }
+        }
+    }
+
+    public int? BinId { get; private set; }
+
+    public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
 
     /// <summary>Ordinary retail in paisa, used only to distinguish untouched and custom rates.</summary>
     public long GuideRatePaisa { get; init; }

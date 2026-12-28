@@ -448,6 +448,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
                 PhotoPath = covers.TryGetValue(line.ProductId, out var path) ? path : null
             };
             Lines.Add(row);
+            LoadLocationChoices(row);
         }
 
         // The line total is not a cash promise: part may be khata, and later recoveries decide the
@@ -603,6 +604,28 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
 
     // ------------------------------------------------------------- the refund
 
+    private void LoadLocationChoices(ReturnLineRow row)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.ProvisionalReturn, row.ProductId);
+        var data = result.Ok ? result.Value! : new ProductLocationEditorData { ProductId = row.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: false, row.BinId);
+        row.LocationChoices.Clear();
+        foreach (var option in options) row.LocationChoices.Add(option);
+        row.SelectedLocation = row.LocationChoices.FirstOrDefault(option => option.BinId == row.BinId)
+            ?? row.LocationChoices.First();
+    }
+
+    private void LoadLocationChoices(QuarantineRow row)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.ProvisionalReturn, row.ProductId);
+        var data = result.Ok ? result.Value! : new ProductLocationEditorData { ProductId = row.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: false, row.BinId);
+        row.LocationChoices.Clear();
+        foreach (var option in options) row.LocationChoices.Add(option);
+        row.SelectedLocation = row.LocationChoices.FirstOrDefault(option => option.BinId == row.BinId)
+            ?? row.LocationChoices.First();
+    }
+
     private ReturnInput BuildInput()
     {
         _splitInputError = null;
@@ -625,7 +648,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         {
             if (Qty.TryParse(row.QtyText, out var qty) && qty > 0)
             {
-                input.Lines.Add(new ReturnLineInput { SaleItemId = row.SaleItemId, QtyBase = qty });
+                input.Lines.Add(new ReturnLineInput { SaleItemId = row.SaleItemId, QtyBase = qty, BinId = row.BinId });
             }
         }
 
@@ -977,7 +1000,9 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         {
             foreach (var item in pending.Value)
             {
-                Pending.Add(new QuarantineRow(item, Decide));
+                var row = new QuarantineRow(item, Decide);
+                Pending.Add(row);
+                LoadLocationChoices(row);
             }
         }
 
@@ -1019,7 +1044,7 @@ public sealed class ReturnsViewModel : ObservableObject, IEmptyPage
         var description = row.QCode + ": " + row.OutcomeLabel(outcome) + ".";
         try
         {
-            var result = _services.Quarantine.Dispose(_user, row.ReturnId, outcome, row.NoteText);
+            var result = _services.Quarantine.Dispose(_user, row.ReturnId, outcome, row.NoteText, row.BinId);
             if (!result.Ok)
             {
                 LoadQuarantine();
@@ -1090,6 +1115,7 @@ public sealed class ReturnLineRow : ObservableObject
         MoneyLabel = line.RemainingMoneyLabel;
         MaxUnits = line.RemainingUnits;
         CanReturn = line.CanReturn;
+        BinId = line.BinId;
     }
 
     public int SaleItemId { get; }
@@ -1118,6 +1144,27 @@ public sealed class ReturnLineRow : ObservableObject
 
     public bool CanReturn { get; }
 
+    public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+    private LocationChoiceOption? _selectedLocation;
+
+    public LocationChoiceOption? SelectedLocation
+    {
+        get => _selectedLocation;
+        set
+        {
+            if (SetProperty(ref _selectedLocation, value))
+            {
+                BinId = value?.BinId;
+                OnPropertyChanged(nameof(LocationLabel));
+            }
+        }
+    }
+
+    public int? BinId { get; private set; }
+
+    public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
+
     /// <summary>Quantity coming back, in base units (tablets). Empty = this line is not returned.</summary>
     public string QtyText
     {
@@ -1140,6 +1187,9 @@ public sealed class QuarantineRow : ObservableObject
     public QuarantineRow(QuarantineItem item, Action<QuarantineRow, string> decide)
     {
         ReturnId = item.ReturnId;
+        ProductId = item.ProductId;
+        BatchId = item.BatchId;
+        BinId = item.BinId;
         QCode = string.IsNullOrWhiteSpace(item.QCode) ? "Q-?" : item.QCode!;
         ProductName = string.IsNullOrWhiteSpace(item.ProductName) ? "(unknown item)" : item.ProductName!;
         QuantityLabel = item.QuantityLabel;
@@ -1152,6 +1202,31 @@ public sealed class QuarantineRow : ObservableObject
     }
 
     public int ReturnId { get; }
+
+    public int ProductId { get; }
+
+    public int? BatchId { get; }
+
+    public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+    private LocationChoiceOption? _selectedLocation;
+
+    public LocationChoiceOption? SelectedLocation
+    {
+        get => _selectedLocation;
+        set
+        {
+            if (SetProperty(ref _selectedLocation, value))
+            {
+                BinId = value?.BinId;
+                OnPropertyChanged(nameof(LocationLabel));
+            }
+        }
+    }
+
+    public int? BinId { get; private set; }
+
+    public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
 
     public string QCode { get; }
 

@@ -24,7 +24,7 @@ JOIN physical_audit_columns bc ON bc.id=bin.column_id
 JOIN batches b ON b.id=l.batch_id JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
 WHERE l.active=1 AND b.active=1 AND p.active=1
-  AND c.active=1 AND br.active=1 AND bc.active=1";
+  AND bin.active=1 AND c.active=1 AND br.active=1 AND bc.active=1";
 
     public ServiceResult CreateCabinet(User? user, string name, int rows, int columns)
     {
@@ -183,19 +183,67 @@ VALUES(@name,(SELECT IFNULL(MAX(sort_order),-1)+1 FROM physical_audit_cabinets),
         {
             return _db.Tx<ServiceResult>(connection =>
             {
-                var actor = WriteUser(connection, user);
-                OwnerOnly(actor);
-                RequireNoOpenAudit(connection);
+                var actor = OwnerOnly(WriteUser(connection, user));
+                var current = _db.QuerySingle<int?>(connection,
+                    "SELECT active FROM physical_audit_cabinets WHERE id=@id;", new { id = cabinetId })
+                    ?? throw new ValidationException("That cabinet no longer exists.");
+                if (current == (active ? 1 : 0)) return ServiceResult.Success();
+                if (!active) LocationCloseGuard.RequireCabinetClose(_db, connection, cabinetId);
+                var bins = active ? new List<PhysicalAuditBin>() : _db.Query<int>(connection,
+                    "SELECT id FROM physical_audit_bins WHERE cabinet_id=@id AND active=1 ORDER BY id;",
+                    new { id = cabinetId }).Select(id => BinByIdAny(connection, id))
+                    .Where(bin => bin is not null).Cast<PhysicalAuditBin>().ToList();
+                var stamp = Clock.Now();
                 if (_db.Execute(connection, "UPDATE physical_audit_cabinets SET active=@active,updated_at=@at WHERE id=@id;",
-                        new { active = active ? 1 : 0, at = Clock.Now(), id = cabinetId }) != 1)
+                        new { active = active ? 1 : 0, at = stamp, id = cabinetId }) != 1)
                     throw new ValidationException("That cabinet no longer exists.");
+                foreach (var bin in bins)
+                {
+                    _db.Execute(connection, "UPDATE physical_audit_bins SET active=0,updated_at=@at WHERE id=@id AND active=1;",
+                        new { at = stamp, id = bin.Id });
+                    var after = BinByIdAny(connection, bin.Id) ?? bin;
+                    RecordLocationHistory(connection, actor, after, "bin_closed", "bin", bin.Id,
+                        bin.LocationLabel, after.LocationLabel, reason: "Owner closed the cabinet; old bin assignments were not restored automatically.");
+                }
                 _audit.Record(connection, actor, "PhysicalAudit", active ? "cabinet_restored" : "cabinet_removed",
                     "physical_audit_cabinets", cabinetId.ToString(CultureInfo.InvariantCulture),
-                    newValue: active ? "active" : "removed from the current board; history retained");
+                    oldValue: current == 1 ? "active" : "closed",
+                    newValue: active ? "active; bins remain under their own explicit state" : "closed; history retained",
+                    details: "Reactivation never restores old bin assignments automatically.");
                 return ServiceResult.Success();
             });
         }
         catch (Exception exception) { return WriteFailure(_log, "The audit cabinet could not be changed.", exception); }
+    }
+
+    /// <summary>Soft-close or explicitly reactivate one bin. Stock and open-audit guards run at save time.</summary>
+    public ServiceResult SetBinActive(User? user, int binId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var actor = OwnerOnly(WriteUser(connection, user));
+                var bin = BinByIdAny(connection, binId) ?? throw new ValidationException("That bin no longer exists.");
+                if (bin.Active == active) return ServiceResult.Success();
+                if (!active) LocationCloseGuard.RequireBinClose(_db, connection, binId);
+                var stamp = Clock.Now();
+                if (_db.Execute(connection, "UPDATE physical_audit_bins SET active=@active,updated_at=@at WHERE id=@id;",
+                        new { active = active ? 1 : 0, at = stamp, id = binId }) != 1)
+                    throw new ValidationException("That bin no longer exists.");
+                var after = BinByIdAny(connection, binId) ?? bin;
+                RecordLocationHistory(connection, actor, after, active ? "bin_restored" : "bin_closed", "bin", binId,
+                    bin.LocationLabel, after.LocationLabel,
+                    reason: active
+                        ? "Owner explicitly reactivated this bin; old location quantities were not restored."
+                        : "Owner explicitly closed this empty bin; history and zero-quantity evidence retained.");
+                _audit.Record(connection, actor, "PhysicalAudit", active ? "bin_restored" : "bin_closed",
+                    "physical_audit_bins", binId.ToString(CultureInfo.InvariantCulture),
+                    oldValue: bin.Active ? "active" : "closed", newValue: active ? "active" : "closed");
+                return ServiceResult.Success();
+            });
+        }
+        catch (Exception exception) { return WriteFailure(_log, "The audit bin could not be changed.", exception); }
     }
 
     /// <summary>Materialize a blank cell only when the owner first uses it.</summary>
@@ -409,7 +457,10 @@ SET counted_qty_base=@counted,counted_at=@at,counted_by=@by,note=@note,updated_a
                                 by = counted is null ? (int?)null : actor.Id,
                                 note = NullIfEmpty(CleanText(input!.Note, 500)), id = location.LocationId });
                         location.CountedQtyBase = counted;
-                        location.VarianceQtyBase = counted is null ? null : counted.Value - location.BookQtyBase;
+                        var expectedForVariance = _db.QuerySingle<double?>(connection,
+                            "SELECT expected_qty_base FROM physical_audit_run_items WHERE run_id=@runId AND location_id=@locationId;",
+                            new { runId = run.Id, locationId = location.LocationId }) ?? location.BookQtyBase;
+                        location.VarianceQtyBase = counted is null ? null : counted.Value - expectedForVariance;
                         location.CountedAt = counted is null ? null : stamp;
                         location.CountedBy = counted is null ? null : actor.Name;
                         location.Note = NullIfEmpty(CleanText(input!.Note, 500));
@@ -565,6 +616,7 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
         _db.Execute(connection, "UPDATE physical_audit_runs SET code=@code WHERE id=@id;", new { code, id });
         SnapshotRunLayout(connection, id);
         SnapshotRunItems(connection, id);
+        SnapshotRunUnassigned(connection, id);
         var run = LoadRun(connection, id) ?? throw new ValidationException("The new audit run could not be verified.");
         _audit.Record(connection, actor, "PhysicalAudit", "run_started", "physical_audit_runs",
             id.ToString(CultureInfo.InvariantCulture), newValue: code + " · " + date, details: note);
@@ -624,6 +676,20 @@ VALUES('PA-PENDING',@date,'open',@note,@by,@at);",
             UpsertRunItem(connection, run, bin, location, location.CountedQtyBase, location.CountedAt ?? Clock.Now(),
                 location.CountedById, location.Note);
         }
+    }
+
+    private void SnapshotRunUnassigned(SqliteConnection connection, int runId)
+    {
+        _db.Execute(connection, @"
+INSERT INTO physical_audit_run_unassigned(
+    run_id,batch_id,product_id,product_name,batch_no,snapshot_qty_base,expected_qty_base)
+SELECT @runId,b.id,b.product_id,p.name,b.batch_no,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l
+                                 WHERE l.batch_id=b.id AND l.active=1),0) AS REAL),
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base) FROM physical_audit_locations l
+                                 WHERE l.batch_id=b.id AND l.active=1),0) AS REAL)
+FROM batches b JOIN products p ON p.id=b.product_id;",
+            new { runId });
     }
 
     private List<PhysicalAuditItem> ReadLocations(SqliteConnection connection, string where, object? parameters)
@@ -698,12 +764,12 @@ INSERT INTO physical_audit_bins(cabinet_id,row_id,column_id) VALUES(@cabinetId,@
 SELECT b.id,b.cabinet_id AS CabinetId,c.name AS CabinetName,b.row_id AS RowId,b.column_id AS ColumnId,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
        br.custom_name AS RowName,bc.custom_name AS ColumnName,b.custom_name AS CustomName,
-       b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
+       b.active AS Active,b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
 FROM physical_audit_bins b
 JOIN physical_audit_cabinets c ON c.id=b.cabinet_id AND c.active=1
 JOIN physical_audit_rows br ON br.id=b.row_id AND br.active=1
 JOIN physical_audit_columns bc ON bc.id=b.column_id AND bc.active=1
-WHERE b.id=@id;", new { id = binId });
+WHERE b.id=@id AND b.active=1;", new { id = binId });
         if (bin is not null) DecorateBin(bin);
         return bin;
     }
@@ -726,19 +792,22 @@ ON CONFLICT(run_id,bin_id) DO UPDATE SET checked=excluded.checked,checked_at=exc
     private void UpsertRunItem(SqliteConnection connection, PhysicalAuditRun run, PhysicalAuditBin bin,
         PhysicalAuditItem location, double? counted, string stamp, int? userId, string? note)
     {
-        var variance = counted is null ? (double?)null : counted.Value - location.BookQtyBase;
+        var expected = _db.QuerySingle<double?>(connection,
+            "SELECT expected_qty_base FROM physical_audit_run_items WHERE run_id=@runId AND location_id=@locationId;",
+            new { runId = run.Id, locationId = location.LocationId }) ?? location.BookQtyBase;
+        var variance = counted is null ? (double?)null : counted.Value - expected;
         _db.Execute(connection, @"
 INSERT INTO physical_audit_run_items(run_id,location_id,bin_id,batch_id,product_id,product_name,batch_no,
-       expiry_date,book_qty_base,counted_qty_base,variance_qty_base,counted_at,counted_by,note,
+       expiry_date,book_qty_base,expected_qty_base,counted_qty_base,variance_qty_base,counted_at,counted_by,note,
        cabinet_id,cabinet_name,row_number,column_number,location_label,full_label)
-VALUES(@runId,@locationId,@binId,@batchId,@productId,@productName,@batchNo,@expiry,@book,@counted,
+VALUES(@runId,@locationId,@binId,@batchId,@productId,@productName,@batchNo,@expiry,@book,@expected,@counted,
        @variance,@countedAt,@countedBy,@note,@cabinetId,@cabinetName,@row,@column,@locationLabel,@fullLabel)
 ON CONFLICT(run_id,location_id) DO UPDATE SET counted_qty_base=excluded.counted_qty_base,
        variance_qty_base=excluded.variance_qty_base,counted_at=excluded.counted_at,
        counted_by=excluded.counted_by,note=excluded.note;",
             new { runId = run.Id, locationId = location.LocationId, binId = bin.Id, batchId = location.BatchId,
                 productId = location.ProductId, productName = location.ProductName, batchNo = location.BatchNo,
-                expiry = location.ExpiryDate, book = location.BookQtyBase, counted, variance,
+                expiry = location.ExpiryDate, book = location.BookQtyBase, expected = location.BookQtyBase, counted, variance,
                 countedAt = counted is null ? (string?)null : stamp, countedBy = counted is null ? null : userId,
                 note = NullIfEmpty(note), cabinetId = bin.CabinetId, cabinetName = bin.CabinetName,
                 row = bin.RowNumber, column = bin.ColumnNumber,

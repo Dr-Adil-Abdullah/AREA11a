@@ -20,6 +20,7 @@ public sealed class PurchaseService
     private readonly SettingsService _settings;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly LocationStockService _locations;
 
     public PurchaseService(
         Database db,
@@ -36,6 +37,7 @@ public sealed class PurchaseService
         _settings = settings;
         _permissions = permissions;
         _log = log;
+        _locations = new LocationStockService(db);
     }
 
     public ServiceResult<PurchaseResult> Create(PurchaseInput input, User? user) =>
@@ -697,17 +699,20 @@ VALUES(@productId, @batchNo, @expiryDate, @expiryYm, @qty, @cost, @retail,
                 });
 
             var batchId = (int)_db.NextId(connection);
+            var allocation = _locations.PlanIncoming(connection, product.Id, batchId, line.QtyBase,
+                inputLine.BinId, "purchase");
 
             _db.Execute(connection, @"
-INSERT INTO purchase_items(purchase_id, product_id, batch_id, qty_entered, unit, qty_base,
+INSERT INTO purchase_items(purchase_id, product_id, batch_id, bin_id, qty_entered, unit, qty_base,
                            cost_paisa, retail_paisa, line_total_paisa, discount_paisa, batch_no, expiry_date)
-VALUES(@purchaseId, @productId, @batchId, @qtyEntered, @unit, @qtyBase,
+VALUES(@purchaseId, @productId, @batchId, @binId, @qtyEntered, @unit, @qtyBase,
        @cost, @retail, @lineTotal, @discount, @batchNo, @expiryDate);",
                 new
                 {
                     purchaseId,
                     productId = product.Id,
                     batchId,
+                    binId = allocation.BinId,
                     qtyEntered = inputLine.Quantity,
                     unit = line.Unit,
                     qtyBase = line.QtyBase,
@@ -718,6 +723,9 @@ VALUES(@purchaseId, @productId, @batchId, @qtyEntered, @unit, @qtyBase,
                     batchNo = line.BatchNo,
                     expiryDate = line.ExpiryDate.Length == 0 ? null : line.ExpiryDate
                 });
+            var purchaseItemId = (int)_db.NextId(connection);
+            _locations.CaptureIncoming(connection, allocation, batchAlreadyIncludesQuantity: true);
+            _locations.WriteIncomingLocation(connection, allocation);
 
             _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, note, user_id, created_at)
@@ -732,6 +740,7 @@ VALUES(@productId, @batchId, @type, @qty, @note, @userId, @at);",
                     userId = user.Id,
                     at = stamp
                 });
+            _locations.Record(connection, allocation, user, purchaseId, purchaseItemId, code, stamp);
 
             totalUnits += line.QtyBase;
             // Purchase B: the line and its batch keep this delivery's own per-piece retail.

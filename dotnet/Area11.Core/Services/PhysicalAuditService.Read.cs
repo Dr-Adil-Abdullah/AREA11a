@@ -23,11 +23,13 @@ SELECT i.run_id AS RunId, i.location_id AS LocationId, i.bin_id AS BinId,
        i.batch_id AS BatchId, i.product_id AS ProductId, i.product_name AS ProductName,
        i.batch_no AS BatchNo, i.expiry_date AS ExpiryDate,
        i.book_qty_base AS BookQtyBase, i.book_qty_base AS AssignedQtyBase, i.book_qty_base AS AuditBookQtyBase,
+       i.expected_qty_base AS ExpectedQtyBase,p.base_unit AS Unit,
        i.counted_qty_base AS CountedQtyBase,
        i.variance_qty_base AS VarianceQtyBase, i.counted_at AS CountedAt,
        i.counted_by AS CountedById, u.name AS CountedBy, i.note AS Note
 FROM physical_audit_run_items i
-LEFT JOIN users u ON u.id=i.counted_by";
+LEFT JOIN users u ON u.id=i.counted_by
+LEFT JOIN products p ON p.id=i.product_id";
 
     /// <summary>Load the current board, or the exact immutable board of one run.</summary>
     public ServiceResult<PhysicalAuditBoard> LoadBoard(User? user, int? runId = null, string? asOfDate = null)
@@ -310,6 +312,7 @@ LIMIT 200;", new { term = text, pattern = "%" + text + "%" });
             result.AddRange(_db.Query<PhysicalAuditItem>(connection, RunItemSelect
                 + " WHERE i.run_id IN (" + string.Join(",", names) + ");", parameters));
         }
+        AttachPart5Movements(connection, result);
         return result.OrderBy(item => item.RunId).ThenBy(item => item.BinId)
             .ThenBy(item => item.LocationId).ToList();
     }
@@ -330,7 +333,7 @@ FROM physical_audit_cabinets WHERE active=1 ORDER BY sort_order,id;");
                 new { id = cabinet.Id });
             var stored = _db.Query<PhysicalAuditBin>(connection, @"
 SELECT id,cabinet_id AS CabinetId,row_id AS RowId,column_id AS ColumnId,
-       custom_name AS CustomName,checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
+       custom_name AS CustomName,active AS Active,checked,checked_at AS CheckedAt,checked_by AS CheckedById,note
 FROM physical_audit_bins WHERE cabinet_id=@id;", new { id = cabinet.Id });
             var coordinates = new Dictionary<(int Row, int Column), PhysicalAuditBin>();
             foreach (var bin in stored)
@@ -384,8 +387,9 @@ JOIN physical_audit_columns bc ON bc.id=bin.column_id AND bc.active=1
 JOIN batches b ON b.id=l.batch_id
 JOIN products p ON p.id=b.product_id
 LEFT JOIN users u ON u.id=l.counted_by
-WHERE l.active=1 AND b.active=1 AND p.active=1
+WHERE l.active=1 AND b.active=1 AND p.active=1 AND bin.active=1
 ORDER BY p.name COLLATE NOCASE,b.expiry_date,l.id;");
+        DecoratePart5CurrentItems(connection, items);
         foreach (var item in items)
         {
             Classify(item, date);

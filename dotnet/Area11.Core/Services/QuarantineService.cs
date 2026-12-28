@@ -33,6 +33,7 @@ public sealed class QuarantineService
     private readonly AuditService _audit;
     private readonly PermissionService _permissions;
     private readonly LogService _log;
+    private readonly LocationStockService _locations;
 
     public QuarantineService(Database db, AuditService audit, PermissionService permissions, LogService log)
     {
@@ -40,6 +41,7 @@ public sealed class QuarantineService
         _audit = audit;
         _permissions = permissions;
         _log = log;
+        _locations = new LocationStockService(db);
     }
 
     /// <summary>Goods still waiting for a decision - the list that keeps the alert alive (15.4.4).</summary>
@@ -106,7 +108,7 @@ ORDER BY r.created_at DESC, r.id DESC;");
     /// Decides one item's fate. Owner or manager only (15.4.3), and the note is compulsory for the
     /// two outcomes that lose money, so the reason is on record for the audit.
     /// </summary>
-    public ServiceResult Dispose(User? user, int returnId, string outcome, string? note)
+    public ServiceResult Dispose(User? user, int returnId, string outcome, string? note, int? binId = null)
     {
         if (user is not { CanManage: true })
         {
@@ -131,7 +133,7 @@ ORDER BY r.created_at DESC, r.id DESC;");
             {
                 var reader = RequireDecider(connection, user);
                 var row = _db.QuerySingle<PendingRow>(connection, @"
-SELECT id, qcode, product_id AS productId, batch_id AS batchId, qty_base AS qtyBase, disposition
+SELECT id, qcode, product_id AS productId, batch_id AS batchId, bin_id AS BinId, qty_base AS qtyBase, disposition
 FROM sale_returns WHERE id = @id;", new { id = returnId });
 
                 if (row is null)
@@ -145,11 +147,15 @@ FROM sale_returns WHERE id = @id;", new { id = returnId });
                 }
 
                 var stamp = Clock.Now();
+                var requestedBinId = clean == Restocked ? binId ?? row.BinId : row.BinId;
+                var storedBinId = requestedBinId == 0 ? (int?)null : requestedBinId;
+                row.RequestedBinId = requestedBinId;
+                row.BinId = storedBinId;
 
                 _db.Execute(connection, @"
 UPDATE sale_returns
 SET disposition = @disposition, disposed_at = @at, disposed_by = @userId, disposed_note = @note,
-    restock = @restock
+    restock = @restock, bin_id = @binId
 WHERE id = @id;",
                     new
                     {
@@ -158,6 +164,7 @@ WHERE id = @id;",
                         userId = reader.Id,
                         note = cleanNote.Length == 0 ? null : cleanNote,
                         restock = clean == Expired ? 0 : 1,
+                        binId = storedBinId,
                         id = returnId
                     });
 
@@ -217,48 +224,63 @@ WHERE id = @id;",
 
     private void AddBack(SqliteConnection connection, PendingRow row, string outcome, string stamp, User user)
     {
-        if (row.BatchId is int batchId)
+        var batchId = row.BatchId;
+        if (batchId is null)
         {
-            _db.Execute(connection,
-                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
-                new { qty = row.QtyBase, id = batchId });
-        }
-        else
-        {
-            var fallback = _db.QuerySingle<int?>(connection, @"
+            // Preserve the legacy fallback for an old bill with no batch. A real bin allocation is
+            // possible only once a real active batch exists.
+            batchId = _db.QuerySingle<int?>(connection, @"
 SELECT id FROM batches WHERE product_id = @productId AND active = 1
 ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date DESC, id DESC LIMIT 1;",
                 new { productId = row.ProductId });
-
-            if (fallback is int fallbackId)
-            {
-                _db.Execute(connection,
-                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
-                    new { qty = row.QtyBase, id = fallbackId });
-            }
         }
 
+        if (batchId is int actualBatchId)
+        {
+            var allocation = _locations.PlanIncoming(connection, row.ProductId, actualBatchId,
+                row.QtyBase, row.RequestedBinId, "customer_return", row.BinId);
+            _locations.CaptureIncoming(connection, allocation);
+            var changed = _db.Execute(connection,
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
+                new { qty = row.QtyBase, id = actualBatchId });
+            if (changed != 1)
+                throw new ValidationException("The quarantine batch changed before restocking; nothing was committed.");
+            _locations.WriteIncomingLocation(connection, allocation);
+            _db.Execute(connection, @"
+INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)
+VALUES(@productId, @batchId, @type, @qty, 'quarantine', @returnId, @qcode, @note, @userId, @at);",
+                new
+                {
+                    productId = row.ProductId, batchId = actualBatchId,
+                    type = outcome == Sold ? "quarantine_sold" : "quarantine_restock",
+                    qty = row.QtyBase, returnId = row.Id, qcode = row.QCode,
+                    note = outcome == Sold
+                        ? $"{row.QCode} sold on - ring it up at the counter"
+                        : $"{row.QCode} back on the shelf",
+                    userId = user.Id, at = stamp
+                });
+            _locations.Record(connection, allocation, user, row.Id, row.Id, row.QCode ?? row.Id.ToString(), stamp);
+            return;
+        }
+
+        // No active batch exists for this legacy row. Keep the old honest movement-only behavior;
+        // never invent a batch or a bin just to make the row look allocated.
         _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)
 VALUES(@productId, @batchId, @type, @qty, 'quarantine', @returnId, @qcode, @note, @userId, @at);",
             new
             {
-                productId = row.ProductId,
-                batchId = row.BatchId,
+                productId = row.ProductId, batchId = (int?)null,
                 type = outcome == Sold ? "quarantine_sold" : "quarantine_restock",
-                qty = row.QtyBase,
-                returnId = row.Id,
-                qcode = row.QCode,
-                note = outcome == Sold
-                    ? $"{row.QCode} sold on - ring it up at the counter"
-                    : $"{row.QCode} back on the shelf",
-                userId = user.Id,
-                at = stamp
+                qty = row.QtyBase, returnId = row.Id, qcode = row.QCode,
+                note = outcome == Sold ? $"{row.QCode} sold on - ring it up at the counter"
+                    : $"{row.QCode} back on the shelf", userId = user.Id, at = stamp
             });
     }
 
     private const string SelectSql = @"
-SELECT r.id AS returnId, r.qcode AS qCode, r.code AS returnCode, s.name_snapshot AS productName,
+SELECT r.id AS returnId, r.product_id AS ProductId, r.batch_id AS BatchId, r.bin_id AS BinId,
+       r.qcode AS qCode, r.code AS returnCode, s.name_snapshot AS productName,
        r.qty_base AS qtyBase, r.unit_sold AS unitSold, r.qty_entered AS qtyEntered,
        r.date, r.reason, r.disposition, r.disposed_at AS disposedAt,
        COALESCE(u.name, '') AS disposedBy, r.disposed_note AS disposedNote
@@ -276,6 +298,10 @@ LEFT JOIN users u ON u.id = r.disposed_by
         public int ProductId { get; set; }
 
         public int? BatchId { get; set; }
+
+        public int? BinId { get; set; }
+
+        public int? RequestedBinId { get; set; }
 
         public double QtyBase { get; set; }
 

@@ -570,8 +570,16 @@
                             <DataGrid ItemsSource="{Binding Tray}" Height="110" Margin="0,4,0,0" IsReadOnly="True"
                                       SelectedItem="{Binding SelectedTrayRow, Mode=TwoWay}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Batch" Binding="{Binding Caption, Mode=OneWay}" Width="*" />
-                                    <DataGridTextColumn Header="Qty" Binding="{Binding QtyLabel, Mode=OneWay}" Width="70" />
+                                <DataGridTextColumn Header="Batch" Binding="{Binding Caption, Mode=OneWay}" Width="*" />
+                                <DataGridTemplateColumn Header="From" Width="150">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                      SelectedItem="{Binding SelectedLocation, Mode=TwoWay}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Qty" Binding="{Binding QtyLabel, Mode=OneWay}" Width="70" />
                                     <DataGridTextColumn Header="Value" Binding="{Binding ValueLabel, Mode=OneWay}" Width="85" />
                                 </DataGrid.Columns>
                             </DataGrid>

@@ -843,6 +843,7 @@ public sealed class PurchasesViewModel : ObservableObject
             ProductId = line.ProductId,
             Unit = line.Unit,
             Quantity = line.Quantity,
+            BinId = line.BinId,
             BatchNo = line.BatchNo,
             Expiry = line.Expiry,
             CostPaisa = line.CostPaisa,
@@ -1239,6 +1240,17 @@ public sealed class PurchasesViewModel : ObservableObject
         }
     }
 
+    private void LoadLocationChoices(PurchaseLineRow line, int? selectedBinId)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.Purchase, line.ProductId);
+        var data = result.Ok ? result.Value! : new ProductLocationEditorData { ProductId = line.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: false, selectedBinId);
+        line.LocationChoices.Clear();
+        foreach (var option in options) line.LocationChoices.Add(option);
+        line.SelectedLocation = line.LocationChoices.FirstOrDefault(option => option.BinId == selectedBinId)
+            ?? line.LocationChoices.First();
+    }
+
     private void AddLine()
     {
         if (!RefreshEntryAccess()) return;
@@ -1293,6 +1305,7 @@ public sealed class PurchasesViewModel : ObservableObject
             IsSample = IsSample,
             PhotoPath = SelectedProduct.PhotoPath
         });
+        LoadLocationChoices(Lines[^1], null);
 
         BatchNo = string.Empty;
         Expiry = string.Empty;
@@ -1681,6 +1694,7 @@ public sealed class PurchasesViewModel : ObservableObject
                     IsSample = line.IsSample,
                     PhotoPath = product?.PhotoPath
                 });
+                LoadLocationChoices(Lines[^1], line.BinId);
             }
 
             OnPropertyChanged(nameof(HasOpenDraft));
@@ -1731,6 +1745,27 @@ public sealed class PurchaseLineRow : ObservableObject
     public double QtyBase { get; init; }
 
     public string BatchNo { get; init; } = string.Empty;
+
+    public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+    private LocationChoiceOption? _selectedLocation;
+
+    public LocationChoiceOption? SelectedLocation
+    {
+        get => _selectedLocation;
+        set
+        {
+            if (SetProperty(ref _selectedLocation, value))
+            {
+                BinId = value?.BinId;
+                OnPropertyChanged(nameof(LocationLabel));
+            }
+        }
+    }
+
+    public int? BinId { get; private set; }
+
+    public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
 
     public string Expiry { get; init; } = string.Empty;
 

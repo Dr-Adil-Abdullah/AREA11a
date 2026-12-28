@@ -735,6 +735,12 @@ VALUES
                 {
                     throw new ValidationException("That product no longer exists.");
                 }
+                if (patch.Active is bool requestedActive && requestedActive != before.Active)
+                {
+                    if (!actor.IsOwner)
+                        throw new ValidationException("Only the owner can close or reactivate a product.");
+                    if (!requestedActive) LocationCloseGuard.RequireProductClose(_db, connection, id);
+                }
 
                 // Do not strand old records that already lack a newly required field. Reject only
                 // an explicit attempt to clear a value that already existed.
@@ -1046,7 +1052,7 @@ VALUES
     {
         if (actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage)
         {
-            return ServiceResult.Fail("Only the owner or a manager can remove products.");
+            return ServiceResult.Fail("Only the owner can close a product.");
         }
 
         try
@@ -1054,10 +1060,12 @@ VALUES
             _db.Tx(connection =>
             {
                 actor = RequireProductWriter(connection, actor);
+                if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");
                 if (id <= 0) throw new ValidationException("Choose an existing product to put away.");
                 var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
                 if (active is null) throw new ValidationException("That product no longer exists.");
                 if (Convert.ToInt64(active) == 0) return; // Authorized idempotent hide, no invented audit.
+                LocationCloseGuard.RequireProductClose(_db, connection, id);
                 _db.Execute(connection, "UPDATE products SET active = 0, updated_at = @at WHERE id = @id;",
                     new { at = Clock.Now(), id });
 
@@ -1073,6 +1081,46 @@ VALUES
             _log.Error($"Product {id} could not be deactivated.", exception);
             return ServiceResult.Fail("The product could not be removed.");
         }
+    }
+
+    /// <summary>Owner-only batch close/reactivate. Closing never deletes history or restores old bins.</summary>
+    public ServiceResult SetBatchActive(User? actor, int batchId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                if (!writer.IsOwner) throw new ValidationException("Only the owner can close or reactivate a batch.");
+                var batch = _db.QuerySingle<BatchCloseRow>(connection, @"
+SELECT b.id AS BatchId,b.product_id AS ProductId,b.active AS Active,p.name AS ProductName
+FROM batches b JOIN products p ON p.id=b.product_id WHERE b.id=@batchId;", new { batchId })
+                    ?? throw new ValidationException("That batch no longer exists.");
+                if (batch.Active == (active ? 1 : 0)) return ServiceResult.Success();
+                if (!active) LocationCloseGuard.RequireBatchClose(_db, connection, batchId);
+                var stamp = Clock.Now();
+                StockPolicy.SetActive(_db, connection, batchId, active);
+                _audit.Record(connection, writer, "Inventory", active ? "batch_restored" : "batch_closed", "batches",
+                    batchId.ToString(), oldValue: batch.Active == 1 ? "active" : "closed",
+                    newValue: active ? "active; old bin assignments were not restored" : "closed; history retained",
+                    details: batch.ProductName);
+                return ServiceResult.Success();
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The batch state could not be changed.", exception);
+            return ServiceResult.Fail("The batch state could not be changed; no batch was closed.");
+        }
+    }
+
+    private sealed class BatchCloseRow
+    {
+        public int BatchId { get; set; }
+        public int ProductId { get; set; }
+        public int Active { get; set; }
+        public string ProductName { get; set; } = string.Empty;
     }
 
     /// <summary>Modal preflight only; current supplied ID is not authenticated session proof.</summary>

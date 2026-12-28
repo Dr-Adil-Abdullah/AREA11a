@@ -51,6 +51,7 @@ public sealed class SupplierLedgerService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
     private readonly OperationIdentityService? _identity;
+    private readonly LocationStockService _locations;
 
     public SupplierLedgerService(
         Database db,
@@ -68,6 +69,7 @@ public sealed class SupplierLedgerService
         _permissions = permissions;
         _log = log;
         _identity = identity;
+        _locations = new LocationStockService(db);
     }
 
     // --------------------------------------------------------------------- reads
@@ -830,6 +832,7 @@ SELECT id, name, balance_paisa AS payablePaisa FROM suppliers WHERE id = @id AND
         // Repeated batch lines are allowed. StockPolicy sees each earlier line's in-transaction
         // decrement, so their combined quantity is guarded rather than validated independently.
         var planned = new List<PlannedReturnLine>();
+        var locationPlanner = new LocationStockService(_db);
 
         foreach (var wanted in input.Lines)
         {
@@ -877,7 +880,9 @@ FROM batches WHERE id = @id AND product_id = @productId AND active = 1;",
                 Batch = batch,
                 QtyBase = qtyBase,
                 CostPaisa = costPaisa,
-                LineTotalPaisa = Calc.Round(qtyBase * costPaisa)
+                LineTotalPaisa = Calc.Round(qtyBase * costPaisa),
+                Allocation = locationPlanner.PlanOutgoing(connection, product.Id, batch.Id, qtyBase,
+                    wanted.BinId, "supplier_return")
             });
         }
 
@@ -924,17 +929,21 @@ VALUES(@code, @at, @supplierId, NULL, @reason, @note, @total, @settled, @userId,
         foreach (var line in planned)
         {
             _db.Execute(connection, @"
-INSERT INTO supplier_return_items(return_id, product_id, batch_id, qty_base, cost_paisa, line_total_paisa)
-VALUES(@returnId, @productId, @batchId, @qty, @cost, @total);",
+INSERT INTO supplier_return_items(return_id, product_id, batch_id, bin_id, qty_base, cost_paisa, line_total_paisa)
+VALUES(@returnId, @productId, @batchId, @binId, @qty, @cost, @total);",
                 new
                 {
                     returnId,
                     productId = line.Product.Id,
                     batchId = line.Batch.Id,
+                    binId = line.Allocation.BinId,
                     qty = line.QtyBase,
                     cost = line.CostPaisa,
                     total = line.LineTotalPaisa
                 });
+            var supplierReturnItemId = (int)_db.NextId(connection);
+            _locations.CaptureOutgoing(connection, line.Allocation);
+            _locations.WriteOutgoingLocation(connection, line.Allocation);
 
             StockPolicy.Decrease(_db, connection, line.Product.Id, line.Batch.Id, line.QtyBase,
                 line.Product.Name, line.Product.BaseUnit, "return to the supplier");
@@ -955,6 +964,7 @@ VALUES(@productId, @batchId, 'supplier_return', @qty, 'supplier_return', @return
                     userId = user.Id,
                     at = stamp
                 });
+            _locations.Record(connection, line.Allocation, user, returnId, supplierReturnItemId, code, stamp);
         }
 
         // Only Credit changes the payable. Cash and online are money received from the supplier;
@@ -1302,5 +1312,7 @@ LEFT JOIN places pl ON pl.id = s.place_id
         public long CostPaisa { get; set; }
 
         public long LineTotalPaisa { get; set; }
+
+        public LocationAllocation Allocation { get; set; } = new();
     }
 }

@@ -82,6 +82,13 @@ public sealed class MigrationRunner
                         command.ExecuteNonQuery();
                     }
 
+                    // Part 5 is an ordinary migration, so on a fresh database it runs before the
+                    // reserved 900/901 location checkpoints. Initialize an upgraded open run only
+                    // once the current assigned/active columns are available. This is a baseline
+                    // repair for rows with no Part 5 movements, never a rewrite of audit evidence.
+                    if (id is "075_part5_stock_locations" or "900_part1_locations" or "901_product_locations")
+                        BackfillPart5OpenRunBaseline(connection, transaction);
+
                     connection.Execute(
                         "INSERT INTO _migrations(id) VALUES(@id);",
                         new { id },
@@ -146,6 +153,61 @@ public sealed class MigrationRunner
             "SELECT COUNT(1) FROM pragma_table_info(@table) WHERE name = @column;",
             new { table, column },
             transaction) > 0;
+
+    private static bool TableExists(
+        SqliteConnection connection, SqliteTransaction transaction, string table) =>
+        connection.ExecuteScalar<long>(
+            "SELECT COUNT(1) FROM pragma_table_info(@table);",
+            new { table },
+            transaction) > 0
+        || connection.ExecuteScalar<long>(
+            "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=@table;",
+            new { table },
+            transaction) > 0;
+
+    private static void BackfillPart5OpenRunBaseline(
+        SqliteConnection connection, SqliteTransaction transaction)
+    {
+        if (!TableExists(connection, transaction, "physical_audit_run_unassigned")
+            || !TableExists(connection, transaction, "physical_audit_movements")
+            || !ColumnExists(connection, transaction, "physical_audit_run_items", "expected_qty_base")
+            || !ColumnExists(connection, transaction, "physical_audit_locations", "assigned_qty_base")
+            || !ColumnExists(connection, transaction, "physical_audit_locations", "active"))
+            return;
+
+        // A fresh database reaches this after 901; an upgraded database reaches it after 075.
+        // The opening book snapshot stays untouched. Only expected values with no Part 5 movement
+        // history are initialized from the current live assignment at the upgrade boundary.
+        connection.Execute(@"
+INSERT INTO physical_audit_run_unassigned(
+    run_id,batch_id,product_id,product_name,batch_no,snapshot_qty_base,expected_qty_base)
+SELECT r.id,b.id,b.product_id,p.name,b.batch_no,
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base)
+                                 FROM physical_audit_locations l
+                                 WHERE l.batch_id=b.id AND l.active=1),0) AS REAL),
+       CAST(b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base)
+                                 FROM physical_audit_locations l
+                                 WHERE l.batch_id=b.id AND l.active=1),0) AS REAL)
+FROM physical_audit_runs r
+CROSS JOIN batches b JOIN products p ON p.id=b.product_id
+WHERE r.status='open'
+  AND NOT EXISTS (SELECT 1 FROM physical_audit_run_unassigned u
+                  WHERE u.run_id=r.id AND u.batch_id=b.id);", null, transaction);
+
+        connection.Execute(@"
+UPDATE physical_audit_run_items
+SET expected_qty_base=COALESCE((SELECT l.assigned_qty_base
+                                FROM physical_audit_locations l
+                                WHERE l.id=physical_audit_run_items.location_id AND l.active=1),0),
+    variance_qty_base=CASE WHEN counted_qty_base IS NULL THEN NULL
+        ELSE counted_qty_base-COALESCE((SELECT l.assigned_qty_base
+                                      FROM physical_audit_locations l
+                                      WHERE l.id=physical_audit_run_items.location_id AND l.active=1),0)
+    END
+WHERE run_id IN (SELECT id FROM physical_audit_runs WHERE status='open')
+  AND NOT EXISTS (SELECT 1 FROM physical_audit_movements m
+                  WHERE m.run_id=physical_audit_run_items.run_id);", null, transaction);
+    }
 
     private static bool IsApplied(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
         connection.ExecuteScalar<long>(

@@ -89,6 +89,38 @@ JOIN products p ON p.id=b.product_id";
     }
 
     /// <summary>
+    /// Read-only choices for a transaction line. The caller's module purpose is checked, but this
+    /// does not grant location-management authority. Zero bin id is the UI's explicit Unassigned choice.
+    /// </summary>
+    public ServiceResult<ProductLocationEditorData> GetLocationChoices(User? user,
+        ProductReadPurpose purpose, int? productId = null)
+    {
+        try
+        {
+            return _db.Snapshot(connection =>
+            {
+                ProductReadAccess.Require(_db, connection, _permissions, user, purpose);
+                if (productId is <= 0) productId = null;
+                var data = new ProductLocationEditorData { ProductId = productId ?? 0 };
+                data.Cabinets = ReadLocationCabinetOptions(connection);
+                if (productId is int id)
+                {
+                    data.Batches = ReadLocationBatchOptions(connection, id).Where(batch => batch.Active).ToList();
+                    data.Lines = ReadLocationLines(connection, id, null, includeInactive: false, currentOnly: true);
+                    data.AssignedBase = data.Lines.Sum(line => line.QuantityBase);
+                }
+                return ServiceResult<ProductLocationEditorData>.Success(data);
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult<ProductLocationEditorData>.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The transaction location choices could not be read.", exception);
+            return ServiceResult<ProductLocationEditorData>.Fail("The location choices could not be loaded.");
+        }
+    }
+
+    /// <summary>
     /// The complete editor snapshot: existing ID choices, current lines and stock projections.
     /// ProductId zero is used only for a new product, which cannot have batches before it is saved.
     /// </summary>
@@ -148,7 +180,7 @@ JOIN products p ON p.id=b.product_id";
         {
             // A deactivated cabinet/row/column is history, not a current shelf location. The
             // editor can still read its active assignment so the owner can move it deliberately.
-            sql += " AND b.active=1 AND p.active=1 AND c.active=1 AND br.active=1 AND bc.active=1";
+            sql += " AND b.active=1 AND p.active=1 AND bin.active=1 AND c.active=1 AND br.active=1 AND bc.active=1";
         }
         sql += " ORDER BY b.product_id,c.sort_order,c.name,br.sort_order,bc.sort_order,l.id;";
         var rows = _db.Query<ProductLocationLine>(connection, sql, args);
@@ -164,7 +196,7 @@ JOIN products p ON p.id=b.product_id";
 SELECT bin.id AS Id,bin.cabinet_id AS CabinetId,c.name AS CabinetName,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
        br.custom_name AS RowName,bc.custom_name AS ColumnName,bin.custom_name AS BinCustomName,
-       (c.active=1 AND br.active=1 AND bc.active=1) AS Active
+       (bin.active=1 AND c.active=1 AND br.active=1 AND bc.active=1) AS Active
 FROM physical_audit_bins bin
 JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
@@ -235,7 +267,7 @@ ORDER BY (b.expiry_date IS NULL OR b.expiry_date='') ASC,b.expiry_date ASC,b.id;
                 throw new ValidationException("The same bin and batch cannot appear on two location lines.");
 
             var bin = _db.QuerySingle<LocationBinValidation>(connection, @"
-SELECT bin.cabinet_id AS CabinetId,c.active AS CabinetActive,br.active AS RowActive,bc.active AS ColumnActive
+SELECT bin.cabinet_id AS CabinetId,bin.active AS BinActive,c.active AS CabinetActive,br.active AS RowActive,bc.active AS ColumnActive
 FROM physical_audit_bins bin
 JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
 JOIN physical_audit_rows br ON br.id=bin.row_id
@@ -244,7 +276,7 @@ WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
                 new { binId = line.BinId, cabinetId = line.CabinetId });
             if (bin is null)
                 throw new ValidationException("Choose an existing bin from the selected cabinet. Typed text cannot create a cabinet or bin.");
-            if (bin.CabinetActive != 1 || bin.RowActive != 1 || bin.ColumnActive != 1)
+            if (bin.BinActive != 1 || bin.CabinetActive != 1 || bin.RowActive != 1 || bin.ColumnActive != 1)
                 throw new ValidationException("The selected cabinet or bin is inactive. Choose an active location or restore it first.");
 
             if (!batchStock.TryGetValue(line.BatchId, out var totalStock))
@@ -309,6 +341,24 @@ WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
         var existingByPair = existing.ToDictionary(line => (line.BinId, line.BatchId));
         var existingById = existing.ToDictionary(line => line.LocationId);
         var desiredPairs = inputs.Select(line => (line.BinId, line.BatchId)).ToHashSet();
+        foreach (var old in oldActive.Values)
+        {
+            var pair = (old.BinId, old.BatchId);
+            if (!desiredPairs.Contains(pair))
+            {
+                var explicitSameBatchMove = inputs.Any(line => line.LocationId == old.LocationId
+                    && line.BatchId == old.BatchId && line.QuantityBase + LocationQuantityTolerance >= old.QuantityBase);
+                if (!explicitSameBatchMove)
+                    throw new ValidationException("Use the separate Manual unassign preview and confirmation to remove a location or reduce assigned quantity. No stock was changed.");
+            }
+            else
+            {
+                var input = inputs.First(line => (line.BinId, line.BatchId) == pair);
+                if (input.QuantityBase + LocationQuantityTolerance < old.QuantityBase)
+                    throw new ValidationException("Use the separate Manual unassign preview and confirmation to reduce assigned quantity. No stock was changed.");
+            }
+        }
+
         var desiredNotes = new Dictionary<(int BinId, int BatchId), string?>();
         foreach (var line in inputs)
         {
@@ -472,6 +522,7 @@ VALUES(@binId,@cabinetId,@operation,'product_location',@productId,@row,@column,
     private sealed class LocationBinValidation
     {
         public int CabinetId { get; set; }
+        public int BinActive { get; set; }
         public int CabinetActive { get; set; }
         public int RowActive { get; set; }
         public int ColumnActive { get; set; }

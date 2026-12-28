@@ -62,7 +62,7 @@ public sealed partial class PhysicalAuditService
 SELECT b.id,b.cabinet_id AS CabinetId,c.name AS CabinetName,b.row_id AS RowId,b.column_id AS ColumnId,
        br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
        br.custom_name AS RowName,bc.custom_name AS ColumnName,b.custom_name AS CustomName,
-       b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
+       b.active AS Active,b.checked,b.checked_at AS CheckedAt,b.checked_by AS CheckedById,b.note
 FROM physical_audit_bins b
 JOIN physical_audit_cabinets c ON c.id=b.cabinet_id
 JOIN physical_audit_rows br ON br.id=b.row_id

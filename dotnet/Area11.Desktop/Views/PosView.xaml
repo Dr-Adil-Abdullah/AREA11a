@@ -286,7 +286,16 @@
                               ToolTip="Rate is rupees per this line's unit. Original = qty × the medicine's saved (shelf) rate, so a typed-down rate never changes it. Discount = original − final (typed-down amount plus this line's own discount). Discount % = that amount as a percentage of Original. Final = what the line costs the customer after its own discount, before bill rounding/points and Extra Discount. Discount = this line's own discount (bill discount for normal lines, the line's percentage in discount mode, none in manual mode). Final = after this line's discount, before bill rounding/points and Extra Discount. Drag column headers to reorder them. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Item" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
-                            <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" />
+                            <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Location" Width="180">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                  SelectedItem="{Binding SelectedLocation, Mode=TwoWay}"
+                                                  ToolTip="Choose a physical bin or Unassigned; Automatic lets Core resolve an unambiguous place." />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Qty" Width="128">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>

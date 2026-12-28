@@ -23,7 +23,7 @@ FROM physical_audit_bins bin
 JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id AND c.active=1
 JOIN physical_audit_rows br ON br.id=bin.row_id AND br.active=1
 JOIN physical_audit_columns bc ON bc.id=bin.column_id AND bc.active=1
-WHERE (@cabinetId IS NULL OR bin.cabinet_id=@cabinetId)
+WHERE bin.active=1 AND (@cabinetId IS NULL OR bin.cabinet_id=@cabinetId)
 ORDER BY c.sort_order,c.name COLLATE NOCASE,br.sort_order,bc.sort_order,bin.id;",
                     new { cabinetId });
                 foreach (var row in rows)

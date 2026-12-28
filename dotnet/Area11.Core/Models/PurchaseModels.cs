@@ -11,6 +11,9 @@ public sealed class PurchaseLineInput
 
     public double Quantity { get; set; }
 
+    /// <summary>Null = no caller choice (incoming stock goes to Unassigned); 0 = explicit Unassigned.</summary>
+    public int? BinId { get; set; }
+
     public string? BatchNo { get; set; }
 
     /// <summary>"2027-06" or "2027-06-30".</summary>

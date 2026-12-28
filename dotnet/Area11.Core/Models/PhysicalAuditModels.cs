@@ -138,7 +138,10 @@ public sealed class PhysicalAuditItem
     public string ProductName { get; set; } = string.Empty;
     public string BatchNo { get; set; } = string.Empty;
     public string? ExpiryDate { get; set; }
+    public string Unit { get; set; } = string.Empty;
     public double BookQtyBase { get; set; }
+    /// <summary>Expected quantity while the run is open: snapshot adjusted by posted transactions.</summary>
+    public double? ExpectedQtyBase { get; set; }
     /// <summary>Current location quantity. BookQtyBase remains the audit book/snapshot value.</summary>
     public double AssignedQtyBase { get; set; }
     /// <summary>Legacy audit book value, retained separately from the current assignment.</summary>
@@ -150,6 +153,7 @@ public sealed class PhysicalAuditItem
     public string FullLabel { get; set; } = string.Empty;
     public double? CountedQtyBase { get; set; }
     public double? VarianceQtyBase { get; set; }
+    public List<PhysicalAuditMovement> Movements { get; set; } = new();
     public string? CountedAt { get; set; }
     public int? CountedById { get; set; }
     public string? CountedBy { get; set; }
@@ -200,6 +204,8 @@ public sealed class PhysicalAuditBin
     public string? CustomName { get; set; }
     public string? NameOrder { get; set; }
     public bool UseSharedLabel { get; set; }
+    /// <summary>Soft-closed bins remain readable in history but cannot receive or issue stock.</summary>
+    public bool Active { get; set; } = true;
     public string? SnapshotLocationLabel { get; set; }
     public string? SnapshotFullLabel { get; set; }
     public bool Checked { get; set; }

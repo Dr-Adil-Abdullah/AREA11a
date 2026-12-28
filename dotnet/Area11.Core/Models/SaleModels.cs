@@ -12,6 +12,9 @@ public sealed class SaleLineInput
 
     public double Quantity { get; set; }
 
+    /// <summary>Optional bin: null = no caller choice, zero = Unassigned, positive = physical bin.</summary>
+    public int? BinId { get; set; }
+
     /// <summary>Custom price for one selected unit; 0 = retail or the explicitly accepted special rate.</summary>
     public long UnitPricePaisa { get; set; }
 
@@ -202,6 +205,12 @@ public sealed class SaleDraftLine
 
     public int? BatchId { get; init; }
 
+    /// <summary>Actual bin chosen by the shared allocator; null means Unassigned.</summary>
+    public int? BinId { get; set; }
+
+    /// <summary>caller | system | original_sale | unassigned</summary>
+    public string AllocationSource { get; set; } = "system";
+
     public string BatchNo { get; init; } = string.Empty;
 
     public string UnitSold { get; init; } = "base";
@@ -246,6 +255,8 @@ public sealed class HeldCartLine
     public string Unit { get; set; } = "base";
 
     public double Quantity { get; set; }
+
+    public int? BinId { get; set; }
 
     public long UnitPricePaisa { get; set; }
     public string PricingMode { get; set; } = "normal";
