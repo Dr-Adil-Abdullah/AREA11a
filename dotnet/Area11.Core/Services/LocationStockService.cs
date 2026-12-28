@@ -91,8 +91,8 @@ internal sealed class LocationStockService
         {
             if (selected is null) throw new ValidationException("Choose a stock location first.");
             var key = (batchId, selected.BinId);
-            var reserved = _reservedOut.TryGetValue(key, out var value) ? value : 0d;
-            available = selected.QtyBase - reserved;
+            var reservedForBin = _reservedOut.TryGetValue(key, out var value) ? value : 0d;
+            available = selected.QtyBase - reservedForBin;
             if (available < -Tolerance)
                 throw new ValidationException(selected.FullLabel + ": the current bin quantity is invalid. Refresh and reconcile it first.");
         }

@@ -154,7 +154,7 @@ WHERE l.batch_id=@batchId AND l.active=1 ORDER BY l.id;", new { batchId = batch.
         object parameters, List<string> details)
     {
         var rows = db.Query<QuarantineStockRow>(connection, $@"
-SELECT r.id AS ReturnId,r.qcode AS QCode,r.qty_base AS QtyBase,r.bin_id AS BinId,
+SELECT r.id AS ReturnId,r.qcode AS QCode,r.qty_base AS QuantityBase,r.bin_id AS BinId,
        b.batch_no AS BatchNo,p.name AS ProductName,p.base_unit AS BaseUnit,
        c.name AS CabinetName,br.row_number AS RowNumber,bc.column_number AS ColumnNumber,
        br.custom_name AS RowName,bc.custom_name AS ColumnName,bin.custom_name AS BinCustomName
@@ -169,7 +169,7 @@ WHERE r.disposition='quarantine' {where} ORDER BY r.id;", parameters);
         foreach (var row in rows)
         {
             var place = row.BinId is int binId ? FullLabel(row) : "Unassigned";
-            details.Add($"{row.ProductName} / {row.BatchNo ?? "no batch"}: {Qty.Format(row.QtyBase)} {row.BaseUnit} in quarantine {row.QCode} ({place})");
+            details.Add($"{row.ProductName} / {row.BatchNo ?? "no batch"}: {Qty.Format(row.QuantityBase)} {row.BaseUnit} in quarantine {row.QCode} ({place})");
         }
     }
 

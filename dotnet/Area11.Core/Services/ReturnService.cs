@@ -235,7 +235,9 @@ LIMIT 100;",
     /// <summary>What the refund would be, without writing anything (the number the cashier reads out).</summary>
     public ServiceResult<ReturnQuote> Quote(ReturnInput input, User user)
     {
-        if (TenderPolicy.IsCard(input?.RefundMethod))
+        if (input is null)
+            return ServiceResult<ReturnQuote>.Fail("Nothing to quote.");
+        if (TenderPolicy.IsCard(input.RefundMethod))
             return ServiceResult<ReturnQuote>.Fail(TenderPolicy.CardRemovedMessage);
         try
         {
