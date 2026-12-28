@@ -227,14 +227,42 @@ END;"));
             Line(layout.CabinetId, layout.FirstBinId, batchId, 2));
         Assert.Contains("Cabinet A", products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
 
+        var closeWithStock = audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false);
+        Assert.False(closeWithStock.Ok);
+        Assert.Contains("stock", closeWithStock.Error, StringComparison.OrdinalIgnoreCase);
+
+        void UnassignCurrent()
+        {
+            var line = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
+            var locations = new LocationManagementService(test.Database, test.Audit, test.Log);
+            var unassigned = locations.Execute(TestData.Owner, new ManualUnassignInput
+            {
+                Reason = "Synthetic cabinet close setup",
+                Confirm = true,
+                Lines = new List<ManualUnassignLineInput>
+                {
+                    new() { LocationId = line.LocationId, QuantityBase = line.QuantityBase,
+                        ExpectedQtyBase = line.QuantityBase }
+                }
+            });
+            Assert.True(unassigned.Ok, unassigned.Error);
+        }
+
+        UnassignCurrent();
         Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, false).Ok);
         Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal("Rack R-9 · Back almari",
             products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
+
         Assert.True(audit.SetCabinetActive(TestData.Owner, layout.CabinetId, true).Ok);
+        // Cabinet reactivation does not silently reopen its bins or restore their assignments.
+        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
+        Assert.True(audit.SetBinActive(TestData.Owner, layout.FirstBinId, true).Ok);
+        Save(test, products, productId,
+            Line(layout.CabinetId, layout.FirstBinId, batchId, 2));
         Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
 
-        Save(test, products, productId);
+        UnassignCurrent();
         Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
         Assert.Equal("Rack R-9 · Back almari",
             products.Get(TestData.Owner, productId).Value!.LocationSummaryLabel);
@@ -281,7 +309,14 @@ END;"));
             Line(layout.CabinetId, layout.FirstBinId, batchId, 4));
         var run = audit.StartRun(TestData.Owner, new PhysicalAuditRunInput { RunDate = "2026-12-18" });
         Assert.True(run.Ok, run.Error);
-        Save(test, products, productId);
+        var runId = run.Value!.Id;
+
+        var removeWhileOpen = products.Update(TestData.Owner, productId, new ProductPatch
+        {
+            Locations = new List<ProductLocationLineInput>()
+        });
+        Assert.False(removeWhileOpen.Ok);
+        Assert.Contains("Manual unassign", removeWhileOpen.Error, StringComparison.OrdinalIgnoreCase);
 
         var assigned = audit.AssignStock(TestData.Owner, new PhysicalAuditLocationInput
         {
@@ -291,9 +326,14 @@ END;"));
         });
         Assert.False(assigned.Ok);
         Assert.Contains("complete or close", assigned.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(products.GetLocationLines(TestData.Owner, productId).Value!);
+        var current = Assert.Single(products.GetLocationLines(TestData.Owner, productId).Value!);
+        Assert.Equal(4d, current.QuantityBase);
         Assert.Equal(1, Number(test,
-            $"SELECT COUNT(*) FROM physical_audit_run_items WHERE run_id={run.Value!.Id};"));
+            $"SELECT COUNT(*) FROM physical_audit_run_items WHERE run_id={runId};"));
+        Assert.Equal(4d, test.Database.Read(connection => test.Database.QuerySingle<double>(connection,
+            $"SELECT book_qty_base FROM physical_audit_run_items WHERE run_id={runId};")));
+        Assert.Equal(4d, test.Database.Read(connection => test.Database.QuerySingle<double>(connection,
+            $"SELECT expected_qty_base FROM physical_audit_run_items WHERE run_id={runId};")));
     }
 
     [Fact]
