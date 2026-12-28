@@ -178,20 +178,32 @@ jobs:
           dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
           if ($code -ne 0) {
-            # Do not hide earlier test failures behind the final summary. Keep one focused
-            # annotation with each failed test, assertion and stack frame.
-            $diagnostics = @(
-              $report | Select-String -Pattern '\[FAIL\]|Error Message:|Failed |Assert\.|Actual:|Expected:|Stack Trace:|at Area11\.Tests|Xunit\.' -Context 2, 6 | ForEach-Object {
-                $_.Context.PreContext
-                $_.Line
-                $_.Context.PostContext
+            # Emit one compact annotation per failed xUnit test. GitHub truncates long
+            # annotations, so avoid duplicating stack context or hiding earlier failures.
+            $lines = @($report | ForEach-Object { $_.ToString() })
+            $failures = @()
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -notmatch '\[xUnit\.net.*\[FAIL\]') { continue }
+              $details = @()
+              $inError = $false
+              for ($j = $i + 1; $j -lt $lines.Count; $j++) {
+                if ($lines[$j] -match '\[xUnit\.net.*\[FAIL\]' -or $lines[$j] -match '^Failed!') { break }
+                if ($lines[$j] -match 'Stack Trace:') { break }
+                if ($lines[$j] -match 'Error Message:') { $inError = $true }
+                if ($inError -and -not [string]::IsNullOrWhiteSpace($lines[$j])) {
+                  $details += $lines[$j].Trim()
+                }
               }
-            ) -join "`n"
-            if ([string]::IsNullOrWhiteSpace($diagnostics)) {
-              $diagnostics = @($report | Select-Object -Last 80) -join "`n"
+              $failures += ($lines[$i].Trim() + ' | ' + ($details -join ' | '))
             }
-            $message = $diagnostics.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            Write-Host "::error title=Synthetic_test_failures::$message"
+            if ($failures.Count -eq 0) { $failures += (@($report | Select-Object -Last 80) -join ' | ') }
+            $index = 0
+            foreach ($failure in $failures) {
+              $index++
+              if ($failure.Length -gt 1800) { $failure = $failure.Substring(0, 1800) }
+              $message = $failure.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host ("::error title=Synthetic_test_failure_${index}::$message")
+            }
           }
           else {
             $report | Select-Object -Last 20 | ForEach-Object {
