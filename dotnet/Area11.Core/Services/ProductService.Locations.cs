@@ -347,7 +347,7 @@ WHERE bin.id=@binId AND bin.cabinet_id=@cabinetId;",
             if (!desiredPairs.Contains(pair))
             {
                 var explicitSameBatchMove = inputs.Any(line => line.LocationId == old.LocationId
-                    && line.BatchId == old.BatchId && line.QuantityBase + LocationQuantityTolerance >= old.QuantityBase);
+                    && line.BatchId == old.BatchId);
                 if (!explicitSameBatchMove)
                     throw new ValidationException("Use the separate Manual unassign preview and confirmation to remove a location or reduce assigned quantity. No stock was changed.");
             }
