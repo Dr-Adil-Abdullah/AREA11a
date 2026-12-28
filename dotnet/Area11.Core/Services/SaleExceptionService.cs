@@ -972,7 +972,7 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date DESC, id DES
                 new { productId = item.ProductId });
             if (batchId is null)
                 throw new ValidationException(item.Name + " has no batch to receive the voided stock. Nothing was voided.");
-            StockPolicy.RequireBatchActive(_db, connection, item.ProductId, batchId);
+            StockPolicy.RequireBatchActive(_db, connection, item.ProductId, batchId.Value);
             var changed = _db.Execute(connection,
                 "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @batchId AND product_id = @productId AND active = 1;",
                 new { qty = item.QtyBase, batchId, productId = item.ProductId });

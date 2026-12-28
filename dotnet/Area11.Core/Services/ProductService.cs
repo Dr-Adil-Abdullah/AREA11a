@@ -746,7 +746,7 @@ VALUES
                 }
                 if (patch.Active is bool requestedActive && requestedActive != before.Active)
                     throw new ValidationException("Use the owner close or reopen command for product lifecycle. Ordinary product edits cannot change its active state.");
-                if (before.Active != 1)
+                if (!before.Active)
                     throw new ValidationException("That product is closed. Use the owner reopen command before editing it; no product fields or locations were changed.");
 
                 // Do not strand old records that already lack a newly required field. Reject only
