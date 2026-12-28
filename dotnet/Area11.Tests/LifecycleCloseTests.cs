@@ -388,15 +388,16 @@ VALUES(@binId,@batchId,-2,-2,1);", new { binId = layout.FirstBinId, batchId });
     }
 
     [Fact]
-    public void LegacyManagerDeactivate_RemainsCompatible_WhileLifecycleCloseIsOwnerOnly()
+    public void LegacyAndLifecycleClose_AreOwnerOnly()
     {
         using var test = new TestDatabase();
         var products = Products(test);
         var manager = TestData.AddUser(test, "manager");
         var legacyId = TestData.AddProduct(test, batchQty: 0, name: "Legacy manager close");
         var legacy = products.Deactivate(manager, legacyId);
-        Assert.True(legacy.Ok, legacy.Error);
-        Assert.Equal(0, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = legacyId }));
+        Assert.False(legacy.Ok, legacy.Error);
+        Assert.Contains("owner", legacy.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = legacyId }));
         Assert.False(products.SetProductActive(manager, legacyId, true).Ok);
 
         var lifecycleId = TestData.AddProduct(test, batchQty: 0, name: "Owner lifecycle close");
@@ -405,6 +406,15 @@ VALUES(@binId,@batchId,-2,-2,1);", new { binId = layout.FirstBinId, batchId });
         Assert.Contains("owner", denied.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = lifecycleId }));
         Assert.True(products.SetProductActive(TestData.Owner, lifecycleId, false).Ok);
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = lifecycleId }));
+        var managerReopen = products.SetProductActive(manager, lifecycleId, true);
+        Assert.False(managerReopen.Ok);
+        Assert.Contains("owner", managerReopen.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = lifecycleId }));
+        Assert.True(products.SetProductActive(TestData.Owner, lifecycleId, true).Ok);
+        Assert.Equal(1, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = lifecycleId }));
+        Assert.True(products.Deactivate(TestData.Owner, legacyId).Ok);
+        Assert.Equal(0, ScalarInt(test, "SELECT active FROM products WHERE id=@id;", new { id = legacyId }));
     }
 
     [Fact]

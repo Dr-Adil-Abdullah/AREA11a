@@ -127,8 +127,8 @@
               "دوا منتخب کرکے cart میں شامل"
             ],
             [
-              "Add Doctor / More",
-              "ڈاکٹر منتخب/شامل، staged split payment اور Extra Discount"
+              "More / split",
+              "مزید تفصیل، split اور Extra"
             ],
             [
               "Complete sale / F4",
@@ -1679,6 +1679,21 @@
         {
           "kind": "item",
           "text": "4. SAVED کے بعد reloadfail یا Unknown میں ان دھا دوسرا Save نہ کریں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "5. Locations tab میں Add location line دبائیں؛ پھر Cabinet dropdown سے موجودہ cabinet، اسی cabinet کا Bin اور Batch منتخب کریں۔ پہلے batch نہ ہو تو Receive in Purchase سے batch بنائیں؛ dropdown خود cabinet/bin نہیں بناتا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "6. صرف Owner Products list میں Close selected / Reopen selected یا editor میں Close selected (history kept) استعمال کرے؛ manager کے بٹن disabled ہیں اور service بھی manager کو product close/reopen نہیں کرتا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "7. Cabinet dropdown location line کے اندر ہے؛ ابتدا میں Add location line ضروری ہے۔ cabinet list خالی ہو تو پہلے Stock → Audit → Add Cabinet اور bin تیار کریں۔",
           "rows": []
         },
         {

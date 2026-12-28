@@ -153,8 +153,17 @@
 ### B. Products میں Locations tab
 
 1. **Stock → Products** میں product کا **Edit** کھولیں اور **Locations** tab منتخب کریں۔
-2. **Add location line** → Cabinet → اسی cabinet کا Bin → Batch منتخب کریں اور Quantity لکھیں۔
-3. **Save product** دبائیں؛ success کے بعد editor دوبارہ کھول کر values verify کریں۔
+2. اگر product کا پہلا batch نہیں ہے تو پہلے **Receive in Purchase** سے batch، quantity اور rate داخل کریں؛ Locations خود stock یا batch نہیں بناتا۔
+3. **Add location line** دبائیں۔ Cabinet dropdown اسی location line کے اندر ہے؛ ابتدا میں line کے بغیر dropdown نظر نہیں آئے گا۔ Cabinet list خالی ہو تو پہلے **Stock → Audit → Add Cabinet** اور اس کا bin تیار کریں۔
+4. Cabinet سے موجودہ cabinet، اسی cabinet کا Bin اور Batch منتخب کریں اور Quantity لکھیں۔ Cabinet بدلنے پر پرانا Bin خود صاف ہو جاتا ہے۔
+5. **Save product** دبائیں؛ success کے بعد editor دوبارہ کھول کر values verify کریں۔
+
+**Product close/reopen — صرف Owner:**
+
+- Manager کے Products list اور editor کے close/reopen بٹن disabled ہیں؛ service بھی manager کی close/reopen درخواست رد کرتا ہے۔ پرانا `Deactivate` نام اب manager route نہیں ہے، صرف owner caller کے لیے وہی owner-only rule استعمال کرتا ہے۔
+- Close سے پہلے active assigned bin کی ہر quantity بالکل zero ہونی چاہیے۔ History اور پرانی assignments محفوظ رہتی ہیں؛ stock کو خودکار Unassigned میں نہیں بھیجا جاتا اور Total Stock نہیں بدلتا۔
+- Owner Products list میں **Close selected / Reopen selected** یا editor میں **Close selected (history kept)** استعمال کریں۔ Reopen پر پرانی batches/assignments خود active نہیں ہوتیں؛ انہیں علیحدہ deliberately assign کرنا ہوتا ہے۔
+- ان steps کو اصل shop data پر نہیں، صرف approved isolated TEST DATA میں آزمائیں۔
 
 ### C. POS label search
 

@@ -1050,17 +1050,15 @@ VALUES
     }
 
     /// <summary>Soft delete only — history, batches and bills stay intact (Spec 5.1.5).</summary>
-    /// <remarks>Legacy owner-or-manager permission is retained for existing callers; new lifecycle
-    /// UI uses SetProductActive, which is owner-only. Exact-zero guards and retained evidence apply.</remarks>
-    public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id, requireOwner: false);
+    /// <remarks>Legacy method name retained for existing owner callers; it has the same owner-only
+    /// close rule as SetProductActive. Exact-zero guards and retained evidence apply.</remarks>
+    public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id);
 
-    private ServiceResult DeactivateCore(User actor, int id, bool requireOwner)
+    private ServiceResult DeactivateCore(User actor, int id)
     {
-        if (actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage)
+        if (actor is not { Active: true, IsOwner: true } || actor.Id <= 0 || !actor.CanManage)
         {
-            return ServiceResult.Fail(requireOwner
-                ? "Only the owner can close a product."
-                : "Only the owner or a manager can remove products.");
+            return ServiceResult.Fail("Only the owner can close a product.");
         }
 
         try
@@ -1068,7 +1066,7 @@ VALUES
             _db.Tx(connection =>
             {
                 actor = RequireProductWriter(connection, actor);
-                if (requireOwner && !actor.IsOwner) throw new ValidationException("Only the owner can close a product.");
+                if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");
                 if (id <= 0) throw new ValidationException("Choose an existing product to close.");
                 var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
                 if (active is null) throw new ValidationException("That product no longer exists.");
@@ -1097,7 +1095,7 @@ VALUES
     /// <summary>Owner-only product close/reopen. Reopening never reactivates old batches or locations.</summary>
     public ServiceResult SetProductActive(User actor, int id, bool active)
     {
-        if (!active) return DeactivateCore(actor, id, requireOwner: true);
+        if (!active) return DeactivateCore(actor, id);
         try
         {
             return _db.Tx<ServiceResult>(connection =>

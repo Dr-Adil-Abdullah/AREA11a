@@ -9143,7 +9143,9 @@ def check_record_write_current_boundaries():
     customer = (DOTNET / 'Area11.Desktop/ViewModels/CustomersViewModel.cs').read_text()
     window = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml.cs').read_text()
     view = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml').read_text()
+    list_view = (DOTNET / 'Area11.Desktop/Views/ProductsView.xaml').read_text()
     tests = (DOTNET / 'Area11.Tests/RecordWriteCurrentAccessTests.cs').read_text()
+    lifecycle_tests = (DOTNET / 'Area11.Tests/LifecycleCloseTests.cs').read_text()
     def need(text, tokens, label):
         for token in tokens:
             if token not in text: FAILURES.append('Record current boundary ' + label + ': ' + token)
@@ -9153,8 +9155,12 @@ def check_record_write_current_boundaries():
     if gate in update and update.index(gate) > update.index('var result = SaveCustomer('):
         FAILURES.append('Customer current writer must precede SaveCustomer even without optional answers')
     record_writes = product.split('public ServiceResult<List<Category>> GetCategories(', 1)[0]
-    if record_writes.count('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage') != 3:
-        FAILURES.append('All three reviewed product writers need active-positive manager preflight')
+    if record_writes.count('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage') != 2:
+        FAILURES.append('Create/Update need active-positive manager preflight')
+    if record_writes.count('actor is not { Active: true, IsOwner: true } || actor.Id <= 0 || !actor.CanManage') != 1:
+        FAILURES.append('Deactivate needs active-positive owner preflight')
+    if 'if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");' not in record_writes:
+        FAILURES.append('Deactivate must recheck stored owner inside transaction')
     if record_writes.count('actor = RequireProductWriter(connection, actor);') != 3:
         FAILURES.append('Create/Update/Deactivate must use stored actor for checks and audit')
     for start, end in (('public ServiceResult<int> Create(', 'public IReadOnlyList<string> MissingRequiredLabels('),
@@ -9194,6 +9200,35 @@ def check_record_write_current_boundaries():
               'SAVED. The product was put away, but the list could not refresh.',
               '_services.Log.Error("Product was saved but its editor could not refresh.", exception);',
               'InvalidateEditor(full.Error ??', 'InvalidateEditor("Extra fields could not be loaded.'], 'product stale/SAVED')
+    # Owner-only product lifecycle has two UI doors and two service doors. Check each door
+    # separately: a disabled XAML button is not a substitute for the command/service guard.
+    need(vm, ['public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;',
+              'public bool CanCloseProduct => _user.IsOwner;'], 'owner-only lifecycle enablement')
+    toggle = vm.split('private void ToggleSelectedProductState()', 1)[-1].split('private void DeactivateSelected()', 1)[0]
+    editor_close = vm.split('private void DeactivateSelected()', 1)[-1].split('private void AddCategory()', 1)[0]
+    need(toggle, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, product.Id, !closing);'],
+         'Products list lifecycle command')
+    need(editor_close, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, id, false);'],
+         'Product editor lifecycle command')
+    for body, label in ((toggle, 'list'), (editor_close, 'editor')):
+        guard = body.find('if (!_user.IsOwner)')
+        write = body.find('_services.Products.SetProductActive(')
+        if guard < 0 or write < 0 or guard > write:
+            FAILURES.append('Owner guard must precede product lifecycle write: ' + label)
+    need(list_view, ['Command="{Binding ToggleSelectedProductStateCommand}"',
+                     'IsEnabled="{Binding CanToggleSelectedProductState}"'], 'Products list owner-only button')
+    need(view, ['Command="{Binding DeleteCommand}"', 'IsEnabled="{Binding CanCloseProduct}"'],
+         'Product editor owner-only button')
+    need(product, ['public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id);',
+                   'if (!active) return DeactivateCore(actor, id);',
+                   'if (!writer.IsOwner) throw new ValidationException("Only the owner can reactivate a product.");'],
+         'owner-only service close/reopen')
+    legacy_close = product.split('public ServiceResult Deactivate(', 1)[-1].split('public ServiceResult SetProductActive(', 1)[0]
+    if 'requireOwner' in legacy_close or 'owner or a manager can remove products' in legacy_close:
+        FAILURES.append('Legacy manager close route must not remain in DeactivateCore')
+    need(lifecycle_tests, ['void LegacyAndLifecycleClose_AreOwnerOnly()',
+                           'var managerReopen = products.SetProductActive(manager, lifecycleId, true);',
+                           'Assert.False(managerReopen.Ok);'], 'owner-only lifecycle regressions')
     for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()', 'DeactivateSelected()'):
         body = vm.split('void ' + method,1)[-1].split('}',1)[0]
         need(body, ['if (!RefreshEditorAccess()) return;'], method)

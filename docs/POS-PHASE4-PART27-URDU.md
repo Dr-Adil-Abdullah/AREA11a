@@ -15,7 +15,7 @@
 ## 2۔ source میں کیا مکمل ہوا؟
 
 1. **5/6 — Customer Update:** transaction میں موجودہ active/same-role account اور Customers module check اصل SaveCustomer سے پہلے؛null custom map bypass بند،audit میں current stored نام۔ POS quick-customer creation کی موجودہ policy تبدیل نہیں۔
-2. **5/6 — Product writes:** Create/Update/Deactivate میں supplied active/positive manager preflight،پھر Tx میں current stored account،Products grant اور Owner/Manager شرط؛یہ checks no-op سے بھی پہلے۔ audit اسی stored actor سے۔
+2. **5/6 — Product writes:** Create/Update میں supplied active/positive manager preflight،پھر Tx میں current stored account،Products grant اور Owner/Manager شرط؛Deactivate اور SetProductActive میں صرف current stored Owner قبول،manager کا product close/reopen رد؛یہ checks no-op سے بھی پہلے۔ audit اسی stored actor سے۔
 3. **6 — Target/cost:** Update/Deactivate کی nonpositive یا missing product ID رد؛already-hidden product کو authorized hide دوبارہ دینے پر نئی فرضی audit نہیں۔ Existing full editor کی Cost+main شرط stored-cost patch کے Core راستے پر بھی؛main setting براہِ راست DB سے پڑھی جاتی ہے،پرانے Settings cache سے نہیں۔ malformed main deny؛missing key کا shipped true default اور numeric0/1 compatibility برقرار۔
 4. **6/13 کی حد:** نئی دوا کی خود typed cost لکھنے کی پہلے سے موجود workflow برقرار؛non-cost Core patch پر نئی Cost شرط نہیں لگائی۔ Profit grant،Cost کا بدل نہیں۔ UI کا موجودہ full edit اب بھی Cost+main مانگتا ہے۔
 5. **7 — Customer form:** `_editingCustomerId` pin؛selection drift یا edit mode نہ ہو تو save نہیں۔ Cancel/selection/access loss پر نام،فون،category،limit اورedit custom answers صاف؛access loss پر new form کی authored fields/custom state بھی صاف۔

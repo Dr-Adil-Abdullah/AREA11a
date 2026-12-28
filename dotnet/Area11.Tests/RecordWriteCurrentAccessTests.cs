@@ -191,7 +191,14 @@ public sealed class RecordWriteCurrentAccessTests
         using var f = new RecordWriteFixture(); var u = TestData.AddUser(f.T, "manager"); Assert.False(f.Products.CheckEditorAccess(u, f.ProductId).Ok);
         f.Grant(u, Modules.PurchaseCost); Assert.True(f.Products.CheckEditorAccess(u, f.ProductId).Ok);
         foreach (var id in new[] { 0, -1, int.MaxValue }) Assert.False(f.Products.CheckEditorAccess(u, id).Ok);
-        Assert.True(f.Products.Deactivate(u, f.ProductId).Ok); Assert.False(f.Products.CheckEditorAccess(u, f.ProductId).Ok);
+        var before = f.ProductRow();
+        var denied = f.Products.Deactivate(u, f.ProductId);
+        Assert.False(denied.Ok, denied.Error);
+        Assert.Contains("owner", denied.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, f.ProductRow());
+        Assert.True(f.Products.CheckEditorAccess(u, f.ProductId).Ok);
+        Assert.True(f.Products.Deactivate(TestData.Owner, f.ProductId).Ok);
+        Assert.False(f.Products.CheckEditorAccess(u, f.ProductId).Ok);
     }
     [Fact] public void NewEditorPreflightStillRequiresCurrentManagerAndProducts()
     {
