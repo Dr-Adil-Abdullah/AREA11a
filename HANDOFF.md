@@ -1,6 +1,12 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
-## Part 2 — product-location integration (current checkpoint)
+## Part 2 — latest popup/layout and TEST DATA checkpoint
+
+✅ **Latest synthetic Windows validation:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) **success** ہے: Release build **0 errors/73 warnings**، **4,989/4,989 tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke پاس۔ نئی 072→073/900/901 `MigrationRunner` regression بھی پاس ہوئی؛ stable IDs، coordinates، quantities اور historical labels محفوظ رہے۔
+
+⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، اور owner acceptance/sign-off۔ اگر الگ سے approved ہو تو isolated real-data/backup rehearsal بھی ضروری ہے؛ CI synthetic ہے۔ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ **Parts 3 اور 4 unauthorized ہیں۔** تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+
+### Historical product-location integration checkpoint
 
 ✅ Implementation commit `ef48cd0` پر Windows CI [52227703505](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52227703505) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **666 files/0 errors**، rules matrix pass۔ Migration `901_product_locations.sql` appended؛ `900`→`901` real `MigrationRunner` regression اور disposable SQLite rehearsal پاس۔ Part 1 run snapshots اور legacy Rack/Room fallback برقرار ہیں۔
 

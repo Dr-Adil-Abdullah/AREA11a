@@ -23,7 +23,7 @@ The implementation is in `ProductService.Locations.cs`, `ProductLocationModels.c
 - `git diff --check`, Python compilation and XAML XML parsing passed.
 - `tools/build_rules_matrix.py --check`: **rules matrix is up to date**.
 - Disposable SQLite rehearsal applied **74/74 migration files** and created **91 tables**. The separate pre-`901` upgrade preserved `book_qty_base=4`, `assigned_qty_base=4`, and `counted_qty_base=3`; aggregate over-assignment was rejected; the historical negative-stock correction remained possible after the evidence row was deactivated.
-- The test inventory gate in `tools/RUN-TESTS.cmd` is deliberately **4,979** after the seven new Facts.
+- Historical checkpoint `ef48cd0`: the test inventory gate was **4,979** after the seven new Facts. The current popup/layout and TEST DATA checkpoint gate is **4,989**.
 
 These local checks are not a substitute for a Windows build/test run. No local `dotnet` executable was available.
 
@@ -42,6 +42,18 @@ Retained artifacts: `windows-validation-results` (**18023147611**), `physical-au
 ## Owner naming/usability addition
 
 Commit `340bd7e` added the Urdu owner guide and the focused WPF usability changes. Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) succeeded at that code commit: Release build **0 errors / 69 warnings**, **4,979 passed / 0 failed / 0 skipped**, and both WPF smoke suites passed. The Physical Audit smoke included assertions for the row/column editor, cabinet picker, preview, Rename Bin panel and custom bin input. Local static validation remained **176 checks OK**; the read-only location-count SQL was also syntax-rehearsed on disposable SQLite data. This is still synthetic CI evidence, not physical owner-PC acceptance.
+
+## Latest popup/layout and TEST DATA checkpoint
+
+Commit **`9c29fa4c`** was validated by Windows CI run **[52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403)**:
+
+- Release build: **0 errors / 73 warnings**; repository checks: **176 checks OK**.
+- Synthetic xUnit: **4,989 passed / 0 failed / 0 skipped**.
+- General WPF page renderer smoke and Physical Audit WPF renderer/screenshot smoke: **passed**. The Physical Audit assertions also cover independent cabinet selection/search, reload, Show All and Back restoration.
+- The launcher created only its two synthetic sentinels and refused a missing executable before creating a folder. A separate process verified TEST DATA path redirection, no `shop.ini`, atomic refusal of startup/screen-lock/fullscreen/session writes, unchanged values, and no refusal audits.
+- The new `Migration073Through901_UpgradesPreLayoutDatabaseAndPreservesEvidence` case passed on a disposable database: apply through `072`, then pending `073`/`900`/`901`, with stable bin/dimension identity, coordinates, quantities and historical labels preserved. Existing fresh, pre-900 and 900→901 `MigrationRunner` cases also passed.
+
+These are synthetic Windows results, not physical popup interaction, real Windows startup/registry verification, a real-shop migration, or owner sign-off. The owner checklist and acceptance limits in [PART2-OWNER-LOCATION-GUIDE-URDU.md](PART2-OWNER-LOCATION-GUIDE-URDU.md) remain in force.
 
 ## Acceptance still separate
 

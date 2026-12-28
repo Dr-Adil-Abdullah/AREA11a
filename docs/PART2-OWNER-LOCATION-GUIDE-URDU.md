@@ -6,10 +6,11 @@
 
 ## حالت اور حد
 
-- ✅ **source/static:** popup editors، stable bin IDs، soft removal، migration 073 اور TEST DATA guards drafted ہیں۔ repository کا static checker اور disposable SQLite rehearsal استعمال ہوئے ہیں۔
-- ⏳ **runtime:** نئے drafts کی Windows build، xUnit suite، WPF smoke اور owner-PC interaction ابھی تصدیق کے منتظر ہیں۔ static check کو build/test کا ثبوت نہ سمجھیں۔
+- ✅ **source/static:** popup editors، stable bin IDs، soft removal، migration 073 اور TEST DATA guards نافذ ہیں۔ repository کا static checker **176 checks OK** ہے۔
+- ✅ **Windows synthetic CI:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) پاس ہوا؛ Release build **0 errors/73 warnings**، **4,989/4,989 xUnit tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke سب پاس۔
+- ✅ **isolated migration/settings proof:** disposable `MigrationRunner` نے fresh 75-file schema، 072→073/900/901 upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases چیک کیے۔ TEST DATA process نے path redirection، atomic Settings refusal اور session/focus refusal ثابت کیا؛ یہ real Windows registry/startup یا physical UI acceptance نہیں ہے۔
 - ❌ **real shop data:** اس کام میں اصل `area11.db` نہیں کھولی گئی، نہ `C:\ProgramData\Area11` کو test folder بنایا گیا، اور کوئی production migration/cloud request نہیں کیا گیا۔
-- ⏳ **owner acceptance:** اصل PC پر physical/WPF acceptance باقی ہے۔ Part 3 اس دستاویز سے authorized نہیں ہے۔
+- ⏳ **owner acceptance:** اصل PC پر physical popup/WPF interaction، actual startup/lockdown/fullscreen verification اور owner sign-off باقی ہے۔ Part 3 اس دستاویز سے authorized نہیں ہے۔
 
 ## 1. Cabinet بنانا اور اس کا نام بدلنا
 
@@ -57,7 +58,7 @@
 
 `MigrationRunner` files کو filename کے **ordinal order** میں پڑھتا ہے، اس لیے pending `073`، `900` اور `901` سے پہلے آتا ہے۔ `_migrations` ledger ID full filename کے بغیر ہے۔ پرانے PC کے dirty source/output folder پر test نہ کریں؛ unexpected SQL file نظر آئے تو رک کر inspect کریں، اصل data folder میں delete/rename نہ کریں۔
 
-**Disposable rehearsal result:** fresh ordinal migration (75 files)، 072 سے upgrade، اور 900/901 پہلے سے موجود database کا upgrade—three disposable SQLite rehearsals passed؛ layout columns موجود تھے۔ یہ raw-SQL rehearsal ہے، Windows `MigrationRunner`/owner-PC proof نہیں۔ اصل shop migration نہیں چلائی گئی۔
+**Disposable migration result:** Windows CI نے fresh 75-file `MigrationRunner` schema، 072 سے 073/900/901 تک pending upgrade، pre-900 upgrade اور 900→901 upgrade کے synthetic cases پاس کیے؛ stable bin IDs، coordinates، book/assigned/counted quantities اور old run labels برقرار رہے۔ پہلے ہوئے raw-SQL rehearsals اس synthetic evidence کے ساتھ ہیں؛ owner-PC real migration proof نہیں۔ اصل shop migration نہیں چلائی گئی۔
 
 ## 6. محفوظ TEST DATA طریقہ (isolated Windows PC/VM)
 
@@ -104,6 +105,12 @@
 
 1. old `rack_no`/`room` والا product کھولیں جس کی کوئی active cabinet/bin assignment نہ ہو۔
 2. Products list/detail اور POS میں old Rack/Room compatibility fallback نظر آنا چاہیے؛ نئی assignment آنے پر current location غالب ہوگی۔
+
+### E. TEST DATA isolation اور Windows runtime
+
+1. launcher سے نیا empty folder بنائیں؛ صرف دو sentinels ہوں، پھر `--test-data` کے ساتھ isolated app کھولیں اور log میں `Database ready at` کا path test folder کے تحت دیکھیں۔
+2. Settings میں startup، screen-lock اور fullscreen تبدیلی کرنے کی کوشش کریں؛ refusal آئے، ordinary setting کا partial save نہ ہو اور پرانی values باقی رہیں۔ session telemetry بھی نہ لکھا جائے۔
+3. اصل Windows startup entries، taskbar، focus/lock behavior اور cloud/NTP/WhatsApp/restart سرگرمی الگ چیک کریں؛ synthetic CI ان physical اثرات کا ثبوت نہیں ہے۔
 
 ## اگلا قدم
 
