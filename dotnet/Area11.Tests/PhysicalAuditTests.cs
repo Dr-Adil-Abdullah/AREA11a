@@ -153,7 +153,7 @@ public sealed class PhysicalAuditTests
         Assert.True(third.Ok, third.Error);
         var secondProductId = TestData.AddProduct(test, batchQty: 40, name: "Second synthetic medicine");
         var secondChoices = service.BatchChoices(TestData.Owner);
-        Assert.True(secondChoices.Ok, secondChoices.Error);
+        Assert.True(secondChoices.Ok, "BATCHCHOICES: " + secondChoices.Error);
         Assert.NotNull(secondChoices.Value);
         var secondBatch = secondChoices.Value.Single(row => row.ProductId == secondProductId);
         // StartRun snapshots the existing 2x2 grid. Add a new cell afterwards so this write
