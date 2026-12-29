@@ -518,6 +518,7 @@
     <conv:EmptyHintVisibilityConverter x:Key="EmptyHintVis" />
     <conv:ThemeSwatchConverter x:Key="ThemeSwatchBrush" />
     <conv:StockLowConverter x:Key="StockLow" />
+    <conv:ProductSelectionConverter x:Key="ProductSelection" />
 
     <Style x:Key="EmptyCard" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />

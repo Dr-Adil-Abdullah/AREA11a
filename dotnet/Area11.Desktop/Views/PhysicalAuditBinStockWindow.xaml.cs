@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using Area11.Core.Models;
 using Area11.Desktop.ViewModels;
 
 namespace Area11.Desktop.Views;
@@ -24,6 +26,21 @@ public partial class PhysicalAuditBinStockWindow : Window
             _viewModel.TransferRequested -= OnTransferRequested;
             _viewModel.AdjustmentRequested -= OnAdjustmentRequested;
         };
+    }
+
+    private void OnProductChoiceSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not DataGrid grid || grid.SelectedItem is not PhysicalAuditProductChoice product
+            || DataContext is not PhysicalAuditBinStockViewModel viewModel
+            || ReferenceEquals(viewModel.SelectedProduct, product)) return;
+
+        // Keep read-only/audit-locked grids from becoming a second, unguarded Choose door.
+        if (!viewModel.CanManageStock)
+        {
+            grid.SelectedItem = viewModel.SelectedProduct;
+            return;
+        }
+        viewModel.ChooseProductCommand.Execute(product);
     }
 
     private void OnSaveCompleted() => DialogResult = true;

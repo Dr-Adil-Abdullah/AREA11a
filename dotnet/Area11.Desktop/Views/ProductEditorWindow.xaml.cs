@@ -11,11 +11,12 @@ public partial class ProductEditorWindow : Window
     private readonly ProductsViewModel _viewModel;
     private bool _finished;
 
-    public ProductEditorWindow(ProductsViewModel viewModel)
+    public ProductEditorWindow(ProductsViewModel viewModel, bool openLocations = false)
     {
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        if (openLocations) Loaded += (_, _) => EditorTabs.SelectedItem = LocationsTab;
         _viewModel.EditorSaved += OnEditorSaved;
         Closing += ConfirmEditorClosing;
         var accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };

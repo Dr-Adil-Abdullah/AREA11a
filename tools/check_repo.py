@@ -1748,8 +1748,8 @@ def check_xml() -> None:
 _BINDABLE_RE = re.compile(r"public\s+[\w<>?\[\], .]+?\s+(\w+)\s*(?:\{|=>)")
 
 
-def _bindings_in(text: str) -> list[tuple[int, str]]:
-    """(offset, path) for every `{Binding path ...}` in a view, with the braces matched properly.
+def _bindings_in(text: str) -> list[tuple[int, str, str]]:
+    """(offset, path, complete binding) for every `{Binding path ...}` in a view, with braces matched properly.
 
     Why not a regex: a binding may contain another markup extension - `{Binding DataContext.X,
     RelativeSource={RelativeSource AncestorType=ItemsControl}}` - and `[^}]+` stops at the FIRST
@@ -1779,7 +1779,7 @@ def _bindings_in(text: str) -> list[tuple[int, str]]:
 
         inner = text[start + len("{Binding"):index].strip()
         path = inner.split(",")[0].strip()
-        found.append((start, path))
+        found.append((start, path, inner))
         position = index + 1
 
     return found
@@ -1902,7 +1902,7 @@ def check_bindings() -> None:
             legal = set(re.findall(r"public\s+static\s+readonly\s+DependencyProperty\s+(\w+)Property", code_text))
             checked_local = 0
 
-            for _, path in _bindings_in(text):
+            for _, path, _ in _bindings_in(text):
                 name = path.split(".")[0].strip()
 
                 if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
@@ -1940,7 +1940,7 @@ def check_bindings() -> None:
             # One RelativeSource binding intentionally targets DoctorsView.Embedded, not its VM.
             legal.add("Embedded")
 
-        for _, collection in _bindings_in(text):
+        for _, collection, _ in _bindings_in(text):
             if not re.fullmatch(r"[A-Za-z_]\w*", collection):
                 continue
 
@@ -1950,10 +1950,17 @@ def check_bindings() -> None:
                 row_types += 1
                 legal |= with_bases(element)
 
-        for _, path in _bindings_in(text):
+        for _, path, binding in _bindings_in(text):
             name = path.split(".")[0].strip()
 
             if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
+                continue
+
+            # IsSelected on these explicit ancestor bindings belongs to the WPF container, not to
+            # the page view-model or to the row item. Keep checking all other binding paths.
+            if name == "IsSelected" and re.search(
+                    r"RelativeSource\s*=\s*\{\s*RelativeSource\s+AncestorType=(?:DataGridRow|ListBoxItem|ComboBoxItem)\b",
+                    binding):
                 continue
 
             # `{Binding DataContext.X, RelativeSource=...}` reaches the page's view-model through
@@ -9198,7 +9205,8 @@ def check_record_write_current_boundaries():
                    'System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0',
                    '!enabled || !_permissions.Can(writer, Modules.PurchaseCost)',
                    'var writer = RequireProductWriter(connection, actor);', 'RequireStoredCostEdit(connection, writer);',
-                   'if (active is null || Convert.ToInt64(active) == 0)'], 'Core parent/cost/editor')
+                   'if (active is null) throw new ValidationException', 'if (!writer.IsOwner)',
+                   'Only the owner can reopen it.'], 'Core parent/cost/editor')
     need(customer, ['_editingCustomerId = current.Id;',
                     'if (!IsEditing || _editingCustomerId <= 0 || Selected?.Id != _editingCustomerId)',
                     'Id = _editingCustomerId,', 'SAVED. The customer change was stored, but the page could not refresh.'], 'pinned customer form')
@@ -9208,31 +9216,34 @@ def check_record_write_current_boundaries():
     need(customer.split('private void ClearSensitiveData()',1)[-1], ['ClearEditForm();', 'NewName = NewPhone = NewPhone2 = NewAddress = string.Empty;', 'NewEditor.Load(0);', 'Editor.Load(0);'], 'customer denied state')
     need(vm, ['_lastProductLoadSucceeded && Items.Count == 0,',
               '_services.Products.CheckEditorAccess(_user, product.Id)',
-              'public bool CanSaveEditor => !_editorAccessLost;',
+              'public bool CanEditCurrentProduct => _editingProduct is not { Active: false };',
+              'public bool CanSaveEditor => !_editorAccessLost && CanEditCurrentProduct;',
               'if (_editorAccessLost) return false;', '_services.Products.CheckEditorAccess(_user, _editingId)',
               'NewProduct(loadFields: false);', 'else Editor.Load(0);',
               'SAVED. Product, extra fields and location changes were stored, but the editor could not fully refresh.',
-              'SAVED. The product was put away, but the list could not refresh.',
+              'SAVED. The product lifecycle changed, but the list could not refresh.',
               '_services.Log.Error("Product was saved but its editor could not refresh.", exception);',
               'InvalidateEditor(full.Error ??', 'InvalidateEditor("Extra fields could not be loaded.'], 'product stale/SAVED')
     # Owner-only product lifecycle has two UI doors and two service doors. Check each door
     # separately: a disabled XAML button is not a substitute for the command/service guard.
     need(vm, ['public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;',
               'public bool CanCloseProduct => _user.IsOwner;'], 'owner-only lifecycle enablement')
-    toggle = vm.split('private void ToggleSelectedProductState()', 1)[-1].split('private void DeactivateSelected()', 1)[0]
+    toggle = vm.split('private void ToggleProductClosed(', 1)[-1].split('private void DeactivateSelected()', 1)[0]
     editor_close = vm.split('private void DeactivateSelected()', 1)[-1].split('private void AddCategory()', 1)[0]
     need(toggle, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, product.Id, !closing);'],
          'Products list lifecycle command')
-    need(editor_close, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, id, false);'],
-         'Product editor lifecycle command')
+    need(editor_close, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, id, !closing);',
+                        'var closing = current.Value.Active;'], 'Product editor lifecycle command')
     for body, label in ((toggle, 'list'), (editor_close, 'editor')):
         guard = body.find('if (!_user.IsOwner)')
         write = body.find('_services.Products.SetProductActive(')
         if guard < 0 or write < 0 or guard > write:
             FAILURES.append('Owner guard must precede product lifecycle write: ' + label)
-    need(list_view, ['Command="{Binding ToggleSelectedProductStateCommand}"',
-                     'IsEnabled="{Binding CanToggleSelectedProductState}"'], 'Products list owner-only button')
-    need(view, ['Command="{Binding DeleteCommand}"', 'IsEnabled="{Binding CanCloseProduct}"'],
+    if 'Command="{Binding ToggleSelectedProductStateCommand}"' in list_view:
+        FAILURES.append('Products list must not retain the old top Close Selected button')
+    need(list_view, ['SelectedProductFilter', 'SelectedSortField', 'ProductSelection'],
+         'Products directory and selection controls')
+    need(view, ['Command="{Binding DeleteCommand}"', 'IsEnabled="{Binding CanToggleClosed}"'],
          'Product editor owner-only button')
     need(product, ['public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id);',
                    'if (!active) return DeactivateCore(actor, id);',
@@ -9244,9 +9255,10 @@ def check_record_write_current_boundaries():
     need(lifecycle_tests, ['void LegacyAndLifecycleClose_AreOwnerOnly()',
                            'var managerReopen = products.SetProductActive(manager, lifecycleId, true);',
                            'Assert.False(managerReopen.Ok);'], 'owner-only lifecycle regressions')
-    for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()', 'DeactivateSelected()'):
+    for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()'):
         body = vm.split('void ' + method,1)[-1].split('}',1)[0]
         need(body, ['if (!RefreshEditorAccess()) return;'], method)
+    need(editor_close, ['if (!RefreshEditorAccess()) return;'], 'DeactivateSelected()')
     if vm.count('if (!RefreshEditorAccess()) return;') < 8:
         FAILURES.append('Product modal needs fresh access after confirmations as well as action entry')
     cleanup = vm.split('private void InvalidateEditor(',1)[-1].split('public void ApplyFilter(',1)[0]

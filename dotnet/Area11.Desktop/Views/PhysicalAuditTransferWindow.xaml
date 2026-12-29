@@ -58,6 +58,19 @@
                        Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
             <DataGrid ItemsSource="{Binding SourceRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="260"
                       AutomationProperties.Name="Transfer source batches">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="BorderThickness" Value="2" />
+                        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
                 <DataGrid.Columns>
                     <DataGridTemplateColumn Header="Select" Width="55">
                         <DataGridTemplateColumn.CellTemplate>

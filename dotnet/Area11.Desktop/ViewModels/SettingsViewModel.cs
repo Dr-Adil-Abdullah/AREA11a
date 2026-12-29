@@ -244,6 +244,10 @@ public sealed class SettingsViewModel : ObservableObject
     public IReadOnlyList<LocationNameOrderChoice> LocationNameOrderChoices => _locationNameOrderChoices;
     public bool CanChangeLocationNameOrder => _user?.IsOwner == true;
 
+    /// <summary>The preference is durable only for the active owner; other roles may use the
+    /// product screen's session-only switch without being able to overwrite the owner's choice.</summary>
+    public bool CanChangeStockView => _user?.IsOwner == true;
+
     public LocationNameOrderChoice? SelectedLocationNameOrder
     {
         get => _selectedLocationNameOrder;
@@ -1761,10 +1765,16 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        var requestedStockView = StockView is "boxes" ? "boxes" : "list";
+        var currentOwnerConfirmed = _user.IsOwner && _services.Auth.CheckStaffAccess(_user).Ok;
+        if (_user.IsOwner && !currentOwnerConfirmed)
+        {
+            SetStatus("Current owner access could not be confirmed. The medicine-list preference was not changed; sign in again before saving it.", true);
+            return;
+        }
         var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["appearance.productPhotoSize"] = ProductPhotoSize,
-            ["stock.view"] = StockView is "boxes" ? "boxes" : "list",
             ["store.name"] = StoreName.Trim(),
             ["store.address"] = StoreAddress.Trim(),
             ["store.phone"] = StorePhone.Trim(),
@@ -1830,6 +1840,10 @@ public sealed class SettingsViewModel : ObservableObject
                 values[SyncService.KeyKey] = SyncKey.Trim();
             }
         }
+
+        // A manager's ordinary save omits this owner-only key and therefore cannot overwrite the
+        // owner's Cards/List choice. A fresh owner check above authorizes including it here.
+        if (currentOwnerConfirmed) values["stock.view"] = requestedStockView;
 
         // The appearance is owner-only too: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.

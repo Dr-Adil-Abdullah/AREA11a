@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -51,9 +51,9 @@ public partial class ProductsView : UserControl
     }
 
     /// <summary>
-    /// A box was clicked (owner, 2026-11-30). A DOUBLE click or a RIGHT click asks for the whole
-    /// detail; a single left click only selects the medicine, so a stray click never opens a window
-    /// and never edits anything.
+    /// A box was clicked (owner, 2026-11-30). A DOUBLE click asks for the whole detail; a single
+    /// left click only selects the medicine, so a stray click never opens a window and never edits
+    /// anything. Right-click is handled separately by the selection-aware product-actions menu.
     ///
     /// The row comes from the box's own DataContext, not from the grid's selection: with boxes there
     /// is no DataGrid under the pointer, and the medicine the person clicked is the one they mean.
@@ -70,13 +70,8 @@ public partial class ProductsView : UserControl
             viewModel.SelectedProduct = product;
         }
 
-        var rightClick = e.ChangedButton == MouseButton.Right;
         var doubleClick = e.ChangedButton == MouseButton.Left && e.ClickCount == 2;
-
-        if (!rightClick && !doubleClick)
-        {
-            return;
-        }
+        if (!doubleClick) return;
 
         e.Handled = true;
 
@@ -84,6 +79,63 @@ public partial class ProductsView : UserControl
         {
             opener.OpenProductDetailCommand.Execute(product.Id);
         }
+    }
+
+    /// <summary>
+    /// Right-click is a selection-aware menu, not a detail shortcut. The product under the pointer
+    /// is selected before any command is built, so Close/Open and Assign Location cannot affect a
+    /// different row. Double-click continues to open the read-only detail window.
+    /// </summary>
+    private void OnProductRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject source) return;
+        var node = source;
+        while (node is not null)
+        {
+            if (node is ButtonBase) return; // Preserve button/context behavior inside a row.
+            node = node is Visual or Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+
+        var product = FindProduct(source);
+        if (product is null || DataContext is not ProductsViewModel viewModel) return;
+        viewModel.SelectedProduct = product;
+
+        var menu = new ContextMenu();
+        AddMenuItem(menu, "Edit product", viewModel.EditCommand, null,
+            enabled: product.Active || viewModel.CanCloseProduct);
+        AddMenuItem(menu, product.Active ? "Close Product" : "Open Product",
+            viewModel.CloseProductCommand, product, viewModel.CanCloseProduct);
+        AddMenuItem(menu, "Assign Location", viewModel.AssignLocationCommand, product,
+            viewModel.CanAssignLocation);
+        AddMenuItem(menu, "Detail", viewModel.OpenProductDetailCommand, product.Id, enabled: true);
+        menu.PlacementTarget = source as UIElement;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private static Product? FindProduct(DependencyObject? source)
+    {
+        var node = source;
+        while (node is not null)
+        {
+            if (node is FrameworkElement { DataContext: Product contextProduct }) return contextProduct;
+            if (node is DataGridRow { Item: Product rowProduct }) return rowProduct;
+            if (node is ListBoxItem { Content: Product itemProduct }) return itemProduct;
+            node = node is Visual or Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+        return null;
+    }
+
+    private static void AddMenuItem(ContextMenu menu, string header, System.Windows.Input.ICommand? command,
+        object? parameter, bool enabled)
+    {
+        menu.Items.Add(new MenuItem
+        {
+            Header = header,
+            Command = command,
+            CommandParameter = parameter,
+            IsEnabled = enabled && command is not null
+        });
     }
 
     private void OnProductDoubleClick(object sender, MouseButtonEventArgs e)

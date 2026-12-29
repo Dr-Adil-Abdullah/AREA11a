@@ -106,12 +106,30 @@
 
                                 <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
                                          Height="110" Margin="0,6,0,0">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="BorderThickness" Value="2" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                                    <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Margin="0,2">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding PackLabel}" FontSize="10.5"
-                                                           Foreground="{StaticResource MutedBrush}" />
+                                            <StackPanel Margin="0,2" Orientation="Horizontal">
+                                                <TextBlock Text="✓" FontWeight="Bold" Margin="0,0,6,0"
+                                                           Foreground="{StaticResource BrandEmphasisBrush}"
+                                                           Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BoolToVis}}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding PackLabel}" FontSize="10.5"
+                                                               Foreground="{StaticResource MutedBrush}" />
+                                                </StackPanel>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>

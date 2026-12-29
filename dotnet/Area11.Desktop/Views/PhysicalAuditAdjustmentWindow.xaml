@@ -25,7 +25,27 @@
             <DataGrid ItemsSource="{Binding BatchChoices}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="240"
                       SelectedItem="{Binding SelectedBatch, Mode=TwoWay}"
                       AutomationProperties.Name="Adjustment required batch dropdown">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="BorderThickness" Value="2" />
+                        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
                 <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="" Width="28">
+                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                            <TextBlock Text="✓" FontWeight="Bold" HorizontalAlignment="Center"
+                                       Foreground="{StaticResource BrandEmphasisBrush}"
+                                       Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Converter={StaticResource BoolToVis}}" />
+                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="180" />
                     <DataGridTextColumn Header="Batch (required)" Binding="{Binding BatchNo, Mode=OneWay}" Width="100" />
                     <DataGridTextColumn Header="Current bin quantity" Binding="{Binding OldQuantityLabel, Mode=OneWay}" Width="125" />

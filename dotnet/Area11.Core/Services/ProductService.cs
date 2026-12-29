@@ -370,7 +370,8 @@ WHERE p.active = @productActive
             if (product is not null)
             {
                 DecorateProductLocations(connection, new[] { product });
-                if (purpose == ProductReadPurpose.Catalog && reader.CanManage && canSeeCost)
+                if (purpose == ProductReadPurpose.Catalog && reader.CanManage
+                    && (canSeeCost || (!product.Active && reader.IsOwner)))
                     product.EditVersion = EditConcurrency.Capture(_db, connection, EditConcurrency.Product, id);
                 ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit);
                 product.CategoryTagIds = _db.Query<int>(connection,
@@ -1184,10 +1185,17 @@ FROM batches b JOIN products p ON p.id=b.product_id WHERE b.id=@batchId;", new {
                 if (productId is int id)
                 {
                     if (id <= 0) throw new ValidationException("Choose an existing product to edit.");
-                    RequireStoredCostEdit(connection, writer);
                     var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
-                    if (active is null || Convert.ToInt64(active) == 0)
-                        throw new ValidationException("That product is no longer active. Refresh before editing.");
+                    if (active is null) throw new ValidationException("That product no longer exists.");
+                    if (Convert.ToInt64(active) == 0)
+                    {
+                        // A closed row has one deliberate owner route: open it to reopen the product.
+                        // Managers and other roles still cannot use the ordinary editor for it.
+                        if (!writer.IsOwner)
+                            throw new ValidationException("That product is closed. Only the owner can reopen it.");
+                        return true;
+                    }
+                    RequireStoredCostEdit(connection, writer);
                 }
                 return true;
             });

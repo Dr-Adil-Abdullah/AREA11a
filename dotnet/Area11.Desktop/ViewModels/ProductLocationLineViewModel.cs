@@ -21,6 +21,13 @@ public sealed class ProductLocationLineViewModel : ObservableObject
     }
 
     public int? LocationId { get; private set; }
+    public ProductLocationLine? CurrentLine { get; private set; }
+    public double OriginalQuantityBase { get; private set; }
+    public bool CanChangeBatch => LocationId is null;
+    public string LocationActionText => LocationId is int ? "Manual unassign" : "Remove draft";
+    public string LocationActionTooltip => LocationId is int
+        ? "Preview and owner-confirm returning this quantity to Unassigned; Total Stock does not change."
+        : "Remove only this unsaved draft row; it has not changed stock.";
     public string? Note { get; private set; }
     public ObservableCollection<ProductLocationCabinetOption> CabinetOptions { get; } = new();
     public ObservableCollection<ProductLocationBinOption> BinOptions { get; } = new();
@@ -95,6 +102,8 @@ public sealed class ProductLocationLineViewModel : ObservableObject
         try
         {
             LocationId = line?.LocationId;
+            CurrentLine = line;
+            OriginalQuantityBase = line?.QuantityBase ?? 0d;
             Note = line?.Note;
             CabinetOptions.Clear();
             foreach (var cabinet in cabinets) CabinetOptions.Add(cabinet);
@@ -163,6 +172,9 @@ public sealed class ProductLocationLineViewModel : ObservableObject
         OnPropertyChanged(nameof(CabinetId));
         OnPropertyChanged(nameof(BinId));
         OnPropertyChanged(nameof(BatchId));
+        OnPropertyChanged(nameof(CanChangeBatch));
+        OnPropertyChanged(nameof(LocationActionText));
+        OnPropertyChanged(nameof(LocationActionTooltip));
         OnPropertyChanged(nameof(ExpiryText));
         OnPropertyChanged(nameof(RetailText));
         OnPropertyChanged(nameof(BatchTotalText));

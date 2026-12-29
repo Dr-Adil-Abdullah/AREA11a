@@ -427,9 +427,25 @@ VALUES(@binId,@batchId,-2,-2,1);", new { binId = layout.FirstBinId, batchId });
 
         Assert.True(products.SetBatchActive(TestData.Owner, batchId, false).Ok);
         Assert.True(products.SetProductActive(TestData.Owner, productId, false).Ok);
+
+        // The closed row has exactly one owner editor route: read enough to offer Open Product,
+        // while ordinary field/location writes and a direct Active patch remain forbidden.
+        var ownerRead = products.Get(TestData.Owner, productId);
+        Assert.True(ownerRead.Ok, ownerRead.Error);
+        Assert.NotNull(ownerRead.Value!.EditVersion);
+        var ownerForm = products.LoadEditForm(TestData.Owner, productId);
+        Assert.True(ownerForm.Ok, ownerForm.Error);
+        Assert.False(ownerForm.Value!.Record.Active);
+        Assert.True(products.CheckEditorAccess(TestData.Owner, productId).Ok);
+        var manager = TestData.AddUser(test, "manager");
+        Assert.False(products.CheckEditorAccess(manager, productId).Ok);
+
         var edit = products.Update(TestData.Owner, productId, new ProductPatch { Name = "Must not edit" });
         Assert.False(edit.Ok);
         Assert.Contains("closed", edit.Error, StringComparison.OrdinalIgnoreCase);
+        var directReopen = products.Update(TestData.Owner, productId, new ProductPatch { Active = true });
+        Assert.False(directReopen.Ok);
+        Assert.Contains("reopen", directReopen.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("Lifecycle parent product", test.Database.Read(connection =>
             test.Database.QuerySingle<string>(connection, "SELECT name FROM products WHERE id=@id;",
                 new { id = productId })));

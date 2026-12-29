@@ -3,7 +3,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:Area11.Desktop.Views"
-        Title="{Binding WindowTitle}" Width="1100" Height="780" MinWidth="760" MinHeight="520"
+        Title="{Binding WindowTitle}" Width="1100" Height="780" MinWidth="560" MinHeight="420"
         WindowStartupLocation="CenterOwner" Background="{StaticResource CanvasBrush}">
     <!-- Roman I.I: Up/Down now moves only among active form fields in the scrolling body. Save and
          Cancel stay in their fixed footer as separate actions and are never arrow destinations; the
@@ -15,7 +15,7 @@
         </Grid.RowDefinitions>
             <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14"
                     views:ArrowFieldNavigation.IsActive="True">
-                <TabControl>
+                <TabControl x:Name="EditorTabs">
                 <TabItem Header="Product">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -267,19 +267,13 @@
                                 Command="{Binding HistoryCommand}"
                                 ToolTip="Every purchase and every sale: when, from whom, to whom, at what rate." />
 
-                        <Button Content="Close selected (history kept)"
-                                Style="{StaticResource GhostButton}"
-                                Margin="0,8,0,0"
-                                Command="{Binding DeleteCommand}"
-                                IsEnabled="{Binding CanCloseProduct}" />
-
                         <!-- the owner's own questions (F-42): shown only when he has made any -->
                         <views:CustomFieldsEditorView DataContext="{Binding Editor}" />
 
                     </StackPanel>
                 </ScrollViewer>
                 </TabItem>
-                <TabItem Header="Locations">
+                <TabItem Header="Locations" x:Name="LocationsTab">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="4">
                             <TextBlock Text="Locations" Style="{StaticResource SectionTitle}" />
@@ -290,7 +284,7 @@
                             <Button Content="Receive in Purchase" Style="{StaticResource PrimaryButton}" Margin="0,0,0,8"
                                     Command="{Binding ReceiveInPurchaseCommand}"
                                     ToolTip="Use the saved product already selected in Stock-in (PINV). Purchase creates the batch, quantity, rate and bin allocation; this tab never creates stock." />
-                            <TextBlock Text="Locations only divides existing batch quantity between bins and Unassigned. It never creates a batch or changes Total Stock."
+                            <TextBlock Text="Add or increase a line only from a batch's Unassigned quantity, then Save product. To transfer an existing quantity, change the saved row's Cabinet and Bin and Save product; its Batch stays fixed. To reduce/remove an assigned quantity use Manual unassign (preview and owner confirmation). Unassigned is not a transfer source. Total Stock never changes in these location operations."
                                        Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,10">
                                 <Grid>
@@ -328,6 +322,8 @@
                                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
                                             <ComboBox ItemsSource="{Binding BatchOptions}" DisplayMemberPath="DisplayName"
                                                       SelectedItem="{Binding SelectedBatch, Mode=TwoWay}" IsEditable="False" MinWidth="165"
+                                                      IsEnabled="{Binding CanChangeBatch}"
+                                                      ToolTip="Choose the existing batch for a new line. A saved row keeps its batch when its Cabinet/Bin is changed for transfer."
                                                       AutomationProperties.Name="Location batch" />
                                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -342,11 +338,12 @@
                                     <DataGridTextColumn Header="Batch Total" Binding="{Binding BatchTotalText, Mode=OneWay}" Width="90" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedText, Mode=OneWay}" Width="90" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Line preview" Binding="{Binding LocationPreview, Mode=OneWay}" Width="2*" IsReadOnly="True" />
-                                    <DataGridTemplateColumn Header="Remove" Width="75">
+                                    <DataGridTemplateColumn Header="Actions" Width="125">
                                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                                            <Button Content="Remove" Style="{StaticResource GhostButton}" Padding="6,2"
+                                            <Button Content="{Binding LocationActionText}" Style="{StaticResource GhostButton}" Padding="6,2"
                                                     Command="{Binding DataContext.RemoveLocationLineCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="{Binding LocationActionTooltip}" />
                                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
@@ -380,21 +377,26 @@
         <!-- The two decisions, always on screen. Save keeps its command and its enable rule; the
              close button keeps its own click handler and its unsaved-changes confirmation. -->
         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12,10" Margin="0,8,0,0">
-            <DockPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
+            <StackPanel>
+                <!-- The fixed footer wraps instead of pushing Save/Cancel/Close/Open off a small
+                     screen. These are editor actions, not scrolling form fields. -->
+                <WrapPanel>
+                    <Button Content="{Binding CloseProductButtonText}" Style="{StaticResource GhostButton}"
+                            Margin="0,0,8,4" Command="{Binding DeleteCommand}"
+                            IsEnabled="{Binding CanToggleClosed}" />
                     <Button Content="Receive in Purchase" Style="{StaticResource GhostButton}"
-                            Command="{Binding ReceiveInPurchaseCommand}" MinWidth="150" Margin="0,0,8,0"
+                            Command="{Binding ReceiveInPurchaseCommand}" MinWidth="150" Margin="0,0,8,4"
                             ToolTip="Save first; then open PINV with this product already selected. Purchase creates the batch and location allocation." />
                     <Button Content="Cancel / close" Style="{StaticResource GhostButton}"
-                            MinWidth="120" Click="OnCancel" />
+                            MinWidth="120" Margin="0,0,8,4" Click="OnCancel" />
                     <Button Content="Save product" Style="{StaticResource PrimaryButton}"
                             ToolTip="Save the product fields and every location line in one transaction"
-                            Height="38" MinWidth="140" Margin="8,0,0,0"
+                            Height="38" MinWidth="140" Margin="0,0,0,4"
                             Command="{Binding SaveCommand}" IsEnabled="{Binding CanSaveEditor}"
                             IsDefault="True" />
-                </StackPanel>
+                </WrapPanel>
                 <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" FontSize="11"
-                           TextWrapping="Wrap" Margin="0,0,12,0">
+                           TextWrapping="Wrap" Margin="0,4,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
@@ -406,7 +408,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-            </DockPanel>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

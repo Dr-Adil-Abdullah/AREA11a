@@ -70,6 +70,19 @@
                         <ComboBox Margin="0,5,0,0" ItemsSource="{Binding FilteredProducts}"
                                   SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
                                   ToolTip="Strength and pack text distinguish variants; each selection remains its original product.">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="BorderThickness" Value="2" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
@@ -78,6 +91,15 @@
                                             <TextBlock Text="-" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
                                                        Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
                                         </Border>
+                                        <TextBlock Text="✓" FontSize="18" FontWeight="Bold" Margin="0,0,8,0"
+                                                   Foreground="{StaticResource BrandEmphasisBrush}">
+                                            <TextBlock.Visibility>
+                                                <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                                    <Binding />
+                                                    <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                </MultiBinding>
+                                            </TextBlock.Visibility>
+                                        </TextBlock>
                                         <TextBlock Text="{Binding ProductChoiceLabel}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DataTemplate>

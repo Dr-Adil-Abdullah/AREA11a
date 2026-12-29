@@ -11,6 +11,7 @@
         <sys:Double x:Key="SearchCardHeight">252</sys:Double>
         <x:Static x:Key="SearchCardExtras" Member="Visibility.Visible" />
         <conv:CardMarginConverter x:Key="CardMargin" />
+        <conv:ProductSelectionConverter x:Key="ProductSelection" />
         <Style x:Key="CounterActionButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
             <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
             <Setter Property="MinHeight" Value="32" />
@@ -40,8 +41,20 @@
         </Style>
         <!-- Search surfaces for the POS layout setting (owner-selected; all bound to the same Products/SelectedProduct). -->
         <DataTemplate x:Key="SearchResultRowTemplate">
-            <Button Click="OnOverlayRowClick" Padding="2,2" BorderThickness="1" BorderBrush="Transparent"
-                    Background="Transparent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+            <Button Click="OnOverlayRowClick" Padding="2,2" BorderThickness="2"
+                    HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Button.BorderBrush>
+                    <MultiBinding Converter="{StaticResource ProductSelection}">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.BorderBrush>
+                <Button.Background>
+                    <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.Background>
                 <Button.Style>
                     <Style TargetType="Button">
                         <Style.Triggers>
@@ -60,6 +73,16 @@
                         <ColumnDefinition Width="66" /><ColumnDefinition Width="1.5*" /><ColumnDefinition Width="1.1*" />
                         <ColumnDefinition Width="*" /><ColumnDefinition Width="140" /><ColumnDefinition Width="80" />
                     </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="5" Text="✓" FontSize="18" FontWeight="Bold"
+                               HorizontalAlignment="Right" VerticalAlignment="Top"
+                               Foreground="{StaticResource BrandEmphasisBrush}">
+                        <TextBlock.Visibility>
+                            <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                <Binding />
+                                <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                            </MultiBinding>
+                        </TextBlock.Visibility>
+                    </TextBlock>
                     <Border Width="58" Height="58" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource LineBrush}" VerticalAlignment="Center">
                         <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
                         <TextBlock Text="No photo" FontSize="8" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
@@ -132,8 +155,20 @@
         </DataTemplate>
         <DataTemplate x:Key="SearchResultCardTemplate">
             <Button Width="{DynamicResource SearchCardWidth}" Height="{DynamicResource SearchCardHeight}"
-                    ToolTipService.InitialShowDelay="500" ToolTipService.BetweenShowDelay="0" Margin="6" Padding="0" BorderThickness="1" BorderBrush="{StaticResource LineBrush}"
-                    Background="{StaticResource SurfaceBrush}" Click="OnOverlayRowClick" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    ToolTipService.InitialShowDelay="500" ToolTipService.BetweenShowDelay="0" Margin="6" Padding="0" BorderThickness="2"
+                    Click="OnOverlayRowClick" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Button.BorderBrush>
+                    <MultiBinding Converter="{StaticResource ProductSelection}">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.BorderBrush>
+                <Button.Background>
+                    <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.Background>
                 <Button.ToolTip>
                     <ToolTip MaxWidth="360" DataContext="{Binding RelativeSource={RelativeSource Self}, Path=PlacementTarget.DataContext}">
                         <StackPanel>
@@ -162,6 +197,16 @@
                 <Viewbox Stretch="Uniform">
                     <Grid Margin="10" Width="276" Height="228">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <TextBlock Text="✓" FontSize="20" FontWeight="Bold" Panel.ZIndex="1"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top"
+                                   Foreground="{StaticResource BrandEmphasisBrush}">
+                            <TextBlock.Visibility>
+                                <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                    <Binding />
+                                    <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                </MultiBinding>
+                            </TextBlock.Visibility>
+                        </TextBlock>
                         <StackPanel Orientation="Horizontal">
                             <Border Width="92" Height="92" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
                                 <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
@@ -732,6 +777,19 @@
                               SelectedItem="{Binding SelectedProduct, Mode=TwoWay}" IsReadOnly="True"
                               HeadersVisibility="None" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsSearchResultsOpen, Converter={StaticResource BoolToVis}}">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="*">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -770,6 +828,9 @@
                                                         </TextBlock.Style>
                                                     </TextBlock>
                                                     <TextBlock Text="{Binding RetailText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
+                                                    <TextBlock Text="✓" FontSize="14" FontWeight="Bold" Margin="6,0,0,0"
+                                                               Foreground="{StaticResource BrandEmphasisBrush}"
+                                                               Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Converter={StaticResource BoolToVis}}" />
                                                 </WrapPanel>
                                                 <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                                                 <TextBlock Text="{Binding LocationSummaryLabel, StringFormat=Location: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />

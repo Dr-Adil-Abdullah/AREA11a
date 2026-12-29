@@ -1,9 +1,13 @@
 <Window x:Class="Area11.Desktop.Views.PhysicalAuditBinStockWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:Area11.Desktop.Converters"
         Title="{Binding WindowTitle}" Width="1180" Height="820" MinWidth="900" MinHeight="620"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Icon="{DynamicResource Area11WindowIcon}">
+    <Window.Resources>
+        <conv:ProductSelectionConverter x:Key="ProductSelection" />
+    </Window.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="16">
             <TextBlock Text="{Binding WindowTitle}" Style="{StaticResource PageTitle}" TextWrapping="Wrap" />
@@ -112,8 +116,44 @@
                                  AutomationProperties.Name="Instant product name search" />
                     </DockPanel>
                     <DataGrid ItemsSource="{Binding ProductChoices}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="145"
+                              SelectedItem="{Binding SelectedProduct, Mode=OneWay}"
+                              SelectionChanged="OnProductChoiceSelectionChanged"
                               AutomationProperties.Name="Existing product search results">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{StaticResource ProductSelection}">
+                                            <Binding />
+                                            <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Background">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                                            <Binding />
+                                            <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="" Width="28">
+                                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <TextBlock Text="✓" FontWeight="Bold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource BrandEmphasisBrush}">
+                                        <TextBlock.Visibility>
+                                            <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                                <Binding />
+                                                <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                            </MultiBinding>
+                                        </TextBlock.Visibility>
+                                    </TextBlock>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Product name" Binding="{Binding ProductName, Mode=OneWay}" Width="*" />
                             <DataGridTextColumn Header="Active batches" Binding="{Binding BatchCount, Mode=OneWay}" Width="100" />
                             <DataGridTemplateColumn Header="Choose" Width="80">
@@ -140,12 +180,19 @@
                               AutomationProperties.Name="Product batch choices">
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ExpiryState}" Value="Expired">
                                         <Setter Property="Background" Value="#FEE2E2" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding ExpiryState}" Value="Near Expiry">
                                         <Setter Property="Background" Value="#FFEDD5" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>

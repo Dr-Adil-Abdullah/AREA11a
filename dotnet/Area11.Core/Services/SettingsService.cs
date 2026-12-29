@@ -481,6 +481,7 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     }
 
     private static bool RequiresOwner(string key) => key == Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey
+        || key == "stock.view"
         || key.StartsWith("security.", StringComparison.Ordinal)
         || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or AppThemes.AccentKey
             or "brand.appName" or "lockdown.focusGuard"

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
+using Area11.Desktop.Views;
 
 namespace Area11.Desktop.ViewModels;
 
@@ -23,7 +24,7 @@ public sealed partial class ProductsViewModel
 
     public ObservableCollection<ProductLocationBatchOption> LocationBatches { get; } = new();
 
-    public bool CanManageLocationLifecycle => _user.IsOwner && _locationEditorLoaded;
+    public bool CanManageLocationLifecycle => _user.IsOwner && _locationEditorLoaded && CanEditCurrentProduct;
 
     public RelayCommand<ProductLocationBatchOption> ToggleBatchStateCommand { get; private set; } = null!;
 
@@ -66,6 +67,11 @@ public sealed partial class ProductsViewModel
     public bool HasLocationLines => LocationLines.Count > 0;
     public bool HasNoLocationLines => !HasLocationLines;
 
+    private void NotifyLocationAccess()
+    {
+        OnPropertyChanged(nameof(CanManageLocationLifecycle));
+    }
+
     private void InitializeLocationCommands()
     {
         ToggleBatchStateCommand = new RelayCommand<ProductLocationBatchOption>(ToggleBatchState);
@@ -80,7 +86,7 @@ public sealed partial class ProductsViewModel
         _locationCabinets.Clear();
         _locationBatches.Clear();
         _locationEditorLoaded = false;
-        OnPropertyChanged(nameof(CanManageLocationLifecycle));
+        NotifyLocationAccess();
         _locationTotalStockBase = 0d;
         LocationSearchText = string.Empty;
         if (productId is null)
@@ -101,7 +107,7 @@ public sealed partial class ProductsViewModel
 
         var data = result.Value;
         _locationEditorLoaded = true;
-        OnPropertyChanged(nameof(CanManageLocationLifecycle));
+        NotifyLocationAccess();
         _locationTotalStockBase = data.TotalStockBase;
         _locationCabinets.AddRange(data.Cabinets);
         _locationBatches.AddRange(data.Batches);
@@ -111,7 +117,7 @@ public sealed partial class ProductsViewModel
             ? "Save the product first. Then choose Receive in Purchase to enter its batch, quantity, rate and Cabinet → Bin. Locations never creates stock."
             : data.TotalStockBase <= 0
                 ? "This product has no batch yet. Choose Receive in Purchase to enter its first batch; Locations only divides existing stock."
-                : "Add one line per Cabinet → Bin → Batch. Remove takes a line out. Save product commits the product and every line together. Locations never changes total stock.";
+                : "Add one line per Cabinet → Bin → Batch. To assign existing stock, choose the batch and quantity from Unassigned, then Save product. To transfer a saved quantity, change its Cabinet/Bin and Save. Remove / unassign previews quantity returned to Unassigned. Total Stock never changes.";
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
         OnPropertyChanged(nameof(HasNoLocationLines));
@@ -141,6 +147,11 @@ public sealed partial class ProductsViewModel
             SetStatus("Only the owner can close or reopen a batch.", true);
             return;
         }
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before changing a batch. Old batches stay closed until deliberately reopened.", true);
+            return;
+        }
         var closing = batch.Active;
         var message = closing
             ? "Close batch " + batch.BatchNo + "? Every active assigned bin quantity must be zero. History and old assignments are retained; Unassigned stock and Total Stock are not moved automatically."
@@ -148,6 +159,12 @@ public sealed partial class ProductsViewModel
         if (MessageBox.Show(message, closing ? "Close batch" : "Reopen batch", MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before changing a batch. Old batches stay closed until deliberately reopened.", true);
+            LoadLocationEditor(productId);
+            return;
+        }
         var result = _services.Products.SetBatchActive(_user, batch.Id, !closing);
         if (!result.Ok)
         {
@@ -164,6 +181,11 @@ public sealed partial class ProductsViewModel
     private void AddLocationLine()
     {
         if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before adding or changing locations.", true);
+            return;
+        }
         if (_editingId is not int productId || productId <= 0)
         {
             SetStatus("Save the product first. Use Receive in Purchase for its first batch; no Cabinet/Bin location draft is kept without a batch.", true);
@@ -188,12 +210,96 @@ public sealed partial class ProductsViewModel
 
     private void RemoveLocationLine(ProductLocationLineViewModel? line)
     {
+        // A saved row is never removed by an ordinary product save. Route it through the
+        // owner-only preview/confirmation workflow; only a new draft row is removed locally.
+        if (line?.LocationId is int)
+        {
+            ManualUnassignLocation(line);
+            return;
+        }
         if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before changing a location draft.", true);
+            return;
+        }
         if (line is null || !LocationLines.Remove(line)) return;
         RefreshLocationDraftTotals();
         OnPropertyChanged(nameof(HasLocationLines));
         OnPropertyChanged(nameof(HasNoLocationLines));
         SetStatus("Location line removed from this draft. Save product to commit the removal; old audit rows are retained.", false);
+    }
+
+    private void ManualUnassignLocation(ProductLocationLineViewModel? line)
+    {
+        if (line?.CurrentLine is not { } current || line.LocationId is not int locationId)
+        {
+            SetStatus("Choose a saved location row first. New draft rows cannot be unassigned.", true);
+            return;
+        }
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can manually unassign stock.", true);
+            return;
+        }
+        // Refresh first: another window may have closed the product since this form opened.
+        // Only then may the owner use the deliberate reopen route instead of unassigning stock.
+        if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before returning assigned quantity to Unassigned.", true);
+            return;
+        }
+        if (line.CabinetId != current.CabinetId || line.BinId != current.BinId || line.BatchId != current.BatchId)
+        {
+            SetStatus("Undo the draft Cabinet/Bin/Batch change before Manual unassign. Save a transfer separately; this action will not discard that draft.", true);
+            return;
+        }
+        if (!Qty.TryParse(line.QuantityText, out var quantity) || !double.IsFinite(quantity) || quantity <= 0)
+        {
+            SetStatus("Enter the quantity to move back to Unassigned; it must be greater than zero.", true);
+            return;
+        }
+
+        var input = new ManualUnassignInput
+        {
+            Lines = new List<ManualUnassignLineInput>
+            {
+                new()
+                {
+                    LocationId = locationId,
+                    QuantityBase = quantity,
+                    ExpectedQtyBase = line.OriginalQuantityBase
+                }
+            },
+            Reason = "Product Edit → Locations — " + current.BatchNo,
+            Confirm = false
+        };
+        var preview = _services.LocationManagement.Preview(_user, input);
+        if (!preview.Ok || preview.Value is null || preview.Value.Lines.Count != 1)
+        {
+            SetStatus(preview.Error ?? "The manual unassign preview could not be loaded.", true);
+            return;
+        }
+        var affected = preview.Value.Lines[0];
+        var message = affected.FullBinLabel + " / " + affected.BatchNo + "\n"
+            + "Currently assigned: " + Qty.Format(affected.CurrentQtyBase) + "\n"
+            + "Move to Unassigned: " + Qty.Format(affected.UnassignQtyBase) + "\n"
+            + "Remaining assigned: " + Qty.Format(affected.RemainingQtyBase) + "\n"
+            + "Total Stock will not change. Confirm this manual unassignment?";
+        if (MessageBox.Show(message, "Preview manual unassign", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+
+        input.Confirm = true;
+        var saved = _services.LocationManagement.Execute(_user, input);
+        if (!saved.Ok)
+        {
+            SetStatus(saved.Error ?? "Manual unassignment could not be saved; no location was changed.", true);
+            return;
+        }
+        if (_editingId is int productId) LoadLocationEditor(productId);
+        Load();
+        SetStatus(saved.Warnings.FirstOrDefault() ?? "Quantity returned to Unassigned; Total Stock is unchanged.", false);
     }
 
     private void ApplyLocationLineFilter()
@@ -213,6 +319,11 @@ public sealed partial class ProductsViewModel
         if (!_locationEditorLoaded)
         {
             SetStatus("The location editor is not loaded. Refresh Product Edit before saving; no changes were made.", true);
+            return false;
+        }
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before changing locations.", true);
             return false;
         }
 

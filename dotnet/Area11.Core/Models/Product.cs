@@ -152,6 +152,40 @@ public sealed class Product
 
     public bool Active { get; set; } = true;
 
+    // Stock directory projections. These are read-only and deliberately excluded from product
+    // snapshots/diffs; the directory service fills them without turning them into product writes.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CreatedAt { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? NearestExpiryDate { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LastSoldDate { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LastPurchaseDate { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasNearExpiry { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasExpired { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasUnassignedLocation { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double TotalSoldBase { get; internal set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ActiveLabel => Active ? "Active" : "Closed";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LastSoldLabel => string.IsNullOrWhiteSpace(LastSoldDate) ? "Never Sold" : LastSoldDate;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LastPurchaseLabel => string.IsNullOrWhiteSpace(LastPurchaseDate) ? "No Purchase" : LastPurchaseDate;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string NearestExpiryLabel => string.IsNullOrWhiteSpace(NearestExpiryDate) ? "—" : NearestExpiryDate;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TotalSoldLabel => Qty.Format(TotalSoldBase);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DirectoryDetailsLabel =>
+        "Last sold: " + LastSoldLabel + " · Sold: " + TotalSoldLabel + " " + BaseUnit
+        + " · Last purchase: " + LastPurchaseLabel + " · Expiry: " + NearestExpiryLabel;
+
     /// <summary>First active gallery file name; the database never stores a machine-specific path.</summary>
     public string? PhotoFileName { get; set; }
 
