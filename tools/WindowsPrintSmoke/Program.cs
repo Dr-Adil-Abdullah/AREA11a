@@ -90,6 +90,7 @@ internal static class Program
             AccountWalletSmoke.Run();
             ArrowFieldNavigationSmoke.Run();
             ProductLocationLineSmoke.Run();
+            _checks += ProductsLayoutSmoke.Run();
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }
