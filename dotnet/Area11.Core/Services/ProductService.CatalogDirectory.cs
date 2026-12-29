@@ -112,10 +112,10 @@ SELECT p.id AS Id,
        EXISTS(SELECT 1 FROM batches b
               WHERE b.product_id=p.id AND b.active=1 AND b.qty_base > 0
                 AND julianday(" + CatalogDirectoryEffectiveExpirySql + @") < julianday(@today)) AS HasExpired,
-       (SELECT COALESCE(SUM(si.qty_base),0) FROM sale_items si JOIN sales s ON s.id=si.sale_id
+       (SELECT CAST(COALESCE(SUM(si.qty_base),0) AS REAL) FROM sale_items si JOIN sales s ON s.id=si.sale_id
         WHERE si.product_id=p.id AND si.qty_base > 0
           AND s.status IN ('paid','partial','credit')) AS GrossSoldBase,
-       (SELECT COALESCE(SUM(r.qty_base),0) FROM sale_returns r JOIN sales rs ON rs.id=r.sale_id
+       (SELECT CAST(COALESCE(SUM(r.qty_base),0) AS REAL) FROM sale_returns r JOIN sales rs ON rs.id=r.sale_id
         WHERE r.product_id=p.id AND r.qty_base > 0
           AND rs.status IN ('paid','partial','credit')) AS ReturnedBase
 FROM products p

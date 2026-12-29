@@ -116,6 +116,30 @@ public sealed class ProductCatalogDirectoryTests
     }
 
     [Fact]
+    public void DirectoryLoadsWhenAggregateSumsAreEmpty()
+    {
+        using var test = new TestDatabase();
+        var products = Products(test);
+        var noSale = TestData.AddProduct(test, batchQty: 5, name: "No sale synthetic");
+        var sold = TestData.AddProduct(test, batchQty: 20, name: "Sold without return synthetic");
+        var batchId = BatchId(test, sold);
+        using (var connection = test.Database.Open())
+        {
+            test.Database.Execute(connection, "INSERT INTO sales(id,code,date,status) VALUES(900001,'TEST-S-ZERO','2026-01-10','paid');");
+            test.Database.Execute(connection, @"INSERT INTO sale_items(id,sale_id,product_id,batch_id,qty_base)
+                VALUES(900001,900001,@productId,@batchId,4);", new { productId = sold, batchId });
+        }
+
+        // Empty SUM/COALESCE values are Int64 in SQLite. Both the gross-sale and return
+        // projections must be REAL before Dapper maps them to double properties.
+        var rows = LoadDirectory(products, ProductCatalogFilter.AllProducts);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(0d, rows.Single(product => product.Id == noSale).TotalSoldBase, 3);
+        Assert.Equal(4d, rows.Single(product => product.Id == sold).TotalSoldBase, 3);
+        Assert.Equal("Never Sold", rows.Single(product => product.Id == noSale).LastSoldLabel);
+    }
+
+    [Fact]
     public void StockViewPreferenceIsOwnerOnly()
     {
         using var test = new TestDatabase();
