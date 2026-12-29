@@ -79,7 +79,7 @@ Database کے ساتھ photos، receipts، logs اور settings بھی ہیں۔ 
 - Confirmation exact **`Delete ALL Data`**, case-sensitive؛ main owner password بھی لازم۔
 - Delete سے پہلے complete backup لازمی؛ بغیر verified backup delete نہیں۔
 - Import/Export اور full Backup الگ رہیں؛ full backup میں business data، history، black box، settings، photos اور receipts شامل ہوں۔
-- Delete کے بعد app fresh-install جیسا، old owner account/password ہٹا ہوا اور first setup screen؛ app uninstall نہ ہو۔
+- Delete کے بعد app fresh-install جیسا اور old owner account/password ہٹا ہوا۔ App uninstall نہ کرنے اور restart کے بعد first setup screen کی بات advisor کی تجویز ہے؛ اسے final plan میں proposed رکھا گیا ہے، owner کا الگ explicit approval نہ سمجھیں۔
 - Restore app کے اندر direct, one-click، another computer پر بھی، manual extraction کے بغیر؛ internal format agent کا فیصلہ۔
 - Testing صرف dummy data اور truly separate test copy پر؛ real shop data/original ProgramData touch نہیں۔
 - Optional delete receipt ابھی owner decision کے بغیر شامل نہ کریں۔
