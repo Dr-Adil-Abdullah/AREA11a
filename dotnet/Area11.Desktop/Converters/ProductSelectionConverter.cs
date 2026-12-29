@@ -23,7 +23,7 @@ public sealed class ProductSelectionConverter : IValueConverter, IMultiValueConv
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException("Product selection is one-way.");
 
-    public object ConvertMulti(object[] values, Type targetType, object parameter, CultureInfo culture)
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
     {
         var selected = values.Length >= 2 && SameProduct(values[0], values[1]);
         var mode = parameter as string;
