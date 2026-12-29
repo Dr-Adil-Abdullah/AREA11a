@@ -62,25 +62,27 @@ internal static class ProductsLayoutSmoke
         public ICommand OpenProductPhotoCommand { get; } = Noop();
     }
 
-    private static Rect Bounds(UIElement element, UIElement root)
+    private static Rect Bounds(FrameworkElement element, FrameworkElement root)
     {
         var origin = element.TranslatePoint(new Point(0, 0), root);
         return new Rect(origin, new Size(element.ActualWidth, element.ActualHeight));
     }
 
-    private static void RequireVisibleChildren(WrapPanel panel, UIElement root, int expected, string name)
+    private static void RequireVisibleChildren(WrapPanel panel, FrameworkElement root, int expected, string name)
     {
         if (panel.Children.Count != expected)
             throw new InvalidOperationException($"Products layout: {name} panel has {panel.Children.Count}, expected {expected}.");
         foreach (UIElement child in panel.Children)
         {
-            if (child.Visibility == Visibility.Collapsed || child.ActualWidth <= 0 || child.ActualHeight <= 0)
+            if (child is not FrameworkElement element)
+                throw new InvalidOperationException($"Products layout: a {name} child is not a framework element.");
+            if (element.Visibility == Visibility.Collapsed || element.ActualWidth <= 0 || element.ActualHeight <= 0)
                 throw new InvalidOperationException($"Products layout: a {name} control is hidden or has no size.");
-            var local = Bounds(child, panel);
+            var local = Bounds(element, panel);
             if (local.Left < -1 || local.Top < -1
                 || local.Right > panel.ActualWidth + 1 || local.Bottom > panel.ActualHeight + 1)
                 throw new InvalidOperationException($"Products layout: a {name} control is clipped by its panel.");
-            var page = Bounds(child, root);
+            var page = Bounds(element, root);
             if (page.Left < -1 || page.Top < -1
                 || page.Right > root.ActualWidth + 1 || page.Bottom > root.ActualHeight + 1)
                 throw new InvalidOperationException($"Products layout: a {name} control is outside the page.");
@@ -119,7 +121,7 @@ internal static class ProductsLayoutSmoke
             Check(true, $"filters and primary actions remain reachable at {width}px");
         }
 
-        var actionRows = actions.Children.Cast<UIElement>()
+        var actionRows = actions.Children.Cast<FrameworkElement>()
             .Select(child => Math.Round(Bounds(child, actions).Top, 1)).Distinct().Count();
         Check(actionRows > 1, "primary actions wrap at 320px instead of clipping");
         Console.WriteLine($"PRODUCTS LAYOUT SMOKE: {_checks} PASS, 0 FAIL; synthetic WPF layout only");
