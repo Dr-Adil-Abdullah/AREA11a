@@ -1,5 +1,7 @@
 # Next-agent prompt — owner delete/login/backup answer
 
+> **بعد کی consolidated conversation:** اس file کے بعض نکات historical ہیں۔ تازہ handover `handover/DELETE-ALL-DATA-HANDOVER-REVIEW-2026-12-18.md` پڑھیں؛ خاص طور پر exact confirmation phrase اب **`Delete ALL Data`**, case-sensitive ہے۔ اس file کو موجودہ owner decision کے طور پر نہ استعمال کریں۔
+>
 > یہ review اور handover prompt ہے؛ اس سے code، data، test یا `main` merge authorize نہیں ہوتا۔
 
 ## پہلے یہ files/conversation پڑھیں
