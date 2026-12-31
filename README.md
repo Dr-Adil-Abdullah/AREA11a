@@ -1,3 +1,5 @@
+> **اگلا کام: Project Alpha Delete.** نیا agent پہلے [docs/handover/PROJECT-ALPHA-DELETE.md](docs/handover/PROJECT-ALPHA-DELETE.md) پوری پڑھے؛ code شروع نہیں کرنا۔
+
 # Area11 — v18 (Chai Naan)
 
 > **تازہ داخلی مرجع:** پہلے [HANDOFF.md](HANDOFF.md) پڑھیں؛موجودہ اجازت/برانچ/اگلاکام صرف وہاں سے۔ آئندہ ترتیب [۱۶حصوںکےمنصوبے](docs/REMAINING-16-PORTIONS-URDU.md)،حالت/ثبوت [مخصوص رپورٹ](docs/CURRENT-STATUS-AND-EVIDENCE-URDU.md)،فیصلے [رجسٹر۱۲۴](docs/OWNER-DECISIONS.md#decision-d-124) میں ہیں۔ **عمومی قواعد برقرار؛نیچےپرانےورژن/دوسریبرانچ/next/UNRUN/ورکفلونہہونےکیعبارتاپنےتاریخیوقتکیہے،موجودہحکمنہیں۔** اصل تاریخ/متن برقرار؛غیرحل شدہ تضاد پر پہلے پوچھیں۔ اس دستاویزی حوالگی سے کوئی نیا حصہ شروع نہیں۔
