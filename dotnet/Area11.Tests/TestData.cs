@@ -69,6 +69,12 @@ internal static class TestData
     /// </summary>
     public const string OwnerSecret = "area11";
 
+    // Keep the shared fixture outside every time-dependent alert window. A fixed 2027 date
+    // eventually enters the supplier-return window (and, on the CI date used by this run, was
+    // exactly 180 days away), creating unrelated alerts in clean-stock tests.
+    public const string DefaultExpiryDate = "2099-12-31";
+    public const string DefaultExpiryMonth = "2099-12";
+
     /// <summary>Adds a medicine that has stock sitting on one batch (expiry far away).</summary>
     public static int AddProduct(
         TestDatabase test,
@@ -90,8 +96,9 @@ VALUES(@name, 'tablet', 2, 10, @cost, @retail, 0, 0, 10, 1, @at, @at);",
             test.Database.Execute(connection, @"
 INSERT INTO batches(product_id, batch_no, expiry_date, expiry_ym, qty_base, cost_paisa, retail_paisa,
                     is_sample, active, created_at)
-VALUES(@productId, 'B-1', '2027-06-30', '2027-06', @qty, @cost, @retail, 0, 1, @at);",
-                new { productId, qty = batchQty, cost = costPaisa, retail = retailPaisa, at = Clock.Now() });
+VALUES(@productId, 'B-1', @expiryDate, @expiryMonth, @qty, @cost, @retail, 0, 1, @at);",
+                new { productId, expiryDate = DefaultExpiryDate, expiryMonth = DefaultExpiryMonth,
+                    qty = batchQty, cost = costPaisa, retail = retailPaisa, at = Clock.Now() });
 
             return productId;
         });

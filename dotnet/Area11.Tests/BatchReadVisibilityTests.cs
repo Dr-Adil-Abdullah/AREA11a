@@ -40,7 +40,7 @@ public sealed class BatchReadVisibilityTests
     {
         Assert.False(row.CostKnown); Assert.Equal(0L, row.CostPaisa); Assert.Equal(0L, row.ValuePaisa);
         Assert.Equal("hidden", row.ValueLabel); Assert.Contains("hidden", row.PickLabel);
-        Assert.Equal("B-1", row.BatchNo); Assert.Equal(3d, row.QtyBase); Assert.Equal("2027-06-30", row.ExpiryDate);
+        Assert.Equal("B-1", row.BatchNo); Assert.Equal(3d, row.QtyBase); Assert.Equal(TestData.DefaultExpiryDate, row.ExpiryDate);
     }
 
     [Fact]
