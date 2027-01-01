@@ -209,10 +209,12 @@ public sealed class ExtraDiscountTests
         {
             fefo.Database.Execute(c, "UPDATE batches SET qty_base=1 WHERE product_id=@id;",
                 new { id = mixed.Lines[0].ProductId });
+            // Keep the expensive batch later than the shared default batch so FEFO
+            // still selects the cheap default row first, then the expensive row.
             fefo.Database.Execute(c, @"
 INSERT INTO batches(product_id,batch_no,expiry_date,expiry_ym,qty_base,cost_paisa,retail_paisa,active)
-VALUES(@id,'EXPENSIVE','2028-06-30','2028-06',5,55000,56000,1);",
-                new { id = mixed.Lines[0].ProductId });
+VALUES(@id,'EXPENSIVE',date(@defaultExpiry, '+1 year'),strftime('%Y-%m', @defaultExpiry, '+1 year'),5,55000,56000,1);",
+                new { id = mixed.Lines[0].ProductId, defaultExpiry = TestData.DefaultExpiryDate });
         });
         Assert.False(TestData.Sales(fefo).Create(mixed, TestData.Owner).Ok);
         mixed.ExtraDiscountPaisa = 17000;
