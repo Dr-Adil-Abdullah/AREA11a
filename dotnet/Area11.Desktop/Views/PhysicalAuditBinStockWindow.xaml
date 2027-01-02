@@ -1,0 +1,309 @@
+<Window x:Class="Area11.Desktop.Views.PhysicalAuditBinStockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:Area11.Desktop.Converters"
+        Title="{Binding WindowTitle}" Width="1180" Height="820" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Icon="{DynamicResource Area11WindowIcon}">
+    <Window.Resources>
+        <conv:ProductSelectionConverter x:Key="ProductSelection" />
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16">
+            <TextBlock Text="{Binding WindowTitle}" Style="{StaticResource PageTitle}" TextWrapping="Wrap" />
+            <TextBlock Text="Single-click selects a map bin; double-click opens this large details popup. The original map stays behind it."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="{Binding BinLabel}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                    <TextBlock Text="Cabinet and bin names are read-only here. Orange = near expiry; red = expired."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <DockPanel Margin="0,6,0,0">
+                        <TextBlock Text="{Binding BinStateLabel}" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Content="{Binding ToggleBinStateText}"
+                                Command="{Binding ToggleBinStateCommand}" IsEnabled="{Binding CanChangeBinState}"
+                                Style="{StaticResource GhostButton}" Padding="8,2"
+                                AutomationProperties.Name="Close or reopen current bin"
+                                ToolTip="Owner only. Closing requires an empty bin; reopening does not reactivate old assignments." />
+                        <Button DockPanel.Dock="Right" Content="Keep closed independently"
+                                Command="{Binding KeepClosedIndependentlyCommand}"
+                                IsEnabled="{Binding CanKeepClosedIndependently}"
+                                Visibility="{Binding CanKeepClosedIndependently, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource GhostButton}" Padding="8,2" Margin="6,0,0,0"
+                                AutomationProperties.Name="Keep closed bin independent"
+                                ToolTip="Prevent cabinet reopening from restoring this bin. Old assignments stay inactive." />
+                    </DockPanel>
+                    <TextBlock Text="{Binding ReadOnlyReason}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding ContainedItemsHeading}" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding RecoveryHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                       Visibility="{Binding IsRecovery, Converter={StaticResource BoolToVis}}" Margin="0,0,0,4" />
+            <DataGrid ItemsSource="{Binding DraftRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="250"
+                      AutomationProperties.Name="Bin contained batches">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ExpiryState}" Value="Expired">
+                                <Setter Property="Background" Value="#FEE2E2" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding ExpiryState}" Value="Near Expiry">
+                                <Setter Property="Background" Value="#FFEDD5" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="170" />
+                    <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="85" />
+                    <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="100" />
+                    <DataGridTextColumn Header="Price" Binding="{Binding PriceText, Mode=OneWay}" Width="80" />
+                    <DataGridTemplateColumn Header="Quantity in bin" Width="115">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" MinWidth="75"
+                                         IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                         AutomationProperties.Name="Quantity in bin" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Total stock" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="80" />
+                    <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="85" />
+                    <DataGridTemplateColumn Header="Expired confirmation" Width="125">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox Content="Confirm expired" IsChecked="{Binding ConfirmExpired, Mode=TwoWay}"
+                                          Visibility="{Binding IsExpired, Converter={StaticResource BoolToVis}}"
+                                          IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          AutomationProperties.Name="Confirm expired bin batch" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Remove" Width="90">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="Remove / 0" Command="{Binding DataContext.RemoveRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}" IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        Style="{StaticResource GhostButton}" AutomationProperties.Name="Mark bin quantity removed" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="Decrease a quantity or choose Remove / 0, then Save. Removal returns quantity to Unassigned; it is not Adjustment."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="Add Existing Product" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Instant name search lists active products only. No product is created in this popup."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchProductsCommand}"
+                                Style="{StaticResource GhostButton}" Margin="6,0,0,0" AutomationProperties.Name="Search existing products" />
+                        <TextBox Text="{Binding ProductSearchText, UpdateSourceTrigger=PropertyChanged}" MinWidth="280"
+                                 ToolTip="Type a product name; results update immediately"
+                                 AutomationProperties.Name="Instant product name search" />
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding ProductChoices}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="145"
+                              SelectedItem="{Binding SelectedProduct, Mode=OneWay}"
+                              SelectionChanged="OnProductChoiceSelectionChanged"
+                              AutomationProperties.Name="Existing product search results">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{StaticResource ProductSelection}">
+                                            <Binding />
+                                            <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Background">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                                            <Binding />
+                                            <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="" Width="28">
+                                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <TextBlock Text="✓" FontWeight="Bold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource BrandEmphasisBrush}">
+                                        <TextBlock.Visibility>
+                                            <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                                <Binding />
+                                                <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                            </MultiBinding>
+                                        </TextBlock.Visibility>
+                                    </TextBlock>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Product name" Binding="{Binding ProductName, Mode=OneWay}" Width="*" />
+                            <DataGridTextColumn Header="Active batches" Binding="{Binding BatchCount, Mode=OneWay}" Width="100" />
+                            <DataGridTemplateColumn Header="Choose" Width="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Choose" Command="{Binding DataContext.ChooseProductCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                Style="{StaticResource GhostButton}" AutomationProperties.Name="Choose existing product" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Text="Batches for the chosen product" Style="{StaticResource SectionTitle}" Margin="0,10,0,4" />
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Search batches" Command="{Binding SearchBatchesCommand}"
+                                Style="{StaticResource GhostButton}" Margin="6,0,0,0" AutomationProperties.Name="Search existing batches" />
+                        <TextBox Text="{Binding BatchSearchText, UpdateSourceTrigger=PropertyChanged}" MinWidth="280"
+                                 ToolTip="Type a batch number; results update immediately"
+                                 AutomationProperties.Name="Instant batch number search" />
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding BatchChoices}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220"
+                              AutomationProperties.Name="Product batch choices">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ExpiryState}" Value="Expired">
+                                        <Setter Property="Background" Value="#FEE2E2" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ExpiryState}" Value="Near Expiry">
+                                        <Setter Property="Background" Value="#FFEDD5" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Select" Width="55">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  AutomationProperties.Name="Select batch" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="150" />
+                            <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="80" />
+                            <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryDate, Mode=OneWay}" Width="95" />
+                            <DataGridTextColumn Header="Price" Binding="{Binding PriceText, Mode=OneWay}" Width="75" />
+                            <DataGridTextColumn Header="Total qty" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="75" />
+                            <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="85" />
+                            <DataGridTemplateColumn Header="Quantity" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" MinWidth="65"
+                                                 IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 AutomationProperties.Name="Batch quantity" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Expired confirmation" Width="125">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="Confirm expired" IsChecked="{Binding ConfirmExpired, Mode=TwoWay}"
+                                                  Visibility="{Binding IsExpired, Converter={StaticResource BoolToVis}}"
+                                                  IsEnabled="{Binding DataContext.CanManageStock, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  AutomationProperties.Name="Confirm expired batch" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="{Binding BatchChoices.Count, StringFormat={}{0} batch row(s) listed}" Style="{StaticResource FieldHint}" Margin="0,4,0,6" />
+                    <Button Content="Add selected batches to draft" Command="{Binding AddSelectedBatchesCommand}"
+                            IsEnabled="{Binding CanManageStock}" Style="{StaticResource PrimaryButton}"
+                            HorizontalAlignment="Left" AutomationProperties.Name="Add selected batches" />
+                </StackPanel>
+            </Border>
+
+            <WrapPanel Margin="0,0,0,10">
+                <TextBlock Text="Reason (optional)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding ReasonText, UpdateSourceTrigger=PropertyChanged}" Width="220" Margin="0,0,12,0" />
+                <TextBlock Text="Document reference (optional)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding DocumentReferenceText, UpdateSourceTrigger=PropertyChanged}" Width="180" />
+            </WrapPanel>
+
+            <Expander Header="Location quantity history (who, when, bin, batch and signed quantity)" IsExpanded="False" Margin="0,0,0,10">
+                <DataGrid ItemsSource="{Binding HistoryRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="190">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                        <DataGridTextColumn Header="Who" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                        <DataGridTextColumn Header="Bin" Binding="{Binding BinLabel, Mode=OneWay}" Width="*" MinWidth="150" />
+                        <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="130" />
+                        <DataGridTextColumn Header="Batch" Binding="{Binding BatchLabel, Mode=OneWay}" Width="85" />
+                        <DataGridTextColumn Header="Quantity +/-" Binding="{Binding QuantityLabel, Mode=OneWay}" Width="90" />
+                        <DataGridTextColumn Header="Operation" Binding="{Binding Operation, Mode=OneWay}" Width="110" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Expander>
+
+            <TextBlock Text="{Binding StockOperationHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap"
+                       Margin="0,0,0,8" />
+            <WrapPanel Margin="0,0,0,10">
+                <Button Content="Transfer stock…" Command="{Binding TransferCommand}" IsEnabled="{Binding CanManageStock}"
+                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Open Transfer popup" />
+                <Button Content="Adjustment (owner)…" Command="{Binding AdjustmentCommand}" IsEnabled="{Binding CanManageStock}"
+                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Open Adjustment popup" />
+            </WrapPanel>
+
+            <Expander Header="Separate owner Adjustment records (old and new quantity)" IsExpanded="False" Margin="0,0,0,10">
+                <DataGrid ItemsSource="{Binding AdjustmentRows}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="160">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="When" Binding="{Binding ChangedAt, Mode=OneWay}" Width="135" />
+                        <DataGridTextColumn Header="Who" Binding="{Binding ActorName, Mode=OneWay}" Width="90" />
+                        <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="85" />
+                        <DataGridTextColumn Header="Reason" Binding="{Binding Reason, Mode=OneWay}" Width="*" MinWidth="140" />
+                        <DataGridTextColumn Header="Old" Binding="{Binding OldQuantityLabel, Mode=OneWay}" Width="60" />
+                        <DataGridTextColumn Header="New" Binding="{Binding NewQuantityLabel, Mode=OneWay}" Width="60" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Expander>
+
+            <WrapPanel Margin="0,0,0,10">
+                <Button Content="Save quantities" Command="{Binding SaveCommand}" IsEnabled="{Binding CanManageStock}"
+                        Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" AutomationProperties.Name="Save bin quantities" />
+                <Button Content="Cancel / Close" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}"
+                        AutomationProperties.Name="Cancel bin details" />
+                <TextBlock Text="Cancel writes nothing. Save returns to the same cabinet/bin and refreshes the map immediately."
+                           Style="{StaticResource FieldHint}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="8,0,0,0" />
+            </WrapPanel>
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

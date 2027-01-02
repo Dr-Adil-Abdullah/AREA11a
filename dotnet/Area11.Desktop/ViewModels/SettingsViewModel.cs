@@ -144,6 +144,7 @@ public sealed class SettingsViewModel : ObservableObject
         "appearance.theme",
         AppThemes.AccentKey,
         "pos.searchLayout",
+        PhysicalAuditLocationLabels.SettingKey,
         DashboardLayouts.Key,
         IconAssetService.Key,
         "store.name",
@@ -217,6 +218,55 @@ public sealed class SettingsViewModel : ObservableObject
         public string DisplayName { get; }
         public string Detail { get; }
     }
+
+    public sealed class LocationNameOrderChoice
+    {
+        public LocationNameOrderChoice(string key, string displayName, string detail)
+        {
+            Key = key;
+            DisplayName = displayName;
+            Detail = detail;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        public string Detail { get; }
+    }
+
+    private readonly List<LocationNameOrderChoice> _locationNameOrderChoices = new()
+    {
+        new(PhysicalAuditLocationLabels.ColumnFirst, "Column first (A-3 / CA-11)", "Default automatic location label"),
+        new(PhysicalAuditLocationLabels.RowFirst, "Row first (3-A / 11-CA)", "Optional automatic location label")
+    };
+    private LocationNameOrderChoice? _selectedLocationNameOrder;
+    private string _savedLocationNameOrderKey = PhysicalAuditLocationLabels.ColumnFirst;
+
+    public IReadOnlyList<LocationNameOrderChoice> LocationNameOrderChoices => _locationNameOrderChoices;
+    public bool CanChangeLocationNameOrder => _user?.IsOwner == true;
+
+    /// <summary>The preference is durable only for the active owner; other roles may use the
+    /// product screen's session-only switch without being able to overwrite the owner's choice.</summary>
+    public bool CanChangeStockView => _user?.IsOwner == true;
+
+    public LocationNameOrderChoice? SelectedLocationNameOrder
+    {
+        get => _selectedLocationNameOrder;
+        set
+        {
+            if (value is null) return;
+            if (!CanChangeLocationNameOrder)
+            {
+                SetStatus("Only the owner can change physical location label order.", true);
+                OnPropertyChanged(nameof(SelectedLocationNameOrder));
+                return;
+            }
+            SetProperty(ref _selectedLocationNameOrder, value);
+        }
+    }
+
+    public string LocationNameOrderSummary =>
+        "Saved: " + (_locationNameOrderChoices.FirstOrDefault(choice => choice.Key == _savedLocationNameOrderKey)?.DisplayName
+            ?? "Column first (A-3 / CA-11)");
 
     private readonly List<AppearanceChoice> _appearanceChoices = AppThemes.All
         .Select(v => new AppearanceChoice(v.Key, v.DisplayName))
@@ -1183,6 +1233,12 @@ public sealed class SettingsViewModel : ObservableObject
         _selectedPosLayout = _posLayoutChoices.FirstOrDefault(choice => choice.Key == _savedPosLayoutKey);
         OnPropertyChanged(nameof(SelectedPosLayout));
         OnPropertyChanged(nameof(PosLayoutSummary));
+        _savedLocationNameOrderKey = PhysicalAuditLocationLabels.NormalizeOrder(
+            settings.GetString(PhysicalAuditLocationLabels.SettingKey));
+        _selectedLocationNameOrder = _locationNameOrderChoices.FirstOrDefault(choice => choice.Key == _savedLocationNameOrderKey)
+            ?? _locationNameOrderChoices[0];
+        OnPropertyChanged(nameof(SelectedLocationNameOrder));
+        OnPropertyChanged(nameof(LocationNameOrderSummary));
         // Same rule as the appearance preview above: a preview on this screen must never survive
         // a reopen without Save, so the open counter falls back to the saved choice.
         _services.ClearPosSearchLayoutPreview();
@@ -1549,6 +1605,21 @@ public sealed class SettingsViewModel : ObservableObject
         var fullscreenChoice = FullscreenEnabled;
         var canChangeStartup = CanChangeStartup;
 
+        // Do not commit the ordinary Settings transaction and then fail a later startup stage.
+        // In TEST DATA mode those protected choices are refused up front, with no partial save.
+        if (TestDataRuntime.IsActive)
+        {
+            var startupChanged = startupChoice is not null
+                && startupChoice.Key != form.GetString(StartupService.ModeKey);
+            var focusChanged = focusChoice != form.GetBool(FocusGuardService.GuardKey);
+            var fullscreenChanged = fullscreenChoice != form.GetBool(FocusGuardService.FullscreenKey);
+            if (startupChanged || focusChanged || fullscreenChanged)
+            {
+                SetStatus("TEST DATA mode never changes startup, screen-lock or fullscreen settings. No settings were saved.", true);
+                return;
+            }
+        }
+
         var paper = SelectedPaper;
         if (paper is null)
         {
@@ -1694,10 +1765,16 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        var requestedStockView = StockView is "boxes" ? "boxes" : "list";
+        var currentOwnerConfirmed = _user.IsOwner && _services.Auth.CheckStaffAccess(_user).Ok;
+        if (_user.IsOwner && !currentOwnerConfirmed)
+        {
+            SetStatus("Current owner access could not be confirmed. The medicine-list preference was not changed; sign in again before saving it.", true);
+            return;
+        }
         var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["appearance.productPhotoSize"] = ProductPhotoSize,
-            ["stock.view"] = StockView is "boxes" ? "boxes" : "list",
             ["store.name"] = StoreName.Trim(),
             ["store.address"] = StoreAddress.Trim(),
             ["store.phone"] = StorePhone.Trim(),
@@ -1764,6 +1841,10 @@ public sealed class SettingsViewModel : ObservableObject
             }
         }
 
+        // A manager's ordinary save omits this owner-only key and therefore cannot overwrite the
+        // owner's Cards/List choice. A fresh owner check above authorizes including it here.
+        if (currentOwnerConfirmed) values["stock.view"] = requestedStockView;
+
         // The appearance is owner-only too: a manager's ordinary save must not trip the whole
         // atomic dictionary on one key, so it travels only when the owner changed it.
         if (_user.IsOwner && SelectedAppearanceChoice is not null
@@ -1787,6 +1868,12 @@ public sealed class SettingsViewModel : ObservableObject
             && !string.Equals(SelectedPosLayout.Key, form.GetString("pos.searchLayout"), StringComparison.Ordinal))
         {
             values["pos.searchLayout"] = SelectedPosLayout.Key;
+        }
+
+        if (_user.IsOwner && SelectedLocationNameOrder is not null
+            && !string.Equals(SelectedLocationNameOrder.Key, form.GetString(PhysicalAuditLocationLabels.SettingKey), StringComparison.Ordinal))
+        {
+            values[PhysicalAuditLocationLabels.SettingKey] = SelectedLocationNameOrder.Key;
         }
 
         // The app name is an owner-only key: a manager's ordinary save must not trip the whole
@@ -1829,6 +1916,11 @@ public sealed class SettingsViewModel : ObservableObject
                 _savedAccentHex = savedAccent;
             OnPropertyChanged(nameof(AppearanceSummary));
 
+            if (values.TryGetValue(PhysicalAuditLocationLabels.SettingKey, out var committedOrder) && committedOrder is string committedOrderKey)
+            {
+                _savedLocationNameOrderKey = committedOrderKey;
+                OnPropertyChanged(nameof(LocationNameOrderSummary));
+            }
             if (values.TryGetValue("pos.searchLayout", out var committedLayout) && committedLayout is string committedPosKey)
             {
                 _savedPosLayoutKey = committedPosKey;

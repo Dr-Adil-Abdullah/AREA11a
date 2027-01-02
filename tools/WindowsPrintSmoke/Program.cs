@@ -16,10 +16,19 @@ internal static class Program
     }
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         try
         {
+            if (args.Length > 0 && string.Equals(args[0], "--test-data-settings", StringComparison.Ordinal))
+            {
+                if (args.Length != 2)
+                    throw new InvalidOperationException("Use --test-data-settings with one launcher-created folder.");
+                return TestDataIsolationSmoke.Run(args[1]);
+            }
+            if (args.Length == 1 && string.Equals(args[0], "--physical-audit", StringComparison.Ordinal))
+                return PhysicalAuditSmoke.Run();
+
             var source = new ReceiptDocument
             {
                 Copies = 2,
@@ -80,6 +89,8 @@ internal static class Program
             PosGridSmoke.Run();
             AccountWalletSmoke.Run();
             ArrowFieldNavigationSmoke.Run();
+            ProductLocationLineSmoke.Run();
+            _checks += ProductsLayoutSmoke.Run();
             Console.WriteLine($"WPF PAGE SMOKE: {_checks} PASS, 0 FAIL; no printer/dialog/database used.");
             return 0;
         }

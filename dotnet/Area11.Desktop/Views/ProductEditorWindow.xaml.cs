@@ -11,11 +11,12 @@ public partial class ProductEditorWindow : Window
     private readonly ProductsViewModel _viewModel;
     private bool _finished;
 
-    public ProductEditorWindow(ProductsViewModel viewModel)
+    public ProductEditorWindow(ProductsViewModel viewModel, bool openLocations = false)
     {
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        if (openLocations) Loaded += (_, _) => EditorTabs.SelectedItem = LocationsTab;
         _viewModel.EditorSaved += OnEditorSaved;
         Closing += ConfirmEditorClosing;
         var accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -36,7 +37,7 @@ public partial class ProductEditorWindow : Window
     {
         if (_finished || !_viewModel.AuthenticationValid) return;
         e.Cancel = MessageBox.Show(this,
-            "Close the editor and discard any unsaved changes? Saved products, extra fields, photos and barcodes are not undone.",
+            "Close the editor and discard any unsaved product or location changes? Saved products, locations, extra fields, photos and barcodes are not undone.",
             "Close product editor", MessageBoxButton.YesNo, MessageBoxImage.Warning,
             MessageBoxResult.No) != MessageBoxResult.Yes;
     }

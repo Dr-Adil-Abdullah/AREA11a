@@ -1,5 +1,51 @@
 # تازہ داخلی ہینڈ آف — پہلے صرف یہ پڑھیں
 
+## Part 3 source implementation — synthetic Windows CI green; owner acceptance pending
+
+✅ **Source checkpoint:** latest code commit `d8a4ab76` پر large bin-details popup، single-click selection/double-click details، existing product اور batch-number instant search، multiple batch draft rows اور transactional Save شامل ہیں۔ quantity increase/decrease صرف Unassigned ↔ selected bin کے درمیان حرکت کرتی ہے؛ `batches.qty_base` / Total Stock کبھی update نہیں کیا جاتا۔ expired increase کے لیے explicit confirmation (بشمول existing rows)، open-audit quantity assignment rejection اور historical/unauthorized read-only rules شامل ہیں۔ Cancel service write نہیں کرتا۔
+
+✅ **Synthetic Windows validation:** commit `d8a4ab76` پر run [52265608044](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52265608044) **success** ہے: Release build pass، **4,993/4,993 synthetic tests** (0 failed/0 skipped)، TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke سب pass۔ Part 3 smoke میں selection، popup XAML، Cancel no-write، batch search، multiple draft rows، Save/same-bin refresh اور Total Stock/Unassigned checks شامل ہیں۔ Local static check **176 OK** اور diff check pass ہیں۔
+
+⏳ **اب بھی باقی:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، owner acceptance/sign-off، اور اگر الگ approved ہو تو isolated real-data/backup rehearsal۔ CI synthetic ہے؛ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md) اور [consolidated owner guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔
+
+## Part 4 — Transfer اور Adjustment implementation
+
+✅ **Source checkpoint:** bin-details popup سے dropdown-only multi-batch **Transfer** اور owner-only recount/**Adjustment** شامل ہیں۔ Transfer preview/send، same-bin/over-quantity/closed-destination rejection، Total Stock/Unassigned invariant اور history شامل ہیں؛ recount-only stock نہیں بدلتا، جبکہ Adjustment bin اور Total Stock ایک transaction میں ساتھ بدلتا ہے۔ duplicate difference، negative stock، mandatory reason/batch اور open-audit guards شامل ہیں۔ اردو steps: [Part 4 guide](docs/PART4-TRANSFER-ADJUSTMENT-URDU.md)۔
+
+✅ **Synthetic Windows validation:** commit `3e59ce73` پر run [52303109956](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52303109956) **success** ہے: repository checks اور Release build پاس، **4,999/4,999 synthetic tests** (0 failed/0 skipped)، TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF renderer/screenshot smoke سب pass۔ یہ Part 4 کے disposable synthetic databases پر evidence ہے، real-shop یا owner-PC acceptance نہیں۔
+
+⏳ **اب بھی باقی:** اصل owner-PC/WPF interaction، explicit isolated migration-upgrade rehearsal، isolated real-data/backup rehearsal (اگر approved ہو) اور owner sign-off باقی ہیں۔ کوئی real shop data یا `C:\ProgramData\Area11` استعمال نہیں کیا گیا؛ owner-facing screenshot deliverable یا visual acceptance نہیں دیا گیا۔ **Part 5 اس scope میں شامل نہیں ہے۔**
+
+## Part 2 — historical popup/layout and TEST DATA checkpoint
+
+✅ **Historical synthetic Windows validation:** commit `9c29fa4c` پر run [52254089403](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52254089403) **success** ہے: Release build **0 errors/73 warnings**، **4,989/4,989 tests**، launcher test، isolated TEST DATA settings smoke، general WPF smoke اور Physical Audit WPF smoke پاس۔ یہ Part 3 validation کا ثبوت نہیں ہے۔
+
+⏳ **Part 2 عملی acceptance:** اصل owner-PC پر physical popup/WPF interaction، actual Windows startup/lockdown/fullscreen verification، اور owner acceptance/sign-off اب بھی باقی ہے۔ اگر الگ سے approved ہو تو isolated real-data/backup rehearsal بھی ضروری ہے؛ CI synthetic ہے۔ کوئی real shop data read/write یا production/cloud write نہیں کیا گیا۔
+
+### Historical product-location integration checkpoint
+
+✅ Implementation commit `ef48cd0` پر Windows CI [52227703505](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52227703505) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **666 files/0 errors**، rules matrix pass۔ Migration `901_product_locations.sql` appended؛ `900`→`901` real `MigrationRunner` regression اور disposable SQLite rehearsal پاس۔ Part 1 run snapshots اور legacy Rack/Room fallback برقرار ہیں۔
+
+⏳ **اب بھی باقی:** physical Windows/WPF interaction review، explicit real `area11.db`/backup migration اور real-data verification، اور owner acceptance/sign-off۔ CI synthetic ہے؛ screenshot artifact کی visual review نہیں کی گئی۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ Part 3 کی موجودہ status اوپر درج ہے؛ **Part 4 اس branch میں implemented ہے اور Part 5 اب بھی unauthorized/outside scope ہے**۔ تفصیل: [Part 2 report](docs/PART2-PRODUCT-LOCATIONS-URDU.md)۔
+
+✅ **Owner naming/usability addition:** commit `340bd7e` پر Windows CI [52231519534](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52231519534) **success**: Release build **0 errors/69 warnings**، **4,979/4,979 synthetic tests**، general WPF اور Physical Audit smoke پاس۔ نئی WPF assertions میں row/column editor، cabinet picker، preview، Rename Bin panel اور custom bin input شامل تھے۔ Local static check **176 OK** اور synthetic read-only count-query rehearsal پاس۔ physical owner-PC acceptance الگ باقی ہے۔
+
+### Part 2 — owner naming guide اور safe test addition
+
+✅ **source:** column، row اور bin نام بدلنے کے اردو steps، `Edit Column / Row Names` editor کی usability، preview examples، `Rename Bin` / `Clear to Auto` اور isolated test procedure شامل کر دیے گئے: [PART2-OWNER-LOCATION-GUIDE-URDU.md](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md)۔ screenshots اس guide میں نہیں ہیں۔
+
+⏳ **physical acceptance:** owner کے isolated Windows environment میں نام بدلنا، Products → Locations dropdown، quantity + `Save product`، POS پر `A-3` تلاش اور بغیر نئی assignment کے پرانا Rack fallback چیک کرنا باقی ہے۔ یہ Part 2 ہدایت اس checkpoint کے وقت تھی؛ اس وقت Part 3 شروع نہیں ہوا تھا۔ موجودہ Part 3 status اوپر درج ہے۔
+
+**Migration warning:** `git pull` بذات خود migration نہیں چلاتی، لیکن app کھولنے پر login سے پہلے `MigrationRunner.ApplyPending()` چلتا ہے۔ لہذا اصل shop PC پر branch pull + app کھولنا pending migrations اصل database پر چلا سکتا ہے؛ `C:\ProgramData\Area11` کو test کے لیے ہاتھ نہ لگائیں۔ محفوظ طریقہ fresh clone + isolated Windows PC/VM ہے؛ تفصیلی steps guide میں ہیں۔
+
+**Counts:** اصل shop database تک رسائی نہیں تھی، اس لیے موجودہ locations کی اصل تعداد اور `Assigned > Total Stock` والی جگہوں کی تعداد کا کوئی عدد handover میں نہیں لکھا گیا؛ یہ numbers صرف approved isolated/read-only copy سے نکلیں گے۔ query اور definitions [guide](docs/PART2-OWNER-LOCATION-GUIDE-URDU.md) کے section 9 میں ہیں۔
+
+## Part 1 — physical-audit location identity, quantities and names (historical checkpoint)
+
+✅ Implementation code commit `8bba55b` پر Windows CI [52218028170](https://github.com/Dr-Adil-Abdullah/AREA11a/actions/runs/52218028170) **success**: Release build، repository checks، **4,972/4,972 synthetic tests** (0 failed/0 skipped)، general WPF smoke اور Physical Audit WPF smoke پاس۔ Local static check **176 OK**، real C# grammar **661 files/0 errors**۔ Migration `900_part1_locations.sql`، column-first default/row-first setting، assigned quantities، owner naming، Clear to Auto اور append-only history شامل ہیں۔ Synthetic old/new encrypted backup/restore coverage بھی پاس ہوئی۔
+
+⏳ **Part 1 کی عملی قبولیت:** uploaded screenshots کی visual review اور real-shop/real-data acceptance اب بھی الگ ہے۔ Part 1 کے disposable-database CI نتائج کو Part 2 یا بعد کی دستاویزات میں real-data migration کا ثبوت نہ سمجھیں۔ کوئی real shop data read/write یا production write نہیں کیا گیا۔ تفصیل: [Part 1 report](docs/PART1-LOCATION-NAMES-URDU.md)۔
+
 ## C0.01 — Dashboard app name (owner decision)
 
 ڈیش بورڈ پر ایپ کا نام ہے؛ ایک ہی app name ہوگا جو Settings سے بدلے گا؛ نام پر کلک کرنے سے Dashboard کھلے گا۔ الگ Dashboard button کا فیصلہ owner بعد میں کرے گا؛ اس entry کو اس بارے میں final decision نہ سمجھا جائے۔ یہ صرف handover decision ہے؛ کوئی نیا UI implementation یا runtime validation claim نہیں کیا گیا۔

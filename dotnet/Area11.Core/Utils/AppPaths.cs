@@ -20,14 +20,20 @@ public static class AppPaths
     /// 23 Oct 2026 (D-77), so the switch, its folder and its three files are gone. A shop that cannot
     /// be redirected is a shop whose books cannot be split in two by a command-line flag.
     /// </summary>
-    public static string DataRoot => RootLazy.Value;
+    public static string DataRoot => TestDataRuntime.IsActive ? TestDataRuntime.Root! : RootLazy.Value;
 
     /// <summary>
     /// Where this counter keeps the shop's database. A second counter points at the main PC's shared
     /// folder through `shop.ini`, so the whole shop reads one file (F-45).
     /// </summary>
-    public static string DatabaseFolder =>
-        ShopConfig.Current.DataFolder is { Length: > 0 } folder ? folder : DataRoot;
+    public static string DatabaseFolder
+    {
+        get
+        {
+            if (TestDataRuntime.IsActive) return DataRoot;
+            return ShopConfig.Current.DataFolder is { Length: > 0 } folder ? folder : DataRoot;
+        }
+    }
 
     public static string DatabaseFile => Path.Combine(DatabaseFolder, "area11.db");
 
@@ -41,6 +47,7 @@ public static class AppPaths
     {
         get
         {
+            if (TestDataRuntime.IsActive) return TestDataRuntime.LocalStateFile;
             var localRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(localRoot))
             {

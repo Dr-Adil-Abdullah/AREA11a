@@ -1,4 +1,4 @@
-﻿using Area11.Core.Data;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Services;
 using Area11.Core.Utils;
@@ -44,6 +44,7 @@ public sealed class AppServices
         AppLabels = new AppLabelService(Settings, Permissions);
         Numbering = new NumberingService(Settings);
         Products = new ProductService(Database, Audit, Log, permissions: Permissions, settings: Settings, identity: OperationIdentity);
+        LocationManagement = new LocationManagementService(Database, Audit, Log);
         Places = new PlaceService(Database, Audit, Log);
         Partners = new PartnerService(Database, Audit, Log);
         Ledger = new CustomerLedgerService(Database, Audit, Settings, Permissions, Log, identity: OperationIdentity);
@@ -72,6 +73,7 @@ public sealed class AppServices
         Provisional = new ProvisionalReturnService(Database, Audit, Numbering, Permissions, Log, Settings);
         Stock = new StockService(Database, Audit, Settings, Permissions, Log);
         StockTake = new StockTakeService(Database, Audit, Numbering, Settings, Permissions, Log, OperationIdentity);
+        PhysicalAudit = new PhysicalAuditService(Database, Audit, Settings, Permissions, Log);
         Shifts = new ShiftService(Database, Audit, Permissions, Log, Auth, Settings);
         SafeCash = new SafeCashService(Database, Audit, Permissions, Log, OperationIdentity);
         WalletTransfers = new OnlineTransferService(Database, Audit, Log,
@@ -98,6 +100,7 @@ public sealed class AppServices
             passwordStore: new WindowsBackupPasswordStore(Database.FilePath));
         Import = new ImportService(Database, Audit, Permissions, Log, Settings);
         Workbooks = new WorkbookService(Database, Audit, Permissions, Settings, Log, Import);
+        LocationWorkbooks = new LocationStockWorkbookService(Database, Audit, Log);
         Reorder = new ReorderService(Database, Audit, Settings, Permissions, Log);
         ProductHistory = new ProductHistoryService(Database, Settings, Permissions, Log);
         StockMinus = new StockMinusService(Database, Audit, Permissions, Log, Settings);
@@ -113,7 +116,13 @@ public sealed class AppServices
         Cloud = new SyncService(Database, Settings, Audit, Permissions, Log, Backup, new SupabaseTransport());
         // Startup and protected close: the policy is Core, the registry entry is Windows-only, so
         // the store is constructed here at the composition root (Portion 16).
-        Startup = new StartupService(Settings, Auth, Permissions, Audit, Log, new HklmRunStore(), new HkcuRunStore());
+        IAutoStartStore machineStart = TestDataRuntime.IsActive
+            ? (IAutoStartStore)new TestDataAutoStartStore()
+            : new HklmRunStore();
+        IAutoStartStore userStart = TestDataRuntime.IsActive
+            ? (IAutoStartStore)new TestDataAutoStartStore()
+            : new HkcuRunStore();
+        Startup = new StartupService(Settings, Auth, Permissions, Audit, Log, machineStart, userStart);
         // The bill history and its reprint: the same ReceiptService that printed the original (F-52).
         History = new SaleHistoryService(Database, Receipts, ReturnReceipts, Audit, Permissions, Log);
         SaleExceptions = new SaleExceptionService(Database, Audit, Permissions, Log);
@@ -158,6 +167,8 @@ public sealed class AppServices
 
     public ProductService Products { get; }
 
+    public LocationManagementService LocationManagement { get; }
+
     public DashboardService Dashboard { get; }
 
     public PlaceService Places { get; }
@@ -196,6 +207,8 @@ public sealed class AppServices
     public StockService Stock { get; }
 
     public StockTakeService StockTake { get; }
+
+    public PhysicalAuditService PhysicalAudit { get; }
 
     public OnlineTransferService WalletTransfers { get; }
     public ShiftService Shifts { get; }
@@ -281,6 +294,9 @@ public sealed class AppServices
     /// <summary>Native .xlsx templates, all-data download and safe bulk update (T-10).</summary>
     public WorkbookService Workbooks { get; }
 
+    /// <summary>Owner-only cabinet/bin/batch quantity reconstruction and relocation.</summary>
+    public LocationStockWorkbookService LocationWorkbooks { get; }
+
     public NativeFieldPolicyService NativeFields { get; }
 
     public User? CurrentUser { get; private set; }
@@ -302,6 +318,8 @@ public sealed class AppServices
 
         services.Settings.EnsureDefaults();
         new SeedService(services.Database, services.Log).Seed();
+        if (TestDataRuntime.IsActive && TestDataRuntime.SeedRequested)
+            TestDataFixture.Seed(services);
         var fieldDefaults = services.NativeFields.EnsureDefaults();
         if (!fieldDefaults.Ok) throw new InvalidOperationException(fieldDefaults.Error);
         services.Settings.Reload();

@@ -152,7 +152,17 @@
                                     <DataGridTextColumn Header="Can return" Binding="{Binding RemainingLabel, Mode=OneWay}" Width="90" />
                                     <DataGridTextColumn Header="Refund if all" Binding="{Binding MoneyLabel, Mode=OneWay}" Width="100" />
 
-                                    <!-- The only editable cell: how many units are coming back (base units). -->
+                                    <DataGridTemplateColumn Header="Restock to" Width="160">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                          SelectedItem="{Binding SelectedLocation, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanReturn}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+
+                                    <!-- Quantity and restock destination are the two explicit line inputs. -->
                                     <DataGridTemplateColumn Header="Coming back" Width="100">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
@@ -311,6 +321,12 @@
                                                             <Run Text=" · " />
                                                             <Run Text="{Binding DateLabel, Mode=OneWay}" />
                                                         </TextBlock>
+
+                                                        <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                                  SelectedItem="{Binding SelectedLocation, Mode=TwoWay}"
+                                                                  Margin="0,6,0,0"
+                                                                  IsEnabled="{Binding DataContext.CanDecideQuarantine, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                  ToolTip="Destination when choosing Back in stock" />
 
                                                         <TextBox Text="{Binding NoteText, UpdateSourceTrigger=PropertyChanged}"
                                                                  IsEnabled="{Binding DataContext.CanDecideQuarantine, RelativeSource={RelativeSource AncestorType=UserControl}}"

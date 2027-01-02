@@ -1,4 +1,4 @@
-﻿using Area11.Core.Data;
+using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
 using Microsoft.Data.Sqlite;
@@ -181,13 +181,15 @@ ORDER BY id LIMIT 1;", new { productId, batchId });
     /// a write-off read by accident is how stock gets touched twice. Nothing here writes, and the
     /// cost is masked by the same policy every other product read uses.
     /// </summary>
-    public ServiceResult<List<BatchRow>> BatchesForView(User? user, int productId)
+    public ServiceResult<List<BatchRow>> BatchesForView(User? user, int productId,
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
     {
         try
         {
             using var connection = _db.Open();
-            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, ProductReadPurpose.Catalog);
-            var canSeeCost = CostPolicy.CanSee(_permissions, _settings, reader);
+            var reader = ProductReadAccess.Require(_db, connection, _permissions, user, purpose);
+            var financialRow = purpose is not (ProductReadPurpose.Counter or ProductReadPurpose.ProvisionalReturn);
+            var canSeeCost = financialRow && CostPolicy.CanSee(_permissions, _settings, reader);
 
             var rows = _db.Query<BatchRow>(connection, @"
 SELECT b.id AS id, b.product_id AS productId, b.batch_no AS batchNo, b.expiry_date AS expiryDate,
@@ -198,12 +200,15 @@ WHERE b.product_id = @productId AND b.active = 1
 ORDER BY (b.expiry_date IS NULL OR b.expiry_date = '') ASC, b.expiry_date ASC, b.id ASC;",
                 new { productId });
 
+            var levels = _settings.ExpiryBands;
+
             // `CostKnown` is a FLAG, not a column: it has to be set on every row, in both directions.
             // The first version only cleared it when the cost was hidden, so a permitted reader got
             // `CostKnown=false` next to a real 1,800 - a row that says "no cost" and carries one.
             // CI caught it; the flag and the number must always agree.
             foreach (var row in rows)
             {
+                row.Levels = levels;
                 row.CostKnown = canSeeCost;
 
                 if (!canSeeCost)
@@ -350,6 +355,9 @@ FROM products WHERE id = @id AND active = 1;", new { id = input.ProductId });
             throw new ValidationException("That medicine is not in the list any more.");
         }
 
+        if (input.BatchId is int requestedBatchId)
+            StockPolicy.RequireBatchActive(_db, connection, product.Id, requestedBatchId);
+
         var perUnit = PerUnit(product, input.Unit);
         var qtyBase = Calc.ToBase(input.QtyEntered, perUnit);
 
@@ -407,9 +415,11 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date ASC, id ASC 
             }
             else
             {
-                _db.Execute(connection,
-                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+                var changed = _db.Execute(connection,
+                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                     new { qty = qtyBase, id = realBatchId });
+                if (changed != 1)
+                    throw new ValidationException("The selected batch changed or closed; nothing was received.");
                 stockAfter = stockBefore + qtyBase;
             }
         }

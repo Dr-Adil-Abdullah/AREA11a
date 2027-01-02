@@ -518,8 +518,31 @@
                             </StackPanel>
 
                             <ListBox ItemsSource="{Binding Found}" Height="80" Margin="0,6,0,0"
-                                     DisplayMemberPath="Name"
-                                     SelectedItem="{Binding SelectedProduct, Mode=TwoWay}" />
+                                     SelectedItem="{Binding SelectedProduct, Mode=TwoWay}">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="BorderThickness" Value="2" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="✓" FontWeight="Bold" Margin="0,0,6,0"
+                                                       Foreground="{StaticResource BrandEmphasisBrush}"
+                                                       Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
                             <TextBlock Text="{Binding BatchHint}" Style="{StaticResource FieldHint}" />
                             <ComboBox ItemsSource="{Binding Batches}" SelectedItem="{Binding SelectedBatch, Mode=TwoWay}"
@@ -570,8 +593,16 @@
                             <DataGrid ItemsSource="{Binding Tray}" Height="110" Margin="0,4,0,0" IsReadOnly="True"
                                       SelectedItem="{Binding SelectedTrayRow, Mode=TwoWay}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Batch" Binding="{Binding Caption, Mode=OneWay}" Width="*" />
-                                    <DataGridTextColumn Header="Qty" Binding="{Binding QtyLabel, Mode=OneWay}" Width="70" />
+                                <DataGridTextColumn Header="Batch" Binding="{Binding Caption, Mode=OneWay}" Width="*" />
+                                <DataGridTemplateColumn Header="From" Width="150">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                      SelectedItem="{Binding SelectedLocation, Mode=TwoWay}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Qty" Binding="{Binding QtyLabel, Mode=OneWay}" Width="70" />
                                     <DataGridTextColumn Header="Value" Binding="{Binding ValueLabel, Mode=OneWay}" Width="85" />
                                 </DataGrid.Columns>
                             </DataGrid>

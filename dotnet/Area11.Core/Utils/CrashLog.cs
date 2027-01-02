@@ -52,7 +52,7 @@ public static class CrashLog
     /// find a report that was written somewhere it did not think to look.
     /// </summary>
     public static string PointerPath =>
-        Path.Combine(Path.GetTempPath(), "Area11", "latest-crash.txt");
+        Path.Combine(TestDataRuntime.DiagnosticsFolder, "latest-crash.txt");
 
     /// <summary>
     /// Remembers the full path of the report that was just written (one line, overwritten).
@@ -103,7 +103,7 @@ public static class CrashLog
             yield return shop;
         }
 
-        yield return Path.Combine(Path.GetTempPath(), "Area11");
+        yield return TestDataRuntime.DiagnosticsFolder;
     }
 
     /// <summary>The full report text, redacted (portion 2): no user-profile path, no secret key=value pair travels in it.</summary>

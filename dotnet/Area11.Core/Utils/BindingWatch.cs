@@ -31,7 +31,7 @@ public static class BindingWatch
 
     /// <summary>The file the desktop listener writes, and the one the owner is asked to send.</summary>
     public static string FilePath =>
-        Path.Combine(Path.GetTempPath(), "Area11", "binding-errors.txt");
+        Path.Combine(TestDataRuntime.DiagnosticsFolder, "binding-errors.txt");
 
     /// <summary>
     /// At most this many complaints are written per run. A page that binds 10,000 rows with one

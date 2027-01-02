@@ -104,8 +104,8 @@ VALUES(@code, @at, @at, @userId, @customerId, @doctorId, @discount, @note, @tota
                         ?? "Unknown item";
 
                     _db.Execute(connection, @"
-INSERT INTO held_cart_items(cart_id, product_id, name_snapshot, unit, quantity, unit_price_paisa, position, pricing_mode, discount_basis, discount_percent)
-VALUES(@cartId, @productId, @name, @unit, @quantity, @price, @position, @mode, @basis, @percent);",
+INSERT INTO held_cart_items(cart_id, product_id, name_snapshot, unit, quantity, bin_id, unit_price_paisa, position, pricing_mode, discount_basis, discount_percent)
+VALUES(@cartId, @productId, @name, @unit, @quantity, @binId, @price, @position, @mode, @basis, @percent);",
                         new
                         {
                             cartId,
@@ -113,6 +113,7 @@ VALUES(@cartId, @productId, @name, @unit, @quantity, @price, @position, @mode, @
                             name,
                             unit = string.IsNullOrWhiteSpace(line.Unit) ? "base" : line.Unit.Trim().ToLowerInvariant(),
                             quantity = line.Quantity,
+                            binId = line.BinId,
                             price = line.UnitPricePaisa,
                             position = position++,
                             mode = line.PricingMode,
@@ -198,7 +199,7 @@ FROM held_carts WHERE id = @id;", new { id = cartId });
                 }
 
                 var lines = _db.Query<HeldCartLine>(connection, @"
-SELECT product_id AS productId, name_snapshot AS name, unit, quantity, unit_price_paisa AS unitPricePaisa, pricing_mode, discount_basis, discount_percent AS lineDiscountPercent
+SELECT product_id AS productId, name_snapshot AS name, unit, quantity, bin_id AS BinId, unit_price_paisa AS unitPricePaisa, pricing_mode, discount_basis, discount_percent AS lineDiscountPercent
 FROM held_cart_items WHERE cart_id = @id ORDER BY position, id;", new { id = cartId });
 
                 var recoveryInput = new SaleInput
@@ -209,6 +210,7 @@ FROM held_cart_items WHERE cart_id = @id ORDER BY position, id;", new { id = car
                     Lines = lines.Select(line => new SaleLineInput
                     {
                         ProductId = line.ProductId, Unit = line.Unit, Quantity = line.Quantity,
+                        BinId = line.BinId,
                         UnitPricePaisa = line.UnitPricePaisa, PricingMode = line.PricingMode,
                         DiscountBasis = line.DiscountBasis, LineDiscountPercent = line.LineDiscountPercent
                     }).ToList()

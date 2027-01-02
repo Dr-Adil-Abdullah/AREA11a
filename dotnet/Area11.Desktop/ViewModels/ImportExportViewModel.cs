@@ -30,6 +30,7 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     private readonly AppServices _services;
     private readonly User _user;
     private readonly PostingAttemptGuard _bulkApplyAttempt = new();
+    private readonly PostingAttemptGuard _locationApplyAttempt = new();
 
     private int _tab;
     private string _kind = "Products";
@@ -48,6 +49,9 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     private string _bulkFileName = string.Empty;
     private bool _includeSettings;
 
+    private LocationStockImportPreview? _locationPreview;
+    private string _locationFileName = string.Empty;
+
     public ImportExportViewModel(AppServices services, User user)
     {
         _services = services;
@@ -65,6 +69,10 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         ChooseBulkFileCommand = new RelayCommand(ChooseBulkFile);
         ApplyBulkCommand = new RelayCommand(ApplyBulk);
         ClearBulkCommand = new RelayCommand(ClearBulk);
+        ExportLocationStockCommand = new RelayCommand(ExportLocationStock);
+        ChooseLocationStockFileCommand = new RelayCommand(ChooseLocationStockFile);
+        ApplyLocationStockCommand = new RelayCommand(ApplyLocationStock);
+        ClearLocationStockCommand = new RelayCommand(ClearLocationStock);
         PreviewPricesCommand = new RelayCommand(PreviewPrices);
         ApplyPricesCommand = new RelayCommand(ApplyPrices);
 
@@ -95,6 +103,14 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
 
     public RelayCommand ClearBulkCommand { get; }
 
+    public RelayCommand ExportLocationStockCommand { get; }
+
+    public RelayCommand ChooseLocationStockFileCommand { get; }
+
+    public RelayCommand ApplyLocationStockCommand { get; }
+
+    public RelayCommand ClearLocationStockCommand { get; }
+
     public RelayCommand PreviewPricesCommand { get; }
 
     public RelayCommand ApplyPricesCommand { get; }
@@ -103,15 +119,17 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<BulkUpdateRow> BulkRows { get; } = new();
 
+    public ObservableCollection<LocationStockImportRow> LocationStockRows { get; } = new();
+
     public ObservableCollection<PriceChangeRow> PriceRows { get; } = new();
 
     public ObservableCollection<CategoryChoice> Categories { get; } = new();
 
-    /// <summary>0 = Import, 1 = Export, 2 = Bulk update, 3 = Prices.</summary>
+    /// <summary>0 = Import, 1 = Export, 2 = Bulk update, 3 = Prices, 4 = Location stock.</summary>
     public int SelectedTabIndex
     {
         get => _tab;
-        set => SetProperty(ref _tab, Math.Clamp(value, 0, 3));
+        set => SetProperty(ref _tab, Math.Clamp(value, 0, 4));
     }
 
     public IReadOnlyList<string> Kinds { get; } = new[] { "Products", "Customers", "Suppliers", "Places" };
@@ -246,6 +264,8 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
     /// <summary>Active-view next-check cleanup, not recall of external files or objects.</summary>
     public void RefreshAccess()
     {
+        OnPropertyChanged(nameof(IsLocationStockOwner));
+        if (!_services.LocationWorkbooks.CanUse(_user)) ClearLocationStock();
         if (!RequireBulkAccess()) return;
         if (!_services.Import.CanUseBulk(_user, cost: true))
         {
@@ -493,6 +513,23 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
 
     public bool CanApplyBulk => _bulkPreview?.CanApply ?? false;
 
+    // ------------------------------ Location stock ------------------------------
+
+    public string LocationStockFileNameText => string.IsNullOrWhiteSpace(_locationFileName)
+        ? "No location workbook chosen yet."
+        : _locationFileName;
+
+    public string LocationStockSummary => _locationPreview?.SummaryText
+        ?? "Export the cabinet/bin/batch workbook, edit only Locations → Quantity, then preview here.";
+
+    public bool HasLocationStockPreview => LocationStockRows.Count > 0;
+
+    public bool HasNoLocationStockPreview => !HasLocationStockPreview;
+
+    public bool CanApplyLocationStock => _locationPreview?.CanApply ?? false;
+
+    public bool IsLocationStockOwner => _services.LocationWorkbooks.CanUse(_user);
+
     private void DownloadAll()
     {
         if (!RequireBulkAccess()) return;
@@ -632,6 +669,153 @@ public sealed class ImportExportViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(HasBulkPreview));
         OnPropertyChanged(nameof(HasNoBulkPreview));
         OnPropertyChanged(nameof(CanApplyBulk));
+    }
+
+    // ------------------------------ Location stock ------------------------------
+
+    private bool RequireLocationStockAccess()
+    {
+        if (!_locationApplyAttempt.Ready)
+        {
+            SetStatus("Verify the previous location import before reopening this page. Do not retry blindly.", true);
+            return false;
+        }
+        if (!_services.LocationWorkbooks.CanUse(_user))
+        {
+            ClearLocationStock();
+            SetStatus("Only the active owner can use location stock Excel import/export.", true);
+            return false;
+        }
+        return true;
+    }
+
+    private void ExportLocationStock()
+    {
+        if (!RequireLocationStockAccess()) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export cabinet, bin and batch locations",
+            FileName = "Area11-locations-" + Clock.Today() + ".xlsx",
+            DefaultExt = ".xlsx",
+            Filter = "Excel workbook (*.xlsx)|*.xlsx",
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var exported = _services.LocationWorkbooks.Export(_user);
+        if (!exported.Ok || exported.Value is null)
+        {
+            SetStatus(exported.Error ?? "The location workbook could not be exported.", true);
+            return;
+        }
+        try
+        {
+            File.WriteAllBytes(dialog.FileName, exported.Value);
+            SetStatus("Location workbook saved. Edit only Locations → Quantity, then choose it here for preview.", false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("The workbook could not be written. Close it in Excel if it is open. (" + exception.Message + ")", true);
+        }
+    }
+
+    private void ChooseLocationStockFile()
+    {
+        if (!RequireLocationStockAccess()) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose the edited location-stock workbook",
+            Filter = "Excel workbook (*.xlsx)|*.xlsx",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var bytes = ReadSharedBytes(dialog.FileName);
+            var result = _services.LocationWorkbooks.PreviewImport(_user, bytes);
+            if (!result.Ok || result.Value is null)
+            {
+                _locationPreview = null;
+                _locationFileName = string.Empty;
+                LocationStockRows.Clear();
+                SetStatus(result.Error ?? "The location workbook could not be previewed.", true);
+                return;
+            }
+            _locationFileName = Path.GetFileName(dialog.FileName);
+            _locationPreview = result.Value;
+            LocationStockRows.Clear();
+            foreach (var row in result.Value.Rows) LocationStockRows.Add(row);
+            SetStatus(result.Value.SummaryText, result.Value.ErrorCount > 0);
+        }
+        catch (Exception exception)
+        {
+            _locationPreview = null;
+            _locationFileName = string.Empty;
+            LocationStockRows.Clear();
+            SetStatus("The location workbook could not be read. " + exception.Message, true);
+        }
+        finally
+        {
+            RaiseLocationStockState();
+        }
+    }
+
+    private void ApplyLocationStock()
+    {
+        if (!RequireLocationStockAccess()) return;
+        if (_locationPreview is null || !_locationPreview.CanApply)
+        {
+            SetStatus("Preview first and fix every red line. There is nothing to apply.", true);
+            return;
+        }
+        if (!_locationApplyAttempt.TryBegin())
+        {
+            SetStatus("Verify the previous location import before retrying.", true);
+            return;
+        }
+        try
+        {
+            var result = _services.LocationWorkbooks.ApplyImport(_user, _locationPreview);
+            if (!result.Ok || result.Value is null)
+            {
+                _locationApplyAttempt.ObserveFailure(result);
+                SetStatus(result.Error ?? "The location import was not applied.", true);
+                return;
+            }
+            _locationApplyAttempt.AcknowledgeCommit();
+            ClearLocationStock();
+            var warning = result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty;
+            SetStatus(result.Value.SummaryText + warning, result.Warnings.Count > 0);
+            _locationApplyAttempt.CompleteReset();
+        }
+        catch (Exception exception)
+        {
+            _locationApplyAttempt.ObserveException();
+            _services.Log.Error("Location-stock Excel apply did not finish.", exception);
+            SetStatus(_locationApplyAttempt.WasAcknowledged
+                ? "SAVED. The import committed but the page could not refresh; verify history before retrying."
+                : "The import outcome is unconfirmed. Verify current quantities and history before retrying.", true);
+        }
+    }
+
+    private void ClearLocationStock()
+    {
+        if (!_locationApplyAttempt.Ready && !_locationApplyAttempt.WasAcknowledged) return;
+        _locationPreview = null;
+        _locationFileName = string.Empty;
+        LocationStockRows.Clear();
+        RaiseLocationStockState();
+    }
+
+    private void RaiseLocationStockState()
+    {
+        OnPropertyChanged(nameof(LocationStockFileNameText));
+        OnPropertyChanged(nameof(LocationStockSummary));
+        OnPropertyChanged(nameof(HasLocationStockPreview));
+        OnPropertyChanged(nameof(HasNoLocationStockPreview));
+        OnPropertyChanged(nameof(CanApplyLocationStock));
     }
 
     // ------------------------------ Prices ------------------------------

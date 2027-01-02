@@ -10,6 +10,8 @@ on:
       - 'Area11.sln'
       - 'dotnet/**'
       - 'tools/WindowsPrintSmoke/**'
+      - 'tools/TEST-DATA/**'
+      - 'tools/RUN-TESTS.cmd'
       - 'tools/check_repo.py'
       - 'tools/build_rules_matrix.py'
   workflow_dispatch:
@@ -69,6 +71,54 @@ jobs:
           }
           python tools/build_rules_matrix.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test TEST DATA launcher without starting Area11
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools/TEST-DATA/New-Test-Data.ps1'
+          $suffix = [Guid]::NewGuid().ToString('N')
+          $folder = Join-Path $env:TEMP ("area11-launcher-valid-" + $suffix)
+          $invalidFolder = Join-Path $env:TEMP ("area11-launcher-invalid-" + $suffix)
+          try {
+            & $script -Folder $folder
+            $entries = @(Get-ChildItem -LiteralPath $folder -Force)
+            if ($entries.Count -ne 2) { throw 'The launcher did not create exactly two files.' }
+            if (-not (Test-Path -LiteralPath (Join-Path $folder 'AREA11-TEST-DATA.txt') -PathType Leaf)) {
+              throw 'The marker sentinel is missing.'
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $folder 'test-data.id') -PathType Leaf)) {
+              throw 'The identity sentinel is missing.'
+            }
+            if (Test-Path -LiteralPath (Join-Path $folder 'area11.db')) { throw 'A database was created.' }
+            if (Test-Path -LiteralPath (Join-Path $folder 'shop.ini')) { throw 'A shop.ini was created.' }
+
+            $missingExe = Join-Path $env:TEMP ("missing-area11-" + $suffix + '.exe')
+            $failure = $null
+            $completed = $false
+            try {
+              & $script -Folder $invalidFolder -Launch -ExePath $missingExe
+              $completed = $true
+            }
+            catch { $failure = $_.Exception.Message }
+            if ($completed) { throw 'The missing executable unexpectedly launched Area11.' }
+            if ($failure -notlike '*Area11.exe was not found*') {
+              throw "The launcher returned the wrong error instead of the expected missing-executable refusal: $failure"
+            }
+            if (Test-Path -LiteralPath $invalidFolder) {
+              throw 'The missing executable check ran after creating the TEST DATA folder.'
+            }
+            Write-Host 'PASS TEST DATA launcher: sentinels only; missing executable refused before writes.'
+          }
+          catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            throw
+          }
+          finally {
+            foreach ($path in @($folder, $invalidFolder)) {
+              if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+              }
+            }
+          }
       - name: Restore solution
         shell: pwsh
         run: |
@@ -86,23 +136,106 @@ jobs:
         run: |
           dotnet build Area11.sln --no-restore -c Release 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
+          # Keep the complete compiler-warning list visible in CI annotations. The old last-eight
+          # lines hid most warnings and made count changes impossible to explain from the run.
+          $report | Where-Object { $_.Contains("warning ") } | Select-Object -First 100 | ForEach-Object {
+            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::notice::$message"
+          }
           $report | Select-Object -Last 8 | ForEach-Object {
             $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             if ($code -ne 0) { Write-Host "::error::$message" }
             else { Write-Host "::notice::$message" }
           }
           exit $code
+      - name: Test TEST DATA settings isolation in a separate process
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools/TEST-DATA/New-Test-Data.ps1'
+          $folder = Join-Path $env:TEMP ("area11-test-data-settings-" + [Guid]::NewGuid().ToString('N'))
+          $code = 0
+          $report = @()
+          try {
+            & $script -Folder $folder -NoSeed
+            dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release -- --test-data-settings "$folder" 2>&1 | Tee-Object -Variable report
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              $diagnostics = @($report | Select-Object -Last 30) -join "`n"
+              $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error title=TEST_DATA_isolation_smoke_failure::$message"
+            }
+          }
+          finally {
+            if (Test-Path -LiteralPath $folder) {
+              Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          if ($code -ne 0) { exit $code }
       - name: Test synthetic databases only
         shell: pwsh
+        env:
+          AREA11_PART6_REPORT: ${{ github.workspace }}/TestResults/part6-performance.txt
         run: |
           dotnet test dotnet/Area11.Tests/Area11.Tests.csproj --no-build -c Release --logger "trx;LogFileName=area11.trx" --results-directory TestResults 2>&1 | Tee-Object -Variable report
           $code = $LASTEXITCODE
-          $report | Select-Object -Last 20 | ForEach-Object {
-            $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            if ($code -ne 0) { Write-Host "::error::$message" }
-            else { Write-Host "::notice::$message" }
+          if ($code -ne 0) {
+            # Emit one compact annotation per failed xUnit test. GitHub truncates long
+            # annotations, so avoid duplicating stack context or hiding earlier failures.
+            $lines = @($report | ForEach-Object { $_.ToString() })
+            $failures = @()
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -notmatch '\[xUnit\.net.*\[FAIL\]') { continue }
+              $details = @()
+              $inError = $false
+              for ($j = $i + 1; $j -lt $lines.Count; $j++) {
+                if ($lines[$j] -match '\[xUnit\.net.*\[FAIL\]' -or $lines[$j] -match '^Failed!') { break }
+                if ($lines[$j] -match 'Error Message:') { $inError = $true }
+                if ($inError -and -not [string]::IsNullOrWhiteSpace($lines[$j])) {
+                  $details += $lines[$j].Trim()
+                }
+              }
+              $failures += ($lines[$i].Trim() + ' | ' + ($details -join ' | '))
+            }
+            if ($failures.Count -eq 0) { $failures += (@($report | Select-Object -Last 80) -join ' | ') }
+            $index = 0
+            foreach ($failure in $failures) {
+              $index++
+              if ($failure.Length -gt 1800) { $failure = $failure.Substring(0, 1800) }
+              $message = $failure.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host ("::error title=Synthetic_test_failure_${index}::$message")
+            }
+          }
+          else {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::notice::$message"
+            }
           }
           exit $code
+      - name: Publish Part 6 test and performance summary
+        if: always()
+        shell: pwsh
+        run: |
+          $trx = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'TestResults') -Filter '*.trx' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($trx) {
+            [xml]$document = Get-Content -LiteralPath $trx.FullName -Raw
+            $counters = $document.SelectSingleNode('//*[local-name()="Counters"]')
+            if ($null -ne $counters) {
+              $message = "total=$($counters.total); executed=$($counters.executed); passed=$($counters.passed); failed=$($counters.failed)"
+              Write-Host ("::notice title=Part6_test_summary::$message")
+            }
+          }
+          $reportPath = Join-Path $env:GITHUB_WORKSPACE 'TestResults/part6-performance.txt'
+          if (Test-Path -LiteralPath $reportPath) {
+            Get-Content -LiteralPath $reportPath | ForEach-Object {
+              $message = $_.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host ("::notice title=Part6_performance::$message")
+            }
+          }
+          else {
+            Write-Host '::warning::Part 6 performance report was not produced.'
+          }
       - name: WPF page renderer smoke (no printer, dialog or shop database)
         shell: pwsh
         run: |
@@ -122,11 +255,54 @@ jobs:
             }
           }
           exit $code
+      - name: Physical Audit WPF renderer and screenshots (isolated database)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path TestResults | Out-Null
+          dotnet run --project tools/WindowsPrintSmoke/WindowsPrintSmoke.csproj -c Release -- --physical-audit 2>&1 | Tee-Object -Variable report
+          $report | Out-File -FilePath TestResults/physical-audit-smoke.log -Encoding utf8
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $diagnostics = @($report | Select-Object -Last 100) -join "`n"
+            $message = "$diagnostics".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Physical_Audit_WPF_smoke_failure::$message"
+          }
+          else {
+            $report | Select-Object -Last 20 | ForEach-Object {
+              $message = "$_".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::notice::$message"
+            }
+          }
+          exit $code
       - name: Retain test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-validation-results
           path: TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain Part 6 performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part6-performance-report
+          path: TestResults/part6-performance.txt
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain Physical Audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physical-audit-wpf-screenshots
+          path: TestResults/physical-audit/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain Physical Audit smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physical-audit-smoke-log
+          path: TestResults/physical-audit-smoke.log
           if-no-files-found: warn
           retention-days: 14

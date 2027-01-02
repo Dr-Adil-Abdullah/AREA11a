@@ -35,6 +35,8 @@ internal static class WhatsAppFlow
         bool withPdf = true)
     {
         ArgumentNullException.ThrowIfNull(document);
+        if (TestDataRuntime.IsActive)
+            return (false, "TEST DATA mode does not open WhatsApp or start an external print flow.");
         var pdfViaWindowsPrintToPdf = false;
         if (withPdf && services.WhatsApp.PreparePdfEnabled)
         {

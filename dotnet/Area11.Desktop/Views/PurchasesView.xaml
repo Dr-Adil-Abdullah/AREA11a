@@ -70,6 +70,19 @@
                         <ComboBox Margin="0,5,0,0" ItemsSource="{Binding FilteredProducts}"
                                   SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
                                   ToolTip="Strength and pack text distinguish variants; each selection remains its original product.">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="BorderThickness" Value="2" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
@@ -78,11 +91,23 @@
                                             <TextBlock Text="-" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
                                                        Visibility="{Binding HasNoPhoto, Converter={StaticResource BoolToVis}}" />
                                         </Border>
+                                        <TextBlock Text="✓" FontSize="18" FontWeight="Bold" Margin="0,0,8,0"
+                                                   Foreground="{StaticResource BrandEmphasisBrush}">
+                                            <TextBlock.Visibility>
+                                                <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                                    <Binding />
+                                                    <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                </MultiBinding>
+                                            </TextBlock.Visibility>
+                                        </TextBlock>
                                         <TextBlock Text="{Binding ProductChoiceLabel}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Button Content="+ New product" Style="{StaticResource GhostButton}" Margin="0,5,0,0"
+                                Command="{Binding NewProductCommand}"
+                                ToolTip="Save a new product separately first. Return to this same line with quantity, rates and Cabinet → Bin preserved; cancelling leaves the line unchanged." />
 
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
@@ -168,6 +193,42 @@
                         <TextBlock Text="New lines use pieces/goli. Rates above are per piece/goli; Product master is only a default for a new purchase and is never auto-updated."
                                    Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
 
+                        <TextBlock Text="Cabinet → Bin for this delivery line" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                        <Grid Margin="0,3,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding DraftLocation.CabinetOptions}"
+                                      DisplayMemberPath="DisplayName" SelectedItem="{Binding DraftLocation.SelectedCabinet, Mode=TwoWay}"
+                                      IsEditable="False" AutomationProperties.Name="Purchase line cabinet"
+                                      ToolTip="Choose a cabinet first; changing it clears the previous bin." />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding DraftLocation.BinOptions}"
+                                      DisplayMemberPath="DisplayName" SelectedItem="{Binding DraftLocation.SelectedBin, Mode=TwoWay}"
+                                      IsEditable="False" AutomationProperties.Name="Purchase line bin"
+                                      ToolTip="Only bins from the selected cabinet are offered. Default and owner-assigned names are preserved." />
+                            <Button Grid.Column="3" Content="Unassigned" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Command="{Binding ClearLineLocationCommand}"
+                                    ToolTip="Clear both choices. The quantity will remain Unassigned and the missing location will be shown." />
+                        </Grid>
+                        <TextBlock Text="{Binding DraftLocation.LocationStatus}" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DraftLocation.IsLocationError}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                            <Setter Property="FontWeight" Value="Bold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="This is only a line draft. Purchase saves the batch and allocates its quantity to the chosen bin, or leaves it Unassigned. No location row is created here."
+                                   Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
                         <TextBlock Text="Notes" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
                         <TextBox Text="{Binding PurchaseNotes, UpdateSourceTrigger=PropertyChanged}"
                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
@@ -216,6 +277,30 @@
                             <DataGridTextColumn Header="Item" Binding="{Binding ProductName, Mode=OneWay}" Width="2*" />
                             <DataGridTextColumn Header="Qty" Binding="{Binding QuantityText, Mode=OneWay}" Width="90" />
                             <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="*" />
+                            <DataGridTemplateColumn Header="Location" Width="205">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                      SelectedItem="{Binding SelectedLocation, Mode=TwoWay}"
+                                                      AutomationProperties.Name="Purchase line location" />
+                                            <TextBlock Text="{Binding LocationStatus}" FontSize="10" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasMissingLocation}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                                <Setter Property="FontWeight" Value="Bold" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Expiry" Binding="{Binding Expiry, Mode=OneWay}" Width="90" />
                             <DataGridTextColumn Header="Cost" Binding="{Binding CostText, Mode=OneWay}" Width="90" />
                         </DataGrid.Columns>

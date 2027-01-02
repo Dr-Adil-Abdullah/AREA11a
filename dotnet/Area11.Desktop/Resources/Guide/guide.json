@@ -127,8 +127,8 @@
               "دوا منتخب کرکے cart میں شامل"
             ],
             [
-              "Add Doctor / More",
-              "ڈاکٹر منتخب/شامل، staged split payment اور Extra Discount"
+              "More / split",
+              "مزید تفصیل، split اور Extra"
             ],
             [
               "Complete sale / F4",
@@ -1682,6 +1682,21 @@
           "rows": []
         },
         {
+          "kind": "item",
+          "text": "5. Locations tab میں Add location line دبائیں؛ پھر Cabinet dropdown سے موجودہ cabinet، اسی cabinet کا Bin اور Batch منتخب کریں۔ پہلے batch نہ ہو تو Receive in Purchase سے batch بنائیں؛ dropdown خود cabinet/bin نہیں بناتا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "6. صرف Owner Products list میں Close selected / Reopen selected یا editor میں Close selected (history kept) استعمال کرے؛ manager کے بٹن disabled ہیں اور service بھی manager کو product close/reopen نہیں کرتا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "7. Cabinet dropdown location line کے اندر ہے؛ ابتدا میں Add location line ضروری ہے۔ cabinet list خالی ہو تو پہلے Stock → Audit → Add Cabinet اور bin تیار کریں۔",
+          "rows": []
+        },
+        {
           "kind": "heading",
           "text": "حدود اور احتیاط",
           "rows": []
@@ -2835,6 +2850,36 @@
         {
           "kind": "item",
           "text": "4. ہر role کیلئے موجودہ payable + نیا unpaid حصہ nonzero limit سے اوپر ہو تو posting رد اور stock/payable unchanged؛ Paid now بڑھا کر دوبارہ review کریں۔ کامیابی کے بعد PINV/status پڑھیں؛ printerfail پر نئی purchase نہیں۔",
+          "rows": []
+        },
+        {
+          "kind": "heading",
+          "text": "نئی چیز اور Cabinet / Bin",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "1. + New product دبائیں، نئی چیز کی تفصیل لکھ کر Save product کریں؛ Cancel سے purchase line تبدیل نہیں ہوتی۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "2. محفوظ ہونے کے بعد اسی purchase line پر واپس جائیں؛ quantity، rates اور پہلے منتخب Cabinet → Bin محفوظ رہتے ہیں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "3. اسی line کے لیے Cabinet اور اسی cabinet کا Bin منتخب کریں؛ batch، expiry، quantity اور rates بھر کر Add to delivery کریں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "4. Unassigned کا مطلب ہے کہ Cabinet/Bin منتخب نہیں ہوا؛ خریداری کی مقدار unassigned stock رہے گی اور اس batch کی location row نہیں بنے گی۔ Save purchase سے پہلے delivery line کے Location سے bin منتخب کیا جا سکتا ہے۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "5. Save purchase سے batch بنے گا؛ quantity منتخب bin کو ملے گی یا Unassigned رہے گی۔",
           "rows": []
         },
         {
@@ -6101,7 +6146,7 @@
       "blocks": [
         {
           "kind": "paragraph",
-          "text": "فائلوں سے درآمد، جائز export، workbook ترمیم اور bulk price کا راستہ ہے۔",
+          "text": "فائلوں سے درآمد، جائز export، workbook ترمیم، bulk price اور الگ owner-only Location stock workbook کا راستہ ہے۔",
           "rows": []
         },
         {
@@ -6142,6 +6187,10 @@
             [
               "Preview / Apply prices",
               "rate کی بڑی ترمیم"
+            ],
+            [
+              "Location stock export / Choose edited workbook / Apply location changes",
+              "cabinet/bin/batch quantities — صرف active owner"
             ]
           ]
         },
@@ -6183,6 +6232,41 @@
         {
           "kind": "paragraph",
           "text": "Security/مالک کے محفوظ keys ورک بک کے راستے عام staff کیلئے نہیں؛ پرانا preview بدلی Settings پر refuse ہوسکتا ہے۔",
+          "rows": []
+        },
+        {
+          "kind": "heading",
+          "text": "Location stock — الگ owner-only راستہ",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Cabinets، Bins، Products، Batches اور Locations data sheets؛ Instructions صرف ہدایات ہے۔ Locations میں صرف Quantity بدلیں؛ bins + Unassigned = موجودہ Total Stock، اور batches.qty_base نہیں بدلے گا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "1. Export location workbook کریں؛ edited file Choose edited workbook… سے preview کھولیں۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "2. ہر Excel line number/reason اور before → after پڑھیں؛ کسی Error پر سارا apply block ہوگا۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "3. duplicate، stale، mismatch اور open count refuse ہیں؛ unchanged closed/inactive evidence skipped، اس کی quantity edit refused۔",
+          "rows": []
+        },
+        {
+          "kind": "item",
+          "text": "4. Apply location changes ایک transaction میں location history اور audit لکھتا ہے؛ کامیابی کے بعد workbook دوبارہ export کریں۔",
+          "rows": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Opening-stock اور saved-purchase corrections اس route میں شامل نہیں؛ علیحدہ explicit owner approval درکار ہے۔",
           "rows": []
         }
       ],

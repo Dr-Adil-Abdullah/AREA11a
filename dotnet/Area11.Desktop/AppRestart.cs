@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using Area11.Core.Utils;
 
 namespace Area11.Desktop;
 
@@ -21,6 +22,13 @@ public static class AppRestart
 {
     public static void Restart()
     {
+        // Restarting without the original TEST DATA arguments would open the real shop. A test
+        // restore ends this isolated process instead of creating an external, unguarded launch.
+        if (TestDataRuntime.IsActive)
+        {
+            Application.Current?.Shutdown();
+            return;
+        }
         var executable = Environment.ProcessPath;
 
         if (!string.IsNullOrWhiteSpace(executable) && File.Exists(executable))

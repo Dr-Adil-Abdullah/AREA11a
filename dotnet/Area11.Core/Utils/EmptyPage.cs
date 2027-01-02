@@ -101,6 +101,8 @@ public static class EmptyPage
             "No shelf is below zero. This page fills when a sale takes stock the shop never received.",
         ["Stock-take"] =
             "A count appears here after you save a stock-take on this page.",
+        ["Audit"] =
+            "Create an owner-defined cabinet and start an audit run; its bins, history and reports will fill this page.",
         ["Customers"] =
             "No customer yet. Add the first one with 'New customer' - the khata needs a name to "
             + "hang on.",

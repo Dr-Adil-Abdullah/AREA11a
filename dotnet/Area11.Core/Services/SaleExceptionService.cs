@@ -972,11 +972,12 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date DESC, id DES
                 new { productId = item.ProductId });
             if (batchId is null)
                 throw new ValidationException(item.Name + " has no batch to receive the voided stock. Nothing was voided.");
+            StockPolicy.RequireBatchActive(_db, connection, item.ProductId, batchId.Value);
             var changed = _db.Execute(connection,
-                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @batchId AND product_id = @productId;",
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @batchId AND product_id = @productId AND active = 1;",
                 new { qty = item.QtyBase, batchId, productId = item.ProductId });
             if (changed != 1)
-                throw new ValidationException(item.Name + "'s original batch is missing or no longer matches. No void was committed.");
+                throw new ValidationException(item.Name + "'s original batch is missing, closed, or no longer matches. No void was committed.");
             _db.Execute(connection, @"
 INSERT INTO stock_movements(product_id, batch_id, type, qty_base, ref_type, ref_id, ref_code, note, user_id, created_at)
 VALUES(@productId, @batchId, 'void_in', @qty, 'sale_void', @voidId, @saleCode, @note, @userId, @at);",

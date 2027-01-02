@@ -34,6 +34,7 @@ public sealed class AppLabelService
         new AppLabelDefinition("writeOff", "Write-off"),
         new AppLabelDefinition("stockMinus", "Stock minus"),
         new AppLabelDefinition("stockTake", "Stock-take"),
+        new AppLabelDefinition("physicalAudit", "Audit"),
         new AppLabelDefinition("partners", "Customers & suppliers"),
         new AppLabelDefinition("doctors", "Doctors & reps"),
         new AppLabelDefinition("shift", "Shift (galla)"),

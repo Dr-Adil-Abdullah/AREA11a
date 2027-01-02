@@ -1,0 +1,151 @@
+<Window x:Class="Area11.Desktop.Views.PhysicalAuditTransferWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding WindowTitle}" Width="1120" Height="820" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Icon="{DynamicResource Area11WindowIcon}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16">
+            <TextBlock Text="{Binding WindowTitle}" Style="{StaticResource PageTitle}" TextWrapping="Wrap" />
+            <TextBlock Text="Modal popup from bin details. Source is prefilled; destination names come only from active dropdown choices. Preview writes nothing."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="Source bin (prefilled)" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="{Binding SourceLabel}" TextWrapping="Wrap" Margin="0,4,0,0" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding ReadOnlyReason}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="Destination — dropdowns only" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Closed cabinets and bins are not offered. The service rejects the same bin or a closed destination again at Save."
+                               Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Destination cabinet" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox Grid.Column="1" MinWidth="220" Margin="0,0,12,0"
+                                  ItemsSource="{Binding DestinationCabinets}" DisplayMemberPath="DisplayName"
+                                  SelectedItem="{Binding SelectedDestinationCabinet, Mode=TwoWay}"
+                                  IsEditable="False" IsEnabled="{Binding CanTransfer}"
+                                  AutomationProperties.Name="Destination cabinet dropdown" />
+                        <TextBlock Grid.Column="2" Text="Destination bin" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox Grid.Column="3" MinWidth="220"
+                                  ItemsSource="{Binding DestinationBins}" DisplayMemberPath="DisplayName"
+                                  SelectedItem="{Binding SelectedDestinationBin, Mode=TwoWay}"
+                                  IsEditable="False" IsEnabled="{Binding CanTransfer}"
+                                  AutomationProperties.Name="Destination bin dropdown" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Source batches — select one or more, with a separate quantity for each"
+                       Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+            <DataGrid ItemsSource="{Binding SourceRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="260"
+                      AutomationProperties.Name="Transfer source batches">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="BorderThickness" Value="2" />
+                        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Select" Width="55">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                          IsEnabled="{Binding DataContext.CanTransfer, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          AutomationProperties.Name="Select transfer batch" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="170" />
+                    <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="90" />
+                    <DataGridTextColumn Header="Available in source" Binding="{Binding AvailableLabel, Mode=OneWay}" Width="125" />
+                    <DataGridTextColumn Header="Total stock" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="90" />
+                    <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="90" />
+                    <DataGridTemplateColumn Header="Transfer quantity" Width="145">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBox Text="{Binding QuantityText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="90"
+                                         IsEnabled="{Binding DataContext.CanTransfer, RelativeSource={RelativeSource AncestorType=Window}}"
+                                         AutomationProperties.Name="Transfer batch quantity" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="Partial or full quantities are allowed. A full source quantity becomes zero/removed; a partial quantity stays on the source line."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <WrapPanel Margin="0,0,0,10">
+                <TextBlock Text="Reason (optional)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding ReasonText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="220" Margin="0,0,12,0" />
+                <TextBlock Text="Document reference (optional)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding DocumentReferenceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="180" />
+            </WrapPanel>
+
+            <WrapPanel Margin="0,0,0,10">
+                <Button Content="Preview transfer" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanTransfer}"
+                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" AutomationProperties.Name="Preview transfer" />
+                <Button Content="Send transfer" Command="{Binding SendCommand}" IsEnabled="{Binding CanTransfer}"
+                        Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" AutomationProperties.Name="Send transfer" />
+                <Button Content="Cancel / Close" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}"
+                        AutomationProperties.Name="Cancel transfer" />
+            </WrapPanel>
+
+            <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" Margin="0,0,0,8" FontWeight="SemiBold" />
+            <DataGrid ItemsSource="{Binding PreviewLines}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220"
+                      AutomationProperties.Name="Transfer preview rows">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Product" Binding="{Binding ProductName, Mode=OneWay}" Width="*" MinWidth="140" />
+                    <DataGridTextColumn Header="Batch" Binding="{Binding BatchNo, Mode=OneWay}" Width="80" />
+                    <DataGridTextColumn Header="Move" Binding="{Binding QuantityLabel, Mode=OneWay}" Width="65" />
+                    <DataGridTextColumn Header="Source before → after" Binding="{Binding SourceBeforeLabel, Mode=OneWay}" Width="110" />
+                    <DataGridTextColumn Header="Source after" Binding="{Binding SourceAfterLabel, Mode=OneWay}" Width="85" />
+                    <DataGridTextColumn Header="Destination before" Binding="{Binding DestinationBeforeLabel, Mode=OneWay}" Width="110" />
+                    <DataGridTextColumn Header="Destination after" Binding="{Binding DestinationAfterLabel, Mode=OneWay}" Width="100" />
+                    <DataGridTextColumn Header="Total stock" Binding="{Binding TotalStockLabel, Mode=OneWay}" Width="120" />
+                    <DataGridTextColumn Header="Unassigned" Binding="{Binding UnassignedLabel, Mode=OneWay}" Width="120" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="Source before → after is shown by the two source columns; destination before → after by the two destination columns. Total Stock and Unassigned must remain unchanged."
+                       Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,10" />
+
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

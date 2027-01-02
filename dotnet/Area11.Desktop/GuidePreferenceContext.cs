@@ -24,6 +24,8 @@ internal sealed record GuidePreferenceContext(GuidePreferenceStore Store, Func<b
 
     private static GuidePreferenceStore CreateStore(string scope)
     {
+        if (TestDataRuntime.IsActive)
+            return new GuidePreferenceStore(Path.Combine(TestDataRuntime.Root!, "GuidePreferences"), scope);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(local) || !Path.IsPathFullyQualified(local))
             throw new IOException("A local guide preference folder is unavailable.");

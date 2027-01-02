@@ -193,6 +193,9 @@ public sealed class SupplierReturnLineInput
 
     public int BatchId { get; set; }
 
+    /// <summary>Null uses the unambiguous outgoing location; 0 is explicit Unassigned.</summary>
+    public int? BinId { get; set; }
+
     public double QtyEntered { get; set; }
 
     /// <summary>box | strip | base</summary>

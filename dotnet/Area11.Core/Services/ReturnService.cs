@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Area11.Core.Data;
 using Area11.Core.Models;
 using Area11.Core.Utils;
@@ -49,6 +49,7 @@ public sealed class ReturnService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
     private readonly OperationIdentityService? _identity;
+    private readonly LocationStockService _locations;
 
     public ReturnService(
         Database db,
@@ -66,6 +67,7 @@ public sealed class ReturnService
         _permissions = permissions;
         _log = log;
         _identity = identity;
+        _locations = new LocationStockService(db);
     }
 
     /// <summary>Finds a bill by its printed number (INV-0001) - what the cashier types.</summary>
@@ -233,7 +235,9 @@ LIMIT 100;",
     /// <summary>What the refund would be, without writing anything (the number the cashier reads out).</summary>
     public ServiceResult<ReturnQuote> Quote(ReturnInput input, User user)
     {
-        if (TenderPolicy.IsCard(input?.RefundMethod))
+        if (input is null)
+            return ServiceResult<ReturnQuote>.Fail("Nothing to quote.");
+        if (TenderPolicy.IsCard(input.RefundMethod))
             return ServiceResult<ReturnQuote>.Fail(TenderPolicy.CardRemovedMessage);
         try
         {
@@ -417,7 +421,8 @@ LIMIT 100;",
     {
         var lines = input.Lines
             .Select(line => line.SaleItemId.ToString(CultureInfo.InvariantCulture) + ":"
-                + line.QtyBase.ToString("R", CultureInfo.InvariantCulture))
+                + line.QtyBase.ToString("R", CultureInfo.InvariantCulture)
+                + (line.BinId is int binId ? ":" + binId.ToString(CultureInfo.InvariantCulture) : string.Empty))
             .OrderBy(part => part, StringComparer.Ordinal);
 
         // Do not change the JSON shape of an old direct return: operation ids committed before C3
@@ -604,6 +609,16 @@ LIMIT 100;",
             onlineGiven += onlineShare;
             creditGiven += creditShare;
 
+            var restockAllocation = input.Restock
+                ? _locations.PlanCustomerReturn(connection, line.Item.SaleItemId, line.Item.ProductId,
+                    line.Item.BatchId, line.QtyBase, line.BinId)
+                : null;
+            line.RestockAllocation = restockAllocation;
+            var returnBatchId = restockAllocation?.BatchId ?? line.Item.BatchId;
+            var returnBinId = restockAllocation is not null
+                ? restockAllocation.BinId
+                : line.BinId is int requestedBin ? requestedBin == 0 ? (int?)null : requestedBin : line.Item.BinId;
+
             string? qcode = null;
             if (!input.Restock)
             {
@@ -612,11 +627,11 @@ LIMIT 100;",
             }
 
             _db.Execute(connection, @"
-INSERT INTO sale_returns(date, sale_id, sale_item_id, product_id, batch_id, qty_base, refund_paisa,
+INSERT INTO sale_returns(date, sale_id, sale_item_id, product_id, batch_id, bin_id, qty_base, refund_paisa,
                          restock, reason, user_id, created_at, qcode, disposition,
                          qty_entered, unit_sold, note, cash_refund_paisa, credit_reduced_paisa, code,
                          online_refund_paisa, product_refund_paisa, unsettled_paisa, refund_method, refund_tag, shift_id)
-VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
+VALUES(@date, @saleId, @itemId, @productId, @batchId, @binId, @qtyBase, @refund,
        @restock, @reason, @userId, @at, @qcode, @disposition,
        @qtyEntered, @unitSold, @note, @cash, @credit, @code,
        @online, @goods, @unsettled, @method, @tag, @shiftId);",
@@ -626,7 +641,8 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
                     saleId = plan.Sale.Id,
                     itemId = line.Item.SaleItemId,
                     productId = line.Item.ProductId,
-                    batchId = line.Item.BatchId,
+                    batchId = returnBatchId,
+                    binId = returnBinId,
                     qtyBase = line.QtyBase,
                     refund = line.RefundPaisa,
                     restock = input.Restock ? 1 : 0,
@@ -661,7 +677,7 @@ VALUES(@date, @saleId, @itemId, @productId, @batchId, @qtyBase, @refund,
 
             if (input.Restock)
             {
-                Restock(connection, line, code, user, stamp);
+                Restock(connection, line, code, user, stamp, id);
             }
         }
 
@@ -777,14 +793,33 @@ VALUES(@operationId, @returnId, @returnCode, @saleId, @customerId, @amount, @rea
         return ServiceResult<ReturnResult>.Success(saved, plan.Warnings.ToArray());
     }
 
-    private void Restock(SqliteConnection connection, PlannedLine line, string code, User user, string stamp)
+    private void Restock(SqliteConnection connection, PlannedLine line, string code, User user, string stamp,
+        int returnRowId)
     {
-        if (line.Item.BatchId is int batchId)
+        var allocation = line.RestockAllocation;
+        int? movementBatchId = line.Item.BatchId;
+        StockPolicy.RequireProductActive(_db, connection, line.Item.ProductId);
+        var requestedBatchId = allocation?.BatchId ?? line.Item.BatchId;
+        if (requestedBatchId is int selectedBatchId)
+            StockPolicy.RequireBatchActive(_db, connection, line.Item.ProductId, selectedBatchId);
+        if (allocation is not null)
         {
-            _db.Execute(connection,
-                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+            movementBatchId = allocation.BatchId;
+            _locations.CaptureIncoming(connection, allocation);
+            var changed = _db.Execute(connection,
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
+                new { qty = line.QtyBase, id = allocation.BatchId });
+            if (changed != 1)
+                throw new ValidationException("The return batch changed before restocking; nothing was committed.");
+            _locations.WriteIncomingLocation(connection, allocation);
+        }
+        else if (line.Item.BatchId is int batchId)
+        {
+            var changed = _db.Execute(connection,
+                "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                 new { qty = line.QtyBase, id = batchId });
-
+            if (changed != 1)
+                throw new ValidationException("The return batch changed before restocking; nothing was committed.");
         }
         else
         {
@@ -798,9 +833,12 @@ ORDER BY (expiry_date IS NULL OR expiry_date = '') ASC, expiry_date DESC, id DES
 
             if (fallback is int fallbackId)
             {
-                _db.Execute(connection,
-                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id;",
+                movementBatchId = fallbackId;
+                var changed = _db.Execute(connection,
+                    "UPDATE batches SET qty_base = qty_base + @qty WHERE id = @id AND active = 1;",
                     new { qty = line.QtyBase, id = fallbackId });
+                if (changed != 1)
+                    throw new ValidationException("The return batch changed before restocking; nothing was committed.");
             }
         }
 
@@ -810,7 +848,7 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
             new
             {
                 productId = line.Item.ProductId,
-                batchId = line.Item.BatchId,
+                batchId = movementBatchId,
                 qty = line.QtyBase,
                 returnOf = line.Item.SaleItemId,
                 code,
@@ -818,6 +856,8 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
                 userId = user.Id,
                 at = stamp
             });
+        if (allocation is not null)
+            _locations.Record(connection, allocation, user, returnRowId, returnRowId, code, stamp);
     }
 
     // ----------------------------------------------------------------- planning
@@ -903,7 +943,8 @@ VALUES(@productId, @batchId, 'return_in', @qty, 'sale_return', @returnOf, @code,
                 QtyEntered = wholeRemainder
                     ? item.RemainingUnits
                     : item.QtyBase <= 0 ? 0 : item.QtyEntered * wanted.QtyBase / item.QtyBase,
-                RefundPaisa = refund
+                RefundPaisa = refund,
+                BinId = wanted.BinId
             });
         }
 
@@ -1481,7 +1522,7 @@ GROUP BY a.sale_item_id;", new { id = sale.Id })
         var items = _db.Query<ItemRow>(connection, @"
 SELECT si.id AS saleItemId, si.product_id AS productId, si.batch_id AS batchId, si.name_snapshot AS name,
        si.qty_base AS qtyBase, si.qty_entered AS qtyEntered, si.unit_sold AS unitSold,
-       si.line_total_paisa AS lineTotalPaisa, p.base_unit AS baseUnit
+       si.line_total_paisa AS lineTotalPaisa, si.bin_id AS BinId, p.base_unit AS baseUnit
 FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id = @id ORDER BY si.id;", new { id = sale.Id });
 
         foreach (var item in items)
@@ -1550,6 +1591,10 @@ FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.sale_id
         public double QtyEntered { get; init; }
 
         public long RefundPaisa { get; set; }
+
+        public int? BinId { get; set; }
+
+        public LocationAllocation? RestockAllocation { get; set; }
     }
 
     /// <summary>

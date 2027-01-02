@@ -263,6 +263,12 @@ public sealed class SettingsService
     /// </summary>
     public ServiceResult SetUiOnly(string key, object? value)
     {
+        if (TestDataRuntime.IsActive && key.StartsWith("session.", StringComparison.Ordinal))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode does not write session telemetry.",
+                NoCommitConfirmed = true
+            };
         if (!Defaults.ContainsKey(key))
         {
             return ServiceResult.Fail($"Unknown setting '{key}'.");
@@ -326,6 +332,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         }
     }
 
+    private static bool IsSessionTelemetryKey(string key) => key is
+        "session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"
+        or "session.handoverAt" or "session.handoverBy";
+
     private static bool IsRuntimePreference(string key) => key is
         "session.lastUser" or "session.lastStart" or "session.lastSeen" or "session.cleanExit"
         or "session.handoverAt" or "session.handoverBy"
@@ -337,6 +347,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// Windows registry/CLI trust is separate from in-app session authorization.</summary>
     internal ServiceResult SaveSystemStartupMode(bool automatic)
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup settings.",
+                NoCommitConfirmed = true
+            };
         var json = JsonSerializer.Serialize(automatic ? StartupService.Auto : StartupService.Manual);
         try
         {
@@ -364,6 +380,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
     /// observed transaction. No actorless arbitrary key/value, no Focus Guard or installer write.</summary>
     internal ServiceResult ResetStartupForRecovery()
     {
+        if (TestDataRuntime.IsActive)
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes Windows startup settings.",
+                NoCommitConfirmed = true
+            };
         var outcome = new TransactionOutcome();
         var committed = false;
         var json = JsonSerializer.Serialize(StartupService.Manual);
@@ -458,7 +480,9 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
         return current;
     }
 
-    private static bool RequiresOwner(string key) => key.StartsWith("security.", StringComparison.Ordinal)
+    private static bool RequiresOwner(string key) => key == Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey
+        || key == "stock.view"
+        || key.StartsWith("security.", StringComparison.Ordinal)
         || key is "discount.billBasis" or "appearance.iconFileName" or "appearance.theme" or AppThemes.AccentKey
             or "brand.appName" or "lockdown.focusGuard"
             or "lockdown.fullscreen"
@@ -563,6 +587,19 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
     /// </summary>
     public ServiceResult SetMany(IReadOnlyDictionary<string, object?> values, User? actor, SettingsEditForm? expected = null)
     {
+        if (TestDataRuntime.IsActive && values.Keys.Any(key =>
+                key == StartupService.ModeKey || key == FocusGuardService.GuardKey || key == FocusGuardService.FullscreenKey))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode never changes startup, screen-lock or fullscreen settings.",
+                NoCommitConfirmed = true
+            };
+        if (TestDataRuntime.IsActive && values.Keys.Any(IsSessionTelemetryKey))
+            return new ServiceResult
+            {
+                Error = "TEST DATA mode does not write session telemetry.",
+                NoCommitConfirmed = true
+            };
         if (values.ContainsKey(AuthService.RecoveryWordKey))
             return ServiceResult.Fail("The recovery word must use the owner-only secret settings path.");
         if (values.TryGetValue("discount.billBasis", out var billBasis))
@@ -1054,6 +1091,10 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
                 return TextValue(value) is "side" or "dropdown" or "fullscreen"
                     ? null : "Choose one of the three POS layouts (side, dropdown or fullscreen).";
 
+            case Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey:
+                return Area11.Core.Models.PhysicalAuditLocationLabels.IsValidOrder(TextValue(value))
+                    ? null : "Choose Column first (A-3) or Row first (3-A) for location labels.";
+
             case "stock.view":
                 return TextValue(value) is "list" or "boxes"
                     ? null : "Choose the table or the boxes for the medicine list.";
@@ -1360,6 +1401,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
         // Owner, 2026-11-30: the stock list can be read as a table or as a wall of boxes. Table is the
         // default because it is what every existing user already knows; the choice is per shop.
         Text("stock.view", "list");
+        // One app-wide physical-location label rule. Column-first is the shipped default (A-3 / CA-11).
+        Text(Area11.Core.Models.PhysicalAuditLocationLabels.SettingKey, Area11.Core.Models.PhysicalAuditLocationLabels.ColumnFirst);
 
         // ---- Store and branding (E-02, E-03) ----
         Text("store.name", "Area11 Pharmacy");

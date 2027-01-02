@@ -11,6 +11,7 @@
         <sys:Double x:Key="SearchCardHeight">252</sys:Double>
         <x:Static x:Key="SearchCardExtras" Member="Visibility.Visible" />
         <conv:CardMarginConverter x:Key="CardMargin" />
+        <conv:ProductSelectionConverter x:Key="ProductSelection" />
         <Style x:Key="CounterActionButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
             <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
             <Setter Property="MinHeight" Value="32" />
@@ -40,8 +41,20 @@
         </Style>
         <!-- Search surfaces for the POS layout setting (owner-selected; all bound to the same Products/SelectedProduct). -->
         <DataTemplate x:Key="SearchResultRowTemplate">
-            <Button Click="OnOverlayRowClick" Padding="2,2" BorderThickness="1" BorderBrush="Transparent"
-                    Background="Transparent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+            <Button Click="OnOverlayRowClick" Padding="2,2" BorderThickness="2"
+                    HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Button.BorderBrush>
+                    <MultiBinding Converter="{StaticResource ProductSelection}">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.BorderBrush>
+                <Button.Background>
+                    <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.Background>
                 <Button.Style>
                     <Style TargetType="Button">
                         <Style.Triggers>
@@ -60,6 +73,16 @@
                         <ColumnDefinition Width="66" /><ColumnDefinition Width="1.5*" /><ColumnDefinition Width="1.1*" />
                         <ColumnDefinition Width="*" /><ColumnDefinition Width="140" /><ColumnDefinition Width="80" />
                     </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="5" Text="✓" FontSize="18" FontWeight="Bold"
+                               HorizontalAlignment="Right" VerticalAlignment="Top"
+                               Foreground="{StaticResource BrandEmphasisBrush}">
+                        <TextBlock.Visibility>
+                            <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                <Binding />
+                                <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                            </MultiBinding>
+                        </TextBlock.Visibility>
+                    </TextBlock>
                     <Border Width="58" Height="58" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource LineBrush}" VerticalAlignment="Center">
                         <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
                         <TextBlock Text="No photo" FontSize="8" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
@@ -93,7 +116,7 @@
                         <TextBlock Text="per selected unit" FontSize="9" Foreground="{StaticResource MutedBrush}" />
                     </StackPanel>
                     <StackPanel Grid.Column="5" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="11" />
+                        <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" FontSize="11" TextWrapping="Wrap" />
                         <TextBlock Text="Add ⏎" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource BrandBrush}" Margin="0,2,0,0" />
                     </StackPanel>
                 </Grid>
@@ -132,8 +155,20 @@
         </DataTemplate>
         <DataTemplate x:Key="SearchResultCardTemplate">
             <Button Width="{DynamicResource SearchCardWidth}" Height="{DynamicResource SearchCardHeight}"
-                    ToolTipService.InitialShowDelay="500" ToolTipService.BetweenShowDelay="0" Margin="6" Padding="0" BorderThickness="1" BorderBrush="{StaticResource LineBrush}"
-                    Background="{StaticResource SurfaceBrush}" Click="OnOverlayRowClick" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    ToolTipService.InitialShowDelay="500" ToolTipService.BetweenShowDelay="0" Margin="6" Padding="0" BorderThickness="2"
+                    Click="OnOverlayRowClick" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Button.BorderBrush>
+                    <MultiBinding Converter="{StaticResource ProductSelection}">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.BorderBrush>
+                <Button.Background>
+                    <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="background">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                    </MultiBinding>
+                </Button.Background>
                 <Button.ToolTip>
                     <ToolTip MaxWidth="360" DataContext="{Binding RelativeSource={RelativeSource Self}, Path=PlacementTarget.DataContext}">
                         <StackPanel>
@@ -142,7 +177,7 @@
                             <TextBlock Text="{Binding PackLabel}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding StockLabel, StringFormat='Stock: {0}'}" />
                             <TextBlock Text="{Binding RetailText, StringFormat='Shelf price: {0}'}" />
-                            <TextBlock Text="{Binding RackNo, StringFormat='Rack: {0}'}" />
+                            <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                     </ToolTip>
                 </Button.ToolTip>
@@ -162,6 +197,16 @@
                 <Viewbox Stretch="Uniform">
                     <Grid Margin="10" Width="276" Height="228">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <TextBlock Text="✓" FontSize="20" FontWeight="Bold" Panel.ZIndex="1"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top"
+                                   Foreground="{StaticResource BrandEmphasisBrush}">
+                            <TextBlock.Visibility>
+                                <MultiBinding Converter="{StaticResource ProductSelection}" ConverterParameter="visibility">
+                                    <Binding />
+                                    <Binding Path="DataContext.SelectedProduct" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                </MultiBinding>
+                            </TextBlock.Visibility>
+                        </TextBlock>
                         <StackPanel Orientation="Horizontal">
                             <Border Width="92" Height="92" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
                                 <Border.Background><ImageBrush ImageSource="{Binding PhotoPath}" Stretch="UniformToFill" /></Border.Background>
@@ -188,7 +233,7 @@
                         <TextBlock Grid.Row="1" Text="{Binding StrengthLabel}" FontSize="12" FontWeight="SemiBold" Margin="2,10,0,0" />
                         <StackPanel Visibility="{DynamicResource SearchCardExtras}" Grid.Row="2" VerticalAlignment="Top" Margin="2,4,0,0">
                             <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" MaxHeight="36" />
-                            <TextBlock Text="{Binding RackNo, StringFormat='Rack {0}'}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding LocationSummaryLabel, StringFormat='Location: {0}'}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="32" />
                         </StackPanel>
                         <DockPanel Grid.Row="3" Margin="0,6,0,0">
                             <StackPanel>
@@ -248,10 +293,19 @@
                          Margin="8,0,0,0" ToolTip="Quantity to add" />
                 <Button Grid.Column="3" Content="Add to cart" Command="{Binding AddCommand}"
                         Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnAddToCartClick" />
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding SelectedProduct.Name}" FontWeight="SemiBold"
-                           FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding PriceHint}" Style="{StaticResource MetricLabel}"
-                           Margin="8,3,0,0" />
+                <DockPanel Grid.Row="1" Grid.ColumnSpan="4" Margin="0,3,0,0">
+                    <Button DockPanel.Dock="Right" Content="Detail / locations"
+                            Command="{Binding OpenProductDetailCommand}" CommandParameter="{Binding SelectedProduct.Id}"
+                            Style="{StaticResource GhostButton}" Padding="8,2" Margin="8,0,0,0"
+                            ToolTip="Read batches and current cabinet/bin assignments without changing the cart" />
+                    <StackPanel>
+                        <TextBlock Text="{Binding SelectedProduct.Name}" FontWeight="SemiBold"
+                                   FontSize="11" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding SelectedProduct.LocationSummaryLabel, StringFormat=Location: {0}}"
+                                   FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PriceHint}" Style="{StaticResource MetricLabel}" />
+                    </StackPanel>
+                </DockPanel>
             </Grid>
         </Border>
         <Grid x:Name="CounterWorkspace" Grid.Row="2">
@@ -277,7 +331,16 @@
                               ToolTip="Rate is rupees per this line's unit. Original = qty × the medicine's saved (shelf) rate, so a typed-down rate never changes it. Discount = original − final (typed-down amount plus this line's own discount). Discount % = that amount as a percentage of Original. Final = what the line costs the customer after its own discount, before bill rounding/points and Extra Discount. Discount = this line's own discount (bill discount for normal lines, the line's percentage in discount mode, none in manual mode). Final = after this line's discount, before bill rounding/points and Extra Discount. Drag column headers to reorder them. Double-click a row (or select it and press Enter) for its final rate / item discount. Qty: −/+ steps by this unit's step; typing any decimal is allowed; zero asks before the row disappears.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Item" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
-                            <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" />
+                            <DataGridTextColumn Header="Unit" Binding="{Binding UnitLabel, Mode=OneWay}" Width="60" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Location" Width="180">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding LocationChoices}"
+                                                  SelectedItem="{Binding SelectedLocation, Mode=TwoWay}"
+                                                  ToolTip="Choose a physical bin or Unassigned; Automatic lets Core resolve an unambiguous place." />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Qty" Width="128">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -714,6 +777,19 @@
                               SelectedItem="{Binding SelectedProduct, Mode=TwoWay}" IsReadOnly="True"
                               HeadersVisibility="None" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsSearchResultsOpen, Converter={StaticResource BoolToVis}}">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="*">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -752,9 +828,12 @@
                                                         </TextBlock.Style>
                                                     </TextBlock>
                                                     <TextBlock Text="{Binding RetailText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
+                                                    <TextBlock Text="✓" FontSize="14" FontWeight="Bold" Margin="6,0,0,0"
+                                                               Foreground="{StaticResource BrandEmphasisBrush}"
+                                                               Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Converter={StaticResource BoolToVis}}" />
                                                 </WrapPanel>
                                                 <TextBlock Text="{Binding Generic}" FontSize="10" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
-                                                <TextBlock Text="{Binding RackNo, StringFormat=Rack: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                                <TextBlock Text="{Binding LocationSummaryLabel, StringFormat=Location: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>

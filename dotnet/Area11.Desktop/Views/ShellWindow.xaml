@@ -80,6 +80,9 @@
         <DataTemplate DataType="{x:Type vm:StockTakeViewModel}">
             <views:StockTakeView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:PhysicalAuditViewModel}">
+            <views:PhysicalAuditView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:PartnersViewModel}">
             <views:PartnersView />
         </DataTemplate>

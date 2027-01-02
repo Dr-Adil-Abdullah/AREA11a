@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using Area11.Core.Models;
@@ -11,7 +11,7 @@ namespace Area11.Desktop.ViewModels;
 /// the live list. All rules (permission, validation, audit, partial update) live in
 /// ProductService — this class only moves text between the screen and that service.
 /// </summary>
-public sealed class ProductsViewModel : ObservableObject, IEmptyPage
+public sealed partial class ProductsViewModel : ObservableObject, IEmptyPage
 {
     /// <summary>
     /// Why this page has nothing on it, in the shop's words (v0.33.0, D-89). **Null when it
@@ -28,8 +28,10 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private readonly User _user;
 
     private Product? _selectedProduct;
+    private Product? _editingProduct;
 
     private bool _showAsBoxes;
+    private bool _showClosedProducts;
     private int? _editingId;
     private bool _editorAccessLost;
     private bool _lastProductLoadSucceeded;
@@ -86,6 +88,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private string _statusMessage = "Select a product to edit, or start a new one.";
     private bool _isStatusError;
     private Action? _backToAlerts;
+    private Action<int>? _productCreatedCallback;
+    private bool _closeEditorAfterProductCreated;
 
     public ProductsViewModel(AppServices services, User user)
     {
@@ -96,6 +100,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         NewCommand = new RelayCommand(BeginNewProduct);
         EditCommand = new RelayCommand(BeginEditProduct);
         DeleteCommand = new RelayCommand(DeactivateSelected);
+        ToggleClosedProductsCommand = new RelayCommand(ToggleClosedProducts);
+        ToggleSelectedProductStateCommand = new RelayCommand(ToggleSelectedProductState);
         RefreshCommand = new RelayCommand(Load);
         AddCategoryCommand = new RelayCommand(AddCategory);
         AddCompanyCommand = new RelayCommand(AddCompany);
@@ -114,9 +120,15 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         PhotosCommand = new RelayCommand(OpenPhotos);
         BarcodesCommand = new RelayCommand(OpenBarcodes);
         HistoryCommand = new RelayCommand(OpenHistory);
+        ReceiveInPurchaseCommand = new RelayCommand(ReceiveInPurchase);
         OpenProductDetailCommand = new RelayCommand<int>(OpenProductDetail);
         BoxViewCommand = new RelayCommand(() => ShowAsBoxes = true);
         ListViewCommand = new RelayCommand(() => ShowAsBoxes = false);
+        CloseProductCommand = new RelayCommand<Product>(ToggleProductClosed);
+        AssignLocationCommand = new RelayCommand<Product>(OpenLocations);
+        ClearSortCommand = new RelayCommand(ClearSort);
+        InitializeLocationCommands();
+        UpdateSortOrderLabels();
 
         Editor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Product, saveWithParent: true);
 
@@ -143,6 +155,26 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<Product> Items { get; } = new();
 
+    public RelayCommand ToggleClosedProductsCommand { get; }
+
+    public RelayCommand ToggleSelectedProductStateCommand { get; }
+
+    public bool ShowClosedProducts => _showClosedProducts;
+
+    public string ClosedProductsButtonText => _showClosedProducts ? "Active products" : "Closed products";
+
+    public string ListModeLabel => _showClosedProducts ? "All closed medicines" : "All active medicines";
+
+    public string SelectedProductStateButtonText => SelectedProduct?.Active == false ? "Reopen selected" : "Close selected";
+
+    public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;
+    public bool CanCloseProduct => _user.IsOwner;
+    public bool CanAssignLocation => _user.CanManage;
+    public bool CanToggleClosed => _user.IsOwner && _editingId is not null;
+    public string CloseProductButtonText => (_editingProduct ?? SelectedProduct)?.Active == false
+        ? "Open Product (history kept)"
+        : "Close Product (history kept)";
+
     public ObservableCollection<Category> Categories { get; } = new();
 
     public ObservableCollection<Company> Companies { get; } = new();
@@ -160,7 +192,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
 
     public ObservableCollection<CategoryTagOption> CategoryTagOptions { get; } = new();
 
-    public bool CanSaveEditor => !_editorAccessLost;
+    public bool CanEditCurrentProduct => _editingProduct is not { Active: false };
+    public bool CanSaveEditor => !_editorAccessLost && CanEditCurrentProduct;
     public bool AuthenticationValid => _services.Auth.CheckSession(_user).Ok;
 
     public RelayCommand SaveCommand { get; }
@@ -172,7 +205,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>Closes the editor after an existing product has been put away.</summary>
     public event Action? EditorSaved;
 
+    /// <summary>The shell uses this saved id to open Stock-in with that product already selected.</summary>
+    public event Action<int>? PurchaseRequested;
+
     public RelayCommand DeleteCommand { get; }
+
+    public RelayCommand<Product> CloseProductCommand { get; }
+
+    public RelayCommand<Product> AssignLocationCommand { get; }
+
+    public RelayCommand ReceiveInPurchaseCommand { get; }
 
     public RelayCommand RefreshCommand { get; }
 
@@ -246,7 +288,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         get => _selectedProduct;
         set
         {
-            SetProperty(ref _selectedProduct, value);
+            if (SetProperty(ref _selectedProduct, value))
+            {
+                OnPropertyChanged(nameof(SelectedProductStateButtonText));
+                OnPropertyChanged(nameof(CanToggleSelectedProductState));
+                OnPropertyChanged(nameof(CloseProductButtonText));
+            }
         }
     }
 
@@ -264,19 +311,28 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         get => _showAsBoxes;
         set
         {
-            if (!SetProperty(ref _showAsBoxes, value))
+            if (value == _showAsBoxes) return;
+
+            // Only a freshly confirmed active owner may overwrite the durable preference. Other
+            // roles get this session's Cards/List choice without writing or changing Settings.
+            // A stale owner object is not enough: refuse the toggle instead of silently failing
+            // to save, and leave the previous view in place.
+            if (_user.IsOwner)
             {
-                return;
+                if (!_services.Auth.CheckStaffAccess(_user).Ok)
+                {
+                    SetStatus("Current owner access could not be confirmed. The Cards/List choice was not changed.", true);
+                    return;
+                }
+                var saved = _services.Settings.Set("stock.view", value ? "boxes" : "list", _user);
+                if (!saved.Ok)
+                {
+                    SetStatus("The owner's Cards/List choice was not saved: " + (saved.Error ?? "try again."), true);
+                    return;
+                }
             }
 
-            // Written only when the person may change settings; a cashier pressing the toggle gets
-            // the view for this session and no refusal to read.
-            if (_user.CanManage)
-            {
-                _services.Settings.Set("stock.view", value ? "boxes" : "list", _user);
-            }
-
-            OnPropertyChanged(nameof(ShowAsList));
+            if (SetProperty(ref _showAsBoxes, value)) OnPropertyChanged(nameof(ShowAsList));
         }
     }
 
@@ -430,15 +486,21 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             {
                 parts.Add("low stock");
             }
+            if (_productFilter != ProductCatalogFilter.AllProducts)
+            {
+                parts.Add(SelectedProductFilter);
+            }
             if (!string.IsNullOrWhiteSpace(_strengthFilter))
             {
                 parts.Add("strength: " + _strengthFilter);
             }
-            return parts.Count == 0 ? "All active medicines" : "Filtered — " + string.Join(" · ", parts);
+            var mode = _productFilter == ProductCatalogFilter.ClosedProducts ? "All closed medicines" : "All active medicines";
+            return parts.Count == 0 ? mode : "Filtered — " + string.Join(" · ", parts);
         }
     }
 
-    public bool HasFilter => _categoryFilter.HasValue || _companyFilter.HasValue || _supplierFilter.HasValue || _lowStockOnly || !string.IsNullOrWhiteSpace(_strengthFilter);
+    public bool HasFilter => _categoryFilter.HasValue || _companyFilter.HasValue || _supplierFilter.HasValue
+        || _lowStockOnly || _productFilter != ProductCatalogFilter.AllProducts || !string.IsNullOrWhiteSpace(_strengthFilter);
 
     public string BoxStripsText
     {
@@ -773,11 +835,22 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(FilterText));
     }
 
+    private void ToggleClosedProducts()
+    {
+        SelectedProductFilter = _productFilter == ProductCatalogFilter.ClosedProducts
+            ? "All Products"
+            : "Closed Products";
+    }
+
     private void Load()
     {
         _lastProductLoadSucceeded = false;
+        var selectedId = SelectedProduct?.Id;
         // F-50: exact first; when nothing matches, the closest medicines with a sentence saying so.
-        var result = _services.Products.SearchSmart(_user, SearchText, _categoryFilter, _companyFilter, _lowStockOnly, _strengthFilter, _supplierFilter);
+        // The directory adds only the independent Stock filter and the owner-selected ordering;
+        // counter and Purchase searches retain their original active-only path.
+        var result = _services.Products.CatalogDirectory(_user, SearchText, _categoryFilter, _companyFilter,
+            _lowStockOnly, _strengthFilter, _supplierFilter, _productFilter, _sortField, _sortDirection);
 
         if (!result.Ok || result.Value is null)
         {
@@ -792,11 +865,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _lastProductLoadSucceeded = true;
         Items.Clear();
 
+        Product? selected = null;
         foreach (var product in result.Value.Items)
         {
             product.PhotoPath = ResolvePhotoPath(product);
             Items.Add(product);
+            if (selectedId == product.Id) selected = product;
         }
+        // A filter or sort may hide the old row. Do not leave that stale object selected merely
+        // because Items.Clear() cannot clear the view-model property by itself.
+        SelectedProduct = selected;
 
         OnPropertyChanged(nameof(FilterText));
         OnPropertyChanged(nameof(HasFilter));
@@ -807,8 +885,19 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         SetStatus(result.Value.SummaryLabel, result.Value.IsEmpty && !result.Value.IsFuzzy);
     }
 
-    private void BeginNewProduct()
+    private void BeginNewProduct() => BeginNewProduct(null, false);
+
+    /// <summary>Open the normal product editor for a separate, durable product save in Purchase.</summary>
+    public void ShowNewProductForPurchase(Action<int> productCreatedCallback)
     {
+        if (productCreatedCallback is null) throw new ArgumentNullException(nameof(productCreatedCallback));
+        BeginNewProduct(productCreatedCallback, closeAfterProductCreated: true);
+    }
+
+    private void BeginNewProduct(Action<int>? productCreatedCallback, bool closeAfterProductCreated)
+    {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
         {
             SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
@@ -824,6 +913,8 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         if (!access.Ok) { InvalidateEditor(access.Error ?? "Current product access is required."); return; }
         LoadLookups();
         NewProduct();
+        _productCreatedCallback = productCreatedCallback;
+        _closeEditorAfterProductCreated = closeAfterProductCreated;
         ProductEditorDoor.Show(this);
     }
 
@@ -832,8 +923,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     /// <summary>Portion 3: durable identity of the create attempt this fresh editor represents.</summary>
     private string _operationId = Guid.NewGuid().ToString("N");
 
-    private void BeginEditProduct()
+    private void BeginEditProduct() => BeginEditProduct(openLocations: false);
+
+    private void BeginEditProduct(bool openLocations)
     {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         if (!_recordSave.Ready || !_quickCatalogSave.Ready)
         {
             SetStatus("Verify the previous product save before reopening this page. Do not repeat the save.", true);
@@ -861,12 +956,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         // Search rows carry display text but not CategoryTagIds. Fetch the complete record before
         // editing; otherwise an ordinary save would silently replace its existing tags with none.
         var full = _services.Products.LoadEditForm(_user, product.Id);
-        if (!full.Ok || full.Value is null || !full.Value.Record.Active)
+        if (!full.Ok || full.Value is null || (!full.Value.Record.Active && !_user.IsOwner))
         {
-            InvalidateEditor(full.Error ?? "That medicine is no longer active. Refresh and try again.");
+            InvalidateEditor(full.Error ?? "That medicine could not be read. Refresh and try again.");
             return;
         }
-        if (!full.Value.Record.CostKnown)
+        if (full.Value.Record.Active && !full.Value.Record.CostKnown)
         {
             InvalidateEditor("View Purchase Cost permission and the main financial visibility switch are required to edit stored cost. No values were changed.");
             return;
@@ -881,20 +976,28 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             return;
         }
         if (!RefreshEditorAccess()) return;
-        ProductEditorDoor.Show(this);
+        ProductEditorDoor.Show(this, openLocations);
     }
 
     private void NewProduct(bool loadFields = true)
     {
+        _productCreatedCallback = null;
+        _closeEditorAfterProductCreated = false;
         _editorAccessLost = !loadFields;
-        OnPropertyChanged(nameof(CanSaveEditor));
         _editingId = null;
+        _editingProduct = null;
+        OnPropertyChanged(nameof(CanEditCurrentProduct));
+        OnPropertyChanged(nameof(CanSaveEditor));
+        OnPropertyChanged(nameof(CanToggleClosed));
+        OnPropertyChanged(nameof(CloseProductButtonText));
+        NotifyLocationAccess();
         _operationId = Guid.NewGuid().ToString("N");
         _editVersion = null;
         _selectedProduct = null;
         OnPropertyChanged(nameof(SelectedProduct));
         if (loadFields) Editor.LoadNew();
         else Editor.Load(0);
+        LoadLocationEditor(loadFields ? 0 : null);
 
         Name = string.Empty;
         Generic = string.Empty;
@@ -942,6 +1045,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private void LoadForm(Product product)
     {
         _editingId = product.Id;
+        _editingProduct = product;
+        OnPropertyChanged(nameof(CanEditCurrentProduct));
+        OnPropertyChanged(nameof(CanSaveEditor));
+        OnPropertyChanged(nameof(CanToggleClosed));
+        OnPropertyChanged(nameof(CloseProductButtonText));
+        NotifyLocationAccess();
 
         _formulaLinkId = null;
         _brandLinkId = null;
@@ -992,6 +1101,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         _clearPreferredSupplier = false;
         LoadSupplierHistory(product.Id);
         UpdatePreferredHint();
+        LoadLocationEditor(product.Id);
 
         OnPropertyChanged(nameof(HeaderText));
         SetStatus($"Editing {product.Name}.", false);
@@ -1000,6 +1110,11 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     private void Save()
     {
         if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("This product is closed. Use Open Product before editing its fields or locations.", true);
+            return;
+        }
         if (!_quickCatalogSave.Ready)
         {
             SetStatus("Verify the previous quick catalog creation before reopening this page. Do not repeat the save.", true);
@@ -1042,8 +1157,11 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                 return;
             }
 
+            if (!TryBuildLocationInputs(out var locationInputs)) return;
+
             var patch = new ProductPatch
             {
+                Locations = locationInputs,
                 Name = Name,
                 Generic = Generic,
                 Brand = Brand,
@@ -1099,6 +1217,24 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             if (!RefreshEditorAccess()) return;
             var answers = Editor.AnswerValues();
             var isNew = _editingId is null;
+            if (isNew && _productCreatedCallback is not null)
+            {
+                // Purchase's inline product door must warn before a duplicate is committed. The
+                // purchase line lives in another view model, so declining here changes nothing there.
+                var similar = _services.Products.PreviewSameNameWarnings(Name);
+                if (similar.Count > 0)
+                {
+                    var duplicateAnswer = MessageBox.Show(
+                        "A similar product name already exists:\n" + string.Join("\n", similar)
+                        + "\n\nCreate this as a separate product anyway?",
+                        AppDisplayName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (duplicateAnswer != MessageBoxResult.Yes)
+                    {
+                        SetStatus("Not saved - choose an existing product or confirm that this is a separate variant. The purchase line was not changed.", false);
+                        return;
+                    }
+                }
+            }
             IReadOnlyList<string> saveWarnings = Array.Empty<string>();
             if (isNew)
             {
@@ -1116,6 +1252,36 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                 }
                 _recordSave.AcknowledgeCommit();
                 _editingId = created.Value;
+                _editingProduct = new Product { Id = created.Value, Active = true };
+                OnPropertyChanged(nameof(CanEditCurrentProduct));
+                OnPropertyChanged(nameof(CanSaveEditor));
+                OnPropertyChanged(nameof(CanToggleClosed));
+                OnPropertyChanged(nameof(CloseProductButtonText));
+                NotifyLocationAccess();
+                // The committed ID is pinned before attempting any UI refresh. Purchase's inline
+                // door returns only after this separate product save has committed.
+                var createdProductId = created.Value;
+                var productCreatedCallback = _productCreatedCallback;
+                _productCreatedCallback = null;
+                try
+                {
+                    productCreatedCallback?.Invoke(createdProductId);
+                }
+                catch (Exception exception)
+                {
+                    // A callback/UI failure must never turn a committed product into a retryable
+                    // create or erase the purchase line that is waiting for this product.
+                    _services.Log.Error("Product was saved but the purchase handoff did not finish.", exception);
+                    SetStatus("SAVED. The product was created; verify the purchase line before trying again.", true);
+                }
+                finally
+                {
+                    if (_closeEditorAfterProductCreated)
+                    {
+                        _closeEditorAfterProductCreated = false;
+                        EditorSaved?.Invoke();
+                    }
+                }
                 // The committed ID is pinned before attempting any UI refresh.
             }
             else
@@ -1135,6 +1301,7 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             try
             {
                 Editor.Load(_editingId!.Value);
+                LoadLocationEditor(_editingId.Value);
                 OnPropertyChanged(nameof(HeaderText));
                 Load();
                 if (!RefreshEditorAccess())
@@ -1143,12 +1310,12 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
                     return;
                 }
                 var warningText = saveWarnings.Count > 0 ? " ⚠ " + string.Join(" ", saveWarnings) : string.Empty;
-                if (!Editor.LoadedSuccessfully || !_lastProductLoadSucceeded)
+                if (!Editor.LoadedSuccessfully || !_lastProductLoadSucceeded || !_locationEditorLoaded)
                 {
-                    InvalidateEditor("SAVED. Product and extra fields were stored, but could not refresh. Do not repeat the save; close, refresh and reopen.");
+                    InvalidateEditor("SAVED. Product, extra fields and location changes were stored, but the editor could not fully refresh. Do not repeat the save; close, refresh and reopen.");
                     return;
                 }
-                SetStatus("Product and extra fields saved." + warningText, saveWarnings.Count > 0);
+                SetStatus("Product, extra fields and locations saved." + warningText, saveWarnings.Count > 0);
                 _recordSave.CompleteReset();
             }
             catch (Exception exception)
@@ -1176,7 +1343,26 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     {
         if (_editorAccessLost) return false;
         var access = _services.Products.CheckEditorAccess(_user, _editingId);
-        if (access.Ok) return true;
+        if (access.Ok)
+        {
+            // A closed row is readable only for the owner's deliberate Open Product action. Keep
+            // the form's save/location state aligned with the stored row instead of trusting a
+            // stale Active value after another window changed it.
+            if (_editingId is int id && _editingProduct is not null)
+            {
+                var current = _services.Products.Get(_user, id);
+                if (current.Ok && current.Value is not null && current.Value.Active != _editingProduct.Active)
+                {
+                    _editingProduct = current.Value;
+                    OnPropertyChanged(nameof(CanEditCurrentProduct));
+                    OnPropertyChanged(nameof(CanSaveEditor));
+                    OnPropertyChanged(nameof(CanToggleClosed));
+                    OnPropertyChanged(nameof(CloseProductButtonText));
+                    NotifyLocationAccess();
+                }
+            }
+            return true;
+        }
         InvalidateEditor(access.Error ?? "Current product editor access is required. Close, refresh and reopen.");
         return false;
     }
@@ -1242,7 +1428,16 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         OnPropertyChanged(nameof(ShowBackToAlerts));
     }
 
-    private void ClearFilter() => ApplyFilter();
+    private void ClearFilter()
+    {
+        _productFilter = ProductCatalogFilter.AllProducts;
+        _showClosedProducts = false;
+        OnPropertyChanged(nameof(SelectedProductFilter));
+        OnPropertyChanged(nameof(ShowClosedProducts));
+        OnPropertyChanged(nameof(ClosedProductsButtonText));
+        OnPropertyChanged(nameof(ListModeLabel));
+        ApplyFilter();
+    }
 
     /// <summary>
     /// Point 2, first correction: opens the medicines an alert stands for - five shelves running
@@ -1257,8 +1452,9 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
     public void FocusProductGroup(IReadOnlyList<int> productIds, Action backToAlerts)
     {
         // ApplyFilter is also an ordinary door (it clears the alert visit), so the visit is marked
-        // after the list has been rebuilt, not before it.
-        ApplyFilter();
+        // after the list has been rebuilt, not before it. Clear the independent directory filter too,
+        // otherwise a previous Closed Products/Near Expiry choice can hide the requested alert rows.
+        ClearFilter();
 
         _backToAlerts = backToAlerts;
         OnPropertyChanged(nameof(ShowBackToAlerts));
@@ -1420,6 +1616,110 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
         PhotoWindow.Show(_services, _user, PhotoEntity.Product, id, Name);
     }
 
+    private void ReceiveInPurchase()
+    {
+        if (!RefreshEditorAccess()) return;
+        if (!CanEditCurrentProduct)
+        {
+            SetStatus("Open Product before receiving a new batch.", true);
+            return;
+        }
+        if (_editingId is not int id || id <= 0)
+        {
+            SetStatus("Save the product first. Purchase creates the batch; Locations never creates stock.", true);
+            return;
+        }
+        var purchaseAccess = _services.Purchases.CheckEntryAccess(_user);
+        if (!purchaseAccess.Ok)
+        {
+            SetStatus("The product is saved, but Purchase is not available: " + (purchaseAccess.Error ?? "check current access."),
+                true);
+            return;
+        }
+        var requested = PurchaseRequested;
+        if (requested is null)
+        {
+            SetStatus("The product is saved. Open Stock-in (PINV) to enter its batch and location.", false);
+            return;
+        }
+        requested(id);
+        EditorSaved?.Invoke();
+    }
+
+    private void ToggleSelectedProductState() => ToggleProductClosed(SelectedProduct);
+
+    private void OpenLocations(Product? product)
+    {
+        if (product is null)
+        {
+            SetStatus("Select a product first, then choose Assign Location.", true);
+            return;
+        }
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can change product locations.", true);
+            return;
+        }
+        var current = _services.Products.Get(_user, product.Id);
+        if (!current.Ok || current.Value is null)
+        {
+            SetStatus(current.Error ?? "The product could not be read. Refresh and try again.", true);
+            return;
+        }
+        product = current.Value;
+        if (!product.Active)
+        {
+            SetStatus("Reopen this product with Open Product before changing its locations.", true);
+            return;
+        }
+        SelectedProduct = product;
+        BeginEditProduct(openLocations: true);
+    }
+
+    private void ToggleProductClosed(Product? product)
+    {
+        if (product is null)
+        {
+            SetStatus("Select a product first.", true);
+            return;
+        }
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can close or reopen a product.", true);
+            return;
+        }
+        var current = _services.Products.Get(_user, product.Id);
+        if (!current.Ok || current.Value is null)
+        {
+            SetStatus(current.Error ?? "The product could not be read. Refresh and try again.", true);
+            return;
+        }
+        product = current.Value;
+        var closing = product.Active;
+        var message = closing
+            ? "Close this product? Every active assigned bin quantity must be zero. History and old assignments are retained; Unassigned stock and Total Stock are not moved automatically."
+            : "Reopen this product? Old batches and location assignments keep their own state and are not reactivated automatically.";
+        if (MessageBox.Show(message, closing ? "Close product" : "Reopen product", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var result = _services.Products.SetProductActive(_user, product.Id, !closing);
+        if (!result.Ok)
+        {
+            SetStatus(result.Error ?? "The product state could not be changed.", true);
+            Load();
+            return;
+        }
+        SelectedProduct = null;
+        Load();
+        if (!_lastProductLoadSucceeded)
+        {
+            SetStatus("The lifecycle change was saved, but the product list could not be refreshed. Do not repeat the action; refresh the page and verify the product state.", true);
+            return;
+        }
+        SetStatus(closing
+            ? product.Name + " was closed. History is retained; no stock was moved."
+            : product.Name + " was reopened. Old batches and assignments were not automatically reactivated.", false);
+    }
+
     private void DeactivateSelected()
     {
         if (!RefreshEditorAccess()) return;
@@ -1428,19 +1728,37 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             SetStatus("Save or edit an existing product first.", true);
             return;
         }
+        if (!_user.IsOwner)
+        {
+            SetStatus("Only the owner can close or reopen a product from the editor.", true);
+            return;
+        }
 
-        var name = Name;
-        if (MessageBox.Show("Put away this product? Unsaved form and extra-field changes will be discarded. History is kept.",
-                "Remove product", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        // Read the current state instead of trusting a stale form. The same editor button is the
+        // owner's deliberate Close Product and Open Product route; ordinary Update never changes
+        // lifecycle state.
+        var current = _services.Products.Get(_user, id);
+        if (!current.Ok || current.Value is null)
+        {
+            SetStatus(current.Error ?? "The product state could not be read. Refresh before trying again.", true);
+            return;
+        }
+        var closing = current.Value.Active;
+        var name = current.Value.Name;
+        var message = closing
+            ? "Close this product? Every active assigned bin quantity must be zero. Unsaved form and extra-field changes will be discarded. History and old assignments are kept; Unassigned stock and Total Stock are not moved automatically."
+            : "Open this product again? Unsaved form and extra-field changes will be discarded. Old batches and assignments stay closed until deliberately changed; no stock is moved.";
+        if (MessageBox.Show(message, closing ? "Close product" : "Open product",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
             return;
         }
         if (!RefreshEditorAccess()) return;
-        var result = _services.Products.Deactivate(_user, id);
+        var result = _services.Products.SetProductActive(_user, id, !closing);
         if (!result.Ok)
         {
             if (!RefreshEditorAccess()) return;
-            SetStatus(result.Error ?? "The product could not be removed.", true);
+            SetStatus(result.Error ?? "The product lifecycle could not be changed.", true);
             return;
         }
 
@@ -1449,17 +1767,19 @@ public sealed class ProductsViewModel : ObservableObject, IEmptyPage
             Load();
             if (!_lastProductLoadSucceeded)
             {
-                InvalidateEditor("SAVED. The product was put away, but the list could not refresh. Do not repeat the action.");
+                InvalidateEditor("SAVED. The product lifecycle changed, but the list could not refresh. Do not repeat the action; refresh and verify the product state.");
                 return;
             }
             NewProduct();
-            SetStatus($"{name} was removed from the list (history is kept).", false);
+            SetStatus(closing
+                ? $"{name} was closed and hidden from the active list (history is kept; no stock was moved)."
+                : $"{name} was reopened. Old batches and assignments were not automatically reactivated; no stock was moved.", false);
             EditorSaved?.Invoke();
         }
         catch (Exception exception)
         {
-            _services.Log.Error("Product was put away but its editor could not refresh.", exception);
-            InvalidateEditor("SAVED. The product was put away, but could not refresh. Do not repeat the action.");
+            _services.Log.Error("Product lifecycle changed but its editor could not refresh.", exception);
+            InvalidateEditor("SAVED. The product lifecycle changed, but the editor could not refresh. Do not repeat the action; refresh and verify the product state.");
         }
     }
 

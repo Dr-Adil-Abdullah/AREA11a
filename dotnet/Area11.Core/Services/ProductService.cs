@@ -13,7 +13,7 @@ namespace Area11.Core.Services;
 /// Stock is read from the batches, never stored on the product, so a stock-take, a sale or a
 /// return can never leave two different quantities behind.
 /// </summary>
-public sealed class ProductService
+public sealed partial class ProductService
 {
     private const string SelectSql = @"
 SELECT p.id, p.name, p.generic, p.brand, p.barcode, p.category_id, p.company_id,
@@ -59,6 +59,33 @@ LEFT JOIN companies co ON co.id = p.company_id
        (IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) >= 0
         AND IFNULL((SELECT SUM(b.qty_base) FROM batches b WHERE b.product_id = p.id AND b.active = 1), 0) <= p.reorder_level))
 ORDER BY p.name COLLATE NOCASE;";
+
+    /// <summary>
+    /// The current-location counterpart of the legacy Rack/Room predicates. Keep these joins active:
+    /// a removed cabinet, row, column, batch or product is evidence, not a searchable shelf.
+    /// The parameter name is supplied by the single-token or tokenized caller.
+    /// </summary>
+    private static string LocationSearchClause(string likeParameter) => $@"
+  OR EXISTS (SELECT 1
+             FROM physical_audit_locations sl
+             JOIN physical_audit_bins sbin ON sbin.id=sl.bin_id
+             JOIN physical_audit_cabinets sc ON sc.id=sbin.cabinet_id AND sc.active=1
+             JOIN physical_audit_rows sr ON sr.id=sbin.row_id AND sr.active=1
+             JOIN physical_audit_columns sco ON sco.id=sbin.column_id AND sco.active=1
+             JOIN batches sb ON sb.id=sl.batch_id AND sb.active=1
+             WHERE sl.active=1 AND sb.product_id=p.id
+               AND (sc.name LIKE {likeParameter}
+                    OR IFNULL(sr.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sco.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sbin.custom_name,'') LIKE {likeParameter}
+                    OR IFNULL(sb.batch_no,'') LIKE {likeParameter}
+                    OR IFNULL(sb.expiry_date,'') LIKE {likeParameter}
+                    OR CAST(sr.row_number AS TEXT) LIKE {likeParameter}
+                    OR CAST(sco.column_number AS TEXT) LIKE {likeParameter}
+                    OR ('Row ' || sr.row_number || ', Column ' || sco.column_number) LIKE {likeParameter}
+                    OR ('Column ' || sco.column_number || ', Row ' || sr.row_number) LIKE {likeParameter}
+                    OR printf('%g',sl.assigned_qty_base) LIKE {likeParameter}
+                    OR printf('%g',sb.qty_base) LIKE {likeParameter}))";
 
     private const int MaxCatalogNameLength = 120;
     private const int MaxCatalogSortOrder = 1_000_000_000;
@@ -129,7 +156,8 @@ WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@id
         bool lowStockOnly = false,
         string? strength = null,
         int? supplierId = null,
-        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog,
+        bool closedOnly = false)
     {
         try
         {
@@ -148,9 +176,9 @@ WHERE active = 1 AND retail_paisa > 0 AND id IN (SELECT value FROM json_each(@id
             var canSeeProfit = ProfitPolicy.CanSee(_permissions, settings, reader);
             var tokens = PackagingPolicy.Tokens(text);
             var products = tokens.Length > 1
-                ? SearchTokenized(connection, tokens, categoryId, companyId, lowStockOnly, strengthText, supplierId)
+                ? SearchTokenized(connection, tokens, categoryId, companyId, lowStockOnly, strengthText, supplierId, closedOnly)
                 : _db.Query<Product>(connection, SelectSql + @"
-WHERE p.active = 1
+WHERE p.active = @productActive
   AND (@term = '' OR p.name LIKE @like OR IFNULL(p.generic, '') LIKE @like
        OR IFNULL(p.brand, '') LIKE @like OR IFNULL(p.barcode, '') LIKE @like
        OR IFNULL(p.rack_no, '') LIKE @like OR IFNULL(p.room, '') LIKE @like
@@ -168,7 +196,8 @@ WHERE p.active = 1
        OR EXISTS (SELECT 1 FROM product_category_tags search_tags
                   JOIN categories search_category ON search_category.id = search_tags.category_id
                   WHERE search_tags.product_id = p.id AND search_category.active = 1
-                    AND search_category.name LIKE @like))
+                    AND search_category.name LIKE @like)"
+                + LocationSearchClause("@like") + @")
 " + FilterTailSql,
                 new
                 {
@@ -180,9 +209,11 @@ WHERE p.active = 1
                     companyId,
                     supplierId,
                     strength = strengthText,
-                    lowStock = lowStockOnly ? 1 : 0
+                    lowStock = lowStockOnly ? 1 : 0,
+                    productActive = closedOnly ? 0 : 1
                 });
 
+            DecorateProductLocations(connection, products);
             foreach (var product in products)
                 ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit);
 
@@ -212,9 +243,10 @@ WHERE p.active = 1
         int? companyId,
         bool lowStockOnly,
         string strengthText,
-        int? supplierId)
+        int? supplierId,
+        bool closedOnly)
     {
-        var where = new StringBuilder("WHERE p.active = 1\n");
+        var where = new StringBuilder("WHERE p.active = @productActive\n");
         IDictionary<string, object?> args = new ExpandoObject();
         for (var i = 0; i < tokens.Length; i++)
         {
@@ -233,7 +265,9 @@ WHERE p.active = 1
                 .Append(" OR replace(replace(lower(IFNULL(p.pack_size_label, '')), ' ', ''), '×', 'x') LIKE @keyLike").Append(i)
                 .Append(" OR (p.strength_value > 0 AND replace(replace(lower(printf('%g', p.strength_value) || ' ' || IFNULL(p.strength_unit, '')), ' ', ''), '×', 'x') LIKE @keyLike").Append(i).Append(')')
                 .Append(" OR EXISTS (SELECT 1 FROM product_barcodes pb WHERE pb.product_id = p.id AND pb.active = 1 AND pb.barcode LIKE @like").Append(i).Append(')')
-                .Append(" OR EXISTS (SELECT 1 FROM product_category_tags search_tags JOIN categories search_category ON search_category.id = search_tags.category_id WHERE search_tags.product_id = p.id AND search_category.active = 1 AND search_category.name LIKE @like").Append(i).Append("))\n");
+                .Append(" OR EXISTS (SELECT 1 FROM product_category_tags search_tags JOIN categories search_category ON search_category.id = search_tags.category_id WHERE search_tags.product_id = p.id AND search_category.active = 1 AND search_category.name LIKE @like").Append(i).Append(")\n")
+                .Append(LocationSearchClause("@like" + i))
+                .Append(")\n");
             args["like" + i] = "%" + tokens[i] + "%";
             args["keyLike" + i] = "%" + PackagingPolicy.SearchKey(tokens[i]) + "%";
         }
@@ -244,6 +278,7 @@ WHERE p.active = 1
         args["supplierId"] = supplierId;
         args["strength"] = strengthText;
         args["lowStock"] = lowStockOnly ? 1 : 0;
+        args["productActive"] = closedOnly ? 0 : 1;
         return _db.Query<Product>(connection, SelectSql + where.ToString(), args);
     }
 
@@ -266,11 +301,14 @@ WHERE p.active = 1
         bool lowStockOnly = false,
         string? strength = null,
         int? supplierId = null,
-        ProductReadPurpose purpose = ProductReadPurpose.Catalog)
+        ProductReadPurpose purpose = ProductReadPurpose.Catalog,
+        bool closedOnly = false)
     {
         var typed = (term ?? string.Empty).Trim();
 
-        var exact = Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
+        var exact = closedOnly
+            ? Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose, closedOnly: true)
+            : Search(user, typed, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
 
         if (!exact.Ok || exact.Value is null)
         {
@@ -287,7 +325,9 @@ WHERE p.active = 1
 
         // Nothing exact: look for the neighbourhood. The filters still apply, because a person who
         // narrowed the list to one company does not want a suggestion from another one.
-        var all = Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
+        var all = closedOnly
+            ? Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose, closedOnly: true)
+            : Search(user, null, categoryId, companyId, lowStockOnly, strength, supplierId, purpose);
 
         if (!all.Ok || all.Value is null)
         {
@@ -329,7 +369,9 @@ WHERE p.active = 1
             var product = _db.QuerySingle<Product>(connection, SelectSql + "WHERE p.id = @id;", new { id });
             if (product is not null)
             {
-                if (purpose == ProductReadPurpose.Catalog && reader.CanManage && canSeeCost)
+                DecorateProductLocations(connection, new[] { product });
+                if (purpose == ProductReadPurpose.Catalog && reader.CanManage
+                    && (canSeeCost || (!product.Active && reader.IsOwner)))
                     product.EditVersion = EditConcurrency.Capture(_db, connection, EditConcurrency.Product, id);
                 ProductReadAccess.Project(product, purpose, canSeeCost, canSeeProfit);
                 product.CategoryTagIds = _db.Query<int>(connection,
@@ -479,6 +521,7 @@ WHERE p.active = 1
                 EnsureActiveCatalogLinks(connection, input.CategoryId, input.CompanyId, input.GenericFormulaId, input.BrandId);
                 EnsureActiveSupplier(connection, input.PreferredSupplierId);
                 EnsureActiveUnit(connection, baseUnit);
+                ValidateProductLocationInputs(connection, 0, input.Locations, isCreate: true);
                 if (strengthValue > 0)
                 {
                     EnsureActiveUnit(connection, strengthUnit);
@@ -536,6 +579,8 @@ VALUES
                 var answers = custom.SaveNewRecordValuesInTransaction(connection, actor, CustomFieldEntity.Product, newId, customValues);
                 if (!answers.Ok) throw new ValidationException(answers.Error ?? "Product extra fields could not be saved.");
                 SaveCategoryTags(connection, newId, input.CategoryId, input.CategoryTagIds);
+                if (input.Locations is not null)
+                    SaveProductLocationsInTransaction(connection, actor, newId, input.Locations);
 
                 _audit.Record(connection, actor, "Inventory", "product_create", "products", newId.ToString(),
                     newValue: $"{{\"name\":\"{name}\",\"retailPaisa\":{input.RetailPaisa ?? 0}}}");
@@ -700,6 +745,10 @@ VALUES
                 {
                     throw new ValidationException("That product no longer exists.");
                 }
+                if (patch.Active is bool requestedActive && requestedActive != before.Active)
+                    throw new ValidationException("Use the owner close or reopen command for product lifecycle. Ordinary product edits cannot change its active state.");
+                if (!before.Active)
+                    throw new ValidationException("That product is closed. Use the owner reopen command before editing it; no product fields or locations were changed.");
 
                 // Do not strand old records that already lack a newly required field. Reject only
                 // an explicit attempt to clear a value that already existed.
@@ -719,6 +768,7 @@ VALUES
                 before.CategoryTagIds = _db.Query<int>(connection,
                     "SELECT category_id FROM product_category_tags WHERE product_id = @id ORDER BY category_id;",
                     new { id }).ToList();
+                ValidateProductLocationInputs(connection, id, patch.Locations, isCreate: false);
 
                 EnsureActiveCatalogLinks(connection, patch.CategoryId, patch.CompanyId, patch.GenericFormulaId, patch.BrandId);
                 EnsureActiveSupplier(connection, patch.PreferredSupplierId);
@@ -934,11 +984,6 @@ VALUES
                     Set("is_prescription", patch.IsPrescription.Value ? 1 : 0, "isPrescription");
                 }
 
-                if (patch.Active is not null)
-                {
-                    Set("active", patch.Active.Value ? 1 : 0, "active");
-                }
-
                 if (patch.CategoryTagIds is not null)
                 {
                     SaveCategoryTags(connection, id, effectiveCategoryId, patch.CategoryTagIds);
@@ -951,7 +996,12 @@ VALUES
                     if (!answers.Ok) throw new ValidationException(answers.Error ?? "Product extra fields could not be saved.");
                 }
 
-                if (sets.Count == 0 && patch.CategoryTagIds is null)
+                var locationsChanged = false;
+                if (patch.Locations is not null)
+                    locationsChanged = SaveProductLocationsInTransaction(connection, actor, id, patch.Locations);
+
+                if (sets.Count == 0 && patch.CategoryTagIds is null
+                    && (patch.Locations is null || !locationsChanged))
                 {
                     return null;
                 }
@@ -1001,11 +1051,15 @@ VALUES
     }
 
     /// <summary>Soft delete only — history, batches and bills stay intact (Spec 5.1.5).</summary>
-    public ServiceResult Deactivate(User actor, int id)
+    /// <remarks>Legacy method name retained for existing owner callers; it has the same owner-only
+    /// close rule as SetProductActive. Exact-zero guards and retained evidence apply.</remarks>
+    public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id);
+
+    private ServiceResult DeactivateCore(User actor, int id)
     {
-        if (actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage)
+        if (actor is not { Active: true, IsOwner: true } || actor.Id <= 0 || !actor.CanManage)
         {
-            return ServiceResult.Fail("Only the owner or a manager can remove products.");
+            return ServiceResult.Fail("Only the owner can close a product.");
         }
 
         try
@@ -1013,25 +1067,111 @@ VALUES
             _db.Tx(connection =>
             {
                 actor = RequireProductWriter(connection, actor);
-                if (id <= 0) throw new ValidationException("Choose an existing product to put away.");
+                if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");
+                if (id <= 0) throw new ValidationException("Choose an existing product to close.");
                 var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
                 if (active is null) throw new ValidationException("That product no longer exists.");
-                if (Convert.ToInt64(active) == 0) return; // Authorized idempotent hide, no invented audit.
-                _db.Execute(connection, "UPDATE products SET active = 0, updated_at = @at WHERE id = @id;",
+                if (Convert.ToInt64(active) == 0) return; // Authorized idempotent close, no invented audit.
+                LocationCloseGuard.RequireProductClose(_db, connection, id);
+                LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                    "AND b.product_id=@productId", new { productId = id }, actor,
+                    "Product closed; zero-quantity assignments retained as inactive evidence.");
+                var changed = _db.Execute(connection, "UPDATE products SET active = 0, updated_at = @at WHERE id = @id AND active = 1;",
                     new { at = Clock.Now(), id });
-
+                if (changed != 1) throw new ValidationException("The product changed before it could be closed; no close was committed.");
                 _audit.Record(connection, actor, "Inventory", "product_deactivate", "products", id.ToString(),
-                    oldValue: "active: 1", newValue: "active: 0");
+                    oldValue: "active: 1", newValue: "active: 0",
+                    details: "History and old assignments are retained; no stock was moved automatically.");
             });
-
             return ServiceResult.Success();
         }
         catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
         catch (Exception exception)
         {
             _log.Error($"Product {id} could not be deactivated.", exception);
-            return ServiceResult.Fail("The product could not be removed.");
+            return ServiceResult.Fail("The product could not be closed; no stock or history was changed.");
         }
+    }
+
+    /// <summary>Owner-only product close/reopen. Reopening never reactivates old batches or locations.</summary>
+    public ServiceResult SetProductActive(User actor, int id, bool active)
+    {
+        if (!active) return DeactivateCore(actor, id);
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                if (!writer.IsOwner) throw new ValidationException("Only the owner can reactivate a product.");
+                if (id <= 0) throw new ValidationException("Choose an existing product.");
+                var current = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
+                if (current is null) throw new ValidationException("That product no longer exists.");
+                if (Convert.ToInt64(current) == 1) return ServiceResult.Success();
+                var changed = _db.Execute(connection,
+                    "UPDATE products SET active = 1, updated_at = @at WHERE id = @id;",
+                    new { at = Clock.Now(), id });
+                if (changed != 1) throw new ValidationException("The product changed before it could be reopened.");
+                _audit.Record(connection, writer, "Inventory", "product_restore", "products", id.ToString(),
+                    oldValue: "active: 0", newValue: "active: 1",
+                    details: "Old batches and location assignments keep their own state; none were reactivated automatically.");
+                return ServiceResult.Success();
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error($"Product {id} could not be reactivated.", exception);
+            return ServiceResult.Fail("The product could not be reopened; no product or location state was changed.");
+        }
+    }
+
+    /// <summary>Owner-only batch close/reopen. Quantity and location evidence are not rewritten.</summary>
+    public ServiceResult SetBatchActive(User? actor, int batchId, bool active)
+    {
+        try
+        {
+            return _db.Tx<ServiceResult>(connection =>
+            {
+                var writer = RequireProductWriter(connection, actor);
+                if (!writer.IsOwner) throw new ValidationException("Only the owner can close or reactivate a batch.");
+                var batch = _db.QuerySingle<BatchCloseRow>(connection, @"
+SELECT b.id AS BatchId,b.product_id AS ProductId,b.active AS Active,p.name AS ProductName,p.active AS ProductActive
+FROM batches b JOIN products p ON p.id=b.product_id WHERE b.id=@batchId;", new { batchId })
+                    ?? throw new ValidationException("That batch no longer exists.");
+                var wanted = active ? 1 : 0;
+                if (batch.Active == wanted) return ServiceResult.Success();
+                if (active && batch.ProductActive != 1)
+                    throw new ValidationException("The parent product is closed. Reopen the product before reopening this batch; no batch or location state was changed.");
+                if (!active)
+                {
+                    LocationCloseGuard.RequireBatchClose(_db, connection, batchId);
+                    LocationCloseGuard.DeactivateZeroRows(_db, connection,
+                        "AND l.batch_id=@batchId", new { batchId }, writer,
+                        "Batch closed; zero-quantity assignments retained as inactive evidence.");
+                }
+                StockPolicy.SetActive(_db, connection, batchId, active);
+                _audit.Record(connection, writer, "Inventory", active ? "batch_restored" : "batch_closed", "batches",
+                    batchId.ToString(), oldValue: batch.Active == 1 ? "active" : "closed",
+                    newValue: active ? "active; old bin assignments were not restored" : "closed; history retained",
+                    details: batch.ProductName);
+                return ServiceResult.Success();
+            });
+        }
+        catch (ValidationException exception) { return ServiceResult.Fail(exception.Message); }
+        catch (Exception exception)
+        {
+            _log.Error("The batch state could not be changed.", exception);
+            return ServiceResult.Fail("The batch state could not be changed; no batch was closed or reopened.");
+        }
+    }
+
+    private sealed class BatchCloseRow
+    {
+        public int BatchId { get; set; }
+        public int ProductId { get; set; }
+        public int Active { get; set; }
+        public int ProductActive { get; set; }
+        public string ProductName { get; set; } = string.Empty;
     }
 
     /// <summary>Modal preflight only; current supplied ID is not authenticated session proof.</summary>
@@ -1045,10 +1185,17 @@ VALUES
                 if (productId is int id)
                 {
                     if (id <= 0) throw new ValidationException("Choose an existing product to edit.");
-                    RequireStoredCostEdit(connection, writer);
                     var active = _db.Scalar(connection, "SELECT active FROM products WHERE id = @id;", new { id });
-                    if (active is null || Convert.ToInt64(active) == 0)
-                        throw new ValidationException("That product is no longer active. Refresh before editing.");
+                    if (active is null) throw new ValidationException("That product no longer exists.");
+                    if (Convert.ToInt64(active) == 0)
+                    {
+                        // A closed row has one deliberate owner route: open it to reopen the product.
+                        // Managers and other roles still cannot use the ordinary editor for it.
+                        if (!writer.IsOwner)
+                            throw new ValidationException("That product is closed. Only the owner can reopen it.");
+                        return true;
+                    }
+                    RequireStoredCostEdit(connection, writer);
                 }
                 return true;
             });
@@ -2699,6 +2846,14 @@ FROM brands b WHERE b.id = @id;", new { id });
     private static bool IsValidSortOrder(int value) => value is >= 0 and <= MaxCatalogSortOrder;
 
     /// <summary>
+    /// Read-only duplicate-name preview for a new-product door. It returns the same variant labels
+    /// as the post-save warning, but does not create anything or expose cost/profit data. The
+    /// caller has already checked product-editor access; a read problem remains non-blocking.
+    /// </summary>
+    public IReadOnlyList<string> PreviewSameNameWarnings(string name, int? excludeProductId = null) =>
+        SameNameWarnings(excludeProductId ?? -1, name);
+
+    /// <summary>
     /// Portion 7: two variants of one medicine share a name by design (50ml / 100ml), so a
     /// repeated name is a warning, never a refusal. The message names the existing variants, so
     /// the owner sees at a glance whether the new row is really a new variant or a double entry.
@@ -2784,6 +2939,12 @@ LIMIT 4;", new { id = newId, name });
             trackExpiry = input.TrackExpiry,
             isPrescription = input.IsPrescription,
             categoryTagIds = (input.CategoryTagIds ?? new List<int>()).OrderBy(id => id).ToArray(),
+            locations = input.Locations is null
+                ? "null"
+                : System.Text.Json.JsonSerializer.Serialize(input.Locations
+                    .Select(line => new { line.LocationId, line.CabinetId, line.BinId, line.BatchId, line.QuantityBase, line.Note })
+                    .OrderBy(line => line.CabinetId).ThenBy(line => line.BinId).ThenBy(line => line.BatchId)
+                    .ThenBy(line => line.LocationId).ToArray()),
             custom,
             stagedPhotoPath = NullIfEmpty(stagedPhotoPath) ?? string.Empty
         };

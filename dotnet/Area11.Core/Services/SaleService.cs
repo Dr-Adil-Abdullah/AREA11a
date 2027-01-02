@@ -28,6 +28,7 @@ public sealed class SaleService
     private readonly PermissionService _permissions;
     private readonly LogService _log;
     private readonly OperationIdentityService? _identity;
+    private readonly LocationStockService _locations;
 
     /// <summary>
     /// Point 5 of the owner's online-money decisions: the online book is the home and `payments` is
@@ -63,6 +64,7 @@ public sealed class SaleService
         _log = log;
         _identity = identity;
         _online = new OnlineLedgerService(db, audit, log);
+        _locations = new LocationStockService(db);
     }
 
     /// <summary>
@@ -395,6 +397,7 @@ WHERE product_id = @id AND active = 1 AND qty_base > 0
             lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
             {
                 line.ProductId,
+                line.BinId,
                 line.Unit,
                 line.Quantity,
                 line.UnitPricePaisa,
@@ -678,11 +681,11 @@ VALUES(@at, 'loyalty', @amount, @saleId, @customerId, @userId, @note);",
         foreach (var line in computed.Lines)
         {
             _db.Execute(connection, @"
-INSERT INTO sale_items(sale_id, product_id, batch_id, name_snapshot, qty_base, unit_sold, qty_entered,
+INSERT INTO sale_items(sale_id, product_id, batch_id, bin_id, name_snapshot, qty_base, unit_sold, qty_entered,
                        unit_price_paisa, discount_paisa, line_total_paisa, cost_paisa_at_sale,
                        pricing_mode, discount_basis, discount_percent, is_prescription_at_sale,
                        tax_paisa_at_sale, net_rx_value_paisa, doctor_points_centi)
-VALUES(@saleId, @productId, @batchId, @name, @qtyBase, @unitSold, @qtyEntered,
+VALUES(@saleId, @productId, @batchId, @binId, @name, @qtyBase, @unitSold, @qtyEntered,
        @unitPrice, @discount, @lineTotal, @costUnit, @pricingMode, @discountBasis, @discountPercent,
        @isPrescription, @taxAtSale, @netRxValue, @doctorPointsCenti);",
                 new
@@ -690,6 +693,7 @@ VALUES(@saleId, @productId, @batchId, @name, @qtyBase, @unitSold, @qtyEntered,
                     saleId,
                     productId = line.ProductId,
                     batchId = line.BatchId,
+                    binId = line.BinId,
                     name = line.Name,
                     qtyBase = line.QtyBase,
                     unitSold = line.UnitSold,
@@ -717,6 +721,14 @@ VALUES(@saleId, @productId, @batchId, @name, @qtyBase, @unitSold, @qtyEntered,
                     line.Name + " has no sellable batch allocation. The bill was not saved; receive or count stock first.");
             }
 
+            var allocation = new LocationAllocation
+            {
+                ProductId = line.ProductId, BatchId = batchId, QtyBase = line.QtyBase,
+                BinId = line.BinId, Direction = "out", AllocationSource = line.AllocationSource,
+                DocumentType = "sale", BaseUnit = line.BaseUnit
+            };
+            _locations.CaptureOutgoing(connection, allocation);
+            _locations.WriteOutgoingLocation(connection, allocation);
             StockPolicy.Decrease(_db, connection, line.ProductId, batchId, line.QtyBase,
                 line.Name, line.BaseUnit, "sell");
 
@@ -732,6 +744,7 @@ VALUES(@productId, @batchId, 'sale', @qty, @note, @userId, @at);",
                     userId = user.Id,
                     at = stamp
                 });
+            _locations.Record(connection, allocation, user, saleId, saleItemIds[^1], code, stamp);
         }
 
         // A prescription Doctor receives points only from Product Master-marked lines. This separate
@@ -884,6 +897,7 @@ VALUES(@at, @method, @amount, @saleId, @customerId, @userId, @note, @shiftId);",
         // next line; otherwise two individually-valid lines can collectively oversell one batch.
         var reservedByBatch = new Dictionary<int, double>();
         var requestedByProduct = new Dictionary<int, double>();
+        var locationPlanner = new LocationStockService(_db);
 
         for (var inputIndex = 0; inputIndex < input.Lines.Count; inputIndex++)
         {
@@ -1013,6 +1027,15 @@ WHERE product_id = @productId AND active = 1 AND qty_base > 0
 ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, expiry_date, id;",
                 new { productId = product.Id });
 
+            if (lineInput.BinId is int requestedBin)
+            {
+                batches = batches.Where(batch => BatchHasLocationChoice(connection, batch.Id, requestedBin)).ToList();
+                if (batches.Count == 0)
+                    throw new ValidationException(product.Name + ": the selected " +
+                        (requestedBin == 0 ? "Unassigned place" : "bin") +
+                        " does not hold any sellable batch for this product. Choose another place; nothing was allocated.");
+            }
+
             var available = batches.Sum(batch => Math.Max(0,
                 batch.QtyBase - (reservedByBatch.TryGetValue(batch.Id, out var reservedForTotal) ? reservedForTotal : 0d)));
             var remaining = qtyBase;
@@ -1037,7 +1060,7 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
 
                 var take = Math.Min(batchAvailable, remaining);
 
-                lineDrafts.Add(new SaleDraftLine
+                var draft = new SaleDraftLine
                 {
                     ProductId = product.Id,
                     InputIndex = inputIndex,
@@ -1055,7 +1078,12 @@ ORDER BY CASE WHEN expiry_date IS NULL OR expiry_date = '' THEN 1 ELSE 0 END, ex
                     UnitPricePaisa = Calc.Round((double)pricePerSelected / unitsPerSelected),
                     CostUnitPaisa = batch.CostPaisa,
                     GrossPaisa = 0
-                });
+                };
+                var allocation = locationPlanner.PlanOutgoing(connection, product.Id, batch.Id, take,
+                    lineInput.BinId, "sale");
+                draft.BinId = allocation.BinId;
+                draft.AllocationSource = allocation.AllocationSource;
+                lineDrafts.Add(draft);
 
                 reservedByBatch[batch.Id] = alreadyReserved + take;
                 remaining -= take;
@@ -1532,6 +1560,31 @@ WHERE id = @id AND active = 1 AND IFNULL(is_owner, 0) = 0
         public double QtyBase { get; set; }
 
         public long CostPaisa { get; set; }
+    }
+
+    private bool BatchHasLocationChoice(SqliteConnection connection, int batchId, int requestedBinId)
+    {
+        if (requestedBinId < 0) return true; // PlanOutgoing gives the precise invalid-id error.
+        if (requestedBinId > 0)
+        {
+            return _db.QuerySingle<int?>(connection, @"
+SELECT EXISTS(SELECT 1 FROM physical_audit_locations l
+JOIN physical_audit_bins bin ON bin.id=l.bin_id
+JOIN physical_audit_cabinets c ON c.id=bin.cabinet_id
+JOIN physical_audit_rows br ON br.id=bin.row_id
+JOIN physical_audit_columns bc ON bc.id=bin.column_id
+WHERE l.batch_id=@batchId AND l.bin_id=@binId AND l.active=1
+  AND l.assigned_qty_base > 0.0005
+  AND bin.active=1 AND c.active=1 AND br.active=1 AND bc.active=1);",
+                new { batchId, binId = requestedBinId }) == 1;
+        }
+
+        var unassigned = _db.QuerySingle<double>(connection, @"
+SELECT b.qty_base-COALESCE((SELECT SUM(l.assigned_qty_base)
+                            FROM physical_audit_locations l
+                            WHERE l.batch_id=b.id AND l.active=1),0)
+FROM batches b WHERE b.id=@batchId;", new { batchId });
+        return unassigned > 0.0005d;
     }
 
     private sealed class ComputedSale

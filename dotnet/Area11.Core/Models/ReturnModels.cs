@@ -1,4 +1,4 @@
-﻿namespace Area11.Core.Models;
+namespace Area11.Core.Models;
 
 /// <summary>One line the cashier wants back: which bill line, and how much of it.</summary>
 public sealed class ReturnLineInput
@@ -7,6 +7,9 @@ public sealed class ReturnLineInput
 
     /// <summary>Quantity in BASE units (tablets), the unit the stock is kept in.</summary>
     public double QtyBase { get; set; }
+
+    /// <summary>Null uses the original sale bin when known, otherwise Unassigned; 0 is explicit Unassigned.</summary>
+    public int? BinId { get; set; }
 }
 
 public sealed class ReturnInput
@@ -73,6 +76,9 @@ public class ReturnLineOption
     public int SaleItemId { get; set; }
 
     public int ProductId { get; set; }
+
+    /// <summary>Original sale bin, when the bill recorded one; null means Unassigned/unknown.</summary>
+    public int? BinId { get; set; }
 
     public string Name { get; set; } = string.Empty;
 
@@ -192,6 +198,12 @@ public sealed class PendingOnlineRefund
 public sealed class QuarantineItem
 {
     public int ReturnId { get; set; }
+
+    public int ProductId { get; set; }
+
+    public int? BatchId { get; set; }
+
+    public int? BinId { get; set; }
 
     public string? QCode { get; set; }
 

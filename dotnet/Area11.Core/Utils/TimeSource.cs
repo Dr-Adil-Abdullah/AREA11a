@@ -152,6 +152,17 @@ public static class TimeSource
     /// </summary>
     public static bool TrySync(int timeoutMilliseconds = 1500)
     {
+        if (TestDataRuntime.IsActive)
+        {
+            lock (Gate)
+            {
+                _origin = TimeOrigin.Computer;
+                _offset = TimeSpan.Zero;
+                _note = "TEST DATA mode uses the computer clock; no time server was contacted";
+            }
+            return false;
+        }
+
         DateTimeOffset? answer;
 
         try
@@ -230,6 +241,7 @@ public static class TimeSource
     /// </summary>
     public static void StartBackgroundSync(Action<string> note, int everyMinutes = 20)
     {
+        if (TestDataRuntime.IsActive) return;
         if (_timer is not null)
         {
             return;

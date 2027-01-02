@@ -35,10 +35,12 @@ public sealed class ShopConfig
         new(() => Load(DefaultIniPath), LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>The configuration this running program started with.</summary>
-    public static ShopConfig Current => CurrentLazy.Value;
+    public static ShopConfig Current => TestDataRuntime.IsActive ? TestDataRuntime.Config : CurrentLazy.Value;
 
     /// <summary>Where the file sits on every PC (ProgramData, or LocalAppData when that is closed).</summary>
-    public static string DefaultIniPath => Path.Combine(ConfigRoot(), FileName);
+    public static string DefaultIniPath => TestDataRuntime.IsActive
+        ? Path.Combine(TestDataRuntime.Root!, FileName)
+        : Path.Combine(ConfigRoot(), FileName);
 
     public ShopMode Mode { get; init; } = ShopMode.Single;
 
@@ -190,6 +192,7 @@ public sealed class ShopConfig
 
     private static string ConfigRoot()
     {
+        if (TestDataRuntime.IsActive) return TestDataRuntime.Root!;
         var candidates = new[]
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Area11"),

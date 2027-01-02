@@ -65,6 +65,7 @@ VIEW_MODEL_OF = {
     "DashboardView.xaml": "DashboardViewModel",
     "ProductsView.xaml": "ProductsViewModel",
     "ProductEditorWindow.xaml": "ProductsViewModel",
+    "ProductDetailWindow.xaml": "ProductDetailViewModel",
     "PosView.xaml": "PosViewModel",
     "LinePricingWindow.xaml": "LinePricingViewModel",
     "PermissionDetailsWindow.xaml": "PermissionDetailsViewModel",
@@ -1651,7 +1652,14 @@ def check_service_methods() -> None:
         text = mask_csharp_noise(source.read_text(encoding="utf-8-sig"))
 
         for match in re.finditer(r"\b(?:class|record)\s+(\w+(?:Service|Services))\b", text):
-            bodies.setdefault(match.group(1), text[match.start():])
+            name = match.group(1)
+            # A partial service's public methods live in separate files. Index every declaration;
+            # keeping only the first file would report false CS1061 errors for a valid partial API.
+            prefix = text[max(0, match.start() - 40):match.start()]
+            if "partial" in prefix:
+                bodies[name] = bodies.get(name, "") + "\n" + text[match.start():]
+            else:
+                bodies.setdefault(name, text[match.start():])
 
     def has_method(owner: str | None, method: str) -> bool:
         body = bodies.get(owner) if owner is not None else None
@@ -1740,8 +1748,8 @@ def check_xml() -> None:
 _BINDABLE_RE = re.compile(r"public\s+[\w<>?\[\], .]+?\s+(\w+)\s*(?:\{|=>)")
 
 
-def _bindings_in(text: str) -> list[tuple[int, str]]:
-    """(offset, path) for every `{Binding path ...}` in a view, with the braces matched properly.
+def _bindings_in(text: str) -> list[tuple[int, str, str]]:
+    """(offset, path, complete binding) for every `{Binding path ...}` in a view, with braces matched properly.
 
     Why not a regex: a binding may contain another markup extension - `{Binding DataContext.X,
     RelativeSource={RelativeSource AncestorType=ItemsControl}}` - and `[^}]+` stops at the FIRST
@@ -1771,7 +1779,7 @@ def _bindings_in(text: str) -> list[tuple[int, str]]:
 
         inner = text[start + len("{Binding"):index].strip()
         path = inner.split(",")[0].strip()
-        found.append((start, path))
+        found.append((start, path, inner))
         position = index + 1
 
     return found
@@ -1833,6 +1841,14 @@ def _element_type(view_model_text: str, collection: str) -> str:
     return ""
 
 
+def _view_model_text(vm_name: str) -> str:
+    """Read a view-model and its partial-class files, so bindings see the real compiled type."""
+    folder = DOTNET / "Area11.Desktop/ViewModels"
+    paths = [folder / f"{vm_name}.cs"]
+    paths.extend(sorted(folder.glob(f"{vm_name}.*.cs")))
+    return "\n".join(path.read_text(encoding="utf-8-sig") for path in paths if path.exists())
+
+
 def check_bindings() -> None:
     """Every `{Binding X}` must name a property the DataContext really has.
 
@@ -1886,7 +1902,7 @@ def check_bindings() -> None:
             legal = set(re.findall(r"public\s+static\s+readonly\s+DependencyProperty\s+(\w+)Property", code_text))
             checked_local = 0
 
-            for _, path in _bindings_in(text):
+            for _, path, _ in _bindings_in(text):
                 name = path.split(".")[0].strip()
 
                 if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
@@ -1912,7 +1928,7 @@ def check_bindings() -> None:
             continue
 
         text = view_path.read_text(encoding="utf-8")
-        vm_text = vm_path.read_text(encoding="utf-8")
+        vm_text = _view_model_text(vm_name)
 
         legal = set(_BINDABLE_RE.findall(vm_text)) | set(ITEM_PROPERTIES)
         legal |= set(re.findall(r"public\s+ICommand\s+(\w+)", vm_text))
@@ -1924,7 +1940,7 @@ def check_bindings() -> None:
             # One RelativeSource binding intentionally targets DoctorsView.Embedded, not its VM.
             legal.add("Embedded")
 
-        for _, collection in _bindings_in(text):
+        for _, collection, _ in _bindings_in(text):
             if not re.fullmatch(r"[A-Za-z_]\w*", collection):
                 continue
 
@@ -1934,10 +1950,17 @@ def check_bindings() -> None:
                 row_types += 1
                 legal |= with_bases(element)
 
-        for _, path in _bindings_in(text):
+        for _, path, binding in _bindings_in(text):
             name = path.split(".")[0].strip()
 
             if not name or name.startswith(("Path=", "RelativeSource", "ElementName", "Source=")):
+                continue
+
+            # IsSelected on these explicit ancestor bindings belongs to the WPF container, not to
+            # the page view-model or to the row item. Keep checking all other binding paths.
+            if name == "IsSelected" and re.search(
+                    r"RelativeSource\s*=\s*\{\s*RelativeSource\s+AncestorType=(?:DataGridRow|ListBoxItem|ComboBoxItem)\b",
+                    binding):
                 continue
 
             # `{Binding DataContext.X, RelativeSource=...}` reaches the page's view-model through
@@ -2101,9 +2124,16 @@ def check_migrations() -> None:
         return
 
     numbers = [int(p.name.split("_")[0]) for p in files]
-    expected = list(range(1, len(files) + 1))
-    if numbers != expected:
-        fail(f"migrations are not contiguous: {numbers}")
+    # Ordinary schema migrations stay contiguous. The owner-approved additive Part 1/Part 2
+    # numbers 900 and 901 are explicit exceptions so later untracked 040-072 work cannot collide
+    # with them. This is not permission for arbitrary gaps or another high-number migration.
+    ordinary = [number for number in numbers if number < 100]
+    reserved_additive = [number for number in numbers if number >= 100]
+    expected = list(range(1, len(ordinary) + 1))
+    if (ordinary != expected or len(reserved_additive) > 2
+            or any(number not in (900, 901) for number in reserved_additive)
+            or len(set(reserved_additive)) != len(reserved_additive)):
+        fail(f"migrations are not contiguous (only reserved additive 900 and 901 are allowed): {numbers}")
 
     sql = "\n".join(p.read_text(encoding="utf-8") for p in files)
     tables = set(re.findall(r"CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_]+)", sql, re.I))
@@ -3409,7 +3439,7 @@ def check_binding_modes() -> None:
         text = view.read_text(encoding="utf-8", errors="replace")
         vm_name = VIEW_MODEL_OF.get(view.name, "")
         vm_path = DOTNET / "Area11.Desktop" / "ViewModels" / f"{vm_name}.cs"
-        vm_text = vm_path.read_text(encoding="utf-8", errors="replace") if vm_path.exists() else ""
+        vm_text = _view_model_text(vm_name)
 
         scopes: list[tuple[str, str]] = []
 
@@ -5378,6 +5408,21 @@ def check_phase_three_packaging() -> None:
     if "public string ProductChoiceLabel" not in model or "public string VariantLabel" not in model:
         fail("Phase-3 Product model cannot distinguish variants in the purchase picker")
 
+    # Product Edit keeps the old Rack/Room values in its database/backup mapping, but the Product
+    # tab must not offer them as a second location editor. The Locations tab owns Cabinet/Bin choice.
+    if "{Binding RackNo" in product_editor or "{Binding Room" in product_editor:
+        fail("Phase-3 ProductEditorWindow: legacy Rack/Room text controls must not be drawn on the Product tab")
+    if "Legacy Rack / Room" in product_editor:
+        fail("Phase-3 ProductEditorWindow: the legacy Rack/Room expander is still visible")
+    for needle in (
+        'ItemsSource="{Binding CabinetOptions}"',
+        'SelectedItem="{Binding SelectedCabinet, Mode=TwoWay}"',
+        'ItemsSource="{Binding BinOptions}"',
+        'SelectedItem="{Binding SelectedBin, Mode=TwoWay}"',
+    ):
+        if needle not in product_editor:
+            fail(f"Phase-3 ProductEditorWindow: Locations Cabinet/Bin dropdown binding is missing ({needle})")
+
     for test_name in (
         "PackLabelIsEditableNormalized_AndPartialUpdatePreservesOtherFields",
         "PackLabelValidationRefusesMultilineAndOverlongTextWithoutWriting",
@@ -5410,7 +5455,7 @@ def check_phase_three_packaging() -> None:
         if needle not in editor_code:
             fail(f"Product form is missing a safe close/unsubscribe guard: {needle}")
     for needle in ("ProductEditorDoor.Show(this)", "_editingId = created.Value", "Editor.Load(_editingId!.Value)",
-                   "Product and extra fields saved.", "MessageBoxResult.No"):
+                   "Product, extra fields and locations saved.", "MessageBoxResult.No"):
         if needle not in products_vm:
             fail(f"Product editor lost a save, dialog or removal guard: {needle}")
     start_policy = (DOTNET / "Area11.Core/Utils/StartPagePolicy.cs").read_text(encoding="utf-8-sig")
@@ -9116,11 +9161,13 @@ def check_record_write_current_boundaries():
     """Stable5/6/7 source contracts, not executable authorization, rollback or WPF proof."""
     product = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
     partner = (DOTNET / 'Area11.Core/Services/PartnerService.cs').read_text()
-    vm = (DOTNET / 'Area11.Desktop/ViewModels/ProductsViewModel.cs').read_text()
+    vm = _view_model_text('ProductsViewModel')
     customer = (DOTNET / 'Area11.Desktop/ViewModels/CustomersViewModel.cs').read_text()
     window = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml.cs').read_text()
     view = (DOTNET / 'Area11.Desktop/Views/ProductEditorWindow.xaml').read_text()
+    list_view = (DOTNET / 'Area11.Desktop/Views/ProductsView.xaml').read_text()
     tests = (DOTNET / 'Area11.Tests/RecordWriteCurrentAccessTests.cs').read_text()
+    lifecycle_tests = (DOTNET / 'Area11.Tests/LifecycleCloseTests.cs').read_text()
     def need(text, tokens, label):
         for token in tokens:
             if token not in text: FAILURES.append('Record current boundary ' + label + ': ' + token)
@@ -9130,8 +9177,12 @@ def check_record_write_current_boundaries():
     if gate in update and update.index(gate) > update.index('var result = SaveCustomer('):
         FAILURES.append('Customer current writer must precede SaveCustomer even without optional answers')
     record_writes = product.split('public ServiceResult<List<Category>> GetCategories(', 1)[0]
-    if record_writes.count('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage') != 3:
-        FAILURES.append('All three reviewed product writers need active-positive manager preflight')
+    if record_writes.count('actor is not { Active: true } || actor.Id <= 0 || !actor.CanManage') != 2:
+        FAILURES.append('Create/Update need active-positive manager preflight')
+    if record_writes.count('actor is not { Active: true, IsOwner: true } || actor.Id <= 0 || !actor.CanManage') != 1:
+        FAILURES.append('Deactivate needs active-positive owner preflight')
+    if 'if (!actor.IsOwner) throw new ValidationException("Only the owner can close a product.");' not in record_writes:
+        FAILURES.append('Deactivate must recheck stored owner inside transaction')
     if record_writes.count('actor = RequireProductWriter(connection, actor);') != 3:
         FAILURES.append('Create/Update/Deactivate must use stored actor for checks and audit')
     for start, end in (('public ServiceResult<int> Create(', 'public IReadOnlyList<string> MissingRequiredLabels('),
@@ -9154,7 +9205,8 @@ def check_record_write_current_boundaries():
                    'System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0',
                    '!enabled || !_permissions.Can(writer, Modules.PurchaseCost)',
                    'var writer = RequireProductWriter(connection, actor);', 'RequireStoredCostEdit(connection, writer);',
-                   'if (active is null || Convert.ToInt64(active) == 0)'], 'Core parent/cost/editor')
+                   'if (active is null) throw new ValidationException', 'if (!writer.IsOwner)',
+                   'Only the owner can reopen it.'], 'Core parent/cost/editor')
     need(customer, ['_editingCustomerId = current.Id;',
                     'if (!IsEditing || _editingCustomerId <= 0 || Selected?.Id != _editingCustomerId)',
                     'Id = _editingCustomerId,', 'SAVED. The customer change was stored, but the page could not refresh.'], 'pinned customer form')
@@ -9164,16 +9216,49 @@ def check_record_write_current_boundaries():
     need(customer.split('private void ClearSensitiveData()',1)[-1], ['ClearEditForm();', 'NewName = NewPhone = NewPhone2 = NewAddress = string.Empty;', 'NewEditor.Load(0);', 'Editor.Load(0);'], 'customer denied state')
     need(vm, ['_lastProductLoadSucceeded && Items.Count == 0,',
               '_services.Products.CheckEditorAccess(_user, product.Id)',
-              'public bool CanSaveEditor => !_editorAccessLost;',
+              'public bool CanEditCurrentProduct => _editingProduct is not { Active: false };',
+              'public bool CanSaveEditor => !_editorAccessLost && CanEditCurrentProduct;',
               'if (_editorAccessLost) return false;', '_services.Products.CheckEditorAccess(_user, _editingId)',
               'NewProduct(loadFields: false);', 'else Editor.Load(0);',
-              'SAVED. Product and extra fields were stored, but could not refresh.',
-              'SAVED. The product was put away, but the list could not refresh.',
+              'SAVED. Product, extra fields and location changes were stored, but the editor could not fully refresh.',
+              'SAVED. The product lifecycle changed, but the list could not refresh.',
               '_services.Log.Error("Product was saved but its editor could not refresh.", exception);',
               'InvalidateEditor(full.Error ??', 'InvalidateEditor("Extra fields could not be loaded.'], 'product stale/SAVED')
-    for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()', 'DeactivateSelected()'):
+    # Owner-only product lifecycle has two UI doors and two service doors. Check each door
+    # separately: a disabled XAML button is not a substitute for the command/service guard.
+    need(vm, ['public bool CanToggleSelectedProductState => _user.IsOwner && SelectedProduct is not null;',
+              'public bool CanCloseProduct => _user.IsOwner;'], 'owner-only lifecycle enablement')
+    toggle = vm.split('private void ToggleProductClosed(', 1)[-1].split('private void DeactivateSelected()', 1)[0]
+    editor_close = vm.split('private void DeactivateSelected()', 1)[-1].split('private void AddCategory()', 1)[0]
+    need(toggle, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, product.Id, !closing);'],
+         'Products list lifecycle command')
+    need(editor_close, ['if (!_user.IsOwner)', '_services.Products.SetProductActive(_user, id, !closing);',
+                        'var closing = current.Value.Active;'], 'Product editor lifecycle command')
+    for body, label in ((toggle, 'list'), (editor_close, 'editor')):
+        guard = body.find('if (!_user.IsOwner)')
+        write = body.find('_services.Products.SetProductActive(')
+        if guard < 0 or write < 0 or guard > write:
+            FAILURES.append('Owner guard must precede product lifecycle write: ' + label)
+    if 'Command="{Binding ToggleSelectedProductStateCommand}"' in list_view:
+        FAILURES.append('Products list must not retain the old top Close Selected button')
+    need(list_view, ['SelectedProductFilter', 'SelectedSortField', 'ProductSelection'],
+         'Products directory and selection controls')
+    need(view, ['Command="{Binding DeleteCommand}"', 'IsEnabled="{Binding CanToggleClosed}"'],
+         'Product editor owner-only button')
+    need(product, ['public ServiceResult Deactivate(User actor, int id) => DeactivateCore(actor, id);',
+                   'if (!active) return DeactivateCore(actor, id);',
+                   'if (!writer.IsOwner) throw new ValidationException("Only the owner can reactivate a product.");'],
+         'owner-only service close/reopen')
+    legacy_close = product.split('public ServiceResult Deactivate(', 1)[-1].split('public ServiceResult SetProductActive(', 1)[0]
+    if 'requireOwner' in legacy_close or 'owner or a manager can remove products' in legacy_close:
+        FAILURES.append('Legacy manager close route must not remain in DeactivateCore')
+    need(lifecycle_tests, ['void LegacyAndLifecycleClose_AreOwnerOnly()',
+                           'var managerReopen = products.SetProductActive(manager, lifecycleId, true);',
+                           'Assert.False(managerReopen.Ok);'], 'owner-only lifecycle regressions')
+    for method in ('Save()', 'OpenBarcodes()', 'OpenHistory()', 'OpenPhotos()'):
         body = vm.split('void ' + method,1)[-1].split('}',1)[0]
         need(body, ['if (!RefreshEditorAccess()) return;'], method)
+    need(editor_close, ['if (!RefreshEditorAccess()) return;'], 'DeactivateSelected()')
     if vm.count('if (!RefreshEditorAccess()) return;') < 8:
         FAILURES.append('Product modal needs fresh access after confirmations as well as action entry')
     cleanup = vm.split('private void InvalidateEditor(',1)[-1].split('public void ApplyFilter(',1)[0]
@@ -10250,7 +10335,9 @@ def check_product_update_tx_build_contract() -> None:
     source = (DOTNET / 'Area11.Core/Services/ProductService.cs').read_text()
     body = source.split('    public ServiceResult Update(User actor,',1)[1].split('    /// <summary>Soft delete only',1)[0]
     for token in ('_db.Tx<object?>(connection =>',
-                  'if (sets.Count == 0 && patch.CategoryTagIds is null)\n                {\n                    return null;\n                }',
+                  'var locationsChanged = false;',
+                  'locationsChanged = SaveProductLocationsInTransaction(connection, actor, id, patch.Locations);',
+                  'if (sets.Count == 0 && patch.CategoryTagIds is null\n                    && (patch.Locations is null || !locationsChanged))\n                {\n                    return null;\n                }',
                   '                return null;\n            }, outcome);'):
         if token not in body: FAILURES.append('Product.Update CS0411 regression: missing ' + token)
     if 'return;' in body: FAILURES.append('Observed generic Product.Update callback cannot use a void return')

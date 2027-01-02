@@ -20,6 +20,7 @@ public sealed class PurchasesViewModel : ObservableObject
     private readonly List<Product> _catalog = new();
     private readonly Dictionary<int, PurchaseRateDraft> _rateDrafts = new();
     private bool _loadingRates;
+    private bool _suspendProductSelection;
     private bool _entryAllowed;
     private bool _saveInProgress;
     private bool _draftSaveNeedsVerification;
@@ -83,8 +84,11 @@ public sealed class PurchasesViewModel : ObservableObject
         NewSupplierEditor.LoadNew();
         DocEditor = new CustomFieldsEditorViewModel(services, user, CustomFieldEntity.Purchase, saveWithParent: true);
         DocEditor.LoadNew();
+        DraftLocation = new PurchaseLineDraftViewModel(services, user);
 
         AddLineCommand = new RelayCommand(AddLine);
+        NewProductCommand = new RelayCommand(OpenNewProduct);
+        ClearLineLocationCommand = new RelayCommand(() => DraftLocation.ClearLocation());
         RemoveLineCommand = new RelayCommand(RemoveLast);
         ReviewCommand = new RelayCommand(Review);
         SelectCreditCommand = new RelayCommand(() => PaidMethod = "credit");
@@ -119,6 +123,13 @@ public sealed class PurchasesViewModel : ObservableObject
     public ObservableCollection<Product> FilteredProducts { get; } = new();
 
     public ObservableCollection<PurchaseLineRow> Lines { get; } = new();
+
+    /// <summary>Cabinet → Bin draft for the line currently being entered; never a saved location row.</summary>
+    public PurchaseLineDraftViewModel DraftLocation { get; }
+
+    public RelayCommand NewProductCommand { get; }
+
+    public RelayCommand ClearLineLocationCommand { get; }
 
     // New entry is pieces/goli. Old draft lines retain their stored box/strip token when opened.
     public ObservableCollection<string> Units { get; } = new() { "unit" };
@@ -309,6 +320,14 @@ public sealed class PurchasesViewModel : ObservableObject
         get => _selectedProduct;
         set
         {
+            // The inline product door temporarily selects the committed id without running the
+            // normal autofill path; the caller then restores the exact line-entry values.
+            if (_suspendProductSelection)
+            {
+                SetProperty(ref _selectedProduct, value);
+                return;
+            }
+
             // A refresh can replace Product objects with the same id. It is not a new selection and
             // must not turn an autofill back into a manual edit (or erase one already typed).
             if (value is not null && _selectedProduct?.Id == value.Id)
@@ -322,14 +341,20 @@ public sealed class PurchasesViewModel : ObservableObject
             if (value is null)
             {
                 SetRateFields(string.Empty, string.Empty);
+                DraftLocation.ClearLocation();
                 return;
             }
-            if (!RefreshEntryAccess()) return;
+            if (!RefreshEntryAccess())
+            {
+                DraftLocation.ClearLocation();
+                return;
+            }
 
             Unit = "unit";
             if (_rateDrafts.TryGetValue(value.Id, out var savedDraft))
             {
                 ApplyRateDraft(savedDraft);
+                DraftLocation.Load(value.Id, null);
                 return;
             }
 
@@ -356,6 +381,7 @@ public sealed class PurchasesViewModel : ObservableObject
             var rate = latest.Ok ? latest.Value : null;
             SetRateFields(Money.Edit(rate?.CostPaisa ?? fresh.Value.CostPaisa),
                 Money.Edit(rate?.RetailPaisa ?? fresh.Value.RetailPaisa));
+            DraftLocation.Load(value.Id, null);
         }
     }
 
@@ -843,6 +869,7 @@ public sealed class PurchasesViewModel : ObservableObject
             ProductId = line.ProductId,
             Unit = line.Unit,
             Quantity = line.Quantity,
+            BinId = line.BinId,
             BatchNo = line.BatchNo,
             Expiry = line.Expiry,
             CostPaisa = line.CostPaisa,
@@ -1032,28 +1059,35 @@ public sealed class PurchasesViewModel : ObservableObject
         var supplierId = SelectedSupplier?.Id;
         SelectedSupplier = Suppliers.FirstOrDefault(item => item.Id == supplierId) ?? Suppliers.FirstOrDefault();
 
-        var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Purchase);
-        _catalog.Clear();
-        if (!products.Ok || products.Value is null)
-        {
-            FilteredProducts.Clear();
-            SelectedProduct = null;
-            SetStatus(products.Error ?? "Products could not be loaded.", true);
-            return;
-        }
-        if (products.Ok && products.Value is not null)
-        {
-            _catalog.AddRange(products.Value);
-
-            // Portion 17: the picker and the lines show the same covers as the Counter.
-            foreach (var product in _catalog)
-            {
-                product.PhotoPath = _services.Photos.CoverPath(product.PhotoFileName);
-            }
-        }
-
+        if (!LoadProductCatalog()) return;
         FilterProducts();
         _lastLookupsSucceeded = CanPrepare;
+    }
+
+    /// <summary>Refresh only the product catalog, leaving supplier, payment and saved lines untouched.</summary>
+    private bool LoadProductCatalog(bool preserveSelectionOnFailure = false)
+    {
+        var products = _services.Products.Search(_user, purpose: ProductReadPurpose.Purchase);
+        if (!products.Ok || products.Value is null)
+        {
+            if (!preserveSelectionOnFailure)
+            {
+                _catalog.Clear();
+                FilteredProducts.Clear();
+                SelectedProduct = null;
+            }
+            SetStatus(products.Error ?? "Products could not be loaded.", true);
+            return false;
+        }
+
+        _catalog.Clear();
+        _catalog.AddRange(products.Value);
+        // Portion 17: the picker and the lines show the same covers as the Counter.
+        foreach (var product in _catalog)
+        {
+            product.PhotoPath = _services.Photos.CoverPath(product.PhotoFileName);
+        }
+        return true;
     }
 
     private void FilterProducts()
@@ -1239,12 +1273,137 @@ public sealed class PurchasesViewModel : ObservableObject
         }
     }
 
+    private void OpenNewProduct()
+    {
+        if (!RefreshEntryAccess()) return;
+        if (!_user.CanManage)
+        {
+            SetStatus("Only the owner or a manager can add products. The purchase line was not changed.", true);
+            return;
+        }
+        var access = _services.Products.CheckEditorAccess(_user);
+        if (!access.Ok)
+        {
+            SetStatus("New product could not be opened: " + (access.Error ?? "check product access.") + " The purchase line was not changed.", true);
+            return;
+        }
+
+        // This editor owns its own unsaved form state. Nothing in the purchase line is reset until
+        // the separate product save commits and invokes the callback below.
+        var editor = new ProductsViewModel(_services, _user);
+        editor.ShowNewProductForPurchase(productId => SelectProductForPurchase(productId, preserveLineEntry: true));
+    }
+
+    /// <summary>Open PINV with a saved product selected, for the Product editor handoff.</summary>
+    public bool SelectProductForPurchase(int productId) => SelectProductForPurchase(productId, preserveLineEntry: false);
+
+    private bool SelectProductForPurchase(int productId, bool preserveLineEntry)
+    {
+        if (productId <= 0 || !RefreshEntryAccess()) return false;
+
+        // Capture the complete new-line state before any catalog/selection refresh. In particular,
+        // a bin or a partially chosen cabinet is not silently replaced by the first dropdown item.
+        var unit = Unit;
+        var quantity = Quantity;
+        var batchNo = BatchNo;
+        var expiry = Expiry;
+        var expiryMonth = SelectedExpiryMonth;
+        var expiryYear = SelectedExpiryYear;
+        var cost = CostText;
+        var retail = RetailText;
+        var costWasBlank = string.IsNullOrWhiteSpace(cost);
+        var retailWasBlank = string.IsNullOrWhiteSpace(retail);
+        var isSample = IsSample;
+        var cabinetId = DraftLocation.SelectedCabinet?.Id;
+        var binId = DraftLocation.SelectedBin?.Id;
+        SaveRateDraft();
+
+        _suspendProductSelection = true;
+        try
+        {
+            if (!LoadProductCatalog(preserveSelectionOnFailure: true)) return false;
+            var product = _catalog.FirstOrDefault(item => item.Id == productId);
+            if (product is null)
+            {
+                var fresh = _services.Products.Get(_user, productId, purpose: ProductReadPurpose.Purchase);
+                if (!fresh.Ok || fresh.Value is null)
+                {
+                    SetStatus(fresh.Error ?? "The saved product could not be selected. The purchase line was not changed.", true);
+                    return false;
+                }
+                product = fresh.Value;
+                product.PhotoPath = _services.Photos.CoverPath(product.PhotoFileName);
+                _catalog.Add(product);
+            }
+
+            _productSearch = string.Empty;
+            OnPropertyChanged(nameof(ProductSearch));
+            SetProperty(ref _selectedProduct, product);
+            FilterProducts();
+            SetProperty(ref _selectedProduct, product);
+
+            if (preserveLineEntry)
+            {
+                Unit = unit;
+                Quantity = quantity;
+                BatchNo = batchNo;
+                // Restore the picks first and the exact typed expiry last, so an exact printed day
+                // is not shortened to a month by the month/year setters.
+                SelectedExpiryMonth = expiryMonth;
+                SelectedExpiryYear = expiryYear;
+                Expiry = expiry;
+                SetRateFields(costWasBlank ? Money.Edit(product.CostPaisa) : cost,
+                    retailWasBlank ? Money.Edit(product.RetailPaisa) : retail);
+                IsSample = isSample;
+                DraftLocation.Load(productId, binId, binId is null ? cabinetId : null);
+                OnPropertyChanged(nameof(TotalText));
+                OnPropertyChanged(nameof(NetTotalText));
+                OnPropertyChanged(nameof(PaymentPreviewText));
+                SetStatus("Product #" + productId + " was saved and selected on this same line. Quantity and rates were kept; choose Cabinet → Bin or leave Unassigned, then Add to delivery.", false);
+                return true;
+            }
+
+            // A direct Product-editor handoff starts a fresh line; inline creation above is the
+            // path that must preserve an already typed line.
+            Unit = "unit";
+            Quantity = "1";
+            BatchNo = string.Empty;
+            ClearExpiryPicks();
+            Expiry = string.Empty;
+            SetRateFields(Money.Edit(product.CostPaisa), Money.Edit(product.RetailPaisa));
+            IsSample = false;
+            DraftLocation.Load(productId, null);
+            SetStatus("Product #" + productId + " is selected. Enter batch, expiry, quantity, rate and Cabinet → Bin; saving Purchase creates the batch.", false);
+            return true;
+        }
+        finally
+        {
+            _suspendProductSelection = false;
+        }
+    }
+
+    private void LoadLocationChoices(PurchaseLineRow line, int? selectedBinId)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.Purchase, line.ProductId);
+        var data = result.Ok ? result.Value! : new ProductLocationEditorData { ProductId = line.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: false, selectedBinId);
+        line.LocationChoices.Clear();
+        foreach (var option in options) line.LocationChoices.Add(option);
+        line.SelectedLocation = line.LocationChoices.FirstOrDefault(option => option.BinId == selectedBinId)
+            ?? line.LocationChoices.First();
+    }
+
     private void AddLine()
     {
         if (!RefreshEntryAccess()) return;
         if (SelectedProduct is null)
         {
             SetStatus("Select a product first.", true);
+            return;
+        }
+        if (DraftLocation.ValidationError is { } locationError)
+        {
+            SetStatus(locationError + " Nothing was added to the delivery.", true);
             return;
         }
 
@@ -1293,6 +1452,13 @@ public sealed class PurchasesViewModel : ObservableObject
             IsSample = IsSample,
             PhotoPath = SelectedProduct.PhotoPath
         });
+        var addedLine = Lines[^1];
+        // Zero is an explicit Unassigned choice, never an automatic bin lookup. A restored old
+        // draft still uses LoadLocationChoices(..., null) below and retains its original payload.
+        LoadLocationChoices(addedLine, DraftLocation.SelectedBin?.Id ?? 0);
+        // The batch now belongs to the added delivery row. Do not carry a cabinet/bin draft into
+        // the next, not-yet-batched line.
+        DraftLocation.ClearLocation();
 
         BatchNo = string.Empty;
         Expiry = string.Empty;
@@ -1302,7 +1468,9 @@ public sealed class PurchasesViewModel : ObservableObject
         OnPropertyChanged(nameof(TotalText));
         OnPropertyChanged(nameof(NetTotalText));
         OnPropertyChanged(nameof(PaymentPreviewText));
-        SetStatus("Line added.", false);
+        SetStatus(addedLine.BinId is null or 0
+            ? "Line added with quantity Unassigned — no cabinet/bin was assigned. Choose a bin before saving if needed."
+            : "Line added with " + addedLine.LocationLabel + ".", addedLine.BinId is null or 0);
     }
 
     private void RemoveLast()
@@ -1675,12 +1843,13 @@ public sealed class PurchasesViewModel : ObservableObject
                     Quantity = line.Quantity,
                     QtyBase = line.Quantity * unitsPerSelected,
                     BatchNo = line.BatchNo,
-                    Expiry = line.Expiry,
+                    Expiry = line.Expiry ?? string.Empty,
                     CostPaisa = line.CostPaisa,
                     RetailPaisa = line.RetailPaisa,
                     IsSample = line.IsSample,
                     PhotoPath = product?.PhotoPath
                 });
+                LoadLocationChoices(Lines[^1], line.BinId);
             }
 
             OnPropertyChanged(nameof(HasOpenDraft));
@@ -1731,6 +1900,35 @@ public sealed class PurchaseLineRow : ObservableObject
     public double QtyBase { get; init; }
 
     public string BatchNo { get; init; } = string.Empty;
+
+    public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+    private LocationChoiceOption? _selectedLocation;
+
+    public LocationChoiceOption? SelectedLocation
+    {
+        get => _selectedLocation;
+        set
+        {
+            if (SetProperty(ref _selectedLocation, value))
+            {
+                BinId = value?.BinId;
+                OnPropertyChanged(nameof(LocationLabel));
+                OnPropertyChanged(nameof(LocationStatus));
+                OnPropertyChanged(nameof(HasMissingLocation));
+            }
+        }
+    }
+
+    public int? BinId { get; private set; }
+
+    public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
+
+    public string LocationStatus => BinId is > 0
+        ? SelectedLocation?.Label ?? "Choose a bin"
+        : "Unassigned — no location assigned";
+
+    public bool HasMissingLocation => BinId is null or 0;
 
     public string Expiry { get; init; } = string.Empty;
 

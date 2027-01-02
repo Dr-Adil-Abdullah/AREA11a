@@ -45,9 +45,25 @@
 
                         <ListBox ItemsSource="{Binding Results}" Height="110" Margin="0,6,0,0"
                                  SelectedItem="{Binding SelectedProduct, Mode=TwoWay}">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="BorderThickness" Value="2" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource BrandSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource BrandEmphasisBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="✓" FontWeight="Bold" Margin="0,0,6,0"
+                                                   Foreground="{StaticResource BrandEmphasisBrush}"
+                                                   Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock Text="{Binding Name}" Width="210" />
                                         <TextBlock Text="{Binding StockLabel}" Width="110" Foreground="{StaticResource MutedBrush}" />
                                         <TextBlock Text="{Binding PackLabel}" Foreground="{StaticResource MutedBrush}" />

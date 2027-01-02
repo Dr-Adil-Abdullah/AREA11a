@@ -184,6 +184,7 @@ public sealed class SaleIdentityTests
             lines = (input.Lines ?? new List<SaleLineInput>()).Select(line => new
             {
                 line.ProductId,
+                line.BinId,
                 line.Unit,
                 line.Quantity,
                 line.UnitPricePaisa,

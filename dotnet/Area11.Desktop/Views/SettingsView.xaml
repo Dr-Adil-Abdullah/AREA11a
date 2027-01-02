@@ -135,10 +135,31 @@
                                           HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
 
                                 <TextBlock Text="Medicine list" Style="{StaticResource SectionTitle}" Margin="0,14,0,0" />
-                                <TextBlock Text="Owner: the stock page can open as the full table or as boxes. A box shows the photo, stock, rack and the three prices; double-click or right-click it for the whole detail (batches, expiry, supplier, margin). The table keeps every column either way."
+                                <TextBlock Text="Owner: the stock page can open as the full table or as boxes. A box shows the photo, stock, rack and the three prices; double-click for the whole detail and right-click for product actions. The table keeps every column either way."
                                            Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
                                 <ComboBox ItemsSource="{Binding StockViews}" SelectedItem="{Binding StockView, Mode=TwoWay}"
-                                          HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0" />
+                                          IsEnabled="{Binding CanChangeStockView}"
+                                          HorizontalAlignment="Left" MinWidth="160" Margin="0,6,0,0"
+                                          AutomationProperties.Name="Medicine list view" />
+
+                                <TextBlock Text="Physical location labels" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
+                                <TextBlock Text="Owner only: one app-wide order for automatic Cabinet → Bin labels. Column first gives A-3 and CA-11; Row first is optional. Custom bin names and Clear to Auto are edited in Physical Audit."
+                                           Style="{StaticResource FieldHint}" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding LocationNameOrderChoices}"
+                                          SelectedItem="{Binding SelectedLocationNameOrder, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangeLocationNameOrder}"
+                                          HorizontalAlignment="Left" MinWidth="330" Margin="0,8,0,0"
+                                          AutomationProperties.Name="Physical location label order">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Detail, StringFormat='  —  {0}'}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding LocationNameOrderSummary}" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
                             </StackPanel>
                         </Border>
 

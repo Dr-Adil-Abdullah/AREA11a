@@ -1307,6 +1307,18 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             : "Pick the batch that is going back.";
     }
 
+    private void AddTrayRow(ReturnTrayRow row)
+    {
+        var result = _services.Products.GetLocationChoices(_user, ProductReadPurpose.SupplierReturn, row.ProductId);
+        var data = result.Ok ? result.Value! : new ProductLocationEditorData { ProductId = row.ProductId };
+        var options = LocationChoiceOptions.Build(data, currentLocationsOnly: false, row.BinId);
+        row.LocationChoices.Clear();
+        foreach (var option in options) row.LocationChoices.Add(option);
+        row.SelectedLocation = row.LocationChoices.FirstOrDefault(option => option.BinId == row.BinId)
+            ?? row.LocationChoices.First();
+        Tray.Add(row);
+    }
+
     private void AddLine()
     {
         if (!UpdateAccess()) return;
@@ -1341,7 +1353,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
             Tray.Remove(existing);
         }
 
-        Tray.Add(new ReturnTrayRow
+        AddTrayRow(new ReturnTrayRow
         {
             ProductId = SelectedProduct.Id,
             BatchId = SelectedBatch.Id,
@@ -1410,7 +1422,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         }
 
         // The whole batch goes back at purchase cost - the one-click path of Spec 9.3.3.
-        Tray.Add(new ReturnTrayRow
+        AddTrayRow(new ReturnTrayRow
         {
             ProductId = row.ProductId,
             BatchId = row.BatchId,
@@ -1498,6 +1510,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
                 {
                     ProductId = row.ProductId,
                     BatchId = row.BatchId,
+                    BinId = row.BinId,
                     QtyEntered = row.QtyEntered,
                     Unit = row.Unit
                 });
@@ -1813,7 +1826,7 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
         {
             row.CostKnown = false;
             row.CostPaisa = 0;
-            Tray.Add(row); // rebind computed labels; quantities/IDs remain intact
+            AddTrayRow(row); // rebind computed labels; quantities/IDs remain intact
         }
         RefreshTrayTotal();
     }
@@ -1856,11 +1869,32 @@ public sealed class SuppliersViewModel : ObservableObject, IEmptyPage
     }
 
     /// <summary>One batch waiting to go back: what the tray shows and what `SR-nnnn` will save.</summary>
-    public sealed class ReturnTrayRow
+    public sealed class ReturnTrayRow : ObservableObject
     {
         public int ProductId { get; set; }
 
         public int BatchId { get; set; }
+
+        public ObservableCollection<LocationChoiceOption> LocationChoices { get; } = new();
+
+        private LocationChoiceOption? _selectedLocation;
+
+        public LocationChoiceOption? SelectedLocation
+        {
+            get => _selectedLocation;
+            set
+            {
+                if (SetProperty(ref _selectedLocation, value))
+                {
+                    BinId = value?.BinId;
+                    OnPropertyChanged(nameof(LocationLabel));
+                }
+            }
+        }
+
+        public int? BinId { get; private set; }
+
+        public string LocationLabel => SelectedLocation?.Label ?? "Automatic at posting";
 
         public string ProductName { get; set; } = string.Empty;
 
